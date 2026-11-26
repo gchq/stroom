@@ -384,7 +384,28 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
             this.columns = columns;
             fieldIndex = new FieldIndex();
             columns.forEach(column -> fieldIndex.create(column.getName()));
+            if (fieldIndex.getTimeFieldIndex() == -1 && hasTimeTerm(expression) && !warnedOfTime) {
+                warnedOfTime = true;
+                errorConsumer.add(Severity.WARNING, () -> LogUtil.message(
+                        "The results of rule '{}' have no time, as it has no column '{}' or '{}'",
+                        analyticRuleDoc.getName(),
+                        FieldIndex.DEFAULT_TIME_FIELD_NAME,
+                        FieldIndex.FALLBACK_TIME_FIELD_NAME));
+            }
             return this;
+        }
+
+        // Whether the matcher reads a time for the expression.
+        private static boolean hasTimeTerm(final ExpressionItem item) {
+            if (item == null || !item.enabled()) {
+                return false;
+            } else if (item instanceof final ExpressionOperator operator) {
+                return NullSafe.list(operator.getChildren())
+                        .stream()
+                        .anyMatch(TableResultConsumer::hasTimeTerm);
+            } else {
+                return item instanceof final ExpressionTerm term && comparesTime(term);
+            }
         }
 
         @Override

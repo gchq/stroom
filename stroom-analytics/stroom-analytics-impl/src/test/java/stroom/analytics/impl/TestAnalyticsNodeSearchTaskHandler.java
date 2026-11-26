@@ -186,11 +186,43 @@ class TestAnalyticsNodeSearchTaskHandler {
         assertThat(errorConsumer.getErrorMessages()).isNullOrEmpty();
     }
 
+    // Its results have no time, so the searcher is told why a condition on time finds none of them.
+    @Test
+    void ruleWithNoColumnOfTime() {
+        final ExpressionOperator late = time(Condition.GREATER_THAN, "2024-02-29T10:00:00.000Z");
+        // Once for a rule, not for each row.
+        assertThat(search(operator(Op.OR, late, late), TIMES, "Date")).isEmpty();
+
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getSeverity, ErrorMessage::getMessage)
+                .containsExactly(Tuple.tuple(
+                        Severity.WARNING,
+                        "The results of rule 'rule' have no time, as it has no column '__time__' or 'EventTime'"));
+    }
+
+    // Nor told when it doesn't matter.
+    @Test
+    void ruleWithNoColumnOfTimeAndNoConditionOnTime() {
+        assertThat(search(ExpressionOperator.builder().build(), TIMES, "Date")).hasSize(TIMES.size());
+        assertThat(search(time(Condition.IS_NULL, ""), TIMES, "Date")).hasSize(TIMES.size());
+        assertThat(search(operator(Op.AND, ExpressionOperator.builder()
+                .enabled(false)
+                .addTerm(AnalyticFields.TIME, Condition.GREATER_THAN, "2024-02-29T10:00:00.000Z")
+                .build()), TIMES, "Date")).hasSize(TIMES.size());
+        assertThat(errorConsumer.getErrorMessages()).isNullOrEmpty();
+    }
+
     private List<Val> search(final ExpressionOperator expression) {
         return search(expression, TIMES);
     }
 
     private List<Val> search(final ExpressionOperator expression, final List<String> rowTimes) {
+        return search(expression, rowTimes, "__time__");
+    }
+
+    private List<Val> search(final ExpressionOperator expression,
+                             final List<String> rowTimes,
+                             final String timeColumn) {
         final List<Val> times = new ArrayList<>();
         final LongAdder hitCount = new LongAdder();
         final TableResultConsumer consumer = new TableResultConsumer(
@@ -201,7 +233,7 @@ class TestAnalyticsNodeSearchTaskHandler {
                 expression,
                 new ExpressionMatcher(AnalyticFields.getFieldMap()),
                 errorConsumer);
-        consumer.columns(List.of(Column.builder().id("time").name("__time__").build()));
+        consumer.columns(List.of(Column.builder().id("time").name(timeColumn).build()));
         for (final String time : rowTimes) {
             consumer.addRow(Row.builder().values(Arrays.asList(time)).build());
         }
