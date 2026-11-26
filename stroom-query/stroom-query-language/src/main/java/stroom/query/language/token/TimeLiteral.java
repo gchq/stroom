@@ -60,11 +60,6 @@ public final class TimeLiteral {
     // The exact units, largest first, that a fraction is held in.
     private static final List<TimeUnit> EXACT_UNITS = List.of(
             TimeUnit.HOURS, TimeUnit.MINUTES, TimeUnit.SECONDS, TimeUnit.MILLISECONDS, TimeUnit.NANOSECONDS);
-    private static final long NANOS_PER_MILLI = 1_000_000L;
-    private static final long MILLIS_PER_SECOND = 1_000L;
-    private static final long MILLIS_PER_MINUTE = 60 * MILLIS_PER_SECOND;
-    private static final long MILLIS_PER_HOUR = 60 * MILLIS_PER_MINUTE;
-    private static final long MILLIS_PER_DAY = 24 * MILLIS_PER_HOUR;
     private static final long DAYS_PER_WEEK = 7L;
 
     private TimeLiteral() {
@@ -219,112 +214,98 @@ public final class TimeLiteral {
     /// Writes a length as one literal, in the largest unit up to hours that is exact. Days are not used, as
     /// not every day is 24 hours long.
     ///
-    /// @param millis The length in milliseconds.
-    /// @return The literal, such as `90m`.
-    public static String formatExactMillis(final long millis) {
-        final TimeUnit timeUnit;
-        final long divisor;
-        if (millis == 0) {
-            timeUnit = TimeUnit.MILLISECONDS;
-            divisor = 1L;
-        } else if (millis % MILLIS_PER_HOUR == 0) {
-            timeUnit = TimeUnit.HOURS;
-            divisor = MILLIS_PER_HOUR;
-        } else if (millis % MILLIS_PER_MINUTE == 0) {
-            timeUnit = TimeUnit.MINUTES;
-            divisor = MILLIS_PER_MINUTE;
-        } else if (millis % MILLIS_PER_SECOND == 0) {
-            timeUnit = TimeUnit.SECONDS;
-            divisor = MILLIS_PER_SECOND;
-        } else {
-            timeUnit = TimeUnit.MILLISECONDS;
-            divisor = 1L;
+    /// @param duration The length, to the nanosecond.
+    /// @return The literal, such as `90m` or `1500us`.
+    public static String formatExact(final Duration duration) {
+        final BigInteger nanos = toNanos(duration);
+        if (nanos.signum() == 0) {
+            return "0" + TimeUnit.MILLISECONDS.getShortForm();
         }
-        return millis / divisor + timeUnit.getShortForm();
+        for (final String unit : List.of("h", "m", "s", "ms", MICROSECONDS, "ns")) {
+            final BigInteger[] quotientAndRemainder = nanos.divideAndRemainder(
+                    BigInteger.valueOf(TextReader.unitNanos(unit)));
+            if (quotientAndRemainder[1].signum() == 0) {
+                return quotientAndRemainder[0] + unit;
+            }
+        }
+        throw new IllegalStateException("Every whole number of nanoseconds is one");
     }
 
-    /// Writes a length exactly, with each unit from days down that it needs.
+    /// Writes a length exactly, with each unit from days down to nanoseconds that it needs.
     ///
-    /// @param millis The length in milliseconds.
-    /// @return The length, such as `1d2h30m` or `-12h`.
-    public static String formatCompoundMillis(final long millis) {
-        if (millis == 0 || millis == Long.MIN_VALUE) {
-            return millis + TimeUnit.MILLISECONDS.getShortForm();
+    /// @param duration The length, to the nanosecond.
+    /// @return The length, such as `1d2h30m`, `-12h` or `1ms500us`.
+    public static String formatCompound(final Duration duration) {
+        final BigInteger nanos = toNanos(duration);
+        if (nanos.signum() == 0) {
+            return "0" + TimeUnit.MILLISECONDS.getShortForm();
         }
         final StringBuilder sb = new StringBuilder();
-        if (millis < 0) {
+        if (nanos.signum() < 0) {
             sb.append('-');
         }
-        long remainder = Math.abs(millis);
-        remainder = appendUnit(sb, remainder, MILLIS_PER_DAY, TimeUnit.DAYS);
-        remainder = appendUnit(sb, remainder, MILLIS_PER_HOUR, TimeUnit.HOURS);
-        remainder = appendUnit(sb, remainder, MILLIS_PER_MINUTE, TimeUnit.MINUTES);
-        remainder = appendUnit(sb, remainder, MILLIS_PER_SECOND, TimeUnit.SECONDS);
-        appendUnit(sb, remainder, 1L, TimeUnit.MILLISECONDS);
+        BigInteger remainder = nanos.abs();
+        for (final String unit : List.of("d", "h", "m", "s", "ms", MICROSECONDS, "ns")) {
+            final BigInteger[] quotientAndRemainder = remainder.divideAndRemainder(
+                    BigInteger.valueOf(TextReader.unitNanos(unit)));
+            if (quotientAndRemainder[0].signum() != 0) {
+                sb.append(quotientAndRemainder[0]).append(unit);
+            }
+            remainder = quotientAndRemainder[1];
+        }
         return sb.toString();
     }
 
-    private static long appendUnit(final StringBuilder sb,
-                                   final long millis,
-                                   final long unitMillis,
-                                   final TimeUnit timeUnit) {
-        if (millis >= unitMillis) {
-            sb.append(millis / unitMillis).append(timeUnit.getShortForm());
-        }
-        return millis % unitMillis;
+    private static BigInteger toNanos(final Duration duration) {
+        return BigInteger.valueOf(duration.getSeconds())
+                .multiply(BigInteger.valueOf(TextReader.unitNanos("s")))
+                .add(BigInteger.valueOf(duration.getNano()));
     }
 
-    /// Reads a length written by [#formatCompoundMillis(long)], which may also have spaces between its parts.
+    /// Reads a length written by [#formatCompound(Duration)], which may also have spaces between its parts.
     ///
     /// @param text The text.
-    /// @return The length in milliseconds.
+    /// @return The length, to the nanosecond.
     /// @throws DateTimeException If any part of the text has no exact length. The message is fit to show the
     ///                           query's author.
-    public static long parseCompoundMillis(final String text) {
+    public static Duration parseCompoundDuration(final String text) {
         if (!SPACED_PATTERN.matcher(text).matches()) {
             throw new DateTimeException("'" + text + "' is not a number and a unit, such as 1d");
         }
         final String compact = WHITESPACE.matcher(text).replaceAll("");
         final boolean negative = compact.startsWith("-");
-        long total = 0;
+        Duration total = Duration.ZERO;
         try {
             for (final SimpleDuration part : parseCompound(negative
                     ? compact.substring(1)
                     : compact)) {
-                total = Math.addExact(total, toExactMillis(part));
+                total = total.plus(toExactDuration(part));
             }
         } catch (final ArithmeticException e) {
             throw new DateTimeException("'" + text + "' is too long", e);
         }
         return negative
-                ? -total
+                ? total.negated()
                 : total;
     }
 
     /// Gets the exact length of a literal, with a day as 24 hours and a week as 7 of those days.
     ///
     /// @param literal The literal.
-    /// @return The length in milliseconds.
-    /// @throws DateTimeException If the literal has no exact length in milliseconds, because it is in
-    ///                           months or years, is finer than a millisecond, or is too long. The
-    ///                           message is fit to show the query's author.
-    public static long toExactMillis(final SimpleDuration literal) {
+    /// @return The length, to the nanosecond.
+    /// @throws DateTimeException If the literal has no exact length, because it is in months or years, or is too
+    ///                           long. The message is fit to show the query's author.
+    public static Duration toExactDuration(final SimpleDuration literal) {
         final long time = literal.getTime();
         try {
             return switch (literal.getTimeUnit()) {
-                case NANOSECONDS -> {
-                    if (time % NANOS_PER_MILLI != 0) {
-                        throw new DateTimeException("'" + written(literal) + "' can't be used as a duration, as "
-                                                    + "durations are held to the millisecond");
-                    }
-                    yield time / NANOS_PER_MILLI;
-                }
-                case MILLISECONDS -> time;
-                case SECONDS -> Duration.ofSeconds(time).toMillis();
-                case MINUTES -> Duration.ofMinutes(time).toMillis();
-                case HOURS -> Duration.ofHours(time).toMillis();
-                case DAYS -> Duration.ofDays(time).toMillis();
-                case WEEKS -> Duration.ofDays(Math.multiplyExact(time, DAYS_PER_WEEK)).toMillis();
+                case NANOSECONDS -> Duration.ofNanos(time);
+                case MILLISECONDS -> Duration.ofMillis(time);
+                case SECONDS -> Duration.ofSeconds(time);
+                case MINUTES -> Duration.ofMinutes(time);
+                case HOURS -> Duration.ofHours(time);
+                case DAYS -> Duration.ofDays(time);
+                case WEEKS -> Duration.ofDays(Math.multiplyExact(time, DAYS_PER_WEEK));
                 case MONTHS, YEARS -> throw new DateTimeException("'" + written(literal) + "' can't be used as a "
                                                                   + "duration, as months and years vary in "
                                                                   + "length");

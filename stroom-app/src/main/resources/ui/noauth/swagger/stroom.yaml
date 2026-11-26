@@ -24190,6 +24190,9 @@ components:
           epochMs:
             type: integer
             format: int64
+          nanoOfMilli:
+            type: integer
+            format: int32
     ValDecimal:
       type: object
       allOf:
@@ -24216,6 +24219,9 @@ components:
           milliseconds:
             type: integer
             format: int64
+          nanoOfMilli:
+            type: integer
+            format: int32
     ValErr:
       type: object
       allOf:
@@ -24277,9 +24283,6 @@ components:
             type: integer
             format: int32
           months:
-            type: integer
-            format: int32
-          years:
             type: integer
             format: int32
     ValShort:

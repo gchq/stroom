@@ -252,6 +252,32 @@ class TestTimeRounder {
                 .isEqualTo(ValDuration.create(nearest));
     }
 
+    // A part of a millisecond counts, so a ceiling is never before the value it rounds.
+    @Test
+    void roundsToTheNanosecond() {
+        final ValDateTime justAfter = ValDateTime.create(Instant.parse("2024-07-01T10:00:00.000000500Z"));
+        assertThat(create(Mode.CEILING, "PT1S", null).round(justAfter, ZoneOffset.UTC))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T10:00:01Z")));
+        assertThat(create(Mode.FLOOR, "PT1S", null).round(justAfter, ZoneOffset.UTC))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T10:00:00Z")));
+        assertThat(create(Mode.ROUND, "PT1S", null).round(justAfter, ZoneOffset.UTC))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T10:00:00Z")));
+        assertThat(create(Mode.CEILING, "P1D", null).round(justAfter, ZoneOffset.UTC))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-02T00:00:00Z")));
+        assertThat(create(Mode.CEILING, "PT0.001S", null)
+                .round(ValDuration.create(Duration.ofNanos(1_500_000L)), ZoneOffset.UTC))
+                .isEqualTo(ValDuration.create(2L));
+        assertThat(create(Mode.ROUND, "PT0.002S", null)
+                .round(ValDuration.create(Duration.ofNanos(999_999L)), ZoneOffset.UTC))
+                .isEqualTo(ValDuration.create(0L));
+        assertThat(create(Mode.ROUND, "PT0.002S", null)
+                .round(ValDuration.create(Duration.ofNanos(1_000_000L)), ZoneOffset.UTC))
+                .isEqualTo(ValDuration.create(2L));
+        assertThat(create(Mode.FLOOR, "PT0.001S", null)
+                .round(ValDuration.create(Duration.ofNanos(-1L)), ZoneOffset.UTC))
+                .isEqualTo(ValDuration.create(-1L));
+    }
+
     @Test
     void valuesThatCantBeRounded() {
         assertThat(create(Mode.FLOOR, "P1M", null).round(ValDuration.create(1), LONDON).toString())
@@ -266,9 +292,9 @@ class TestTimeRounder {
                 .contains("'foo' is not a date or a duration");
         assertThat(create(Mode.FLOOR, "PT1H", null).round(ValString.create(" "), LONDON))
                 .isEqualTo(ValNull.INSTANCE);
-        assertThat(create(Mode.CEILING, "PT1H", null).round(ValDuration.create(Long.MAX_VALUE), LONDON).type())
+        assertThat(create(Mode.CEILING, "PT1H", null).round(ValDuration.create(315537897599999L), LONDON).type())
                 .isEqualTo(Type.ERR);
-        assertThat(create(Mode.CEILING, "P1Y", null).round(ValDateTime.create(Long.MAX_VALUE), LONDON).type())
+        assertThat(create(Mode.CEILING, "P1Y", null).round(ValDateTime.create(253402300799999L), LONDON).type())
                 .isEqualTo(Type.ERR);
     }
 
@@ -276,11 +302,13 @@ class TestTimeRounder {
     @CsvSource({
             "PT0S,at least one millisecond",
             "PT-1H,at least one millisecond",
+            "PT0.0005S,at least one millisecond",
+            "PT0.0015S,a whole number of milliseconds",
             "P0D,must be more than zero",
             "P-1M,must be more than zero",
-            "P1Y-1M,must be more than zero",
-            "P1M2D,must only have one of years",
-            "P1Y6M,must only have one of years"})
+            "P-1Y11M,must be more than zero",
+            "P1M2D,can't have both months and days",
+            "P1Y2D,can't have both months and days"})
     void badMultiples(final String multiple, final String message) {
         assertThatThrownBy(() -> create(Mode.FLOOR, multiple, null))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -296,7 +324,7 @@ class TestTimeRounder {
 
     private static TimeRounder create(final Mode mode, final String multiple, final Origin origin) {
         return multiple.contains("T")
-                ? TimeRounder.ofDuration(mode, Duration.parse(multiple).toMillis(), origin)
+                ? TimeRounder.ofDuration(mode, Duration.parse(multiple), origin)
                 : TimeRounder.ofPeriod(mode, Period.parse(multiple), origin);
     }
 }

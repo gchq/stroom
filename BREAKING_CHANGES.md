@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review expressions that compare `typeOf()` with `'date'`**, e.g. change `typeOf(x) = 'date'` to
   `typeOf(x) = 'datetime'`.
 
+* Dates and times are now from the year 1 to 9999, and durations up to the difference of any two of them. Both are
+  held to the nanosecond. A value outside that range, such as `makeDate(10000, 1, 1)` or `fromEpoch(1e15, 's')`, is
+  now an error, where before it was a date up to the year 292 million.
+
+  **Review data that uses dates far in the past or future to mean none**, e.g. `9999-12-31` is still in range, but a
+  sentinel of the largest number of milliseconds is not.
+
 * `countUnique()` is deprecated, though it works as before. Use the new `countDistinct()` or `dcount()` instead.
 
   **Don't change an existing table builder rule to use either.** The values that the rule has already stored for

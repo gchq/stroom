@@ -74,6 +74,18 @@ public class ValComparators {
     static final Comparator<Val> AS_DATE_COMPARATOR = CompareUtil.name(
             "ValAsDate",
             (val1, val2) -> ((ValDate) val1).getDate().compareTo(((ValDate) val2).getDate()));
+    // To the nanosecond if both are datetimes, and by their milliseconds if one is a number.
+    static final Comparator<Val> AS_DATETIME_COMPARATOR = CompareUtil.name(
+            "ValAsDateTime",
+            (val1, val2) -> val1 instanceof final ValDateTime dateTime1 && val2 instanceof final ValDateTime dateTime2
+                    ? dateTime1.compareInstant(dateTime2)
+                    : AS_LONG_COMPARATOR.compare(val1, val2));
+    // To the nanosecond if both are durations, and by their milliseconds if one is a number.
+    static final Comparator<Val> AS_DURATION_COMPARATOR = CompareUtil.name(
+            "ValAsDuration",
+            (val1, val2) -> val1 instanceof final ValDuration duration1 && val2 instanceof final ValDuration duration2
+                    ? duration1.compareLength(duration2)
+                    : AS_LONG_COMPARATOR.compare(val1, val2));
     // Only for comparing two IP addresses.
     static final Comparator<Val> AS_IP_COMPARATOR = CompareUtil.name(
             "ValAsIp",
@@ -134,8 +146,8 @@ public class ValComparators {
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.LONG, AS_LONG_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DOUBLE, AS_DOUBLE_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.FLOAT, AS_FLOAT_COMPARATOR);
-        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATETIME, AS_LONG_COMPARATOR);
-        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DURATION, AS_LONG_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATETIME, AS_DATETIME_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DURATION, AS_DURATION_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.PERIOD, AS_PERIOD_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DECIMAL, AS_DECIMAL_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.IP, AS_IP_COMPARATOR);

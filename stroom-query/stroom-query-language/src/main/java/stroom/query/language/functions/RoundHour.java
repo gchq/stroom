@@ -45,7 +45,7 @@ class RoundHour extends AbstractRoundDateTime {
 
     @Override
     protected DateTimeAdjuster getAdjuster() {
-        final TimeRounder timeRounder = TimeRounder.ofDuration(Mode.ROUND, Duration.ofHours(1).toMillis(), null);
+        final TimeRounder timeRounder = TimeRounder.ofDuration(Mode.ROUND, Duration.ofHours(1), null);
         return timeRounder::round;
     }
 }

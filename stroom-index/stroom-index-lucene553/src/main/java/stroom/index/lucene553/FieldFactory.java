@@ -142,7 +142,7 @@ class FieldFactory {
             }
             case DATE -> {
                 final long val = indexableField.numericValue().longValue();
-                return ValDateTime.create(val);
+                return ValDateTime.ofStored(val);
             }
             case TEXT -> {
                 return ValString.create(indexableField.stringValue());

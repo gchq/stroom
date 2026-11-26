@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.ParseException;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.function.Supplier;
 
@@ -135,8 +136,15 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
         final Origin origin = ConstantParam.getOrigin(originParam);
         final TimeRounder timeRounder = by instanceof final ValPeriod period
                 ? TimeRounder.ofPeriod(getMode(), period.toPeriod(), origin)
-                : TimeRounder.ofDuration(getMode(), by.toLong(), origin);
+                : TimeRounder.ofDuration(getMode(), toDuration(by), origin);
         return (val, zone) -> timeRounder.round(val, zone.get());
+    }
+
+    // A duration exactly, or a number of milliseconds.
+    private static Duration toDuration(final Val by) {
+        return by instanceof final ValDuration duration
+                ? duration.toDuration()
+                : Duration.ofMillis(by.toLong());
     }
 
     // Reads a number of decimal places, duration or period from text, which is how a query parameter gives them.

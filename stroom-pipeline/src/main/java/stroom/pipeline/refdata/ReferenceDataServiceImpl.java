@@ -1130,7 +1130,7 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
             case TEXT -> ValString.create((String) object);
             case INTEGER -> ValInteger.create((Integer) object);
             case LONG, ID -> ValLong.create((long) object);
-            case DATE -> ValDateTime.create((long) object);
+            case DATE -> ValDateTime.ofStored((long) object);
             case DOC_REF -> getPipelineNameAsVal((DocRef) object);
             default -> throw new RuntimeException("Unexpected field type " + field.getFldType());
         };

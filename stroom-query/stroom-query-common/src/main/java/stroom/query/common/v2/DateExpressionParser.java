@@ -475,9 +475,10 @@ public class DateExpressionParser {
         final long value = direction * duration.getTime();
         return switch (duration.getTimeUnit()) {
             case NANOSECONDS, MILLISECONDS -> {
-                // Times are held to the millisecond, so anything finer is refused and not lost.
-                final long millis = direction * TimeLiteral.toExactMillis(duration);
-                yield time -> time.plus(millis, ChronoUnit.MILLIS);
+                final Duration exact = TimeLiteral.toExactDuration(duration);
+                yield time -> direction > 0
+                        ? time.plus(exact)
+                        : time.minus(exact);
             }
             case SECONDS -> time -> time.plusSeconds(value);
             case MINUTES -> time -> time.plusMinutes(value);

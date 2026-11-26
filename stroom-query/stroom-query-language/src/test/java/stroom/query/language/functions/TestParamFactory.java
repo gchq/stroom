@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.text.ParseException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.util.List;
@@ -60,8 +61,16 @@ class TestParamFactory {
 
     @ParameterizedTest
     @CsvSource({
+            "1ns,PT0.000000001S",
+            "250us,PT0.00025S",
+            "1.5ms,PT0.0015S"})
+    void testDurationOfNanoseconds(final String literal, final String expected) {
+        assertThat(create(literal)).isEqualTo(ValDuration.create(Duration.parse(expected)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
             "99999999999d,too long",
-            "1ns,held to the millisecond",
             "1H,Unknown unit 'H'",
             "1D,Unknown unit 'D'"})
     void testBadDuration(final String literal, final String message) {
@@ -153,7 +162,8 @@ class TestParamFactory {
     // A column of a query is compiled from the text of the expression that was parsed, not from what the
     // query's author wrote.
     @ParameterizedTest
-    @ValueSource(strings = {"5ms", "1500ms", "61s", "90s", "90m", "3661s", "36h", "1d", "1w", "18M", "1y"})
+    @ValueSource(strings = {"5ms", "1500ms", "61s", "90s", "90m", "3661s", "36h", "1d", "1w", "18M", "1y", "1ns",
+            "1500us", "1.5ms"})
     void testDurationIsKeptWhenItsExpressionIsParsedAgain(final String literal) throws ParseException {
         final String text = parse("${a}+" + literal);
 

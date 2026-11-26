@@ -766,7 +766,7 @@ public class UpdatableSqlTemporalStore implements UpdatableTemporalStore {
                 final Object o = attributeMap.get(fieldName);
                 if (o != null) {
                     if (UpdatableTemporalStore.TIME_FIELD.getFldName().equals(fieldName)) {
-                        val = ValDateTime.create((Long) o);
+                        val = ValDateTime.ofStored((Long) o);
                     } else {
                         val = ValString.create(String.valueOf(o));
                     }

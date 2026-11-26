@@ -225,7 +225,14 @@ class TestDateExpressionParser {
 
     @Test
     void testFinerThanMillisecond() {
-        testError("now()+1ns", "'1ns' can't be used as a duration, as durations are held to the millisecond");
+        final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
+        assertThat(DateExpressionParser.parse(tokens("second()+1500us"), dateTimeSettings).orElseThrow())
+                .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:33.001500Z"));
+        assertThat(DateExpressionParser.parse(tokens("second()-1ns"), dateTimeSettings).orElseThrow())
+                .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:32.999999999Z"));
+        // A time of milliseconds is cut to the millisecond that it is in.
+        assertThat(DateExpressionParser.getMs("EventTime", "2024-07-01T00:00:00Z-1ns"))
+                .isEqualTo(Instant.parse("2024-06-30T23:59:59.999Z").toEpochMilli());
     }
 
     @Test
@@ -240,7 +247,6 @@ class TestDateExpressionParser {
     @Test
     void testBadDurationTokens() {
         assertBadDurationToken("1H", "Unknown unit 'H'");
-        assertBadDurationToken("1ns", "held to the millisecond");
         assertBadDurationToken("99999999999999999999s", "too large");
         // These can be read, but take the time out of range.
         assertBadDurationToken("9223372036854775807s", "");
@@ -337,8 +343,6 @@ class TestDateExpressionParser {
         assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", "now()-1H"))
                 .hasMessageStartingWith("Expected a standard date value for field \"EventTime\" but was given "
                                         + "string \"now()-1H\": Unknown unit 'H' in '1H'");
-        assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", "now()-1ns"))
-                .hasMessageContaining("held to the millisecond");
         assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", " "))
                 .hasMessage("Expected a standard date value for field \"EventTime\" but was given string \" \": "
                             + "There is no date");

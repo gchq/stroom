@@ -17,8 +17,10 @@
 package stroom.query.language.functions;
 
 import stroom.query.language.token.TimeLiteral;
+import stroom.query.language.types.TextReader;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -26,69 +28,158 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.Objects;
 
+/// An exact length of time, to the nanosecond, up to the difference of any two datetimes.
+///
+/// It is held as whole milliseconds, counted towards the lesser length, and the nanoseconds after them, so that a
+/// value of milliseconds is as it always was. As a number it is its milliseconds, with any part of one cut off
+/// towards zero, so `-1500us` is `-1`.
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class ValDuration implements ValNumber {
 
     private static final Comparator<Val> COMPARATOR = ValComparators.asGenericComparator(
-            ValDuration.class, ValComparators.AS_LONG_COMPARATOR);
+            ValDuration.class, ValComparators.AS_DURATION_COMPARATOR);
+    private static final int NANOS_PER_MILLI = 1_000_000;
 
     public static final Type TYPE = Type.DURATION;
+
     @JsonProperty
     private final long milliseconds;
+    // Zero for most values, so is left out of their JSON, which is then as it always was.
+    @JsonProperty
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    private final int nanoOfMilli;
 
     @JsonCreator
-    private ValDuration(@JsonProperty("milliseconds") final Long milliseconds) {
+    private ValDuration(@JsonProperty("milliseconds") final Long milliseconds,
+                        @JsonProperty("nanoOfMilli") final Integer nanoOfMilli) {
         this.milliseconds = Objects.requireNonNullElse(milliseconds, 0L);
+        this.nanoOfMilli = Objects.requireNonNullElse(nanoOfMilli, 0);
+        if (this.nanoOfMilli < 0 || this.nanoOfMilli >= NANOS_PER_MILLI) {
+            throw new IllegalArgumentException("The nanoseconds of a millisecond can't be " + this.nanoOfMilli);
+        }
+        // The range isn't checked here, so that what was stored or sent before the range was set can be read.
     }
 
+    /// Creates a duration of milliseconds.
+    ///
+    /// @param milliseconds The milliseconds.
+    /// @return The duration.
+    /// @throws ArithmeticException If it is longer than the difference of any two datetimes.
     public static ValDuration create(final long milliseconds) {
-        return new ValDuration(milliseconds);
+        inRange(Duration.ofMillis(milliseconds));
+        return new ValDuration(milliseconds, 0);
     }
 
+    /// Reads a stored duration, which may have been stored before durations were limited to the difference of any
+    /// two datetimes.
+    ///
+    /// @param milliseconds The milliseconds, counted towards the lesser length.
+    /// @param nanoOfMilli  The nanoseconds after them, from 0 to 999,999.
+    /// @return The duration, or an error for that value if it is too long.
+    public static Val ofStored(final long milliseconds, final int nanoOfMilli) {
+        final ValDuration duration = new ValDuration(milliseconds, nanoOfMilli);
+        try {
+            inRange(duration.toDuration());
+            return duration;
+        } catch (final ArithmeticException e) {
+            return ValErr.create(e.getMessage());
+        }
+    }
+
+    /// Creates a duration.
+    ///
+    /// @param duration The duration, to the nanosecond.
+    /// @return The duration.
+    /// @throws ArithmeticException If it is longer than the difference of any two datetimes.
     public static ValDuration create(final Duration duration) {
-        return new ValDuration(Objects.requireNonNull(duration).toMillis());
+        inRange(Objects.requireNonNull(duration, "Duration is null"));
+        // The milliseconds are counted towards the lesser length, so the nanoseconds after them are never negative.
+        // Duration.toMillis() counts towards zero, so isn't used.
+        final long milliseconds = duration.getSeconds() * 1_000L + duration.getNano() / NANOS_PER_MILLI;
+        return new ValDuration(milliseconds, duration.getNano() % NANOS_PER_MILLI);
+    }
+
+    private static Duration inRange(final Duration duration) {
+        if (duration.abs().compareTo(TextReader.MAX_DURATION) > 0) {
+            throw new ArithmeticException("The duration " + TimeLiteral.formatCompound(duration)
+                                          + " is longer than any two datetimes are apart");
+        }
+        return duration;
+    }
+
+    /// Gets the duration.
+    ///
+    /// @return The duration, to the nanosecond.
+    public Duration toDuration() {
+        return Duration.ofMillis(milliseconds).plusNanos(nanoOfMilli);
+    }
+
+    /// Gets the whole milliseconds that the duration is held in, counted towards the lesser length, so that the
+    /// nanoseconds after them are never negative. This differs from [#toLong()] for a negative duration with a part
+    /// of a millisecond.
+    ///
+    /// @return The milliseconds.
+    @JsonIgnore
+    public long getMilliseconds() {
+        return milliseconds;
+    }
+
+    /// Gets the nanoseconds after the whole milliseconds that the duration is held in, which are counted towards
+    /// the lesser length, so differ from [#toLong()] for a negative duration with a part of a millisecond.
+    ///
+    /// @return From 0 to 999,999.
+    @JsonIgnore
+    public int getNanoOfMilli() {
+        return nanoOfMilli;
     }
 
     @Override
     public Integer toInteger() {
-        return (int) milliseconds;
+        return (int) towardsZero();
     }
 
     @Override
     public Long toLong() {
-        return milliseconds;
+        return towardsZero();
     }
 
     @Override
     public Float toFloat() {
-        return (float) milliseconds;
+        return (float) towardsZero();
     }
 
     @Override
     public Double toDouble() {
-        return (double) milliseconds;
+        return (double) towardsZero();
+    }
+
+    // The milliseconds with any part of one cut off towards zero, as the digits of a duration that do not fit are.
+    private long towardsZero() {
+        return milliseconds < 0 && nanoOfMilli != 0
+                ? milliseconds + 1
+                : milliseconds;
     }
 
     @Override
     public Boolean toBoolean() {
-        return milliseconds != 0;
+        return milliseconds != 0 || nanoOfMilli != 0;
     }
 
     @Override
     public String toString() {
-        return TimeLiteral.formatCompoundMillis(milliseconds);
+        return TimeLiteral.formatCompound(toDuration());
     }
 
     @Override
     public Number toNumber() {
-        return milliseconds;
+        return towardsZero();
     }
 
     @Override
     public void appendString(final StringBuilder sb) {
         // This is read again when an expression is compiled from its text, so unlike the text that is shown
-        // it must be exact.
-        sb.append(TimeLiteral.formatExactMillis(milliseconds));
+        // it must be one literal.
+        sb.append(TimeLiteral.formatExact(toDuration()));
     }
 
     @Override
@@ -105,12 +196,12 @@ public final class ValDuration implements ValNumber {
             return false;
         }
         final ValDuration valDuration = (ValDuration) o;
-        return milliseconds == valDuration.milliseconds;
+        return milliseconds == valDuration.milliseconds && nanoOfMilli == valDuration.nanoOfMilli;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(milliseconds);
+        return Objects.hash(milliseconds, nanoOfMilli);
     }
 
     @Override
@@ -120,6 +211,17 @@ public final class ValDuration implements ValNumber {
 
     @Override
     public Object unwrap() {
-        return milliseconds;
+        return towardsZero();
+    }
+
+    /// Compares two durations to the nanosecond.
+    ///
+    /// @param other The other duration.
+    /// @return Less than zero if this is shorter, zero if they are the same, and more than zero if longer.
+    int compareLength(final ValDuration other) {
+        final int byMilli = Long.compare(milliseconds, other.milliseconds);
+        return byMilli != 0
+                ? byMilli
+                : Integer.compare(nanoOfMilli, other.nanoOfMilli);
     }
 }

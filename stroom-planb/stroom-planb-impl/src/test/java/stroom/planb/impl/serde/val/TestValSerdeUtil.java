@@ -29,6 +29,8 @@ import stroom.query.language.functions.ValPeriod;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -62,6 +64,10 @@ class TestValSerdeUtil {
                 ValIp.create(new byte[]{10, 0, 0, 1}),
                 ValDate.create(LocalDate.of(2024, 7, 1)),
                 ValDate.create(LocalDate.of(1, 1, 1)),
+                ValDateTime.create(Instant.parse("2024-07-01T10:00:00.123456789Z")),
+                ValDateTime.create(Instant.parse("1969-12-31T23:59:59.999999999Z")),
+                ValDuration.create(Duration.ofNanos(-1_500_000L)),
+                ValDuration.create(Duration.ofNanos(1L)),
                 ValIp.create(new byte[]{0x20, 0x01, 0x0d, (byte) 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}));
 
         for (final Val value : values) {

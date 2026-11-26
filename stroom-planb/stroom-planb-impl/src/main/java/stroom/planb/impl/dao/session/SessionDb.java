@@ -595,8 +595,8 @@ public class SessionDb extends AbstractDb<Session, Session> {
         for (int i = 0; i < fields.length; i++) {
             converters[i] = switch (fields[i]) {
                 case SessionFields.KEY -> kv -> kv.getKey().getPrefix().getVal();
-                case SessionFields.START -> kv -> ValDateTime.create(kv.getKey().getStart());
-                case SessionFields.END -> kv -> ValDateTime.create(kv.getKey().getEnd());
+                case SessionFields.START -> kv -> ValDateTime.ofStored(kv.getKey().getStart());
+                case SessionFields.END -> kv -> ValDateTime.ofStored(kv.getKey().getEnd());
                 default -> kv -> ValNull.INSTANCE;
             };
         }

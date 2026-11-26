@@ -74,7 +74,9 @@ abstract class AbstractRoundTimeToDuration extends AbstractRoundDateTime {
                 : parseMultiple(val.toString().trim());
         return multiple instanceof final ValPeriod period
                 ? TimeRounder.ofPeriod(getMode(), period.toPeriod(), origin)
-                : TimeRounder.ofDuration(getMode(), multiple.toLong(), origin);
+                : TimeRounder.ofDuration(getMode(), multiple instanceof final ValDuration duration
+                        ? duration.toDuration()
+                        : Duration.ofMillis(multiple.toLong()), origin);
     }
 
     private Val parseMultiple(final String value) {

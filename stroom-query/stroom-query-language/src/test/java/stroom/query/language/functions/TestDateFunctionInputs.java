@@ -176,7 +176,7 @@ class TestDateFunctionInputs {
                     "makeDate(2024, 7, 1, {}, 0)",
                     "makePeriod({}, 0, 0)",
                     "makePeriod(0, 0, {})",
-                    "fromEpoch({}, 's')",
+                    "fromEpoch({}, 'ms')",
                     // Units.
                     "datePart(" + DATE + ", {})",
                     "dateDiff({}, " + DATE + ", " + LATER_DATE + ")",
@@ -405,7 +405,9 @@ class TestDateFunctionInputs {
                 final String message = result.val == null
                         ? result.thrown.getMessage()
                         : result.val.toString();
-                if (!result.getSummary().equals(ERROR) || !message.contains("is too large to be a date")) {
+                if (!result.getSummary().equals(ERROR)
+                    || !(message.contains("is too large to be a date")
+                         || message.contains("is not in the years 1 to 9999"))) {
                     problems.add(input + " gives " + message);
                 }
             }

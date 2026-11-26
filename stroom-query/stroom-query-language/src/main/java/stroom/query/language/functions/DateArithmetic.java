@@ -16,7 +16,12 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneId;
@@ -35,6 +40,8 @@ import java.util.function.Supplier;
 /// if the values can't be used together.
 final class DateArithmetic {
 
+    private static final BigDecimal NANOS_PER_MILLI = BigDecimal.valueOf(1_000_000L);
+    private static final BigDecimal NANOS_PER_SECOND = BigDecimal.valueOf(1_000_000_000L);
     private static final String MIXED = "Can't mix a duration and a period of months or years; add each to a date";
 
     private DateArithmetic() {
@@ -65,10 +72,12 @@ final class DateArithmetic {
     }
 
     private static Val addNumbers(final Val left, final Val right) {
-        if (isDate(left) && isDuration(right) || isDuration(left) && isDate(right)) {
-            return ValDateTime.create(Math.addExact(left.toLong(), right.toLong()));
+        if (isDate(left) && isDuration(right)) {
+            return ValDateTime.create(toInstant(left).plus(toDuration(right)));
+        } else if (isDuration(left) && isDate(right)) {
+            return ValDateTime.create(toInstant(right).plus(toDuration(left)));
         } else if (isDuration(left) || isDuration(right)) {
-            return ValDuration.create(Math.addExact(toMillis(left), toMillis(right)));
+            return ValDuration.create(toDuration(left).plus(toDuration(right)));
         }
         return null;
     }
@@ -94,11 +103,11 @@ final class DateArithmetic {
 
     private static Val subtractNumbers(final Val left, final Val right) {
         if (isDate(left) && isDate(right)) {
-            return ValDuration.create(Math.subtractExact(left.toLong(), right.toLong()));
+            return ValDuration.create(Duration.between(toInstant(right), toInstant(left)));
         } else if (isDate(left) && isDuration(right)) {
-            return ValDateTime.create(Math.subtractExact(left.toLong(), right.toLong()));
+            return ValDateTime.create(toInstant(left).minus(toDuration(right)));
         } else if (isDuration(left) || isDuration(right)) {
-            return ValDuration.create(Math.subtractExact(toMillis(left), toMillis(right)));
+            return ValDuration.create(toDuration(left).minus(toDuration(right)));
         }
         return null;
     }
@@ -135,10 +144,7 @@ final class DateArithmetic {
     }
 
     private static Val multiplyDuration(final Val duration, final Val number) {
-        if (number.hasFractionalPart()) {
-            return createDuration(duration.toDouble() * number.toDouble());
-        }
-        return ValDuration.create(Math.multiplyExact(duration.toLong(), number.toLong()));
+        return ValDuration.create(ofNanos(toNanos(toDuration(duration)).multiply(toDecimal(number))));
     }
 
     /// Divides one value by another.
@@ -157,12 +163,23 @@ final class DateArithmetic {
             return null;
         } else if (isPeriod(left) && !isAmount(right)) {
             throw new DateTimeException("Can't divide a period by a number");
-        } else if (isPeriod(left) || isPeriod(right)) {
+        } else if (isAmount(left) && isAmount(right)) {
             // One length of time goes into another a number of times.
+            final BigDecimal divisor = toNanos(toDuration(toFixed(right, left)));
+            if (divisor.signum() == 0) {
+                throw notANumber(left, right, "/");
+            }
+            return ValDouble.create(toNanos(toDuration(toFixed(left, right))).divide(divisor, MathContext.DECIMAL64)
+                    .doubleValue());
+        } else if (isPeriod(left) || isPeriod(right)) {
             final double result = toFixed(left, right).toDouble() / toFixed(right, left).toDouble();
             return ValDouble.create(checkNumber(result, left, right, "/"));
-        } else if (isDuration(left) && !isDuration(right)) {
-            return createDuration(checkNumber(left.toDouble() / right.toDouble(), left, right, "/"));
+        } else if (isDuration(left)) {
+            final BigDecimal divisor = toDecimal(right);
+            if (divisor.signum() == 0) {
+                throw notANumber(left, right, "/");
+            }
+            return ValDuration.create(ofNanos(toNanos(toDuration(left)).divide(divisor, MathContext.DECIMAL128)));
         }
         return null;
     }
@@ -178,12 +195,12 @@ final class DateArithmetic {
         }
         final Val dividend = toFixed(left, right);
         final Val divisor = toFixed(right, left);
-        if (divisor.hasFractionalPart()) {
-            return createDuration(checkNumber(dividend.toDouble() % divisor.toDouble(), dividend, divisor, "%"));
-        } else if (divisor.toLong() == 0) {
+        final BigDecimal divisorNanos = toNanos(toDuration(divisor));
+        if (divisorNanos.signum() == 0) {
             throw notANumber(dividend, divisor, "%");
         }
-        return ValDuration.create(dividend.toLong() % divisor.toLong());
+        // The remainder has the sign of the dividend, as `%` of numbers does.
+        return ValDuration.create(ofNanos(toNanos(toDuration(dividend)).remainder(divisorNanos)));
     }
 
     /// Gets the average of some values from their total.
@@ -193,12 +210,15 @@ final class DateArithmetic {
     /// @return A duration if the total is a duration or a period of only days, otherwise a number, or `null` if the
     ///         total is not a number.
     static Val average(final Val total, final long count) {
-        final Double number = total.toDouble();
-        if (number == null) {
+        if (total instanceof final ValPeriod period && !period.hasOnlyDays()) {
             return null;
+        } else if (isAmount(total)) {
+            return ValDuration.create(ofNanos(toNanos(toDuration(toFixed(total, total)))
+                    .divide(BigDecimal.valueOf(count), MathContext.DECIMAL128)));
         }
-        return isAmount(total)
-                ? createDuration(number / count)
+        final Double number = total.toDouble();
+        return number == null
+                ? null
                 : ValDouble.create(number / count);
     }
 
@@ -227,7 +247,7 @@ final class DateArithmetic {
         if (val instanceof final ValPeriod period) {
             return ValPeriod.create(period.toPeriod().negated());
         } else if (isDuration(val)) {
-            return ValDuration.create(Math.negateExact(val.toLong()));
+            return ValDuration.create(toDuration(val).negated());
         }
         return null;
     }
@@ -278,7 +298,7 @@ final class DateArithmetic {
             return noOrder();
         }
         return val instanceof final ValPeriod period
-                ? ValDuration.create(period.toLong())
+                ? ValDuration.create(Duration.ofDays(period.getDays()))
                 : val;
     }
 
@@ -312,14 +332,59 @@ final class DateArithmetic {
                         ? MIXED
                         : "A period of months or years can't be used as a number");
             }
-            return ValDuration.create(period.toLong());
+            return ValDuration.create(Duration.ofDays(period.getDays()));
         }
         return val;
     }
 
     private static Val shift(final Val date, final Period period, final Supplier<ZoneId> zone) {
-        final ZonedDateTime zonedDateTime = Instant.ofEpochMilli(date.toLong()).atZone(zone.get());
-        return ValDateTime.create(zonedDateTime.plus(period).toInstant().toEpochMilli());
+        final ZonedDateTime zonedDateTime = toInstant(date).atZone(zone.get());
+        return ValDateTime.create(zonedDateTime.plus(period).toInstant());
+    }
+
+    private static Instant toInstant(final Val date) {
+        return ((ValDateTime) date).toInstant();
+    }
+
+    // The exact length of a duration, or of a number of milliseconds, which can have a fraction.
+    private static Duration toDuration(final Val val) {
+        return val instanceof final ValDuration duration
+                ? duration.toDuration()
+                : ofNanos(toDecimal(val).multiply(NANOS_PER_MILLI));
+    }
+
+    // A number exactly: a double as its shortest text, as other exact arithmetic reads it.
+    private static BigDecimal toDecimal(final Val val) {
+        if (val instanceof final ValDecimal decimal) {
+            return decimal.getValue();
+        } else if (val instanceof final ValFloat number && number.hasFractionalPart()) {
+            // A float is the number of its shortest text, so 0.7 is 0.7 and not the double nearest to the float.
+            checkNumber(number.toDouble(), val, val, "*");
+            return new BigDecimal(Float.toString(number.toFloat()));
+        } else if (val.hasFractionalPart()) {
+            return new BigDecimal(Double.toString(checkNumber(val.toDouble(), val, val, "*")));
+        }
+        final Long number = val.toLong();
+        if (number == null) {
+            throw new ArithmeticException("'" + val + "' is not a number");
+        }
+        return BigDecimal.valueOf(number);
+    }
+
+    private static BigDecimal toNanos(final Duration duration) {
+        return BigDecimal.valueOf(duration.getSeconds()).multiply(NANOS_PER_SECOND)
+                .add(BigDecimal.valueOf(duration.getNano()));
+    }
+
+    // To the nearest nanosecond.
+    private static Duration ofNanos(final BigDecimal nanos) {
+        final BigInteger[] secondsAndNanos = nanos.setScale(0, RoundingMode.HALF_UP).toBigIntegerExact()
+                .divideAndRemainder(NANOS_PER_SECOND.toBigIntegerExact());
+        try {
+            return Duration.ofSeconds(secondsAndNanos[0].longValueExact(), secondsAndNanos[1].longValueExact());
+        } catch (final ArithmeticException e) {
+            throw new ArithmeticException("The duration is too long");
+        }
     }
 
     // A value such as text that can't be used as a number.
@@ -327,17 +392,11 @@ final class DateArithmetic {
         return !isPeriod(val) && val.toDouble() == null;
     }
 
-    private static long toMillis(final Val val) {
-        return val.hasFractionalPart()
-                ? Math.round(val.toDouble())
-                : val.toLong();
-    }
-
     private static Val createDuration(final double millis) {
-        if (Double.isNaN(millis) || Math.abs(millis) >= Long.MAX_VALUE) {
+        if (Double.isNaN(millis) || Double.isInfinite(millis)) {
             throw new ArithmeticException("The duration is too long or not a number");
         }
-        return ValDuration.create(Math.round(millis));
+        return ValDuration.create(ofNanos(new BigDecimal(millis).multiply(NANOS_PER_MILLI)));
     }
 
     private static double checkNumber(final double result,

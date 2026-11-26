@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Period;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,12 +100,12 @@ class TestTimeLiteral {
     // As it is written, and not as it is held.
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', value = {
-            "1.5ms,'1.5ms' can't be used as a duration",
-            "250us,'250us' can't be used as a duration",
-            "5ns,'5ns' can't be used as a duration",
-            "1500.5us,'1.5005ms' can't be used as a duration"})
+            "1.5ms,'1.5ms' is not a period",
+            "250us,'250us' is not a period",
+            "5ns,'5ns' is not a period",
+            "1500.5us,'1.5005ms' is not a period"})
     void testMessagesShowTheLiteralAsWritten(final String text, final String message) {
-        assertThatThrownBy(() -> TimeLiteral.toExactMillis(TimeLiteral.parse(text)))
+        assertThatThrownBy(() -> TimeLiteral.toPeriod(TimeLiteral.parse(text)))
                 .isInstanceOf(DateTimeException.class)
                 .hasMessageStartingWith(message);
     }
@@ -113,7 +114,7 @@ class TestTimeLiteral {
     void testCompoundWithNewForms() {
         assertThat(TimeLiteral.parseCompound("1mon2d"))
                 .containsExactly(new SimpleDuration(1L, TimeUnit.MONTHS), new SimpleDuration(2L, TimeUnit.DAYS));
-        assertThat(TimeLiteral.parseCompoundMillis("1.5h 30s")).isEqualTo(5_430_000L);
+        assertThat(TimeLiteral.parseCompoundDuration("1.5h 30s")).isEqualTo(Duration.ofMillis(5_430_000L));
         assertThat("1h30.5s").matches(TimeLiteral.COMPOUND_REGEX);
     }
 
@@ -137,15 +138,18 @@ class TestTimeLiteral {
 
     @ParameterizedTest
     @CsvSource({
-            "2000000ns,2",
-            "5ms,5",
-            "1s,1000",
-            "1m,60000",
-            "1h,3600000",
-            "1d,86400000",
-            "1w,604800000"})
-    void testToExactMillis(final String text, final long expected) {
-        assertThat(TimeLiteral.toExactMillis(TimeLiteral.parse(text))).isEqualTo(expected);
+            "1ns,PT0.000000001S",
+            "250us,PT0.00025S",
+            "1.5ms,PT0.0015S",
+            "2000000ns,PT0.002S",
+            "5ms,PT0.005S",
+            "1s,PT1S",
+            "1m,PT1M",
+            "1h,PT1H",
+            "1d,PT24H",
+            "1w,PT168H"})
+    void testToExactDuration(final String text, final String expected) {
+        assertThat(TimeLiteral.toExactDuration(TimeLiteral.parse(text))).isEqualTo(Duration.parse(expected));
     }
 
     @ParameterizedTest
@@ -190,65 +194,74 @@ class TestTimeLiteral {
 
     @ParameterizedTest
     @CsvSource({
-            "0,0ms",
-            "61000,1m1s",
-            "-43200000,-12h",
-            "-90061001,-1d1h1m1s1ms",
-            "604800000,7d",
-            "9223372036854775807,106751991167d7h12m55s807ms"})
-    void testCompoundMillis(final long millis, final String expected) {
-        assertThat(TimeLiteral.formatCompoundMillis(millis)).isEqualTo(expected);
-        assertThat(TimeLiteral.parseCompoundMillis(expected)).isEqualTo(millis);
+            "PT0S,0ms",
+            "PT1M1S,1m1s",
+            "PT-12H,-12h",
+            "PT-25H-1M-1.001S,-1d1h1m1s1ms",
+            "PT168H,7d",
+            "PT0.0015S,1ms500us",
+            "PT-0.000000001S,-1ns",
+            "PT1.001001001S,1s1ms1us1ns",
+            "PT87649977H,3652082d9h"})
+    void testFormatCompound(final String duration, final String expected) {
+        assertThat(TimeLiteral.formatCompound(Duration.parse(duration))).isEqualTo(expected);
+        assertThat(TimeLiteral.parseCompoundDuration(expected)).isEqualTo(Duration.parse(duration));
     }
 
     @ParameterizedTest
     @CsvSource({
-            "1h 30m,5400000",
-            "' - 1h  30m ',-5400000",
-            "1w1d,691200000",
-            "1s1s,2000"})
-    void testParseCompoundMillis(final String text, final long expected) {
-        assertThat(TimeLiteral.parseCompoundMillis(text)).isEqualTo(expected);
+            "1h 30m,PT1H30M",
+            "' - 1h  30m ',PT-1H-30M",
+            "1w1d,PT192H",
+            "1s1s,PT2S",
+            "1ms 500us,PT0.0015S"})
+    void testParseCompoundDuration(final String text, final String expected) {
+        assertThat(TimeLiteral.parseCompoundDuration(text)).isEqualTo(Duration.parse(expected));
     }
 
     @ParameterizedTest
     @CsvSource({
             "1M2d,months and years vary",
-            "106751991167d8h,too long",
+            "9223372036854775807h,too long",
             "1h-2m,is not a number and a unit",
             "1 5m,is not a number and a unit",
             "1m s,is not a number and a unit"})
-    void testBadCompoundMillis(final String text, final String message) {
-        assertThatThrownBy(() -> TimeLiteral.parseCompoundMillis(text))
+    void testBadCompoundDuration(final String text, final String message) {
+        assertThatThrownBy(() -> TimeLiteral.parseCompoundDuration(text))
                 .isInstanceOf(DateTimeException.class)
                 .hasMessageContaining(message);
     }
 
     @ParameterizedTest
     @CsvSource({
-            "0,0ms",
-            "5,5ms",
-            "1500,1500ms",
-            "61000,61s",
-            "5400000,90m",
-            "3600000,1h",
-            "129600000,36h",
-            "604800000,168h",
-            "9223372036854775807,9223372036854775807ms"})
-    void testFormatExactMillis(final long millis, final String expected) {
-        assertThat(TimeLiteral.formatExactMillis(millis)).isEqualTo(expected);
-        assertThat(TimeLiteral.toExactMillis(TimeLiteral.parse(expected))).isEqualTo(millis);
+            "PT0S,0ms",
+            "PT0.005S,5ms",
+            "PT1.5S,1500ms",
+            "PT61S,61s",
+            "PT90M,90m",
+            "PT1H,1h",
+            "PT36H,36h",
+            "PT168H,168h",
+            "PT0.0015S,1500us",
+            "PT-0.000000001S,-1ns",
+            "PT1.000000001S,1000000001ns",
+            "PT87649977H,87649977h"})
+    void testFormatExact(final String duration, final String expected) {
+        assertThat(TimeLiteral.formatExact(Duration.parse(duration))).isEqualTo(expected);
+        if (!expected.startsWith("-")) {
+            assertThat(TimeLiteral.toExactDuration(TimeLiteral.parse(expected)))
+                    .isEqualTo(Duration.parse(duration));
+        }
     }
 
     @ParameterizedTest
     @CsvSource({
             "1M,months and years vary",
             "1y,months and years vary",
-            "1ns,held to the millisecond",
-            "9223372036854775807s,too long",
+            "9223372036854775807h,too long",
             "9223372036854775807w,too long"})
-    void testNoExactMillis(final String text, final String message) {
-        assertThatThrownBy(() -> TimeLiteral.toExactMillis(TimeLiteral.parse(text)))
+    void testNoExactDuration(final String text, final String message) {
+        assertThatThrownBy(() -> TimeLiteral.toExactDuration(TimeLiteral.parse(text)))
                 .isInstanceOf(DateTimeException.class)
                 .hasMessageContaining(message);
     }

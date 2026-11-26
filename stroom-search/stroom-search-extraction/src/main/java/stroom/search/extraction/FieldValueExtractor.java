@@ -92,7 +92,7 @@ public class FieldValueExtractor {
                 case DATE -> {
                     // Accept epoch millis as well as ISO 8601, as both are Elasticsearch's default date format
                     final long val = DateUtil.parseUnknownString(value);
-                    return ValDateTime.create(val);
+                    return ValDateTime.ofStored(val);
                 }
                 case TEXT, KEYWORD, IPV4_ADDRESS -> {
                     return ValString.create(value);

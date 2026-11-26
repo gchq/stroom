@@ -421,7 +421,7 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
 
     private Val getResultSetDateMs(final ResultSet resultSet, final String column) {
         try {
-            return ValDateTime.create(resultSet.getLong(column));
+            return ValDateTime.ofStored(resultSet.getLong(column));
         } catch (final SQLException e) {
             throw new RuntimeException(String.format("Error extracting field %s", column), e);
         }

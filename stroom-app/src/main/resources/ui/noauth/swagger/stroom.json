@@ -32585,6 +32585,10 @@
             "epochMs" : {
               "type" : "integer",
               "format" : "int64"
+            },
+            "nanoOfMilli" : {
+              "type" : "integer",
+              "format" : "int32"
             }
           }
         } ]
@@ -32626,6 +32630,10 @@
             "milliseconds" : {
               "type" : "integer",
               "format" : "int64"
+            },
+            "nanoOfMilli" : {
+              "type" : "integer",
+              "format" : "int32"
             }
           }
         } ]
@@ -32722,10 +32730,6 @@
               "format" : "int32"
             },
             "months" : {
-              "type" : "integer",
-              "format" : "int32"
-            },
-            "years" : {
               "type" : "integer",
               "format" : "int32"
             }

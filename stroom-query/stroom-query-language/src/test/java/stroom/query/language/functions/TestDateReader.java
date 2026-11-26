@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -101,13 +102,29 @@ class TestDateReader {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-            "12345678901234567890", "-12345678901234567890", "1e30", "+999999999-01-01T00:00:00Z",
-            "-999999999-01-01T00:00:00+01:00", "+999999999-01-01T00:00:00", "+999999999-01-01"})
+    @ValueSource(strings = {"12345678901234567890", "-12345678901234567890", "1e30"})
     void textThatIsTooLarge(final String text) {
         assertThatThrownBy(() -> DateReader.readMillis(ValString.create(text), () -> LONDON))
                 .isInstanceOf(DateTimeException.class)
                 .hasMessage("'" + text + "' is too large to be a date");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "+999999999-01-01T00:00:00Z", "-999999999-01-01T00:00:00+01:00", "+999999999-01-01T00:00:00",
+            "+999999999-01-01", "+10000-01-01T00:00:00Z", "0000-12-31T23:59:59.999999999Z"})
+    void textOutsideTheYearsOneTo9999(final String text) {
+        assertThatThrownBy(() -> DateReader.readInstant(ValString.create(text), () -> ZoneOffset.UTC))
+                .isInstanceOf(DateTimeException.class)
+                .hasMessage("'" + text + "' is not in the years 1 to 9999");
+    }
+
+    @Test
+    void textToTheNanosecond() {
+        assertThat(DateReader.readInstant(ValString.create("2024-07-01T10:00:00.123456789Z"), () -> LONDON))
+                .isEqualTo(Instant.parse("2024-07-01T10:00:00.123456789Z"));
+        assertThat(DateReader.readInstant(ValString.create("0001-01-01T00:00:00Z"), () -> ZoneOffset.UTC))
+                .isEqualTo(Instant.parse("0001-01-01T00:00:00Z"));
     }
 
     @ParameterizedTest

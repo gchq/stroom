@@ -168,7 +168,7 @@ class TestValDurationUtil {
                 .addCase("0.29h", 1_044_000L)
                 .addCase("1.4 d", 120_960_000L)
                 .addCase(" 4.35s ", 4_350L)
-                .addCase("9007199254740993", 9007199254740993L)
+                .addCase("315537897599999", 315_537_897_599_999L)
                 .addCase("-1.5h", -5_400_000L)
                 .addCase("- 0.7 d", -60_480_000L)
                 .addCase("-2h", -7_200_000L)
@@ -192,8 +192,7 @@ class TestValDurationUtil {
                 // Numbers of milliseconds, as dates are read from.
                 .addCase("1E3", 1_000L)
                 .addCase("-1.9", -1L)
-                .addCase("9223372036854775807", Long.MAX_VALUE)
-                .addCase("-9223372036854775808", Long.MIN_VALUE)
+                .addCase("-315537897599999", -315_537_897_599_999L)
                 // ISO 8601.
                 .addCase(" PT1H ", 3_600_000L)
                 .addCase("-PT1H", -3_600_000L)
@@ -346,8 +345,8 @@ class TestValDurationUtil {
             "-1500,-1.5s",
             "-7200000,-2h",
             "-90061000,-1d",
-            "9223372036854775807,106751991167d",
-            "-9223372036854775808,-106751991167d"})
+            "315537897599999,3652059d",
+            "-315537897599999,-3652059d"})
     void formatDurationOfNegatives(final long millis, final String expected) {
         assertThat(ValDurationUtil.formatDuration(ValDuration.create(millis))).isEqualTo(ValString.create(expected));
         assertThat(ValDurationUtil.formatDuration(ValLong.create(millis))).isEqualTo(ValString.create(expected));

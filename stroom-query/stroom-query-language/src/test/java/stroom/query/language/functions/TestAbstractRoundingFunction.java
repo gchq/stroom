@@ -208,7 +208,7 @@ class TestAbstractRoundingFunction {
             "round({}, 308)"})
     void datesAndDurationsHaveNoDecimalPlaces(final String function) throws ParseException {
         final String expression = function.replace("{}", "${field}");
-        for (final long millis : new long[]{0, 1788713250100L, 31041600, 1719820800001L, -1, Long.MAX_VALUE}) {
+        for (final long millis : new long[]{0, 1788713250100L, 31041600, 1719820800001L, -1, 253402300799999L}) {
             assertThat(eval(expression, Map.of(), ValDateTime.create(millis))).isEqualTo(ValDateTime.create(millis));
             assertThat(eval(expression, Map.of(), ValDuration.create(millis))).isEqualTo(ValDuration.create(millis));
         }
@@ -252,7 +252,7 @@ class TestAbstractRoundingFunction {
             "floor(${field}, 2024-01-01T00:00:00Z)|can't be a date",
             "floor(${field}, 0h)|it must be at least one millisecond",
             "floor(${field}, 0M)|it must be more than zero",
-            "floor(${field}, 'P1M2D')|it must only have one of years, months and days",
+            "floor(${field}, 'P1M2D')|it can't have both months and days",
             "floor(${field}, 'soon')|is not a number of decimal places, a duration or a period: soon",
             "floor(${field}, 2, day())|can only have an origin and time zone if",
             "floor(${field}, 1d, ${field})|not something computed per row",

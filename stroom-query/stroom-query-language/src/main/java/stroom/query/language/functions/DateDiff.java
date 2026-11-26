@@ -78,8 +78,8 @@ class DateDiff extends AbstractCalendarFunction {
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
         final DateDiffUnit unit = DateDiffUnit.fromName(vals[0].toString());
-        final Instant start = Instant.ofEpochMilli(DateReader.readMillis(vals[1], zone));
-        final Instant end = Instant.ofEpochMilli(DateReader.readMillis(vals[2], zone));
+        final Instant start = DateReader.readInstant(vals[1], zone);
+        final Instant end = DateReader.readInstant(vals[2], zone);
         // The units that are exact are the same in every time zone.
         final ZoneId zoneId = unit.isExact()
                 ? ZoneOffset.UTC

@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.text.ParseException;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,11 +46,22 @@ class TestToDuration {
             "toDuration(' 1h  30m ')|5400000",
             "toDuration('-1.5h')|-5400000",
             "toDuration('0.7d')|60480000",
-            "toDuration('9007199254740993')|9007199254740993",
-            "toDuration('1.9')|1",
+            "toDuration('315537897599999')|315537897599999",
+            "toDuration('2.0')|2",
             "toDuration(1d)|86400000"})
     void durations(final String expression, final long expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(expected));
+    }
+
+    // Text is read to the nanosecond.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "toDuration('1.9')|PT0.0019S",
+            "toDuration('1500us')|PT0.0015S",
+            "toDuration('-1ns')|PT-0.000000001S",
+            "toDuration('PT0.000000001S')|PT0.000000001S"})
+    void durationsToTheNanosecond(final String expression, final String expected) throws ParseException {
+        assertThat(eval(expression)).isEqualTo(ValDuration.create(Duration.parse(expected)));
     }
 
     @Test

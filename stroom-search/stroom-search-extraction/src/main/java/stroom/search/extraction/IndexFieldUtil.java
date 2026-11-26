@@ -53,7 +53,7 @@ public class IndexFieldUtil {
             }
             case DATE -> {
                 final long val = DateUtil.parseNormalDateTimeString(value);
-                return ValDateTime.create(val);
+                return ValDateTime.ofStored(val);
             }
             case TEXT, DENSE_VECTOR -> {
                 return ValString.create(value);

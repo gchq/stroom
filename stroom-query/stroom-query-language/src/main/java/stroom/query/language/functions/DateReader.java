@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.types.TextReader;
+
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -48,19 +50,29 @@ final class DateReader {
     /// @return The milliseconds since the epoch.
     /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
     static long readMillis(final Val val, final Supplier<ZoneId> zone) {
-        final Long millis = switch (val) {
-            case final ValDateTime date -> date.toLong();
-            case final ValString text -> parse(text.toString().trim(), zone);
+        return toMillis(readInstant(val, zone), val.toString());
+    }
+
+    /// Reads a value as a date, to the nanosecond.
+    ///
+    /// @param val  A date, a number of milliseconds since the epoch, or text of either.
+    /// @param zone Gets the time zone of text that has no offset.
+    /// @return The date.
+    /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
+    static Instant readInstant(final Val val, final Supplier<ZoneId> zone) {
+        final Instant instant = switch (val) {
+            case final ValDateTime date -> date.toInstant();
+            case final ValString text -> parseInstant(text.toString().trim(), zone);
             default -> isNumber(val)
-                    ? val.toLong()
+                    ? Instant.ofEpochMilli(val.toLong())
                     : null;
         };
-        if (millis == null) {
+        if (instant == null) {
             throw new DateTimeException(val instanceof ValString
                     ? "'" + val + "' is not a date"
                     : "A " + val.type().getName() + " is not a date");
         }
-        return millis;
+        return instant;
     }
 
     /// Reads a value as a date in a time zone.
@@ -70,7 +82,7 @@ final class DateReader {
     /// @return The date.
     /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
     static ZonedDateTime read(final Val val, final ZoneId zone) {
-        return Instant.ofEpochMilli(readMillis(val, () -> zone)).atZone(zone);
+        return readInstant(val, () -> zone).atZone(zone);
     }
 
     private static boolean isNumber(final Val val) {
@@ -130,7 +142,7 @@ final class DateReader {
     /// @param val The constant.
     /// @throws DateTimeException If it is not a date. The message is fit to show the query's author.
     static void check(final Val val) {
-        readMillis(val, () -> ZoneOffset.UTC);
+        readInstant(val, () -> ZoneOffset.UTC);
     }
 
     /// Reads text as a date.
@@ -140,9 +152,22 @@ final class DateReader {
     /// @return The milliseconds since the epoch, or `null` if the text is not a date.
     /// @throws DateTimeException If it is a date or number that is too large.
     static Long parse(final String text, final Supplier<ZoneId> zone) {
+        final Instant instant = parseInstant(text, zone);
+        return instant == null
+                ? null
+                : toMillis(instant, text);
+    }
+
+    /// Reads text as a date, to the nanosecond.
+    ///
+    /// @param text An ISO 8601 date with an optional time and offset, or a number of milliseconds since the epoch.
+    /// @param zone Gets the time zone of text that has no offset.
+    /// @return The date, or `null` if the text is not a date.
+    /// @throws DateTimeException If it is a number that is too large.
+    static Instant parseInstant(final String text, final Supplier<ZoneId> zone) {
         if (TimeRounder.isNumber(text)) {
             try {
-                return TimeRounder.parseMillis(text);
+                return Instant.ofEpochMilli(TimeRounder.parseMillis(text));
             } catch (final ArithmeticException e) {
                 throw new DateTimeException("'" + text + "' is too large to be a date", e);
             }
@@ -158,12 +183,12 @@ final class DateReader {
     ///
     /// @param text An ISO 8601 date with an optional time and offset.
     /// @param zone Gets the time zone of text that has no offset.
-    /// @return The milliseconds since the epoch.
+    /// @return The date, to the nanosecond.
     /// @throws DateTimeParseException If the text is not a date.
     /// @throws DateTimeException      If the date is too large.
-    static long parseDate(final String text, final Supplier<ZoneId> zone) {
+    static Instant parseDate(final String text, final Supplier<ZoneId> zone) {
         return DATE_PATTERN.matcher(text).matches()
-                ? toMillis(LocalDate.parse(text).atStartOfDay(zone.get()).toInstant(), text)
+                ? inRange(LocalDate.parse(text).atStartOfDay(zone.get()).toInstant(), text)
                 : parseDateTime(text, zone);
     }
 
@@ -171,16 +196,23 @@ final class DateReader {
     ///
     /// @param text An ISO 8601 date and time with an optional offset.
     /// @param zone Gets the time zone of text that has no offset.
-    /// @return The milliseconds since the epoch.
+    /// @return The date and time, to the nanosecond.
     /// @throws DateTimeParseException If the text is not a date and time.
     /// @throws DateTimeException      If the date is too large.
-    static long parseDateTime(final String text, final Supplier<ZoneId> zone) {
+    static Instant parseDateTime(final String text, final Supplier<ZoneId> zone) {
         final TemporalAccessor temporal = DateUtil.DEFAULT_ISO_PARSER.parseBest(
                 text, ZonedDateTime::from, LocalDateTime::from);
         stroom.util.date.DateUtil.checkDay(text, DateUtil.DEFAULT_ISO_PARSER, LocalDate.from(temporal));
-        return temporal instanceof final LocalDateTime local
-                ? toMillis(local.atZone(zone.get()).toInstant(), text)
-                : toMillis(Instant.from(temporal), text);
+        return inRange(temporal instanceof final LocalDateTime local
+                ? local.atZone(zone.get()).toInstant()
+                : Instant.from(temporal), text);
+    }
+
+    private static Instant inRange(final Instant instant, final String text) {
+        if (instant.isBefore(TextReader.MIN_DATE_TIME) || instant.isAfter(TextReader.MAX_DATE_TIME)) {
+            throw new DateTimeException("'" + text + "' is not in the years 1 to 9999");
+        }
+        return instant;
     }
 
     /// Gets the milliseconds of a date.

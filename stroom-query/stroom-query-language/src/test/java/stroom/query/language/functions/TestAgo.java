@@ -136,7 +136,7 @@ class TestAgo {
             "ago('1 5m')|is not a number and a unit",
             "ago('1m s')|is not a number and a unit",
             "ago('1.5M')|has months or years, so is not a duration",
-            "ago('PT9999999999999999S')|overflow",
+            "ago('PT9999999999999999S')|is longer than any two datetimes are apart",
             "ago('2000000000y2000000000y')|overflow"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         // Not just any exception, so that the editor can show where the mistake is.

@@ -34,6 +34,7 @@ import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
+import stroom.query.language.functions.ValSerialiser;
 import stroom.query.language.functions.ValShort;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValXml;
@@ -43,7 +44,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.time.Period;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -92,6 +92,13 @@ public class ValSerdeUtil {
                               final Addition suffix) {
         final int len = prefix.length + 1 + suffix.length;
         final Type type = val.type();
+        if (val instanceof final ValDateTime dateTime && dateTime.getNanoOfMilli() != 0) {
+            return writeWithNanos(ValSerialiser.DATETIME_WITH_NANOS_ID, dateTime.getEpochMs(),
+                    dateTime.getNanoOfMilli(), byteBuffers, function, prefix, suffix);
+        } else if (val instanceof final ValDuration duration && duration.getNanoOfMilli() != 0) {
+            return writeWithNanos(ValSerialiser.DURATION_WITH_NANOS_ID, duration.getMilliseconds(),
+                    duration.getNanoOfMilli(), byteBuffers, function, prefix, suffix);
+        }
         return switch (type) {
             case NULL -> byteBuffers.use(len, byteBuffer -> {
                 prefix.getConsumer().accept(byteBuffer);
@@ -169,11 +176,10 @@ public class ValSerdeUtil {
                     return function.apply(byteBuffer);
                 });
             }
-            case PERIOD -> byteBuffers.use(len + 3 * Integer.BYTES, byteBuffer -> {
-                final Period period = ((ValPeriod) val).toPeriod();
+            case PERIOD -> byteBuffers.use(len + 2 * Integer.BYTES, byteBuffer -> {
+                final ValPeriod period = (ValPeriod) val;
                 prefix.getConsumer().accept(byteBuffer);
                 byteBuffer.put(type.getId());
-                byteBuffer.putInt(period.getYears());
                 byteBuffer.putInt(period.getMonths());
                 byteBuffer.putInt(period.getDays());
                 suffix.getConsumer().accept(byteBuffer);
@@ -229,8 +235,34 @@ public class ValSerdeUtil {
         };
     }
 
+    // A datetime or duration with a part of a millisecond, after a byte that is not the id of a type. One of
+    // whole milliseconds is stored as it always was.
+    private static <R> R writeWithNanos(final byte id,
+                                        final long millis,
+                                        final int nanoOfMilli,
+                                        final ByteBuffers byteBuffers,
+                                        final Function<ByteBuffer, R> function,
+                                        final Addition prefix,
+                                        final Addition suffix) {
+        final int len = prefix.length + 1 + suffix.length;
+        return byteBuffers.use(len + Long.BYTES + Integer.BYTES, byteBuffer -> {
+            prefix.getConsumer().accept(byteBuffer);
+            byteBuffer.put(id);
+            byteBuffer.putLong(millis);
+            byteBuffer.putInt(nanoOfMilli);
+            suffix.getConsumer().accept(byteBuffer);
+            byteBuffer.flip();
+            return function.apply(byteBuffer);
+        });
+    }
+
     public static Val read(final ByteBuffer byteBuffer) {
         final byte b = byteBuffer.get();
+        if (b == ValSerialiser.DATETIME_WITH_NANOS_ID) {
+            return ValDateTime.ofStored(byteBuffer.getLong(), byteBuffer.getInt());
+        } else if (b == ValSerialiser.DURATION_WITH_NANOS_ID) {
+            return ValDuration.ofStored(byteBuffer.getLong(), byteBuffer.getInt());
+        }
         final Type type = Type.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(b);
         return switch (type) {
             case NULL -> ValNull.INSTANCE;
@@ -241,9 +273,9 @@ public class ValSerdeUtil {
             case LONG -> ValLong.create(byteBuffer.getLong());
             case FLOAT -> ValFloat.create(byteBuffer.getFloat());
             case DOUBLE -> ValDouble.create(byteBuffer.getDouble());
-            case DATETIME -> ValDateTime.create(byteBuffer.getLong());
-            case DURATION -> ValDuration.create(byteBuffer.getLong());
-            case PERIOD -> ValPeriod.create(byteBuffer.getInt(), byteBuffer.getInt(), byteBuffer.getInt());
+            case DATETIME -> ValDateTime.ofStored(byteBuffer.getLong());
+            case DURATION -> ValDuration.ofStored(byteBuffer.getLong(), 0);
+            case PERIOD -> ValPeriod.create(0, byteBuffer.getInt(), byteBuffer.getInt());
             case STRING -> ValString.create(ByteBufferUtils.toString(byteBuffer));
             case XML -> ValXml.create(ByteBufferUtils.getBytes(byteBuffer));
             case ERR -> ValErr.create(ByteBufferUtils.toString(byteBuffer));

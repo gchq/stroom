@@ -359,7 +359,7 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
         for (final String field : fields) {
             final ValConverter<Metric> valConverter = switch (field) {
                 case MetricFields.KEY -> (k, v) -> ValString.create(k.getPrefix().toString());
-                case MetricFields.TIME -> (k, v) -> ValDateTime.create(k.getTime());
+                case MetricFields.TIME -> (k, v) -> ValDateTime.ofStored(k.getTime());
                 case MetricFields.RESOLUTION -> (k, v) -> ValString.create(temporalResolution.getDisplayValue());
                 case MetricFields.VALUE -> (k, v) -> ValLong.create(v.value());
                 case MetricFields.MIN -> (k, v) -> ValLong.create(v.min());

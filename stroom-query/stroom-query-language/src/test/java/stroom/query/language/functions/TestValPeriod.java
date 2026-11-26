@@ -27,18 +27,31 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestValPeriod {
 
+    // A year is held as 12 months, and the days are kept as they are given.
     @Test
-    void fieldsAreKeptAsTheyAreGiven() {
+    void monthsAndDays() {
         final ValPeriod period = ValPeriod.create(0, 18, 40);
 
-        assertThat(period.toPeriod()).isEqualTo(Period.of(0, 18, 40));
-        assertThat(period).hasToString("P18M40D");
+        assertThat(period.getMonths()).isEqualTo(18);
+        assertThat(period.getDays()).isEqualTo(40);
+        assertThat(period.toPeriod()).isEqualTo(Period.of(1, 6, 40));
+        assertThat(period).hasToString("P1Y6M40D");
         assertThat(period).isEqualTo(Val.create(Period.of(0, 18, 40)));
-        assertThat(period).isNotEqualTo(ValPeriod.create(1, 6, 40));
-        assertThat(period).hasSameHashCodeAs(ValPeriod.create(0, 18, 40));
+        assertThat(period).isEqualTo(ValPeriod.create(1, 6, 40)).hasSameHashCodeAs(ValPeriod.create(1, 6, 40));
+        assertThat(ValPeriod.create(1, -13, 0)).isEqualTo(ValPeriod.create(0, -1, 0)).hasToString("P-1M");
+        assertThat(period).isNotEqualTo(ValPeriod.create(0, 19, 10));
+    }
+
+    @Test
+    void tooManyMonths() {
+        assertThatThrownBy(() -> ValPeriod.create(Integer.MAX_VALUE, 0, 0))
+                .isInstanceOf(ArithmeticException.class);
+        assertThatThrownBy(() -> ValPeriod.create(1, Integer.MAX_VALUE, 0))
+                .isInstanceOf(ArithmeticException.class);
     }
 
     @Test
@@ -95,6 +108,9 @@ class TestValPeriod {
             "0,0,7,7d",
             "0,3,0,3M",
             "2,0,0,2y",
+            "0,24,0,2y",
+            "0,18,0,18M",
+            "1,-12,5,5d",
             "0,0,0,0d",
             "1,2,3,parsePeriod('P1Y2M3D')"})
     void expressionText(final int years, final int months, final int days, final String expected) {

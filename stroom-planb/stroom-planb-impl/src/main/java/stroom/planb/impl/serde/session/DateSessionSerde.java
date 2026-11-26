@@ -35,7 +35,7 @@ public class DateSessionSerde extends SimpleSessionSerde {
     @Override
     Val readPrefix(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
         final long l = byteBuffer.getLong();
-        return ValDateTime.create(l);
+        return ValDateTime.ofStored(l);
     }
 
     @Override

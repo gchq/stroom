@@ -109,7 +109,7 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
             "1.5|m|PT90S",
             "2.0|s|PT2S",
             "0.7|d|PT16H48M",
-            "0.0019|s|PT0.002S",
+            "0.0019|s|PT0.0019S",
             "'1.5'|m|PT90S",
             "'-1.5'|m|PT-90S",
             "'.5'|hh|PT30M",
@@ -119,12 +119,12 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
             "'1.9996'|s|PT1.999S",
             "'1.9996'|s.fff|PT1.999S",
             "'-1.9996'|s|PT-1.999S",
-            "'9007199254740993.5'|fff|PT9007199254740.993S",
+            "'315537897599999.5'|fff|PT315537897599.999S",
             "'+2'|d|PT48H",
             "'02'|d|PT48H",
             "'1E3'|s|PT1000S",
-            "'9007199254740993'|fff|PT9007199254740.993S",
-            "'9007199254740993.0'|fff|PT9007199254740.993S",
+            "'315537897599999'|fff|PT315537897599.999S",
+            "'315537897599999.0'|fff|PT315537897599.999S",
             "15|f|PT1.5S",
             "0|hh|PT0S",
             "'90'|m|PT90M",
@@ -174,8 +174,8 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
         }
         assertThat(eval("parseDuration(${field}, 'h')", ValDouble.create(1e15)))
                 .isEqualTo(ValErr.create("The duration is too long. Text: '1000000000000000'."));
-        assertThat(eval("parseDuration(${field}, 'fff')", ValLong.create(Long.MIN_VALUE)))
-                .isEqualTo(ValDuration.create(Long.MIN_VALUE));
+        assertThat(eval("parseDuration(${field}, 'fff')", ValLong.create(-315537897599999L)))
+                .isEqualTo(ValDuration.create(-315537897599999L));
         for (final Val val : new Val[]{ValFloat.create(0.7f), ValDouble.create(0.7), ValString.create("0.7"),
                 ValDouble.create(-0.0005), ValDouble.create(0.00205)}) {
             assertThat(eval("parseDuration(${field}, 'm')", val)).as(val.toString())

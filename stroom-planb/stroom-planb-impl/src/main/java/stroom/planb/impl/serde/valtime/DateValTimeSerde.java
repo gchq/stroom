@@ -32,7 +32,7 @@ public class DateValTimeSerde extends SimpleValTimeSerde {
     @Override
     Val readVal(final ByteBuffer byteBuffer) {
         final long l = byteBuffer.getLong();
-        return ValDateTime.create(l);
+        return ValDateTime.ofStored(l);
     }
 
     @Override

@@ -240,9 +240,9 @@ public sealed interface Val
             case final BigDecimal val -> ValDecimal.create(val);
             case final Boolean val -> ValBoolean.create(val);
             case final Double val -> ValDouble.create(val);
-            case final Duration val -> ValDuration.create(val.toMillis());
+            case final Duration val -> ValDuration.create(val);
             case final Float val -> ValFloat.create(val);
-            case final Instant val -> ValDateTime.create(val.toEpochMilli());
+            case final Instant val -> ValDateTime.create(val);
             case final InetAddress val -> ValIp.create(val);
             case final Integer val -> ValInteger.create(val);
             case final LocalDate val -> ValDate.create(val);

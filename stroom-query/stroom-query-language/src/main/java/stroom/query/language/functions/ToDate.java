@@ -55,6 +55,6 @@ class ToDate extends AbstractCalendarFunction {
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return ValDateTime.create(DateReader.readMillis(vals[0], zone));
+        return ValDateTime.create(DateReader.readInstant(vals[0], zone));
     }
 }

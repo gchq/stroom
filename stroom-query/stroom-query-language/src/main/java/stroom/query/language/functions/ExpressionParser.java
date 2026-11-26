@@ -446,7 +446,7 @@ public class ExpressionParser {
                                                 case DOUBLE -> ValDouble.create(-((ValDouble) param).toDouble());
                                                 case DURATION -> {
                                                     final ValDuration valDuration = (ValDuration) param;
-                                                    yield ValDuration.create(-valDuration.toLong());
+                                                    yield ValDuration.create(valDuration.toDuration().negated());
                                                 }
                                                 case DECIMAL -> ValDecimal.create(
                                                         ((ValDecimal) val).getValue().negate());

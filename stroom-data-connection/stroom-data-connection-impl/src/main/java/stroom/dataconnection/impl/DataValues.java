@@ -81,7 +81,7 @@ final class DataValues {
         return switch (columnType) {
             case LONG -> ValLong.create(parseLong(trimmed));
             case DOUBLE -> ValDouble.create(parseDouble(trimmed));
-            case DATE -> ValDateTime.create(parseDate(trimmed));
+            case DATE -> ValDateTime.ofStored(parseDate(trimmed));
             case BOOLEAN -> ValBoolean.create(parseBoolean(trimmed));
             case TEXT -> ValString.create(text);
         };

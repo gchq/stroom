@@ -34,6 +34,9 @@ import org.junit.jupiter.api.TestFactory;
 
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Stream;
@@ -161,6 +164,55 @@ class TestValSerialiser {
 
             assertThat(outputVals)
                     .containsExactly(valArr);
+        }
+    }
+
+    // One of whole milliseconds is stored as it always was, so that its bytes and their hash are as they were.
+    @Test
+    void datetimesAndDurationsToTheNanosecond() {
+        final ValDateTime millis = ValDateTime.create(Instant.parse("2024-07-01T10:00:00.123Z"));
+        final ValDateTime nanos = ValDateTime.create(Instant.parse("2024-07-01T10:00:00.123456789Z"));
+        final ValDateTime before1970 = ValDateTime.create(Instant.parse("1969-12-31T23:59:59.999999999Z"));
+        final ValDuration negative = ValDuration.create(Duration.ofNanos(-1_500_000L));
+
+        assertThat(write(millis)).hasSize(1 + Long.BYTES).startsWith(Type.DATETIME.getId());
+        assertThat(write(ValDuration.create(5L))).hasSize(1 + Long.BYTES).startsWith(Type.DURATION.getId());
+        assertThat(write(nanos)).hasSize(1 + Long.BYTES + Integer.BYTES)
+                .startsWith(ValSerialiser.DATETIME_WITH_NANOS_ID);
+        assertThat(write(negative)).hasSize(1 + Long.BYTES + Integer.BYTES)
+                .startsWith(ValSerialiser.DURATION_WITH_NANOS_ID);
+        for (final Val val : List.of(millis, nanos, before1970, negative, ValDuration.create(Duration.ofNanos(1L)))) {
+            assertThat(read(write(val))).isEqualTo(val);
+        }
+    }
+
+    // What was stored before the range was set is read as an error for that value, and the rest is still read.
+    @Test
+    void storedValuesOutsideTheRange() {
+        final byte[] bytes = new byte[1 + Long.BYTES];
+        bytes[0] = Type.DATETIME.getId();
+        ByteBuffer.wrap(bytes, 1, Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(Long.MAX_VALUE);
+        final Val val = read(bytes);
+        assertThat(val).isInstanceOf(ValErr.class);
+        assertThat(val.toString()).contains("is not in the years 1 to 9999");
+    }
+
+    private static byte[] write(final Val val) {
+        try (final UnsafeByteBufferOutput output = new UnsafeByteBufferOutput(64)) {
+            try (final KryoDataWriter writer = new KryoDataWriter(output)) {
+                ValSerialiser.write(writer, val);
+            }
+            final ByteBuffer byteBuffer = output.getByteBuffer();
+            byteBuffer.flip();
+            final byte[] bytes = new byte[byteBuffer.remaining()];
+            byteBuffer.get(bytes);
+            return bytes;
+        }
+    }
+
+    private static Val read(final byte[] bytes) {
+        try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(ByteBuffer.wrap(bytes)))) {
+            return ValSerialiser.read(reader);
         }
     }
 

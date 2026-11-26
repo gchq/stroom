@@ -144,7 +144,7 @@ final class LdapValues {
         final String trimmed = value.trim();
         if (isGeneralizedTime(trimmed)) {
             try {
-                return ValDateTime.create(StaticUtils.decodeGeneralizedTime(trimmed).getTime());
+                return ValDateTime.ofStored(StaticUtils.decodeGeneralizedTime(trimmed).getTime());
             } catch (final ParseException e) {
                 throw new IllegalArgumentException(e.getMessage(), e);
             }
@@ -154,7 +154,7 @@ final class LdapValues {
         }
         if (FILETIME.matcher(trimmed).matches()) {
             final long ticks = Long.parseLong(trimmed);
-            return ValDateTime.create(ticks / FILETIME_TICKS_PER_MILLI - FILETIME_EPOCH_OFFSET_MILLIS);
+            return ValDateTime.ofStored(ticks / FILETIME_TICKS_PER_MILLI - FILETIME_EPOCH_OFFSET_MILLIS);
         }
         return DataValues.read(trimmed, DataColumnType.DATE);
     }

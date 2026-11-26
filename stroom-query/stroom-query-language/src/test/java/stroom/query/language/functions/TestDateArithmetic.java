@@ -30,6 +30,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.text.ParseException;
 import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +79,6 @@ class TestDateArithmetic {
             "1h * 1.5|5400000",
             "3 * 20m|3600000",
             "1h / 4|900000",
-            "10ms / 3|3",
             "-(1h)|-3600000",
             // A period of days stands in for a duration where the other value is one.
             "1d + 2h|93600000",
@@ -94,7 +95,6 @@ class TestDateArithmetic {
             "1h + 1000|3601000",
             "1h - 1000|3599000",
             "1000 - 1h|-3599000",
-            "1h + 1.6|3600002",
             "1d + 5|86400005",
             "max(1h, 25m)|3600000",
             "min(1h, 25m)|1500000",
@@ -105,14 +105,12 @@ class TestDateArithmetic {
             "average(1d, 3d)|172800000",
             "average(1d, 2h)|46800000",
             "average(1h, 1000)|1800500",
-            "average(1ms, 2ms)|2",
             "stDev(1h, 3h)|3600000",
             "stDev(1d, 3d)|86400000",
             "stDev(3h, 1h)|3600000",
-            "stDev(1h, 5400000, 2h)|1469694",
             "stDev(2h, 0)|3600000",
             // Too many milliseconds for a double to be exact.
-            "parseDuration('9007199254740993') % 10ms|3",
+            "parseDuration('315537897599999') % 10ms|9",
             "100m % 1h|2400000",
             "-100m % 1h|-2400000",
             "100m % 1h % 25m|900000",
@@ -126,6 +124,46 @@ class TestDateArithmetic {
             "floor(average(90m, 100m), 1h)|3600000"})
     void durations(final String expression, final long expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(expected));
+    }
+
+    // Durations are worked out to the nanosecond, as a part of a millisecond is no longer rounded away.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "10ms / 3|PT0.003333333S",
+            "1h + 1.6|PT1H0.0016S",
+            "average(1ms, 2ms)|PT0.0015S",
+            "stDev(1h, 5400000, 2h)|PT24M29.69384567S",
+            "-500us|PT-0.0005S",
+            "-(1500us)|PT-0.0015S",
+            "negate(1500us)|PT-0.0015S",
+            "1500us + 1500us|PT0.003S",
+            "-1500us * 1|PT-0.0015S",
+            "1500us * 1.5|PT0.00225S",
+            "1500us % 1ms|PT0.0005S",
+            "-1500us % 1ms|PT-0.0005S",
+            "10ms / 4|PT0.0025S",
+            "1ns - 2ns|PT-0.000000001S",
+            "2024-07-01T00:00:00.000000500Z - 2024-07-01T00:00:00Z|PT0.0000005S"})
+    void durationsToTheNanosecond(final String expression, final String expected) throws ParseException {
+        assertThat(eval(expression)).isEqualTo(ValDuration.create(Duration.parse(expected)));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "2024-07-01T00:00:00Z + 500us|2024-07-01T00:00:00.000500Z",
+            "2024-07-01T00:00:00Z - 1ns|2024-06-30T23:59:59.999999999Z",
+            "2024-07-01T00:00:00.000000500Z + 1M|2024-08-01T00:00:00.000000500Z",
+            "2024-07-01T00:00:00.000000500Z + 1d|2024-07-02T00:00:00.000000500Z"})
+    void datesToTheNanosecond(final String expression, final Instant expected) throws ParseException {
+        assertThat(eval(expression)).isEqualTo(ValDateTime.create(expected));
+    }
+
+    // A duration as a number is its milliseconds, with any part of one cut off towards zero.
+    @Test
+    void durationAsANumber() throws ParseException {
+        assertThat(eval("-1500us").toLong()).isEqualTo(-1L);
+        assertThat(eval("1500us").toLong()).isEqualTo(1L);
+        assertThat(eval("-1500us").toDouble()).isEqualTo(-1D);
     }
 
     @ParameterizedTest
@@ -188,7 +226,7 @@ class TestDateArithmetic {
             "1d / 2|Can't divide a period by a number",
             "1y / 1M|can't be used as a number",
             "1h / 0|is not a number",
-            "1h * 10000000000000|overflow",
+            "1h * 10000000000000|is longer than any two datetimes are apart",
             "5 % 1M|can't be used as a number",
             "1M % 5|can't be used as a number",
             "1M % 1h|Can't mix a duration and a period",
@@ -248,9 +286,9 @@ class TestDateArithmetic {
             "1d >= 25h|false",
             "86400000 = 1d|true",
             "1w = 7d|true",
-            "1y = 12M|false",
+            "1y = 12M|true",
             "1y = 1y|true",
-            "1y != 12M|true",
+            "1y != 12M|false",
             "1d < 1w|true",
             "1w <= 7d|true",
             "inRange(2h, 1h, 1d)|true",
@@ -264,7 +302,7 @@ class TestDateArithmetic {
             // Two texts are only text.
             "equals('1M', 'P1M')|false",
             "1M = '2M'|false",
-            "1y = '12M'|false",
+            "1y = '12M'|true",
             "parsePeriod('P1Y2M') = '1y2M'|true",
             "1M = 'soon'|false",
             "1M = ''|false",
@@ -455,8 +493,8 @@ class TestDateArithmetic {
                 .contains("Can't average a period");
         assertThat(evalGroup("average(${field})", ValString.create("a"), ValString.create("b")).toString())
                 .contains("Can't average a string");
-        assertThat(evalGroup("stDev(${field})", ValDuration.create(Long.MIN_VALUE), ValDuration.create(Long.MAX_VALUE))
-                .toString()).contains("too long");
+        assertThat(evalGroup("stDev(${field})", ValDuration.create(-315537897599999L),
+                ValDuration.create(315537897599999L))).isEqualTo(ValDuration.create(315537897599999L));
     }
 
     // The values in turn, and as results that are merged and then stored.
@@ -511,7 +549,7 @@ class TestDateArithmetic {
     @Test
     void timeOutOfRange() {
         assertThatThrownBy(() -> DateArithmetic.add(
-                ValDateTime.create(Long.MAX_VALUE), ValPeriod.create(1, 0, 0), () -> ZoneOffset.UTC))
+                ValDateTime.create(253_402_300_799_999L), ValPeriod.create(1, 0, 0), () -> ZoneOffset.UTC))
                 .isInstanceOfAny(DateTimeException.class, ArithmeticException.class);
     }
 

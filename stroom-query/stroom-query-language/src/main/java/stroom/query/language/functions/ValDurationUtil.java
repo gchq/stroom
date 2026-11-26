@@ -18,21 +18,25 @@ package stroom.query.language.functions;
 
 import stroom.query.api.DurationPattern;
 import stroom.query.language.token.TimeLiteral;
+import stroom.query.language.types.TextReader;
 import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.NullSafe;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
+import java.util.function.Function;
 import java.util.function.LongFunction;
-import java.util.function.ToLongFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ValDurationUtil {
 
+    private static final int NANOS_PER_MILLI = 1_000_000;
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
     // Numbers and exact units such as 1d2h30m, -12h or 1h 30m, as a duration is shown.
     private static final Pattern EXACT_PATTERN = Pattern.compile("\\s*-?\\s*(?:\\d++(?:ms|[wdhms])\\s*+)++");
     private static final Pattern ISO_PATTERN = Pattern.compile("[+-]?[Pp][-+\\dTt].*");
@@ -93,7 +97,7 @@ public class ValDurationUtil {
     /// @return A duration, or an error if the value is not one. A null or an error is returned as it is and blank
     ///         text gives null.
     public static Val toDuration(final Val val) {
-        return toDuration(val, ValDurationUtil::parseMilliseconds);
+        return toDuration(val, ValDurationUtil::parseDuration);
     }
 
     /// Reads a value as a duration whose text is in a pattern.
@@ -110,18 +114,18 @@ public class ValDurationUtil {
                                       && DateReader.isLong(val);
         return isPlainNumber
                 ? toDuration(val.toString(), text -> multiplyUnit(val, pattern))
-                : toDuration(val, text -> parseMilliseconds(text, pattern));
+                : toDuration(val, text -> Duration.ofMillis(parseMilliseconds(text, pattern)));
     }
 
     // Multiplies as the * operator does.
-    private static long multiplyUnit(final Val number, final DurationPattern pattern) {
+    private static Duration multiplyUnit(final Val number, final DurationPattern pattern) {
         // With more than one unit, whether a number's text is in the pattern would depend on how many digits it has.
         final long unitMillis = pattern.getOnlyUnitMillis();
         if (unitMillis == 0) {
             throw new DateTimeException("A number can only be read with a pattern of one unit, such as m");
         }
         try {
-            return DateArithmetic.multiply(ValDuration.create(unitMillis), number).toLong();
+            return ((ValDuration) DateArithmetic.multiply(ValDuration.create(unitMillis), number)).toDuration();
         } catch (final ArithmeticException e) {
             throw createTooLongException(number.toString(), e);
         }
@@ -167,15 +171,15 @@ public class ValDurationUtil {
     /// @return A duration, or an error if the value is not one. A null or an error is returned as it is and blank
     ///         text gives null.
     public static Val parseISODuration(final Val val) {
-        return toDuration(val, ValDurationUtil::parseIsoMilliseconds);
+        return toDuration(val, ValDurationUtil::parseIsoDuration);
     }
 
-    private static Val toDuration(final Val val, final ToLongFunction<String> textReader) {
+    private static Val toDuration(final Val val, final Function<String, Duration> textReader) {
         return switch (val) {
             case null -> ValNull.INSTANCE;
             case final ValDuration duration -> duration;
             case final ValPeriod period -> period.hasOnlyDays()
-                    ? ValDuration.create(period.toLong())
+                    ? ValDuration.create(Duration.ofDays(period.getDays()))
                     : ValErr.create("A period of months or years can't be used as a duration");
             case final ValString text -> toDuration(text.toString(), textReader);
             case final ValDateTime ignored -> ValErr.create("A date is not a duration");
@@ -189,12 +193,12 @@ public class ValDurationUtil {
         };
     }
 
-    private static Val toDuration(final String text, final ToLongFunction<String> textReader) {
+    private static Val toDuration(final String text, final Function<String, Duration> textReader) {
         if (NullSafe.isBlankString(text)) {
             return ValNull.INSTANCE;
         }
         try {
-            return ValDuration.create(textReader.applyAsLong(text));
+            return ValDuration.create(textReader.apply(text));
         } catch (final RuntimeException e) {
             return exceptionToValErr(e);
         }
@@ -234,10 +238,10 @@ public class ValDurationUtil {
         try {
             if (value.startsWith("P")) {
                 // This is ISO 8601 format so use Duration to parse it
-                return Duration.parse(value).toMillis();
+                return toWholeMillis(value, Duration.parse(value));
             }
             if (EXACT_PATTERN.matcher(value).matches()) {
-                return TimeLiteral.parseCompoundMillis(value);
+                return toWholeMillis(value, TimeLiteral.parseCompoundDuration(value));
             }
             // Not ISO 8601 so have a go with our ModelStringUtil format
             return ModelStringUtil.parseDurationString(value);
@@ -251,11 +255,35 @@ public class ValDurationUtil {
         }
     }
 
-    /// Reads text as a duration.
+    // Text that is read as a number of milliseconds can't have a part of one, which would be lost.
+    private static long toWholeMillis(final String text, final Duration duration) {
+        if (duration.getNano() % NANOS_PER_MILLI != 0) {
+            throw new DateTimeException("'" + text + "' has a part of a millisecond, so is not a whole number of "
+                                        + "milliseconds");
+        }
+        return duration.toMillis();
+    }
+
+    /// Reads text as a duration, to the nanosecond.
     ///
     /// It can be in ISO 8601 format, a number of milliseconds, or numbers with the units `w`, `d`, `h`, `m`, `s`, `ms`,
     /// `us` and `ns`, such as `1d 2h`, `-1.5h` and `1500us`. A day is 24 hours and a week is 7 of those. Any part of a
-    /// millisecond is dropped.
+    /// nanosecond is cut off towards zero.
+    ///
+    /// @param value The text.
+    /// @return The duration.
+    /// @throws DateTimeParseException If the text is not a duration or is too long. The message is fit to show the
+    ///                                query's author.
+    public static Duration parseDuration(final String value) {
+        final Duration duration = readDuration(value);
+        if (duration == null) {
+            throw new DateTimeParseException(PARSE_ERROR_MESSAGE, value, 0);
+        }
+        return duration;
+    }
+
+    /// Reads text as a duration, as [#parseDuration(String)] does, in milliseconds. Any part of a millisecond is
+    /// dropped.
     ///
     /// @param value The text.
     /// @return The duration in milliseconds.
@@ -271,28 +299,47 @@ public class ValDurationUtil {
 
     // Returns null if the text is nothing like a duration, which is quicker than an exception.
     private static Long readMilliseconds(final String value) {
+        final Duration duration = readDuration(value);
+        return duration == null
+                ? null
+                : Long.valueOf(duration.toMillis());
+    }
+
+    // Returns null if the text is nothing like a duration, which is quicker than an exception.
+    private static Duration readDuration(final String value) {
         final String text = removeQuotes(value.trim());
         try {
-            if (ISO_MONTHS_PATTERN.matcher(text).matches()) {
-                throw createPeriodException(text);
-            } else if (ISO_PATTERN.matcher(text).matches()) {
-                return parseIso(text);
-            } else if (TimeRounder.isNumber(text)) {
-                return TimeRounder.parseMillis(text);
-            }
-            final Matcher matcher = UNITS_PATTERN.matcher(text);
-            if (matcher.matches()) {
-                final BigDecimal millis = sumUnits(text, matcher.group(2));
-                return toLong("-".equals(matcher.group(1))
-                        ? millis.negate()
-                        : millis);
-            }
+            return inRange(readUnchecked(text));
         } catch (final ArithmeticException e) {
             throw createTooLongException(value, e);
         } catch (final DateTimeParseException e) {
             throw e;
         } catch (final DateTimeException e) {
             throw new DateTimeParseException(e.getMessage(), value, 0, e);
+        }
+    }
+
+    private static Duration inRange(final Duration duration) {
+        if (duration != null && duration.abs().compareTo(TextReader.MAX_DURATION) > 0) {
+            throw new ArithmeticException("The duration is longer than any two datetimes are apart");
+        }
+        return duration;
+    }
+
+    private static Duration readUnchecked(final String text) {
+        if (ISO_MONTHS_PATTERN.matcher(text).matches()) {
+            throw createPeriodException(text);
+        } else if (ISO_PATTERN.matcher(text).matches()) {
+            return parseIso(text);
+        } else if (TimeRounder.isNumber(text)) {
+            return ofMillis(new BigDecimal(text));
+        }
+        final Matcher matcher = UNITS_PATTERN.matcher(text);
+        if (matcher.matches()) {
+            final BigDecimal millis = sumUnits(text, matcher.group(2));
+            return ofMillis("-".equals(matcher.group(1))
+                    ? millis.negate()
+                    : millis);
         }
         return null;
     }
@@ -308,9 +355,9 @@ public class ValDurationUtil {
                 : text;
     }
 
-    private static long parseIsoMilliseconds(final String value) {
+    private static Duration parseIsoDuration(final String value) {
         try {
-            return parseIso(value.trim());
+            return inRange(parseIso(value.trim()));
         } catch (final ArithmeticException e) {
             throw createTooLongException(value, e);
         }
@@ -320,9 +367,9 @@ public class ValDurationUtil {
         return new DateTimeParseException("The duration is too long", value, 0, e);
     }
 
-    private static long parseIso(final String text) {
+    private static Duration parseIso(final String text) {
         try {
-            return Duration.parse(text).toMillis();
+            return Duration.parse(text);
         } catch (final DateTimeParseException e) {
             if (e.getCause() != null) {
                 // It is a duration but one of its numbers is too large.
@@ -374,5 +421,13 @@ public class ValDurationUtil {
 
     private static long toLong(final BigDecimal millis) {
         return millis.setScale(0, RoundingMode.DOWN).longValueExact();
+    }
+
+    // Any part of a nanosecond is cut off towards zero.
+    private static Duration ofMillis(final BigDecimal millis) {
+        final BigInteger[] secondsAndNanos = millis.movePointRight(6).setScale(0, RoundingMode.DOWN)
+                .toBigIntegerExact()
+                .divideAndRemainder(BigInteger.valueOf(NANOS_PER_SECOND));
+        return Duration.ofSeconds(secondsAndNanos[0].longValueExact(), secondsAndNanos[1].longValue());
     }
 }

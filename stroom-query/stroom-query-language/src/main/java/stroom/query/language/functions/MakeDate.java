@@ -17,6 +17,7 @@
 package stroom.query.language.functions;
 
 import java.text.ParseException;
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoField;
@@ -76,6 +77,8 @@ class MakeDate extends AbstractCalendarFunction {
 
     static final String NAME = "makeDate";
     private static final int MIN_PARTS = 3;
+    private static final int MIN_YEAR = 1;
+    private static final int MAX_YEAR = 9999;
     private static final String[] PART_NAMES = {"year", "month", "day", "hour", "minute", "second", "millisecond"};
     private static final ChronoField[] PART_FIELDS = {
             ChronoField.YEAR,
@@ -122,7 +125,11 @@ class MakeDate extends AbstractCalendarFunction {
 
     @Override
     void checkConstant(final int pos, final Val val) {
-        PART_FIELDS[pos].checkValidIntValue(toInt(val, PART_NAMES[pos]));
+        final int part = toInt(val, PART_NAMES[pos]);
+        PART_FIELDS[pos].checkValidIntValue(part);
+        if (pos == 0 && (part < MIN_YEAR || part > MAX_YEAR)) {
+            throw new DateTimeException("The year " + part + " is not in the years 1 to 9999");
+        }
     }
 
     @Override

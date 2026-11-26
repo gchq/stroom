@@ -945,7 +945,7 @@ class TestExpressionPredicateFactory {
 
     @Test
     void badDateTermNamesItsField() {
-        for (final String value : List.of("now()-99999999999999999999d", "now()-1ns", "yesterday",
+        for (final String value : List.of("now()-99999999999999999999d", "yesterday",
                 "now()+9223372036854775807w")) {
             final ExpressionOperator expression = ExpressionOperator.builder()
                     .addTerm(ExpressionTerm.builder()

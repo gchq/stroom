@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.language.token.TimeLiteral;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -27,25 +28,23 @@ import java.time.Period;
 import java.util.Comparator;
 import java.util.Objects;
 
-/// An amount of calendar time in years, months and days, as [Period]. Unlike a [ValDuration] its length
-/// depends on the date and time zone that it is added to.
+/// An amount of calendar time in months and days, each of which can be negative. A year is held as 12 months.
+/// Unlike a [ValDuration] its length depends on the date and time zone that it is added to.
 ///
 /// A period of only days can stand in for a duration of that many 24 hours, so it has a numeric value, which
 /// is that many milliseconds. A period with months or years never can, so it has none.
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class ValPeriod implements Val {
 
-    private static final long MONTHS_PER_YEAR = 12L;
     // The average lengths of the Gregorian calendar, in millionths of a day so that they are exact.
     private static final long MICRO_DAYS_PER_MONTH = 30_436_875L;
     private static final long MICRO_DAYS_PER_DAY = 1_000_000L;
     private static final double MILLIS_PER_MICRO_DAY = 86.4D;
 
-    // Sorts by estimated length. Periods are only equal if every field is, so 1 year and 12 months, which
-    // have the same estimated length, still have an order.
+    // Sorts by estimated length. Periods are only equal if both fields are, so two of the same estimated length
+    // still have an order.
     static final Comparator<ValPeriod> PERIOD_COMPARATOR = Comparator
             .comparingLong(ValPeriod::getEstimatedMicroDays)
-            .thenComparingInt(val -> val.years)
             .thenComparingInt(val -> val.months)
             .thenComparingInt(val -> val.days);
     private static final Comparator<Val> COMPARATOR = ValComparators.asGenericComparator(
@@ -53,53 +52,69 @@ public final class ValPeriod implements Val {
 
     public static final Type TYPE = Type.PERIOD;
 
-    @JsonProperty
-    private final int years;
+    private static final int MONTHS_PER_YEAR = 12;
+
     @JsonProperty
     private final int months;
     @JsonProperty
     private final int days;
 
     @JsonCreator
-    private ValPeriod(@JsonProperty("years") final Integer years,
-                      @JsonProperty("months") final Integer months,
+    private ValPeriod(@JsonProperty("months") final Integer months,
                       @JsonProperty("days") final Integer days) {
-        this.years = Objects.requireNonNullElse(years, 0);
         this.months = Objects.requireNonNullElse(months, 0);
         this.days = Objects.requireNonNullElse(days, 0);
     }
 
     /// Creates a period.
     ///
-    /// @param years  The years.
+    /// @param years  The years, which are held as 12 months each.
     /// @param months The months.
     /// @param days   The days.
     /// @return The period.
+    /// @throws ArithmeticException If there are too many months to hold.
     public static ValPeriod create(final int years, final int months, final int days) {
-        return new ValPeriod(years, months, days);
+        return new ValPeriod(Math.addExact(Math.multiplyExact(years, MONTHS_PER_YEAR), months), days);
     }
 
     /// Creates a period.
     ///
-    /// @param period The years, months and days of the period.
+    /// @param period The years, months and days of the period. The years are held as 12 months each.
     /// @return The period.
+    /// @throws ArithmeticException If there are too many months to hold.
     public static ValPeriod create(final Period period) {
         Objects.requireNonNull(period);
-        return new ValPeriod(period.getYears(), period.getMonths(), period.getDays());
+        return create(period.getYears(), period.getMonths(), period.getDays());
     }
 
     /// Gets the period.
     ///
-    /// @return The years, months and days of the period, as they were given.
+    /// @return The period, with its months as years and months, as `P1Y2M` and not `P14M`.
     public Period toPeriod() {
-        return Period.of(years, months, days);
+        return Period.of(0, months, days).normalized();
+    }
+
+    /// Gets the months, which include the years at 12 months each.
+    ///
+    /// @return The months, which can be negative.
+    @JsonIgnore
+    public int getMonths() {
+        return months;
+    }
+
+    /// Gets the days.
+    ///
+    /// @return The days, which can be negative.
+    @JsonIgnore
+    public int getDays() {
+        return days;
     }
 
     /// Tells whether the period can stand in for a duration.
     ///
-    /// @return True if the period has no years or months.
+    /// @return True if the period has no months.
     public boolean hasOnlyDays() {
-        return years == 0 && months == 0;
+        return months == 0;
     }
 
     /// Estimates the length of the period, for sorting it among other lengths of time.
@@ -112,7 +127,7 @@ public final class ValPeriod implements Val {
     }
 
     private long getEstimatedMicroDays() {
-        return (years * MONTHS_PER_YEAR + months) * MICRO_DAYS_PER_MONTH + days * MICRO_DAYS_PER_DAY;
+        return months * MICRO_DAYS_PER_MONTH + days * MICRO_DAYS_PER_DAY;
     }
 
     @Override
@@ -145,7 +160,7 @@ public final class ValPeriod implements Val {
 
     @Override
     public Boolean toBoolean() {
-        return years != 0 || months != 0 || days != 0;
+        return months != 0 || days != 0;
     }
 
     @Override
@@ -155,8 +170,11 @@ public final class ValPeriod implements Val {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        // This is read again when an expression is compiled from its text.
-        final String literal = TimeLiteral.formatPeriod(toPeriod());
+        // This is read again when an expression is compiled from its text, so is one literal if it can be, which is
+        // in years if the months are whole years.
+        final String literal = TimeLiteral.formatPeriod(months % MONTHS_PER_YEAR == 0
+                ? Period.of(months / MONTHS_PER_YEAR, 0, days)
+                : Period.of(0, months, days));
         if (literal != null) {
             sb.append(literal);
         } else {
@@ -183,12 +201,12 @@ public final class ValPeriod implements Val {
             return false;
         }
         final ValPeriod that = (ValPeriod) o;
-        return years == that.years && months == that.months && days == that.days;
+        return months == that.months && days == that.days;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(years, months, days);
+        return Objects.hash(months, days);
     }
 
     @Override

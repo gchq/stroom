@@ -57,7 +57,7 @@ public class ParamFactory {
                     final SimpleDuration literal = TimeLiteral.parse(token.getText());
                     return TimeLiteral.isPeriod(literal)
                             ? ValPeriod.create(TimeLiteral.toPeriod(literal))
-                            : ValDuration.create(TimeLiteral.toExactMillis(literal));
+                            : ValDuration.create(TimeLiteral.toExactDuration(literal));
 
                 case NUMBER:
                     final double number = Double.parseDouble(token.getText());

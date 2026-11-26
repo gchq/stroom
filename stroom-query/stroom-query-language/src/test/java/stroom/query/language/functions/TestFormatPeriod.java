@@ -48,7 +48,7 @@ class TestFormatPeriod {
     @Test
     void literal() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, "formatPeriod(18M)", ValNull.INSTANCE))
-                .isEqualTo(ValString.create("P18M"));
+                .isEqualTo(ValString.create("P1Y6M"));
     }
 
     private static Val eval(final Val field) throws ParseException {

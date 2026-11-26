@@ -46,7 +46,7 @@ class CeilingHour extends AbstractRoundDateTime {
 
     @Override
     protected DateTimeAdjuster getAdjuster() {
-        final TimeRounder timeRounder = TimeRounder.ofDuration(Mode.CEILING, Duration.ofHours(1).toMillis(), null);
+        final TimeRounder timeRounder = TimeRounder.ofDuration(Mode.CEILING, Duration.ofHours(1), null);
         return timeRounder::round;
     }
 }

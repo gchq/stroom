@@ -22,13 +22,19 @@ import stroom.util.logging.LogUtil;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.time.Period;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 public final class ValSerialiser {
+
+    /// The byte before a datetime that has a part of a millisecond, which is not the id of a type. A datetime of
+    /// whole milliseconds has the id of its type and is stored as it always was, so that its bytes, and the hash of
+    /// them for a distinct count, are as they were.
+    public static final byte DATETIME_WITH_NANOS_ID = 64;
+    /// The byte before a duration that has a part of a millisecond, which is not the id of a type.
+    public static final byte DURATION_WITH_NANOS_ID = 65;
 
     private static final int maxId = Arrays.stream(Type.values())
             .mapToInt(Type::getId)
@@ -57,8 +63,8 @@ public final class ValSerialiser {
                 input -> ValLong.create(input.readLong()),
                 (output, value) -> output.writeLong(value.toLong()));
         SERIALISERS[Type.DATETIME.getId()] = new Serialiser(
-                input -> ValDateTime.create(input.readLong()),
-                (output, value) -> output.writeLong(value.toLong()));
+                input -> ValDateTime.ofStored(input.readLong()),
+                (output, value) -> output.writeLong(((ValDateTime) value).getEpochMs()));
         SERIALISERS[Type.STRING.getId()] = new Serialiser(
                 input -> ValString.create(input.readString()),
                 (output, value) -> output.writeString(value.toString()));
@@ -66,7 +72,7 @@ public final class ValSerialiser {
                 input -> ValErr.create(input.readString()),
                 (output, value) -> output.writeString(((ValErr) value).getMessage()));
         SERIALISERS[Type.DURATION.getId()] = new Serialiser(
-                input -> ValDuration.create(input.readLong()),
+                input -> ValDuration.ofStored(input.readLong(), 0),
                 (output, value) -> output.writeLong(value.toLong()));
         SERIALISERS[Type.BYTE.getId()] = new Serialiser(
                 input -> ValByte.create(input.readByte()),
@@ -97,10 +103,9 @@ public final class ValSerialiser {
                 input -> ValIp.create(input.readBytes()),
                 (output, value) -> output.writeBytes(((ValIp) value).getBytes()));
         SERIALISERS[Type.PERIOD.getId()] = new Serialiser(
-                input -> ValPeriod.create(input.readInt(), input.readInt(), input.readInt()),
+                input -> ValPeriod.create(0, input.readInt(), input.readInt()),
                 (output, value) -> {
-                    final Period period = ((ValPeriod) value).toPeriod();
-                    output.writeInt(period.getYears());
+                    final ValPeriod period = (ValPeriod) value;
                     output.writeInt(period.getMonths());
                     output.writeInt(period.getDays());
                 });
@@ -108,11 +113,27 @@ public final class ValSerialiser {
 
     public static Val read(final DataReader reader) {
         final int id = reader.readByte();
+        if (id == DATETIME_WITH_NANOS_ID) {
+            return ValDateTime.ofStored(reader.readLong(), reader.readInt());
+        } else if (id == DURATION_WITH_NANOS_ID) {
+            return ValDuration.ofStored(reader.readLong(), reader.readInt());
+        }
         final Serialiser serialiser = SERIALISERS[id];
         return serialiser.reader.apply(reader);
     }
 
     public static void write(final DataWriter writer, final Val val) {
+        if (val instanceof final ValDateTime dateTime && dateTime.getNanoOfMilli() != 0) {
+            writer.writeByte(DATETIME_WITH_NANOS_ID);
+            writer.writeLong(dateTime.getEpochMs());
+            writer.writeInt(dateTime.getNanoOfMilli());
+            return;
+        } else if (val instanceof final ValDuration duration && duration.getNanoOfMilli() != 0) {
+            writer.writeByte(DURATION_WITH_NANOS_ID);
+            writer.writeLong(duration.getMilliseconds());
+            writer.writeInt(duration.getNanoOfMilli());
+            return;
+        }
         final byte id = val.type().getId();
         writer.writeByte(id);
         final Serialiser serialiser = SERIALISERS[id];

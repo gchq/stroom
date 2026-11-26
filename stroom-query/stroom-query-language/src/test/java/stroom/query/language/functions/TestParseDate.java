@@ -66,7 +66,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
     @Test
     void dateThatIsTooLarge() throws ParseException {
         final String text = "+999999999-01-01T00:00:00Z";
-        final String message = "'" + text + "' is too large to be a date";
+        final String message = "'" + text + "' is not in the years 1 to 9999";
 
         assertThatThrownBy(() -> evalInLondon("parseDate('" + text + "')", ValNull.INSTANCE))
                 .hasMessageContaining(message);
@@ -306,7 +306,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
                     .isEqualTo(evalInLondon("toDate(${field})", ValString.create(text)));
         }
         assertThat(evalInLondon("parseDate(${field})", ValString.create("+999999999-01-01")))
-                .isEqualTo(ValErr.create("'+999999999-01-01' is too large to be a date"));
+                .isEqualTo(ValErr.create("'+999999999-01-01' is not in the years 1 to 9999"));
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "parseDate(${field})", ValString.create("2024-07-01")).toString())
                 .contains("Unknown time zone 'Mars/Base'");
@@ -352,7 +352,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
                         Val.create("2010-01-01T23:59:59.123Z")),
                 TestCase.of(
                         "4 milli",
-                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.1234Z")),
                         Val.create("2010-01-01T23:59:59.1234Z")),
                 TestCase.of(
                         "+0000 offset",

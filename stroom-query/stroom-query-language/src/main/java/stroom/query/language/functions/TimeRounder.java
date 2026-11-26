@@ -20,6 +20,7 @@ import stroom.query.language.token.TimeLiteral;
 import stroom.util.shared.time.SimpleDuration;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -60,6 +61,8 @@ final class TimeRounder {
     private static final Pattern PERIOD_PATTERN = Pattern.compile("(?:\\d++[dwMy])++");
     private static final int DAYS_PER_WEEK = 7;
     private static final long MILLIS_PER_DAY = Duration.ofDays(1).toMillis();
+    private static final int NANOS_PER_MILLI = 1_000_000;
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
 
     private final Mode mode;
     // The duration in milliseconds, or zero if this rounds to a period.
@@ -84,43 +87,40 @@ final class TimeRounder {
 
     /// Creates a rounder that rounds to multiples of a duration.
     ///
-    /// @param mode   Which multiple to round to.
-    /// @param millis The duration in milliseconds.
-    /// @param origin The time to count multiples from, or `null` for local midnight on 1 January 1970.
+    /// @param mode     Which multiple to round to.
+    /// @param duration The duration, which is a whole number of milliseconds.
+    /// @param origin   The time to count multiples from, or `null` for local midnight on 1 January 1970.
     /// @return The rounder.
-    /// @throws IllegalArgumentException If the duration is not at least a millisecond.
-    static TimeRounder ofDuration(final Mode mode, final long millis, final Origin origin) {
-        if (millis <= 0) {
-            throw new IllegalArgumentException("Can't round to " + ValDuration.create(millis)
+    /// @throws IllegalArgumentException If the duration is not at least a millisecond, or has a part of one.
+    static TimeRounder ofDuration(final Mode mode, final Duration duration, final Origin origin) {
+        if (duration.compareTo(Duration.ofMillis(1)) < 0) {
+            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
                                                + " - it must be at least one millisecond");
+        } else if (duration.getNano() % NANOS_PER_MILLI != 0) {
+            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
+                                               + " - it must be a whole number of milliseconds");
         }
-        return new TimeRounder(mode, millis, 0, 0, origin);
+        return new TimeRounder(mode, duration.toMillis(), 0, 0, origin);
     }
 
     /// Creates a rounder that rounds to multiples of a period.
     ///
     /// @param mode   Which multiple to round to.
-    /// @param period The period, which can only have one of years, months and days.
+    /// @param period The period, which can have months, with a year as 12 of them, or days, but not both.
     /// @param origin The time to count multiples from. If it is `null` then months and years are counted from
     ///               January 1970, whole weeks from Monday 5 January 1970 and other days from 1 January 1970.
     /// @return The rounder.
     /// @throws IllegalArgumentException If the period is not more than zero of one unit.
     static TimeRounder ofPeriod(final Mode mode, final Period period, final Origin origin) {
-        int fields = 0;
-        for (final int field : new int[]{period.getYears(), period.getMonths(), period.getDays()}) {
-            if (field < 0) {
-                throw new IllegalArgumentException("Can't round to " + period + " - it must be more than zero");
-            } else if (field > 0) {
-                fields++;
-            }
-        }
-        if (fields == 0) {
+        final long months = period.toTotalMonths();
+        final int days = period.getDays();
+        if (months < 0 || days < 0 || (months == 0 && days == 0)) {
             throw new IllegalArgumentException("Can't round to " + period + " - it must be more than zero");
-        } else if (fields > 1) {
+        } else if (months > 0 && days > 0) {
             throw new IllegalArgumentException("Can't round to " + period
-                                               + " - it must only have one of years, months and days");
+                                               + " - it can't have both months and days");
         }
-        return new TimeRounder(mode, 0, period.toTotalMonths(), period.getDays(), origin);
+        return new TimeRounder(mode, 0, months, days, origin);
     }
 
     /// Reads a duration or period from text, such as `15m`, `1h 30m`, `1.5h`, `PT15M`, `3M`, `-1d` or `P3M`.
@@ -189,17 +189,18 @@ final class TimeRounder {
         try {
             return switch (val) {
                 case final ValPeriod ignored -> ValErr.create("Can't round a period");
-                case final ValDuration duration -> ValDuration.create(roundDuration(duration.toLong()));
+                case final ValDuration duration -> ValDuration.create(roundDuration(duration.toDuration()));
                 case final ValString text -> roundText(text.toString().trim(), zone);
-                default -> roundDate(DateReader.readMillis(val, () -> zone), zone);
+                case final ValDateTime dateTime -> roundDate(dateTime.toInstant(), zone);
+                default -> roundDate(Instant.ofEpochMilli(DateReader.readMillis(val, () -> zone)), zone);
             };
         } catch (final RuntimeException e) {
             return ValErr.create(e.getMessage());
         }
     }
 
-    private Val roundDate(final long millis, final ZoneId zone) {
-        return ValDateTime.create(round(Instant.ofEpochMilli(millis).atZone(zone)).toInstant().toEpochMilli());
+    private Val roundDate(final Instant instant, final ZoneId zone) {
+        return ValDateTime.create(round(instant.atZone(zone)).toInstant());
     }
 
     // Text can be a date, a number of milliseconds since the epoch or a duration.
@@ -209,7 +210,7 @@ final class TimeRounder {
         }
         final Long date = DateReader.parse(text, () -> zone);
         if (date != null) {
-            return roundDate(date, zone);
+            return roundDate(Instant.ofEpochMilli(date), zone);
         }
         final long millis;
         try {
@@ -220,7 +221,7 @@ final class TimeRounder {
                     : ": " + e.getMessage();
             throw new IllegalArgumentException("'" + text + "' is not a date or a duration" + reason, e);
         }
-        return ValDuration.create(roundDuration(millis));
+        return ValDuration.create(roundDuration(Duration.ofMillis(millis)));
     }
 
     /// Tells whether text is a plain number, with no unit.
@@ -240,25 +241,35 @@ final class TimeRounder {
         return new BigDecimal(text).setScale(0, RoundingMode.DOWN).longValueExact();
     }
 
-    private long roundDuration(final long millis) {
+    private Duration roundDuration(final Duration duration) {
         if (origin != null) {
             throw new IllegalArgumentException("An origin can only be used to round a date");
         }
-        final long multiple;
+        final Duration multiple;
         if (durationMillis > 0) {
-            multiple = durationMillis;
+            multiple = Duration.ofMillis(durationMillis);
         } else if (months == 0) {
-            multiple = Duration.ofDays(days).toMillis();
+            multiple = Duration.ofDays(days);
         } else {
             throw new IllegalArgumentException("Can't round a duration by a period of months or years");
         }
-        final long remainder = Math.floorMod(millis, multiple);
-        final long floor = Math.subtractExact(millis, remainder);
-        if (remainder == 0 || Mode.FLOOR.equals(mode)
-            || (Mode.ROUND.equals(mode) && remainder < multiple - remainder)) {
-            return floor;
-        }
-        return Math.addExact(floor, multiple);
+        // In nanoseconds, so that a part of a millisecond counts. The remainder is never negative.
+        final BigInteger nanos = toNanos(duration);
+        final BigInteger multipleNanos = toNanos(multiple);
+        final BigInteger remainder = nanos.mod(multipleNanos);
+        final BigInteger floor = nanos.subtract(remainder);
+        final boolean nearerFloor = remainder.compareTo(multipleNanos.subtract(remainder)) < 0;
+        final BigInteger rounded = remainder.signum() == 0 || Mode.FLOOR.equals(mode)
+                                   || (Mode.ROUND.equals(mode) && nearerFloor)
+                ? floor
+                : floor.add(multipleNanos);
+        final BigInteger[] secondsAndNanos = rounded.divideAndRemainder(BigInteger.valueOf(NANOS_PER_SECOND));
+        return Duration.ofSeconds(secondsAndNanos[0].longValueExact(), secondsAndNanos[1].longValue());
+    }
+
+    private static BigInteger toNanos(final Duration duration) {
+        return BigInteger.valueOf(duration.getSeconds()).multiply(BigInteger.valueOf(NANOS_PER_SECOND))
+                .add(BigInteger.valueOf(duration.getNano()));
     }
 
     /// Rounds a time, counting multiples in its own time zone.
@@ -440,8 +451,13 @@ final class TimeRounder {
             this.durationMillis = durationMillis;
         }
 
+        // Every multiple is a whole millisecond, so a time is in the same place among them as its millisecond is.
         @Override
         public Instant floor(final Instant time) {
+            return floorOfMillis(time.truncatedTo(ChronoUnit.MILLIS));
+        }
+
+        private Instant floorOfMillis(final Instant time) {
             final Instant floor = time.minusMillis(remainder(time));
             // The last change of the clocks at or before the time.
             final ZoneOffsetTransition transition = rules.previousTransition(time.plusNanos(1));
@@ -456,6 +472,10 @@ final class TimeRounder {
 
         @Override
         public Instant next(final Instant time) {
+            return nextOfMillis(time.truncatedTo(ChronoUnit.MILLIS));
+        }
+
+        private Instant nextOfMillis(final Instant time) {
             Instant next = time.plusMillis(durationMillis - remainder(time));
             final ZoneOffsetTransition previous = rules.previousTransition(time.plusNanos(1));
             if (previous != null && isRepeat(next, previous)) {

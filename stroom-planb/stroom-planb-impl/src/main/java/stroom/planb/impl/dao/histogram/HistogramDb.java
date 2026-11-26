@@ -351,7 +351,7 @@ public class HistogramDb extends AbstractDb<TemporalKey, Long> {
         for (final String field : fields) {
             final ValConverter<Long> valConverter = switch (field) {
                 case HistogramFields.KEY -> (k, v) -> ValString.create(k.getPrefix().toString());
-                case HistogramFields.TIME -> (k, v) -> ValDateTime.create(k.getTime());
+                case HistogramFields.TIME -> (k, v) -> ValDateTime.ofStored(k.getTime());
                 case HistogramFields.RESOLUTION -> (k, v) -> ValString.create(temporalResolution.getDisplayValue());
                 case HistogramFields.VALUE -> (k, v) -> ValLong.create(v);
                 default -> (k, v) -> ValNull.INSTANCE;

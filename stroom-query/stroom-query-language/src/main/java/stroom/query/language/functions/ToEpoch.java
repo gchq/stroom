@@ -63,6 +63,6 @@ class ToEpoch extends AbstractCalendarFunction {
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
         return ValLong.create(EpochUnit.fromName(vals[1].toString())
-                .fromMillis(DateReader.readMillis(vals[0], zone)));
+                .fromInstant(DateReader.readInstant(vals[0], zone)));
     }
 }

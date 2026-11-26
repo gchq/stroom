@@ -64,7 +64,7 @@ class FromEpoch extends AbstractCalendarFunction {
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return ValDateTime.create(EpochUnit.fromName(vals[1].toString()).toMillis(toNumber(vals[0])));
+        return ValDateTime.create(EpochUnit.fromName(vals[1].toString()).toInstant(toNumber(vals[0])));
     }
 
     private static BigDecimal toNumber(final Val val) {

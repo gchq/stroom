@@ -32,7 +32,7 @@ public class DateKeySerde extends SimpleKeyPrefixSerde {
     @Override
     Val readPrefix(final ByteBuffer byteBuffer) {
         final long l = byteBuffer.getLong();
-        return ValDateTime.create(l);
+        return ValDateTime.ofStored(l);
     }
 
     @Override

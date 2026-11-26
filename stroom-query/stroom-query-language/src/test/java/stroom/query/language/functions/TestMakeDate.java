@@ -99,7 +99,7 @@ class TestMakeDate {
     @CsvSource(delimiter = '|', value = {
             "makeDate(2023, 2, 29)|February 29",
             "makeDate(2024, 20 - 7, 1)|MonthOfYear",
-            "makeDate(999999999, 1, 1)|'+999999999-01-01T00:00' is too large to be a date",
+            "makeDate(9999 + 1, 1, 1)|The datetime +10000-01-01T00:00:00Z is not in the years 1 to 9999",
             "makeDate(2024, ${field}, 1)|The month '1.5' is not a whole number"})
     void errors(final String expression, final String message) throws ParseException {
         final Val val = eval(expression, ValDouble.create(1.5));
@@ -119,7 +119,9 @@ class TestMakeDate {
             "makeDate(2024, 7, '-1')|needs a year, month and day before the time zone",
             "makeDate(2024, 1, 1d)|The day 'P1D' is not a whole number",
             "makeDate(2024, '2h', 1)|The month '2h' is not a whole number",
-            "makeDate(2024, 1)|Invalid number of parameters"})
+            "makeDate(2024, 1)|Invalid number of parameters",
+            "makeDate(10000, 1, 1)|The year 10000 is not in the years 1 to 9999",
+            "makeDate(0, 1, 1)|The year 0 is not in the years 1 to 9999"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression)).hasMessageContaining(message);
     }

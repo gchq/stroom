@@ -154,7 +154,7 @@ class ParseDate extends AbstractFunction {
             // Not trimmed, as a pattern may have spaces at its start or end.
             return ValDateTime.create(DateUtil.parse(text, formatter, zone));
         } else if (val instanceof ValNumber) {
-            return ValDateTime.create(DateReader.readMillis(val, zone));
+            return ValDateTime.create(DateReader.readInstant(val, zone));
         }
         return ValDateTime.create(DateReader.parseDate(text.trim(), zone));
     }
