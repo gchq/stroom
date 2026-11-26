@@ -143,10 +143,26 @@ class TestAnalyticsNodeSearchTaskHandler {
                         + "date 'FEBRUARY 30'"));
     }
 
-    // A row that isn't found doesn't matter.
+    // A row that is left out because its time can't be read, so that the searcher knows why it isn't found.
     @Test
-    void searcherIsNotToldOfRowsThatDoNotMatch() {
+    void searcherIsToldOfRowsLeftOutForTheirTime() {
         assertThat(search(time(Condition.GREATER_THAN, "2024-02-29T10:00:00.000Z"))).containsExactly(LAST);
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getSeverity, ErrorMessage::getMessage)
+                .containsExactly(Tuple.tuple(
+                        Severity.WARNING,
+                        "Some results of rule 'rule' have no time, as their times can't be read: Unable to parse date: "
+                        + "\"2024-02-30T10:00:00.000Z\": Text '2024-02-30T10:00:00.000Z' could not be parsed: Invalid "
+                        + "date 'FEBRUARY 30'"));
+    }
+
+    // Nor is it told of a row that a condition that isn't on time leaves out.
+    @Test
+    void searcherIsNotToldOfRowsThatDoNotMatchOtherwise() {
+        final ExpressionOperator otherName = ExpressionOperator.builder()
+                .addTerm(AnalyticFields.NAME, Condition.EQUALS, "other")
+                .build();
+        assertThat(search(otherName)).isEmpty();
         assertThat(errorConsumer.getErrorMessages()).isNullOrEmpty();
     }
 

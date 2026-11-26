@@ -317,6 +317,8 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
 
         private final ExpressionOperator expression;
         private final ExpressionOperator expressionWithNoTime;
+        // Whether a row's time is compared, so that a row whose time can't be read may be left out because of it.
+        private final boolean searchesByTime;
         private final ExpressionMatcher expressionMatcher;
         private final ErrorConsumer errorConsumer;
         private boolean warnedOfTime;
@@ -338,6 +340,7 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
             this.consumer = consumer;
             this.expression = expression;
             this.expressionWithNoTime = NullSafe.get(expression, TableResultConsumer::removeTimes);
+            this.searchesByTime = hasTimeTerm(expression);
             this.expressionMatcher = expressionMatcher;
             this.errorConsumer = errorConsumer;
         }
@@ -384,7 +387,7 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
             this.columns = columns;
             fieldIndex = new FieldIndex();
             columns.forEach(column -> fieldIndex.create(column.getName()));
-            if (fieldIndex.getTimeFieldIndex() == -1 && hasTimeTerm(expression) && !warnedOfTime) {
+            if (fieldIndex.getTimeFieldIndex() == -1 && searchesByTime && !warnedOfTime) {
                 warnedOfTime = true;
                 errorConsumer.add(Severity.WARNING, () -> LogUtil.message(
                         "The results of rule '{}' have no time, as it has no column '{}' or '{}'",
@@ -440,11 +443,13 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
                 attributeMap.put(AnalyticFields.TIME_FIELD.getFldName(), time);
                 attributeMap.put(AnalyticFields.VALUE_FIELD.getFldName(), value);
 
-                if (expressionMatcher.match(attributeMap, rowExpression)) {
+                final boolean matches = expressionMatcher.match(attributeMap, rowExpression);
+                // A row that is found has no time, and one that isn't may be left out because it has none.
+                if (timeError != null && (matches || searchesByTime)) {
+                    warnOfTime(timeError);
+                }
+                if (matches) {
                     hitCount.increment();
-                    if (timeError != null) {
-                        warnOfTime(timeError);
-                    }
                     final Val[] values = new Val[requestedFields.length];
                     for (int i = 0; i < requestedFields.length; i++) {
                         final QueryField field = requestedFields[i];
