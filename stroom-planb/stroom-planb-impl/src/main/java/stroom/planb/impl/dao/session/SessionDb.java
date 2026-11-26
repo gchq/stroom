@@ -387,10 +387,10 @@ public class SessionDb extends AbstractDb<Session, Session> {
                                final Integer endIndex,
                                final Instant sessionEnd) {
         if (startIndex != null) {
-            vals[startIndex] = ValDateTime.create(sessionStart);
+            vals[startIndex] = ValDateTime.ofStored(sessionStart);
         }
         if (endIndex != null) {
-            vals[endIndex] = ValDateTime.create(sessionEnd);
+            vals[endIndex] = ValDateTime.ofStored(sessionEnd);
         }
         return vals;
     }

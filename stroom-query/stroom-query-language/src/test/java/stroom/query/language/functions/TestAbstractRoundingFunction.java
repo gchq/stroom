@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.text.ParseException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 
@@ -199,6 +200,40 @@ class TestAbstractRoundingFunction {
             throws ParseException {
         assertThat(eval(function.replace("{}", "${field}"), Map.of(), ValDouble.create(number)))
                 .isEqualTo(ValDouble.create(expected));
+    }
+
+    // One with a part of a millisecond is rounded to a whole one, by the function's mode.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "round(1500us)|PT0.002S",
+            "floor(1500us)|PT0.001S",
+            "ceiling(1500us)|PT0.002S",
+            "round(1400us)|PT0.001S",
+            "floor(-1500us)|PT-0.002S",
+            "round(1500us, 2)|PT0.002S"})
+    void durationsWithAPartOfAMillisecond(final String expression, final Duration expected)
+            throws ParseException {
+        assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValDuration.create(expected));
+    }
+
+    @Test
+    void datesWithAPartOfAMillisecond() throws ParseException {
+        final Val date = ValDateTime.create(Instant.parse("2024-01-01T00:00:00.0015Z"));
+        assertThat(eval("floor(${field})", Map.of(), date))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.001Z")));
+        assertThat(eval("ceiling(${field})", Map.of(), date))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.002Z")));
+    }
+
+    // ISO text of a multiple is exact, so one with a part of a millisecond is refused as a literal of it is.
+    @Test
+    void isoMultipleWithAPartOfAMillisecond() throws ParseException {
+        final Val date = ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z"));
+        assertThat(eval("floorTime(${field}, 'PT0.0015S')", Map.of(), date).toString())
+                .contains("a whole number of milliseconds");
+        // A constant multiple is reported when the expression is parsed.
+        assertThatThrownBy(() -> eval("floor(${field}, 'PT0.0015S')", Map.of(), date))
+                .hasMessageContaining("a whole number of milliseconds");
     }
 
     // They are whole milliseconds.

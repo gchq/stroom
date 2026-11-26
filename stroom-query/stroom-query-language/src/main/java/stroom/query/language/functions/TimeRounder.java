@@ -59,7 +59,7 @@ final class TimeRounder {
             Pattern.compile("\\s*+(?:\\d++(?:\\.\\d++)?\\s*+[A-Za-z]++\\s*+)++");
     private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s++");
     private static final Pattern ISO_PATTERN = Pattern.compile("[+-]?[Pp].*");
-    private static final Pattern PERIOD_PATTERN = Pattern.compile("(?:\\d++[dwMy])++");
+    private static final Pattern PERIOD_PATTERN = Pattern.compile("(?:\\d++(?:mon|[dwMy]))++");
     private static final int DAYS_PER_WEEK = 7;
     private static final long MILLIS_PER_DAY = Duration.ofDays(1).toMillis();
     private static final int NANOS_PER_MILLI = 1_000_000;

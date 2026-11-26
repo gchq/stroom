@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -103,6 +104,12 @@ class TestValDecimal {
         assertThat(comparator.compare(decimal("0.1"), ValDouble.create(0.1))).isZero();
         assertThat(comparator.compare(decimal("0.10000000000000001"), ValDouble.create(0.1))).isPositive();
         assertThat(comparator.compare(ValDouble.create(-2.5), decimal("-2.4"))).isNegative();
+        // Text and durations by their exact values, not ones that are cut to a whole number.
+        assertThat(comparator.compare(decimal("1.2"), ValString.create("1.5"))).isNegative();
+        assertThat(comparator.compare(decimal("1"), ValString.create("1.5"))).isNegative();
+        assertThat(comparator.compare(decimal("1.5"), ValString.create("1.5"))).isZero();
+        assertThat(comparator.compare(decimal("1.2"), ValDuration.create(Duration.ofNanos(1_500_000L)))).isNegative();
+        assertThat(comparator.compare(decimal("1.5"), ValDuration.create(Duration.ofNanos(1_500_000L)))).isZero();
     }
 
     @Test

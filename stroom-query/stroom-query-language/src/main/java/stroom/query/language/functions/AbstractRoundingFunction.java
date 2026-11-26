@@ -165,13 +165,14 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
 
     private Rounder createNumberRounder(final Double decimalPlaces) {
         final RoundCalculator calculator = createCalculator(decimalPlaces);
+        // A date or duration is rounded to a whole millisecond, which it is already unless it has a part of one.
+        final TimeRounder toMillis = TimeRounder.ofDuration(getMode(), Duration.ofMillis(1), null);
         return (val, zone) -> {
             if (Type.PERIOD.equals(val.type())) {
                 return ValErr.create("Can't round a period");
             }
-            // A date or duration is a whole number of milliseconds.
             return val instanceof ValDateTime || val instanceof ValDuration
-                    ? val
+                    ? toMillis.round(val, zone, zone.get())
                     : calculator.calc(val);
         };
     }

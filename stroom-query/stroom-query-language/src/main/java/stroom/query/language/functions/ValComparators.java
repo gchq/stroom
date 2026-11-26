@@ -16,11 +16,13 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.types.TextReader;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.CompareUtil;
 import stroom.util.shared.NullSafe;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.Map;
@@ -437,6 +439,17 @@ public class ValComparators {
             return value == null || value.isNaN() || value.isInfinite()
                     ? null
                     : new BigDecimal(Double.toString(value));
+        } else if (val instanceof ValString) {
+            // Its number exactly, or null so that it is compared as other text is.
+            return TextReader.readDecimal(val.toString());
+        } else if (val instanceof final ValDuration duration) {
+            // Its milliseconds with any part of one, which toLong() cuts off.
+            final Duration exact = duration.toDuration();
+            return BigDecimal.valueOf(exact.getSeconds()).scaleByPowerOfTen(3)
+                    .add(BigDecimal.valueOf(exact.getNano()).scaleByPowerOfTen(-6));
+        } else if (val instanceof final ValDateTime dateTime) {
+            return BigDecimal.valueOf(dateTime.getEpochMs())
+                    .add(BigDecimal.valueOf(dateTime.getNanoOfMilli()).scaleByPowerOfTen(-6));
         }
         final Long value = val.toLong();
         return value == null

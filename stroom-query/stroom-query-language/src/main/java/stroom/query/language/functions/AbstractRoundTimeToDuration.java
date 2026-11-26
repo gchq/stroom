@@ -18,6 +18,7 @@ package stroom.query.language.functions;
 
 import stroom.query.language.functions.TimeRounder.Mode;
 import stroom.query.language.functions.TimeRounder.Origin;
+import stroom.query.language.types.TextReader;
 
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -82,7 +83,7 @@ abstract class AbstractRoundTimeToDuration extends AbstractRoundDateTime {
     private Val parseMultiple(final String value) {
         // ISO text is read as a duration if it can be, so P7D is 168 hours and not a week from a Monday.
         try {
-            return ValDuration.create(parseDurationMillis(value));
+            return ValDuration.create(parseIsoDuration(value));
         } catch (final DateTimeParseException e) {
             try {
                 return TimeRounder.parseMultiple(value);
@@ -92,20 +93,16 @@ abstract class AbstractRoundTimeToDuration extends AbstractRoundDateTime {
         }
     }
 
-    private long parseDurationMillis(final String value) {
+    // To the nanosecond, so that TimeRounder refuses one that isn't a whole number of milliseconds.
+    private Duration parseIsoDuration(final String value) {
         final Duration duration = Duration.parse(value);
-        final long durationMillis;
-        try {
-            durationMillis = duration.toMillis();
-        } catch (final ArithmeticException e) {
+        if (duration.abs().compareTo(TextReader.MAX_DURATION) > 0) {
             throw new IllegalArgumentException(
                     "Invalid " + DURATION_PARAM_NAME + ": " + value + " - it is too long");
-        }
-        // A duration under a millisecond is zero once in milliseconds, so it is refused too.
-        if (durationMillis <= 0) {
+        } else if (duration.compareTo(Duration.ofMillis(1)) < 0) {
             throw new IllegalArgumentException(
                     "Invalid " + DURATION_PARAM_NAME + ": " + value + " - it must be at least one millisecond");
         }
-        return durationMillis;
+        return duration;
     }
 }

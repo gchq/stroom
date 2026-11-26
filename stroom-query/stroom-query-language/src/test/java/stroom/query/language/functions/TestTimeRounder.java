@@ -252,6 +252,12 @@ class TestTimeRounder {
                 .isEqualTo(ValDuration.create(nearest));
     }
 
+    @Test
+    void monIsAMonthInText() {
+        assertThat(TimeRounder.parseMultiple("3mon")).isEqualTo(ValPeriod.create(0, 3, 0));
+        assertThat(TimeRounder.parseMultiple("1y2mon")).isEqualTo(ValPeriod.create(1, 2, 0));
+    }
+
     // A part of a millisecond counts, so a ceiling is never before the value it rounds.
     @Test
     void roundsToTheNanosecond() {

@@ -175,6 +175,14 @@ public class ValDurationUtil {
     }
 
     private static Val toDuration(final Val val, final Function<String, Duration> textReader) {
+        try {
+            return toDurationOrThrow(val, textReader);
+        } catch (final ArithmeticException e) {
+            return ValErr.create(e.getMessage());
+        }
+    }
+
+    private static Val toDurationOrThrow(final Val val, final Function<String, Duration> textReader) {
         return switch (val) {
             case null -> ValNull.INSTANCE;
             case final ValDuration duration -> duration;
@@ -416,7 +424,7 @@ public class ValDurationUtil {
             case "h" -> toBigDecimal(Duration.ofHours(1));
             case "d" -> toBigDecimal(Duration.ofDays(1));
             case "w" -> toBigDecimal(Duration.ofDays(7));
-            case "M", "y" -> throw createPeriodException(text);
+            case "M", "mon", "y" -> throw createPeriodException(text);
             default -> throw new DateTimeException(
                     "Unknown unit '" + unit + "' in a duration. Use ns, us, ms, s, m, h, d or w");
         };

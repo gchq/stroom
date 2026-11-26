@@ -133,7 +133,7 @@ public final class CompactTime {
         private final byte[] bytes = new byte[MAX_BYTES];
         private int bit;
 
-        void write(final long value, final int count) {
+        private void write(final long value, final int count) {
             for (int i = count - 1; i >= 0; i--) {
                 if (((value >>> i) & 1) != 0) {
                     bytes[bit >> 3] |= (byte) (0x80 >>> (bit & 7));
@@ -142,7 +142,7 @@ public final class CompactTime {
             }
         }
 
-        byte[] toBytes() {
+        private byte[] toBytes() {
             return Arrays.copyOf(bytes, (bit + 7) >> 3);
         }
     }
@@ -162,7 +162,7 @@ public final class CompactTime {
             this.nextByte = nextByte;
         }
 
-        long read(final int count) {
+        private long read(final int count) {
             long value = 0;
             for (int i = 0; i < count; i++) {
                 if ((bit & 7) == 0) {

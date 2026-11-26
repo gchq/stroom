@@ -338,6 +338,23 @@ class TestValDurationUtil {
         }
     }
 
+    // A number too large to be a duration is an error value, as is what toDuration gives for anything that isn't one.
+    @Test
+    void numberThatIsTooLarge() {
+        assertThat(ValDurationUtil.toDuration(ValLong.create(1_000_000_000_000_000_000L))).isInstanceOf(ValErr.class);
+        assertThat(ValDurationUtil.toDuration(ValPeriod.create(0, 0, Integer.MAX_VALUE))).isInstanceOf(ValErr.class);
+        assertThat(ValDurationUtil.formatDuration(ValLong.create(1_000_000_000_000_000_000L)))
+                .isInstanceOf(ValErr.class);
+    }
+
+    // mon is a month in text, as it is in a literal.
+    @Test
+    void monthsAreNotADuration() {
+        assertThatThrownBy(() -> ValDurationUtil.parseMilliseconds("1mon"))
+                .isInstanceOf(DateTimeParseException.class)
+                .hasMessageContaining("so is not a duration");
+    }
+
     @ParameterizedTest
     @CsvSource({
             "0,0ms",

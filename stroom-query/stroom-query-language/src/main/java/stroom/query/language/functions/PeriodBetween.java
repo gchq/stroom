@@ -77,7 +77,6 @@ class PeriodBetween extends AbstractCalendarFunction {
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        final ZoneId zoneId = zone.get();
         final ZonedDateTime start = DateReader.read(vals[0], zone);
         final ZonedDateTime end = DateReader.read(vals[1], zone);
         return ValPeriod.create(between(start, end));
