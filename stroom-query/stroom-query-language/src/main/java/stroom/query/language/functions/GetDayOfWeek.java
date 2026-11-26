@@ -43,6 +43,10 @@ class GetDayOfWeek extends AbstractCalendarFunction {
 
     static final String NAME = "getDayOfWeek";
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public GetDayOfWeek(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 1, 2);
     }

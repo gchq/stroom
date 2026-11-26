@@ -55,6 +55,7 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.types.TextReader;
 import stroom.search.extraction.ExpressionFilter;
 import stroom.search.impl.NodeSearchTask;
 import stroom.search.impl.NodeSearchTaskHandler;
@@ -486,7 +487,11 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
         // A row may have no time, or text that is not a date, but is still a result.
         private Long readTime(final String value) {
             try {
-                return DateUtil.parseNormalDateTimeString(value);
+                final long time = DateUtil.parseNormalDateTimeString(value);
+                if (time < TextReader.MIN_DATE_TIME.toEpochMilli() || time > TextReader.MAX_DATE_TIME.toEpochMilli()) {
+                    throw new IllegalArgumentException("'" + value + "' is not in the years 1 to 9999");
+                }
+                return time;
             } catch (final IllegalArgumentException e) {
                 LOGGER.debug(e::getMessage, e);
                 if (NullSafe.isNonBlankString(value)) {

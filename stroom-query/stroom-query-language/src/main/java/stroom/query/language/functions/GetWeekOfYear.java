@@ -43,6 +43,10 @@ class GetWeekOfYear extends AbstractCalendarFunction {
 
     static final String NAME = "getWeekOfYear";
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public GetWeekOfYear(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 1, 2);
     }

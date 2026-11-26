@@ -43,6 +43,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -79,9 +81,11 @@ class TestUniqueValHasher {
                 Arguments.of(ValByte.create((byte) 1), 0x75860af25bb3501bL),
                 Arguments.of(ValShort.create((short) 1), 0x78eef5bc1f3ad3f9L),
                 Arguments.of(ValXml.create(new byte[]{1, 2, 3}), 0xe9f3dcfa643c8824L),
-                Arguments.of(ValDecimal.create(new BigDecimal("1.5")), 0x1b97c248b839c831L),
-                Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0x31983f2ef37efea4L),
-                Arguments.of(ValDate.create(LocalDate.of(2024, 7, 1)), 0x514c124fa9a01f30L));
+                Arguments.of(ValDecimal.create(new BigDecimal("1.5")), 0xb45db8966e597360L),
+                Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0xd5893eaea4f38de3L),
+                Arguments.of(ValDate.create(LocalDate.of(2024, 7, 1)), 0x514c124fa9a01f30L),
+                Arguments.of(ValDateTime.create(Instant.parse("2024-07-01T10:00:00.123456789Z")), 0x6286c6d967d23c67L),
+                Arguments.of(ValDuration.create(Duration.ofNanos(-1_500_000L)), 0xaf4905c56b0f1c2fL));
     }
 
     @ParameterizedTest

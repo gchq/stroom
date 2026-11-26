@@ -143,6 +143,9 @@ class TestDateArithmetic {
             "-1500us % 1ms|PT-0.0005S",
             "10ms / 4|PT0.0025S",
             "1ns - 2ns|PT-0.000000001S",
+            // A whole double too large for a long is read exactly.
+            "1ns * 1e19|PT10000000000S",
+            "(1ns * 1e19) / 1e19|PT0.000000001S",
             "2024-07-01T00:00:00.000000500Z - 2024-07-01T00:00:00Z|PT0.0000005S"})
     void durationsToTheNanosecond(final String expression, final String expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(Duration.parse(expected)));

@@ -37,6 +37,9 @@ class ParsePeriod extends AbstractCast {
     static final String NAME = "parsePeriod";
     private static final AbstractCaster CASTER = new Caster();
 
+    /// Creates the function.
+    ///
+    /// @param name The name the function was called by.
     public ParsePeriod(final String name) {
         super(name);
     }

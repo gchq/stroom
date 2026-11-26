@@ -670,12 +670,12 @@ In results, Plan B values and messages between nodes. Each has a byte for its ty
 | --- | --- |
 | Null, boolean | 0, 1 |
 | Long, double | 8 |
-| Decimal | 1 of scale, and the digits as a whole number in as few as it needs, up to 16 |
+| Decimal | 1 of scale, 1 of length, and the digits as a whole number in as few as it needs, up to 16 |
 | Date | 4 |
-| Datetime | 5 for whole seconds, 7 for milliseconds, 8 for microseconds and 9 for nanoseconds |
-| Duration | 6, 7, 8 and 10 |
+| Datetime | 8 of milliseconds as before, or with a part of a millisecond 8 for microseconds and 9 for nanoseconds |
+| Duration | 8 of milliseconds as before, or with a part of a millisecond 8 for microseconds and 10 for nanoseconds |
 | Period | 8: months and days |
-| IP address | 4 or 16 |
+| IP address | 1 of length, and 4 or 16 |
 | Text, JSON, XML, error | Its own |
 | List | The type and number of its values, and then the values |
 
@@ -686,17 +686,24 @@ In results, Plan B values and messages between nodes. Each has a byte for its ty
   `0`, and an IPv4 address is never in its IPv6 form. Where number types meet, in `any` or in the keys of a join, a
   double or a decimal that is a whole number and fits a long is keyed as a long, and one of any other value is keyed
   as a decimal if it fits that exactly.
-- Stored values are compact, and don't have to sort by their bytes. [Sort tables](#sort-tables) do that.
-- A datetime is 39 bits of the seconds since the start of year 1, a bit that says whether there is more, 10 bits of
-  milliseconds, another such bit, 10 of microseconds, another, and 10 of nanoseconds, filled with zeros to a whole
-  byte. It ends as soon as the rest is zero. A duration is the same with 40 bits of seconds, offset so that it can be
-  negative. A prototype of this was tested on 300,000 of each: every value has one form, which marks its own end.
+- **A value that could be stored before keeps its bytes**, so a datetime or duration of whole milliseconds, a
+  number and text are stored as they always were. Their bytes are also who they are: the keys of Plan B's hash and
+  UID lookups, the keys of the groups that table builder rules store, and what the hashes of distinct counts are
+  made from. New bytes for the same value would give Plan B a second key, split a group in two and count a value
+  twice. Decided 2026-11-26.
+- Stored values don't have to sort by their bytes. [Sort tables](#sort-tables) do that.
+- A datetime or duration with a part of a millisecond has a byte before it that is not the number of a type, and is
+  compact: a datetime is 39 bits of the seconds since the start of year 1, a bit that says whether there is more, 10
+  bits of milliseconds, another such bit, 10 of microseconds, another, and 10 of nanoseconds, filled with zeros to a
+  whole byte. It ends as soon as the rest is zero. A duration is the same with 40 bits of seconds, offset so that it
+  can be negative. A prototype of this was tested on 300,000 of each: every value has one form, which marks its own
+  end.
 - In LMDB, which packs entries into pages with no compression and rounds each to an even length, 2 bytes fewer for a
-  datetime was measured to save 0% to 7% of a row.
+  datetime was measured to save 0% to 7% of a row, which is too little to give up the keys that are stored.
 
 ### Sort tables
 
-The results table holds rows in no order, with values in their compact form. A sort is a table of its own, written
+The results table holds rows in no order, with values in their stored form. A sort is a table of its own, written
 when the sort is asked for, so the sort can be changed after the results are collected and the results are never
 written again. A page of sorted rows is a range of the sort table.
 
@@ -855,6 +862,7 @@ four comparisons and of 16 with four operators, and about 60 conditions, and by 
 | A term with no value is dropped, so a receipt rule of only that term matches everything | Matches nothing, and is reported |
 | Extraction reads `5d` and `0x1p3` as doubles, CSV refuses them, and neither trims in the same way | One reader |
 | **Filters** | |
+| Column and dashboard filters compare datetimes and durations in milliseconds, so a term with a part of one is refused, and a value with a part of one is compared by its millisecond | To the nanosecond, in stage 6 |
 | In a quick filter, a space comes after `or` and `and` before it, so `a b or c` is `a and (b or c)` and `a and b or c` is `(a and b) or c` | Both are `a and (b or c)` |
 | `and`, `or` and `not` in `eval` and `select` are only functions: `and(a, b)` | They are operators in every clause, and the functions are kept |
 | The boxes of the Elasticsearch index's fields, the picker of a query's columns, key bindings and the floor map match a lower-case `contains` in the browser, so have none of a quick filter's syntax | As every other quick filter, read by the server |

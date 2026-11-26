@@ -177,9 +177,9 @@ class TestValSerialiser {
 
         assertThat(write(millis)).hasSize(1 + Long.BYTES).startsWith(Type.DATETIME.getId());
         assertThat(write(ValDuration.create(5L))).hasSize(1 + Long.BYTES).startsWith(Type.DURATION.getId());
-        assertThat(write(nanos)).hasSize(1 + Long.BYTES + Integer.BYTES)
+        assertThat(write(nanos)).hasSize(1 + 9)
                 .startsWith(ValSerialiser.DATETIME_WITH_NANOS_ID);
-        assertThat(write(negative)).hasSize(1 + Long.BYTES + Integer.BYTES)
+        assertThat(write(negative)).hasSize(1 + 8)
                 .startsWith(ValSerialiser.DURATION_WITH_NANOS_ID);
         for (final Val val : List.of(millis, nanos, before1970, negative, ValDuration.create(Duration.ofNanos(1L)))) {
             assertThat(read(write(val))).isEqualTo(val);

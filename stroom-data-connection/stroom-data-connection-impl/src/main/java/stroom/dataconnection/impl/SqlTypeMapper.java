@@ -154,19 +154,19 @@ public final class SqlTypeMapper {
                 final LocalDate date = resultSet.getObject(columnIndex, LocalDate.class);
                 yield date == null
                         ? null
-                        : ValDateTime.create(date.atStartOfDay(ZoneOffset.UTC).toInstant());
+                        : ValDateTime.ofStored(date.atStartOfDay(ZoneOffset.UTC).toInstant());
             }
             case Types.TIMESTAMP_WITH_TIMEZONE -> {
                 final OffsetDateTime dateTime = resultSet.getObject(columnIndex, OffsetDateTime.class);
                 yield dateTime == null
                         ? null
-                        : ValDateTime.create(dateTime.toInstant());
+                        : ValDateTime.ofStored(dateTime.toInstant());
             }
             default -> {
                 final LocalDateTime dateTime = resultSet.getObject(columnIndex, LocalDateTime.class);
                 yield dateTime == null
                         ? null
-                        : ValDateTime.create(dateTime.toInstant(ZoneOffset.UTC));
+                        : ValDateTime.ofStored(dateTime.toInstant(ZoneOffset.UTC));
             }
         };
     }

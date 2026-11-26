@@ -57,6 +57,10 @@ class DateDiff extends AbstractCalendarFunction {
 
     static final String NAME = "dateDiff";
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public DateDiff(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 3, 4);
     }

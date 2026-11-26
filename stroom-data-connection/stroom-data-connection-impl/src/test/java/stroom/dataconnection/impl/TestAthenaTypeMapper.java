@@ -21,6 +21,7 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -117,6 +118,13 @@ class TestAthenaTypeMapper {
     @Test
     void dateIsMidnightUtc() {
         assertThat(read("2026-11-10", "date")).isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T00:00:00Z")));
+    }
+
+    // A date outside the years 1 to 9999 is an error for that value, and doesn't stop the query.
+    @Test
+    void dateOutsideTheRangeIsAnError() {
+        assertThat(read("+10000-01-01", "date")).isInstanceOf(ValErr.class);
+        assertThat(read("+10000-01-01 00:00:00.000", "timestamp")).isInstanceOf(ValErr.class);
     }
 
     @Test

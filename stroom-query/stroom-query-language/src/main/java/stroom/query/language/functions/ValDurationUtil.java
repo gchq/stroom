@@ -255,6 +255,24 @@ public class ValDurationUtil {
         }
     }
 
+    /// Reads text as the whole milliseconds of a duration, for a filter, which compares values in milliseconds.
+    ///
+    /// @param value The text, which [#parseDuration(String)] can read.
+    /// @return The milliseconds, or `null` if the text is not a duration.
+    /// @throws DateTimeException If it is a duration with a part of a millisecond, which would be lost. The message is
+    ///                           fit to show the query's author.
+    public static Long toWholeMillis(final String value) {
+        final Duration duration;
+        try {
+            duration = readDuration(value);
+        } catch (final DateTimeParseException e) {
+            return null;
+        }
+        return duration == null
+                ? null
+                : Long.valueOf(toWholeMillis(value.trim(), duration));
+    }
+
     // Text that is read as a number of milliseconds can't have a part of one, which would be lost.
     private static long toWholeMillis(final String text, final Duration duration) {
         if (duration.getNano() % NANOS_PER_MILLI != 0) {

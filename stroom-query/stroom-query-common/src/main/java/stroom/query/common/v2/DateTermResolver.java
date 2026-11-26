@@ -22,7 +22,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
-import stroom.util.date.DateUtil;
+import stroom.query.language.functions.ValDateTime;
 import stroom.util.shared.NullSafe;
 
 import java.time.DateTimeException;
@@ -97,7 +97,8 @@ public final class DateTermResolver {
             final String trimmed = part.trim();
             try {
                 dates.add(DateExpressionParser.parse(trimmed, dateTimeSettings)
-                        .map(date -> DateUtil.createNormalDateTimeString(date.toInstant()))
+                        // With 6 or 9 digits of a second if it needs them, so that no part of one is lost.
+                        .map(date -> ValDateTime.create(date.toInstant()).toString())
                         .orElse(part));
             } catch (final DateTimeException | ArithmeticException e) {
                 if (DateExpressionParser.isDateInUtc(trimmed, dateTimeSettings)) {

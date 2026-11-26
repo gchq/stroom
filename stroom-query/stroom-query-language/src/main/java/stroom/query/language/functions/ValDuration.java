@@ -57,7 +57,12 @@ public final class ValDuration implements ValNumber {
         if (this.nanoOfMilli < 0 || this.nanoOfMilli >= NANOS_PER_MILLI) {
             throw new IllegalArgumentException("The nanoseconds of a millisecond can't be " + this.nanoOfMilli);
         }
-        // The range isn't checked here, so that what was stored or sent before the range was set can be read.
+        // The range isn't checked here for a value of milliseconds, so that what was stored or sent before the range
+        // was set can be read. One with a part of a millisecond was made since then, so is in range, and its stored
+        // form can only hold one that is.
+        if (this.nanoOfMilli != 0) {
+            inRange(toDuration());
+        }
     }
 
     /// Creates a duration of milliseconds.
@@ -77,8 +82,8 @@ public final class ValDuration implements ValNumber {
     /// @param nanoOfMilli  The nanoseconds after them, from 0 to 999,999.
     /// @return The duration, or an error for that value if it is too long.
     public static Val ofStored(final long milliseconds, final int nanoOfMilli) {
-        final ValDuration duration = new ValDuration(milliseconds, nanoOfMilli);
         try {
+            final ValDuration duration = new ValDuration(milliseconds, nanoOfMilli);
             inRange(duration.toDuration());
             return duration;
         } catch (final ArithmeticException e) {

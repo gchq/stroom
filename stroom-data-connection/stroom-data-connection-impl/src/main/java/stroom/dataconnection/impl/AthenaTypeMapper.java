@@ -124,10 +124,10 @@ public final class AthenaTypeMapper {
 
     private static Val readDate(final String text, final int sqlType) {
         return switch (sqlType) {
-            case Types.DATE -> ValDateTime.create(LocalDate.parse(text).atStartOfDay(ZoneOffset.UTC).toInstant());
-            case Types.TIMESTAMP_WITH_TIMEZONE -> ValDateTime.create(
+            case Types.DATE -> ValDateTime.ofStored(LocalDate.parse(text).atStartOfDay(ZoneOffset.UTC).toInstant());
+            case Types.TIMESTAMP_WITH_TIMEZONE -> ValDateTime.ofStored(
                     ZonedDateTime.parse(text, TIMESTAMP_WITH_ZONE_FORMAT).toInstant());
-            default -> ValDateTime.create(LocalDateTime.parse(text, TIMESTAMP_FORMAT).toInstant(ZoneOffset.UTC));
+            default -> ValDateTime.ofStored(LocalDateTime.parse(text, TIMESTAMP_FORMAT).toInstant(ZoneOffset.UTC));
         };
     }
 

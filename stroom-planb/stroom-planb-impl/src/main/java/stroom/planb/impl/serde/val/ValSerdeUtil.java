@@ -18,6 +18,7 @@ package stroom.planb.impl.serde.val;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.query.language.functions.CompactTime;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
@@ -93,11 +94,11 @@ public class ValSerdeUtil {
         final int len = prefix.length + 1 + suffix.length;
         final Type type = val.type();
         if (val instanceof final ValDateTime dateTime && dateTime.getNanoOfMilli() != 0) {
-            return writeWithNanos(ValSerialiser.DATETIME_WITH_NANOS_ID, dateTime.getEpochMs(),
-                    dateTime.getNanoOfMilli(), byteBuffers, function, prefix, suffix);
+            return writeWithNanos(ValSerialiser.DATETIME_WITH_NANOS_ID,
+                    CompactTime.writeDateTime(dateTime.toInstant()), byteBuffers, function, prefix, suffix);
         } else if (val instanceof final ValDuration duration && duration.getNanoOfMilli() != 0) {
-            return writeWithNanos(ValSerialiser.DURATION_WITH_NANOS_ID, duration.getMilliseconds(),
-                    duration.getNanoOfMilli(), byteBuffers, function, prefix, suffix);
+            return writeWithNanos(ValSerialiser.DURATION_WITH_NANOS_ID,
+                    CompactTime.writeDuration(duration.toDuration()), byteBuffers, function, prefix, suffix);
         }
         return switch (type) {
             case NULL -> byteBuffers.use(len, byteBuffer -> {
@@ -238,18 +239,16 @@ public class ValSerdeUtil {
     // A datetime or duration with a part of a millisecond, after a byte that is not the id of a type. One of
     // whole milliseconds is stored as it always was.
     private static <R> R writeWithNanos(final byte id,
-                                        final long millis,
-                                        final int nanoOfMilli,
+                                        final byte[] bytes,
                                         final ByteBuffers byteBuffers,
                                         final Function<ByteBuffer, R> function,
                                         final Addition prefix,
                                         final Addition suffix) {
         final int len = prefix.length + 1 + suffix.length;
-        return byteBuffers.use(len + Long.BYTES + Integer.BYTES, byteBuffer -> {
+        return byteBuffers.use(len + bytes.length, byteBuffer -> {
             prefix.getConsumer().accept(byteBuffer);
             byteBuffer.put(id);
-            byteBuffer.putLong(millis);
-            byteBuffer.putInt(nanoOfMilli);
+            byteBuffer.put(bytes);
             suffix.getConsumer().accept(byteBuffer);
             byteBuffer.flip();
             return function.apply(byteBuffer);
@@ -259,9 +258,9 @@ public class ValSerdeUtil {
     public static Val read(final ByteBuffer byteBuffer) {
         final byte b = byteBuffer.get();
         if (b == ValSerialiser.DATETIME_WITH_NANOS_ID) {
-            return ValDateTime.ofStored(byteBuffer.getLong(), byteBuffer.getInt());
+            return ValDateTime.ofStored(CompactTime.readDateTime(byteBuffer::get));
         } else if (b == ValSerialiser.DURATION_WITH_NANOS_ID) {
-            return ValDuration.ofStored(byteBuffer.getLong(), byteBuffer.getInt());
+            return ValDuration.create(CompactTime.readDuration(byteBuffer::get));
         }
         final Type type = Type.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(b);
         return switch (type) {

@@ -36,6 +36,9 @@ class ToPeriod extends AbstractCast {
     static final String NAME = "toPeriod";
     private static final AbstractCaster CASTER = new Caster();
 
+    /// Creates the function.
+    ///
+    /// @param name The name the function was called by.
     public ToPeriod(final String name) {
         super(name);
     }

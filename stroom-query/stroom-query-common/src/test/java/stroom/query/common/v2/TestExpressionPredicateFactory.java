@@ -943,6 +943,28 @@ class TestExpressionPredicateFactory {
         }
     }
 
+    // Values are compared in milliseconds, so a term with a part of one is refused rather than cut.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "GREATER_THAN|1500us",
+            "EQUALS|1500us",
+            "BETWEEN|1ms,1500us",
+            "IN|1ms,1500us"})
+    void durationTermWithAPartOfAMillisecond(final Condition condition, final String value) {
+        assertThatThrownBy(() -> durationTerm(condition, value))
+                .hasMessageContaining("has a part of a millisecond");
+    }
+
+    @Test
+    void dateTermWithAPartOfAMillisecond() {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm("test", Condition.GREATER_THAN, "2024-01-01T00:00:00.000000500Z")
+                .build();
+        assertThatThrownBy(() -> new ExpressionPredicateFactory()
+                .createOptional(expression, DATE_VALUE_FUNCTION_FACTORIES, DateTimeSettings.builder().build()))
+                .hasMessageContaining("It has a part of a millisecond, which can't be compared");
+    }
+
     @Test
     void badDateTermNamesItsField() {
         for (final String value : List.of("now()-99999999999999999999d", "yesterday",

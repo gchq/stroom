@@ -89,6 +89,10 @@ class MakeDate extends AbstractCalendarFunction {
             ChronoField.SECOND_OF_MINUTE,
             ChronoField.MILLI_OF_SECOND};
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public MakeDate(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 3, 8);
     }

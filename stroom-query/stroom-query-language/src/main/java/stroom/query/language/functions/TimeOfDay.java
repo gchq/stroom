@@ -45,6 +45,10 @@ class TimeOfDay extends AbstractCalendarFunction {
 
     static final String NAME = "timeOfDay";
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public TimeOfDay(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 1, 2);
     }

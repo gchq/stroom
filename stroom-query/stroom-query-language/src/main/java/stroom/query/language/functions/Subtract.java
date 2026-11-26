@@ -47,6 +47,10 @@ class Subtract extends NumericFunction {
 
     private final Calculator calculator;
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public Subtract(final ExpressionContext expressionContext, final String name) {
         super(name, 2, Integer.MAX_VALUE);
         calculator = new Calc(expressionContext);

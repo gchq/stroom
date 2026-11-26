@@ -63,7 +63,12 @@ public final class ValDateTime implements ValNumber {
         if (this.nanoOfMilli < 0 || this.nanoOfMilli >= NANOS_PER_MILLI) {
             throw new IllegalArgumentException("The nanoseconds of a millisecond can't be " + this.nanoOfMilli);
         }
-        // The range isn't checked here, so that what was stored or sent before the range was set can be read.
+        // The range isn't checked here for a value of milliseconds, so that what was stored or sent before the range
+        // was set can be read. One with a part of a millisecond was made since then, so is in range, and its stored
+        // form can only hold one that is.
+        if (this.nanoOfMilli != 0) {
+            inRange(toInstant());
+        }
         this.lazyStringValue = LazyValue.initialisedBy(this::deriveStringValue);
     }
 
@@ -104,8 +109,8 @@ public final class ValDateTime implements ValNumber {
     /// @param nanoOfMilli The nanoseconds after that millisecond, from 0 to 999,999.
     /// @return The datetime, or an error for that value if it is outside the years 1 to 9999.
     public static Val ofStored(final long epochMs, final int nanoOfMilli) {
-        final ValDateTime dateTime = new ValDateTime(epochMs, nanoOfMilli);
         try {
+            final ValDateTime dateTime = new ValDateTime(epochMs, nanoOfMilli);
             inRange(dateTime.toInstant());
             return dateTime;
         } catch (final ArithmeticException e) {

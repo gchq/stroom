@@ -172,6 +172,20 @@ class TestValDateTime {
         assertThat(ValDateTime.ofStored(Instant.parse("+10000-01-01T00:00:00Z"))).isInstanceOf(ValErr.class);
     }
 
+    // One with a part of a millisecond was made since the range was set, so is checked however it is read.
+    @Test
+    void nanosecondsOutsideTheRange() {
+        final long year11476 = 300_000_000_000_000L;
+        assertThat(ValDateTime.ofStored(year11476, 5)).isInstanceOf(ValErr.class);
+        assertThat(ValDateTime.ofStored(year11476)).isInstanceOf(ValErr.class);
+        assertThatThrownBy(() -> JsonUtil.readValue(
+                "{\"type\": \"date\", \"epochMs\": " + year11476 + ", \"nanoOfMilli\": 5}", Val.class))
+                .hasMessageContaining("is not in the years 1 to 9999");
+        // One of milliseconds is read as it was sent.
+        assertThat(JsonUtil.readValue("{\"type\": \"date\", \"epochMs\": " + year11476 + "}", Val.class))
+                .isInstanceOf(ValDateTime.class);
+    }
+
     // A value of milliseconds has the JSON it always had, and one with nanoseconds adds them.
     @Test
     void json() {

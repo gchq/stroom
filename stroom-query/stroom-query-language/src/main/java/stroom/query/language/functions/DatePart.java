@@ -49,6 +49,10 @@ class DatePart extends AbstractCalendarFunction {
 
     static final String NAME = "datePart";
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public DatePart(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 2, 3);
     }

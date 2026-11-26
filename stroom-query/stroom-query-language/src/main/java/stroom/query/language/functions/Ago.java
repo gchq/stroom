@@ -44,6 +44,10 @@ class Ago extends AbstractCalendarFunction {
 
     private final ExpressionContext expressionContext;
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public Ago(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 1, 1);
         this.expressionContext = expressionContext;

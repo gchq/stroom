@@ -30,7 +30,6 @@ import stroom.query.language.filter.SimpleStringExpressionParser;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.ValDurationUtil;
-import stroom.query.language.functions.ValString;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.CompareUtil;
@@ -67,6 +66,7 @@ public class ExpressionPredicateFactory {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ExpressionPredicateFactory.class);
     private static final String DELIMITER = ",";
+    private static final int NANOS_PER_MILLI = 1_000_000;
     private static final Pattern IN_DELIMITERS = Pattern.compile("[,\\s]+");
     private static final Comparator<Score> SCORE_COMPARATOR = Comparator
             .comparingInt(Score::length)
@@ -530,7 +530,7 @@ public class ExpressionPredicateFactory {
 
         return switch (term.getCondition()) {
             case EQUALS, NOT_EQUALS -> {
-                final Long duration = ValDurationUtil.toMillis(ValString.create(term.getValue()));
+                final Long duration = readTermDuration(term, term.getValue());
                 if (duration == null) {
                     yield createTextTermPredicate(term, valueFunctionFactory, wordListProvider);
                 }
@@ -609,9 +609,27 @@ public class ExpressionPredicateFactory {
     }
 
     private static long getTermDuration(final ExpressionTerm term, final String value) {
+        final Long duration = readTermDuration(term, value);
+        if (duration == null) {
+            try {
+                ValDurationUtil.parseMilliseconds(value);
+            } catch (final DateTimeParseException e) {
+                throw new MatchException(
+                        "Expected a duration for field \"" + term.getField() +
+                        "\" but was given string \"" + value + "\": " + e.getMessage());
+            }
+            throw new MatchException(
+                    "Expected a duration for field \"" + term.getField() + "\" but was given string \"" + value + "\"");
+        }
+        return duration;
+    }
+
+    // Text of a duration in whole milliseconds, or null if it is not a duration. Values are compared in
+    // milliseconds, so a part of one would be lost, and is refused.
+    private static Long readTermDuration(final ExpressionTerm term, final String value) {
         try {
-            return ValDurationUtil.parseMilliseconds(value);
-        } catch (final DateTimeParseException e) {
+            return ValDurationUtil.toWholeMillis(value);
+        } catch (final DateTimeException e) {
             throw new MatchException(
                     "Expected a duration for field \"" + term.getField() +
                     "\" but was given string \"" + value + "\": " + e.getMessage());
@@ -627,6 +645,10 @@ public class ExpressionPredicateFactory {
                         DateExpressionParser.parse(valueStr, dateTimeSettings);
                 final ZonedDateTime zonedDateTime = optionalZonedDateTime.orElseThrow(() ->
                         new NumberFormatException("Unexpected: " + valueStr));
+                // Values are compared in milliseconds, so a part of one would be lost, and is refused.
+                if (zonedDateTime.getNano() % NANOS_PER_MILLI != 0) {
+                    throw new DateTimeException("It has a part of a millisecond, which can't be compared");
+                }
                 return zonedDateTime.toInstant().toEpochMilli();
             } catch (final NumberFormatException | DateTimeException | ArithmeticException e) {
                 throw new MatchException(
@@ -1110,7 +1132,7 @@ public class ExpressionPredicateFactory {
             this.durationExtractor = durationExtractor;
             this.stringExtractor = stringExtractor;
             for (final String value : values) {
-                final Long duration = ValDurationUtil.toMillis(ValString.create(value));
+                final Long duration = readTermDuration(term, value);
                 if (duration != null) {
                     durations.add(duration);
                 } else {

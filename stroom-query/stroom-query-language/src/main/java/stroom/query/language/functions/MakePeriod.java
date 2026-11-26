@@ -46,6 +46,10 @@ class MakePeriod extends AbstractCalendarFunction {
     static final String NAME = "makePeriod";
     private static final String[] PART_NAMES = {"years", "months", "days"};
 
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
     public MakePeriod(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 3, 3);
     }

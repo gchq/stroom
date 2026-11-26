@@ -156,6 +156,17 @@ class TestAnalyticsNodeSearchTaskHandler {
                         + "date 'FEBRUARY 30'"));
     }
 
+    // A time outside the years 1 to 9999 is one that can't be read, so leaves out only its own row.
+    @Test
+    void timeOutsideTheRangeLeavesOutOnlyItsRow() {
+        final List<String> rowTimes = List.of("+10000-01-01T00:00:00.000Z", "2024-02-29T10:00:00.000Z");
+        assertThat(search(time(Condition.IS_NULL, ""), rowTimes)).containsExactly(ValNull.INSTANCE);
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getMessage)
+                .containsExactly("Some results of rule 'rule' have no time, as their times can't be read: "
+                                 + "'+10000-01-01T00:00:00.000Z' is not in the years 1 to 9999");
+    }
+
     // Nor is it told of a row that a condition that isn't on time leaves out.
     @Test
     void searcherIsNotToldOfRowsThatDoNotMatchOtherwise() {

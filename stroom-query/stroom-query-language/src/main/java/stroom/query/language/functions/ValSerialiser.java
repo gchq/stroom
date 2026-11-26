@@ -29,11 +29,13 @@ import java.util.function.Function;
 
 public final class ValSerialiser {
 
-    /// The byte before a datetime that has a part of a millisecond, which is not the id of a type. A datetime of
-    /// whole milliseconds has the id of its type and is stored as it always was, so that its bytes, and the hash of
-    /// them for a distinct count, are as they were.
+    /// The byte before a datetime that has a part of a millisecond, in the form of [CompactTime], which is not the id
+    /// of a type. A datetime of whole milliseconds has the id of its type and is stored as it always was, so that its
+    /// bytes, which are also the keys of Plan B's lookups and of stored groups and the input of the hashes of
+    /// distinct counts, are as they were.
     public static final byte DATETIME_WITH_NANOS_ID = 64;
-    /// The byte before a duration that has a part of a millisecond, which is not the id of a type.
+    /// The byte before a duration that has a part of a millisecond, in the form of [CompactTime], which is not the id
+    /// of a type.
     public static final byte DURATION_WITH_NANOS_ID = 65;
 
     private static final int maxId = Arrays.stream(Type.values())
@@ -83,25 +85,33 @@ public final class ValSerialiser {
         SERIALISERS[Type.XML.getId()] = new Serialiser(
                 input -> ValXml.create(input.readBytes()),
                 (output, value) -> output.writeBytes(((ValXml) value).getBytes()));
-        // The scale, and the digits as a whole number in as few bytes as it needs.
+        // The scale, the number of bytes of the digits, from 1 to 16, and the digits as a whole number in as few bytes
+        // as it needs.
         SERIALISERS[Type.DECIMAL.getId()] = new Serialiser(
                 input -> {
                     final int scale = input.readByte();
-                    return ValDecimal.create(new BigDecimal(new BigInteger(input.readBytes()), scale));
+                    final byte[] digits = input.readRawBytes(input.readByteUnsigned());
+                    return ValDecimal.create(new BigDecimal(new BigInteger(digits), scale));
                 },
                 (output, value) -> {
                     final BigDecimal decimal = ((ValDecimal) value).getValue();
+                    final byte[] digits = decimal.unscaledValue().toByteArray();
                     output.writeByte((byte) decimal.scale());
-                    output.writeBytes(decimal.unscaledValue().toByteArray());
+                    output.writeByteUnsigned(digits.length);
+                    output.writeRawBytes(digits);
                 });
         // The days since 1970-01-01.
         SERIALISERS[Type.DATE.getId()] = new Serialiser(
                 input -> ValDate.ofEpochDay(input.readInt()),
                 (output, value) -> output.writeInt(((ValDate) value).getEpochDay()));
-        // 4 bytes for IPv4 and 16 for IPv6.
+        // The number of bytes, and then 4 bytes for IPv4 and 16 for IPv6.
         SERIALISERS[Type.IP.getId()] = new Serialiser(
-                input -> ValIp.create(input.readBytes()),
-                (output, value) -> output.writeBytes(((ValIp) value).getBytes()));
+                input -> ValIp.create(input.readRawBytes(input.readByteUnsigned())),
+                (output, value) -> {
+                    final byte[] bytes = ((ValIp) value).getBytes();
+                    output.writeByteUnsigned(bytes.length);
+                    output.writeRawBytes(bytes);
+                });
         SERIALISERS[Type.PERIOD.getId()] = new Serialiser(
                 input -> ValPeriod.create(0, input.readInt(), input.readInt()),
                 (output, value) -> {
@@ -114,9 +124,9 @@ public final class ValSerialiser {
     public static Val read(final DataReader reader) {
         final int id = reader.readByte();
         if (id == DATETIME_WITH_NANOS_ID) {
-            return ValDateTime.ofStored(reader.readLong(), reader.readInt());
+            return ValDateTime.ofStored(CompactTime.readDateTime(reader::readByte));
         } else if (id == DURATION_WITH_NANOS_ID) {
-            return ValDuration.ofStored(reader.readLong(), reader.readInt());
+            return ValDuration.create(CompactTime.readDuration(reader::readByte));
         }
         final Serialiser serialiser = SERIALISERS[id];
         return serialiser.reader.apply(reader);
@@ -125,13 +135,11 @@ public final class ValSerialiser {
     public static void write(final DataWriter writer, final Val val) {
         if (val instanceof final ValDateTime dateTime && dateTime.getNanoOfMilli() != 0) {
             writer.writeByte(DATETIME_WITH_NANOS_ID);
-            writer.writeLong(dateTime.getEpochMs());
-            writer.writeInt(dateTime.getNanoOfMilli());
+            writer.writeRawBytes(CompactTime.writeDateTime(dateTime.toInstant()));
             return;
         } else if (val instanceof final ValDuration duration && duration.getNanoOfMilli() != 0) {
             writer.writeByte(DURATION_WITH_NANOS_ID);
-            writer.writeLong(duration.getMilliseconds());
-            writer.writeInt(duration.getNanoOfMilli());
+            writer.writeRawBytes(CompactTime.writeDuration(duration.toDuration()));
             return;
         }
         final byte id = val.type().getId();

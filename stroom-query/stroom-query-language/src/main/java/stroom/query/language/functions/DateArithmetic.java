@@ -357,11 +357,12 @@ final class DateArithmetic {
     private static BigDecimal toDecimal(final Val val) {
         if (val instanceof final ValDecimal decimal) {
             return decimal.getValue();
-        } else if (val instanceof final ValFloat number && number.hasFractionalPart()) {
+        } else if (val instanceof final ValFloat number) {
             // A float is the number of its shortest text, so 0.7 is 0.7 and not the double nearest to the float.
             checkNumber(number.toDouble(), val, val, "*");
             return new BigDecimal(Float.toString(number.toFloat()));
-        } else if (val.hasFractionalPart()) {
+        } else if (val instanceof ValDouble || val.hasFractionalPart()) {
+            // Also a whole double, which can be too large for a long.
             return new BigDecimal(Double.toString(checkNumber(val.toDouble(), val, val, "*")));
         }
         final Long number = val.toLong();
