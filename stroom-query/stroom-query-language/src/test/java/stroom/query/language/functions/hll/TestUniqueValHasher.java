@@ -21,11 +21,13 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValByte;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
@@ -38,6 +40,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -73,7 +76,9 @@ class TestUniqueValHasher {
                 Arguments.of(ValPeriod.create(1, 2, 3), 0x21b5cad474393b16L),
                 Arguments.of(ValByte.create((byte) 1), 0x75860af25bb3501bL),
                 Arguments.of(ValShort.create((short) 1), 0x78eef5bc1f3ad3f9L),
-                Arguments.of(ValXml.create(new byte[]{1, 2, 3}), 0xe9f3dcfa643c8824L));
+                Arguments.of(ValXml.create(new byte[]{1, 2, 3}), 0xe9f3dcfa643c8824L),
+                Arguments.of(ValDecimal.create(new BigDecimal("1.5")), 0x1b97c248b839c831L),
+                Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0x31983f2ef37efea4L));
     }
 
     @ParameterizedTest

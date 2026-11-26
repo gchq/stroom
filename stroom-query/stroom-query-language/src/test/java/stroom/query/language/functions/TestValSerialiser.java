@@ -27,10 +27,12 @@ import stroom.util.logging.LambdaLoggerFactory;
 
 import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.unsafe.UnsafeByteBufferOutput;
+import com.google.common.net.InetAddresses;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
+import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.stream.Stream;
@@ -38,6 +40,14 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestValSerialiser {
+
+    private static ValDecimal decimal(final String text) {
+        return ValDecimal.create(new BigDecimal(text));
+    }
+
+    private static ValIp ip(final String text) {
+        return ValIp.create(InetAddresses.forString(text));
+    }
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestValSerialiser.class);
 
@@ -88,6 +98,17 @@ class TestValSerialiser {
                 .addCase(ValErr.create("Bad things happened"), ValErr.create("Bad things happened"))
                 .addCase(ValDuration.create(123), ValDuration.create(123))
                 .addCase(ValPeriod.create(1, -2, 3), ValPeriod.create(1, -2, 3))
+                .addCase(decimal("0.1"), decimal("0.1"))
+                .addCase(decimal("-123.45"), decimal("-123.45"))
+                .addCase(decimal("1e37"), decimal("1e37"))
+                .addCase(decimal("0.00000000000000000000000000000000000001"),
+                        decimal("0.00000000000000000000000000000000000001"))
+                .addCase(decimal("-99999999999999999999999999999999999999"),
+                        decimal("-99999999999999999999999999999999999999"))
+                .addCase(decimal("0"), decimal("0"))
+                .addCase(ip("10.0.0.1"), ip("10.0.0.1"))
+                .addCase(ip("255.255.255.255"), ip("255.255.255.255"))
+                .addCase(ip("2001:db8::1"), ip("2001:db8::1"))
                 .withNameFunction(testCase ->
                         testCase.getInput().getClass().getSimpleName()
                                 + "(" + testCase.getInput().toString() + ")")

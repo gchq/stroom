@@ -23,11 +23,13 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValByte;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
@@ -36,6 +38,8 @@ import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValXml;
 import stroom.util.shared.NullSafe;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Period;
@@ -175,6 +179,32 @@ public class ValSerdeUtil {
                 byteBuffer.flip();
                 return function.apply(byteBuffer);
             });
+            case DECIMAL -> {
+                // The scale, and the digits as a whole number in as few bytes as it needs.
+                final BigDecimal decimal = ((ValDecimal) val).getValue();
+                final byte[] bytes = decimal.unscaledValue().toByteArray();
+                yield byteBuffers.use(len + Byte.BYTES + bytes.length, byteBuffer -> {
+                    prefix.getConsumer().accept(byteBuffer);
+                    byteBuffer.put(type.getId());
+                    byteBuffer.put((byte) decimal.scale());
+                    byteBuffer.put(bytes);
+                    suffix.getConsumer().accept(byteBuffer);
+                    byteBuffer.flip();
+                    return function.apply(byteBuffer);
+                });
+            }
+            case IP -> {
+                // 4 bytes for IPv4 and 16 for IPv6.
+                final byte[] bytes = ((ValIp) val).getBytes();
+                yield byteBuffers.use(len + bytes.length, byteBuffer -> {
+                    prefix.getConsumer().accept(byteBuffer);
+                    byteBuffer.put(type.getId());
+                    byteBuffer.put(bytes);
+                    suffix.getConsumer().accept(byteBuffer);
+                    byteBuffer.flip();
+                    return function.apply(byteBuffer);
+                });
+            }
             case XML -> {
                 final byte[] bytes = ((ValXml) val).getBytes();
                 yield byteBuffers.use(len + bytes.length, byteBuffer -> {
@@ -207,6 +237,11 @@ public class ValSerdeUtil {
             case STRING -> ValString.create(ByteBufferUtils.toString(byteBuffer));
             case XML -> ValXml.create(ByteBufferUtils.getBytes(byteBuffer));
             case ERR -> ValErr.create(ByteBufferUtils.toString(byteBuffer));
+            case DECIMAL -> {
+                final int scale = byteBuffer.get();
+                yield ValDecimal.create(new BigDecimal(new BigInteger(ByteBufferUtils.getBytes(byteBuffer)), scale));
+            }
+            case IP -> ValIp.create(ByteBufferUtils.getBytes(byteBuffer));
         };
     }
 

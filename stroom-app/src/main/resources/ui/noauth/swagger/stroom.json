@@ -32509,11 +32509,13 @@
             "boolean" : "#/components/schemas/ValBoolean",
             "byte" : "#/components/schemas/ValByte",
             "date" : "#/components/schemas/ValDate",
+            "decimal" : "#/components/schemas/ValDecimal",
             "double" : "#/components/schemas/ValDouble",
             "duration" : "#/components/schemas/ValDuration",
             "err" : "#/components/schemas/ValErr",
             "float" : "#/components/schemas/ValFloat",
             "integer" : "#/components/schemas/ValInteger",
+            "ip" : "#/components/schemas/ValIp",
             "long" : "#/components/schemas/ValLong",
             "null" : "#/components/schemas/ValNull",
             "number" : "#/components/schemas/ValNumber",
@@ -32568,6 +32570,19 @@
             "epochMs" : {
               "type" : "integer",
               "format" : "int64"
+            }
+          }
+        } ]
+      },
+      "ValDecimal" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "value" : {
+              "type" : "number"
             }
           }
         } ]
@@ -32637,6 +32652,19 @@
             "value" : {
               "type" : "integer",
               "format" : "int32"
+            }
+          }
+        } ]
+      },
+      "ValIp" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "value" : {
+              "type" : "string"
             }
           }
         } ]

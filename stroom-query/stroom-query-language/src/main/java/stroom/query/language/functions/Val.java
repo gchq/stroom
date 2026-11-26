@@ -24,6 +24,8 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import io.swagger.v3.oas.annotations.media.DiscriminatorMapping;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.math.BigDecimal;
+import java.net.InetAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
@@ -49,7 +51,9 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = ValDouble.class, name = "double"),
         @JsonSubTypes.Type(value = ValDate.class, name = "date"),
         @JsonSubTypes.Type(value = ValDuration.class, name = "duration"),
-        @JsonSubTypes.Type(value = ValPeriod.class, name = "period")
+        @JsonSubTypes.Type(value = ValPeriod.class, name = "period"),
+        @JsonSubTypes.Type(value = ValDecimal.class, name = "decimal"),
+        @JsonSubTypes.Type(value = ValIp.class, name = "ip")
 })
 @Schema(
         discriminatorProperty = "type",
@@ -68,10 +72,12 @@ import java.util.Objects;
                 @DiscriminatorMapping(value = "double", schema = ValDouble.class),
                 @DiscriminatorMapping(value = "date", schema = ValDate.class),
                 @DiscriminatorMapping(value = "duration", schema = ValDuration.class),
-                @DiscriminatorMapping(value = "period", schema = ValPeriod.class)})
+                @DiscriminatorMapping(value = "period", schema = ValPeriod.class),
+                @DiscriminatorMapping(value = "decimal", schema = ValDecimal.class),
+                @DiscriminatorMapping(value = "ip", schema = ValIp.class)})
 public sealed interface Val
         extends Param, Appendable, Comparable<Val>
-        permits ValNumber, ValString, ValErr, ValNull, ValBoolean, ValXml, ValPeriod {
+        permits ValNumber, ValString, ValErr, ValNull, ValBoolean, ValXml, ValPeriod, ValIp {
 
     Val[] EMPTY_VALUES = new Val[0];
     double FLOATING_POINT_EQUALITY_TOLERANCE = 0.00001;
@@ -228,11 +234,13 @@ public sealed interface Val
     static Val create(final Object object) {
         return switch (object) {
             case null -> ValNull.INSTANCE;
+            case final BigDecimal val -> ValDecimal.create(val);
             case final Boolean val -> ValBoolean.create(val);
             case final Double val -> ValDouble.create(val);
             case final Duration val -> ValDuration.create(val.toMillis());
             case final Float val -> ValFloat.create(val);
             case final Instant val -> ValDate.create(val.toEpochMilli());
+            case final InetAddress val -> ValIp.create(val);
             case final Integer val -> ValInteger.create(val);
             case final Long val -> ValLong.create(val);
             case final Period val -> ValPeriod.create(val);

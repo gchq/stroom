@@ -33,7 +33,9 @@ public enum Type implements HasPrimitiveValue {
     BYTE("byte", 11, true, true, false, false),
     SHORT("short", 12, true, true, false, false),
     XML("xml", 13, true, false, false, false),
-    PERIOD("period", 14, true, false, false, false);
+    PERIOD("period", 14, true, false, false, false),
+    DECIMAL("decimal", 15, true, true, false, false),
+    IP("ip", 16, true, false, false, false);
 
     private final String name;
     private final byte id;

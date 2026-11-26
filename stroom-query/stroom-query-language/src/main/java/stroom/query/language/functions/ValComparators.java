@@ -20,6 +20,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.CompareUtil;
 import stroom.util.shared.NullSafe;
 
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.Map;
@@ -64,6 +65,15 @@ public class ValComparators {
     public static final Comparator<Val> AS_CASE_SENSITIVE_STRING_COMPARATOR = CompareUtil.name(
             "ValAsCaseSensitiveString",
             Comparator.comparing(Val::toString, Comparator.nullsLast(String::compareTo)));
+
+    // Only for comparing two decimals.
+    static final Comparator<Val> AS_DECIMAL_COMPARATOR = CompareUtil.name(
+            "ValAsDecimal",
+            (val1, val2) -> ((ValDecimal) val1).getValue().compareTo(((ValDecimal) val2).getValue()));
+    // Only for comparing two IP addresses.
+    static final Comparator<Val> AS_IP_COMPARATOR = CompareUtil.name(
+            "ValAsIp",
+            (val1, val2) -> ((ValIp) val1).compareAddress((ValIp) val2));
 
     // Only for comparing two periods.
     static final Comparator<Val> AS_PERIOD_COMPARATOR = CompareUtil.name(
@@ -123,6 +133,8 @@ public class ValComparators {
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATE, AS_LONG_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DURATION, AS_LONG_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.PERIOD, AS_PERIOD_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DECIMAL, AS_DECIMAL_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.IP, AS_IP_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.STRING, AS_DOUBLE_THEN_CASE_INSENSITIVE_STRING_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.XML, AS_CASE_INSENSITIVE_STRING_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.ERR, AS_CASE_INSENSITIVE_STRING_COMPARATOR); // always prefixed with Err:
@@ -352,9 +364,15 @@ public class ValComparators {
             // Same type so delegate to the type's own comparator
             return val1.getDefaultComparator(isCaseSensitive).compare(val1, val2);
         } else if (bothAreNumeric(val1, val2)) {
+            // A decimal is exact, so is compared exactly.
+            final Integer exact = hasDecimal(val1, val2)
+                    ? compareAsDecimals(val1, val2)
+                    : null;
             // Mixed number types so need to be a bit careful
             // Could be comparing valString("123") with ValDouble(123.456)
-            if (noFractionalParts(val1, val2)) {
+            if (exact != null) {
+                return exact;
+            } else if (noFractionalParts(val1, val2)) {
                 // No fractional parts so compare as long which avoids all precision
                 // problems that come with doubles
                 return AS_LONG_COMPARATOR.compare(val1, val2);
@@ -379,6 +397,34 @@ public class ValComparators {
 //            return AS_TYPE_COMPARATOR.compare(val1, val2);
             return comparator.compare(val1, val2);
         }
+    }
+
+    private static boolean hasDecimal(final Val val1, final Val val2) {
+        return val1 instanceof ValDecimal || val2 instanceof ValDecimal;
+    }
+
+    // Compares two numbers exactly, a double as its shortest text, or gives null if one is not a number.
+    private static Integer compareAsDecimals(final Val val1, final Val val2) {
+        final BigDecimal decimal1 = toExactDecimal(val1);
+        final BigDecimal decimal2 = toExactDecimal(val2);
+        return decimal1 == null || decimal2 == null
+                ? null
+                : decimal1.compareTo(decimal2);
+    }
+
+    private static BigDecimal toExactDecimal(final Val val) {
+        if (val instanceof final ValDecimal valDecimal) {
+            return valDecimal.getValue();
+        } else if (val instanceof ValDouble || val instanceof ValFloat) {
+            final Double value = val.toDouble();
+            return value == null || value.isNaN() || value.isInfinite()
+                    ? null
+                    : new BigDecimal(Double.toString(value));
+        }
+        final Long value = val.toLong();
+        return value == null
+                ? null
+                : BigDecimal.valueOf(value);
     }
 
     /**

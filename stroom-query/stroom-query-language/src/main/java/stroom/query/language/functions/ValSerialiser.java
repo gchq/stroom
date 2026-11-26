@@ -20,6 +20,8 @@ import stroom.query.language.functions.ref.DataReader;
 import stroom.query.language.functions.ref.DataWriter;
 import stroom.util.logging.LogUtil;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Period;
 import java.util.Arrays;
 import java.util.Objects;
@@ -75,6 +77,21 @@ public final class ValSerialiser {
         SERIALISERS[Type.XML.getId()] = new Serialiser(
                 input -> ValXml.create(input.readBytes()),
                 (output, value) -> output.writeBytes(((ValXml) value).getBytes()));
+        // The scale, and the digits as a whole number in as few bytes as it needs.
+        SERIALISERS[Type.DECIMAL.getId()] = new Serialiser(
+                input -> {
+                    final int scale = input.readByte();
+                    return ValDecimal.create(new BigDecimal(new BigInteger(input.readBytes()), scale));
+                },
+                (output, value) -> {
+                    final BigDecimal decimal = ((ValDecimal) value).getValue();
+                    output.writeByte((byte) decimal.scale());
+                    output.writeBytes(decimal.unscaledValue().toByteArray());
+                });
+        // 4 bytes for IPv4 and 16 for IPv6.
+        SERIALISERS[Type.IP.getId()] = new Serialiser(
+                input -> ValIp.create(input.readBytes()),
+                (output, value) -> output.writeBytes(((ValIp) value).getBytes()));
         SERIALISERS[Type.PERIOD.getId()] = new Serialiser(
                 input -> ValPeriod.create(input.readInt(), input.readInt(), input.readInt()),
                 (output, value) -> {

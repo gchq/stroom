@@ -346,7 +346,9 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
         }
 
         // Makes the expression for a row with no time, which the matcher can't compare with one. It is not equal to any
-        // time, nor is it before or after one.
+        // time, nor is it before or after one. As the matcher has no unknown, `!=` and a `not` above a time term find
+        // such a row, as data receipt rules' `!=` does. Stage 4 of stroom-query-language/docs/types-and-comparisons.md
+        // makes them find it no longer, with nulls in every source at once.
         private static ExpressionOperator removeTimes(final ExpressionOperator operator) {
             final List<ExpressionItem> children = new ArrayList<>();
             for (final ExpressionItem child : NullSafe.list(operator.getChildren())) {
