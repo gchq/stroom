@@ -57,11 +57,64 @@ class TestTimeLiteral {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", " ", "1", "d", "-1d", "1.5h", "1 d", "1d 2h", "1d2", "P1D"})
+    @ValueSource(strings = {"", " ", "1", "d", "-1d", "1.h", ".5h", "1 d", "1d 2h", "1d2", "P1D"})
     void testNotALiteral(final String text) {
         assertThatThrownBy(() -> TimeLiteral.parse(text))
                 .isInstanceOf(DateTimeException.class)
                 .hasMessageContaining("is not a number and a unit");
+    }
+
+    // A microsecond is held in nanoseconds, and a month can be written as in Splunk.
+    @ParameterizedTest
+    @CsvSource({
+            "1us,1000,NANOSECONDS",
+            "250us,250000,NANOSECONDS",
+            "3mon,3,MONTHS",
+            "1.5h,90,MINUTES",
+            "0.5s,500,MILLISECONDS",
+            "1.25m,75,SECONDS",
+            "1.5us,1500,NANOSECONDS",
+            "2.000h,2,HOURS",
+            "0.001ms,1000,NANOSECONDS"})
+    void testNewForms(final String text, final long time, final TimeUnit timeUnit) {
+        assertThat(TimeLiteral.parse(text)).isEqualTo(new SimpleDuration(time, timeUnit));
+        assertThat(text).matches(TimeLiteral.REGEX);
+    }
+
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '"', value = {
+            "1.5d,can't have a fraction",
+            "1.5w,can't have a fraction",
+            "1.5M,can't have a fraction",
+            "1.5mon,can't have a fraction",
+            "1.5y,can't have a fraction",
+            "1.5ns,has a fraction of a nanosecond",
+            "0.0001us,has a fraction of a nanosecond"})
+    void testBadFraction(final String text, final String message) {
+        assertThatThrownBy(() -> TimeLiteral.parse(text))
+                .isInstanceOf(DateTimeException.class)
+                .hasMessageContaining("'" + text + "' in '" + text + "' " + message);
+    }
+
+    // As it is written, and not as it is held.
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '"', value = {
+            "1.5ms,'1.5ms' can't be used as a duration",
+            "250us,'250us' can't be used as a duration",
+            "5ns,'5ns' can't be used as a duration",
+            "1500.5us,'1.5005ms' can't be used as a duration"})
+    void testMessagesShowTheLiteralAsWritten(final String text, final String message) {
+        assertThatThrownBy(() -> TimeLiteral.toExactMillis(TimeLiteral.parse(text)))
+                .isInstanceOf(DateTimeException.class)
+                .hasMessageStartingWith(message);
+    }
+
+    @Test
+    void testCompoundWithNewForms() {
+        assertThat(TimeLiteral.parseCompound("1mon2d"))
+                .containsExactly(new SimpleDuration(1L, TimeUnit.MONTHS), new SimpleDuration(2L, TimeUnit.DAYS));
+        assertThat(TimeLiteral.parseCompoundMillis("1.5h 30s")).isEqualTo(5_430_000L);
+        assertThat("1h30.5s").matches(TimeLiteral.COMPOUND_REGEX);
     }
 
     @Test

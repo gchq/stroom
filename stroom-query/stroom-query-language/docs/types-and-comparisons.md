@@ -175,7 +175,7 @@ trimmed first and blank text is null.
 | Boolean | `true` or `false` in any case, or `1` or `0` |
 | Date | `2024-07-01` |
 | Datetime | ISO 8601, as it is written above, and also with a lower case `t` and `z` and with more than 9 digits of a second, which are cut off. With no time it is midnight. With no offset it is UTC, unless the source or the cast names a zone, as in `toDateTime(X, 'Europe/London')`, as Kusto's `todatetime()` is, so that a value never depends on who reads it. Only a literal is in the time zone of the query. |
-| Duration | Numbers and exact units as above, and also with `d` and `w` (24 hours a day), spaces between the parts and a sign, or ISO 8601: `PT1H30M`, or a clock, with a sign, days and a fraction if it has them, as Kusto's `totimespan()` reads it: `1.02:30:00`, `-00:00:01.5` |
+| Duration | Numbers and exact units as above, and also with `d` and `w` (24 hours a day), which can have a fraction as they are exact here, so `1.5d` is 36 hours, spaces between the parts and a sign, or ISO 8601: `PT1H30M`, or a clock, with a sign, days and a fraction if it has them, as Kusto's `totimespan()` reads it: `1.02:30:00`, `-00:00:01.5` |
 | Period | Whole numbers and calendar units as above, with a sign, or ISO 8601: `P1Y2M3D` |
 | IP address | IPv4 or IPv6, in any of its usual forms |
 
@@ -186,7 +186,8 @@ trimmed first and blank text is null.
 
 Text in another form is read by a function that is told the form: `parseDate(text, pattern)`,
 `parseDateTime(text[, pattern[, zone]])`, `parseDuration(text[, pattern])`, `parsePeriod(text)`, `parseJson(text)` and
-`parseXml(text)`. They give null for text that can't be read too.
+`parseXml(text)`. They give null for text that can't be read too, and read text with no offset as UTC, as casts do,
+unless they are given a zone.
 
 
 ## Casts
@@ -782,6 +783,7 @@ Each rule with what it follows. Facts with no source are general knowledge that 
 | `=` is exact for every source, and `has` is the index's own search | ES\|QL, where text fields without a full-text function "are case-sensitive and need to match the full string" [45] and `:` is for full text [46]. Kusto: `==`, and `has` for its term index [14]. Trino doesn't send conditions on text to MySQL, which may ignore case [47]. | Elasticsearch's own queries, where `match` is usual for a text field |
 | What the index can't narrow is checked row by row | Kusto, which scans the column [14] | |
 | Nulls in order | Kusto [25] | PostgreSQL, the opposite [26] |
+| Text with no offset is UTC, in casts and in `parseDateTime()`, unless a zone is given | Kusto's `todatetime()` | Splunk's `strptime()`, which uses the zone of the user |
 | Quick filters and column filters find no value for `!=` | Spreadsheets | SQL, and Splunk's `search`: `!=` leaves them out but `NOT` doesn't [27] |
 | A box with a mistake shows nothing | Kusto and SQL, where a query with a mistake gives no rows | Grids that keep the last good result while typing |
 | Boxes ignore case and not accents | Kusto's `=~` and `contains`, which ignore case only for ASCII, and Elasticsearch's standard analyser | MySQL's default collation and Windows search, which ignore accents |
@@ -884,7 +886,8 @@ content can change its meaning, so the branch isn't run against real content unt
 0. ANTLR 4, with its Gradle plugin, and the test that runs the table of cases.
 1. Every type, decimal and IP address included, with its precision, its storage and its one reader. `TimeLiteral`
    becomes the reader of durations and periods, with `mon`. Text is read as UTC, and literals in the time zone of the
-   query.
+   query. So is the text of `parseDate()` and `parseDateTime()` with no zone, which on this branch is in the time zone
+   of the query, with their help and the changelog.
 2. Casts, functions and arithmetic, with `abs()` and `sign()`, and how values are shown, with the clock form of the
    Duration format. Until stage 4 a mix of types is an error for the row, as it can't yet be refused.
 3. The grammar of StroomQL, with entry rules for a query, an expression and a date term. It replaces the tokeniser and

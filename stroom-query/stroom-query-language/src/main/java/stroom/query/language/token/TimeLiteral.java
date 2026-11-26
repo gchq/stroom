@@ -16,9 +16,12 @@
 
 package stroom.query.language.token;
 
+import stroom.query.language.types.TextReader;
 import stroom.util.shared.time.SimpleDuration;
 import stroom.util.shared.time.TimeUnit;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Period;
@@ -32,22 +35,31 @@ import java.util.regex.Pattern;
 /// in an expression, in a `where` term or time range, in a `window` clause and in the `within` clause of
 /// a join.
 ///
-/// Unit letters are case-sensitive: `m` is a minute and `M` is a month.
+/// Unit letters are case-sensitive: `m` is a minute and `M` or `mon` is a month. `us` is a microsecond. An exact unit,
+/// from a nanosecond to an hour, can have a fraction, as in `1.5h`, which is held in the largest unit that it is a
+/// whole number of, as `90m`.
 public final class TimeLiteral {
 
     /// A regular expression for one literal, with no capturing groups. The digits are possessive, as a
     /// unit never starts with a digit, which saves backtracking into a long run of digits with no unit.
-    public static final String REGEX = "\\d++(?:ns|ms|s|m|h|d|w|M|y)";
+    public static final String REGEX = "\\d++(?:\\.\\d++)?(?:ns|us|ms|s|mon|m|h|d|w|M|y)";
 
     /// A regular expression for a literal of one or more numbers and units, such as `1d2h`, with no
     /// capturing groups.
     public static final String COMPOUND_REGEX = "(?:" + REGEX + ")+";
 
-    private static final Pattern PART_PATTERN = Pattern.compile("(\\d++)([A-Za-z]++)");
+    private static final Pattern PART_PATTERN = Pattern.compile("(\\d++(?:\\.\\d++)?)([A-Za-z]++)");
     // Parts with spaces around them but not inside them.
-    private static final Pattern SPACED_PATTERN = Pattern.compile("\\s*+-?\\s*+(?:\\d++[A-Za-z]++\\s*+)++");
+    private static final Pattern SPACED_PATTERN =
+            Pattern.compile("\\s*+-?\\s*+(?:\\d++(?:\\.\\d++)?[A-Za-z]++\\s*+)++");
     private static final Pattern WHITESPACE = Pattern.compile("\\s");
-    private static final String UNITS_MESSAGE = "Use ms, s, m, h, d, w, M (month) or y";
+    private static final String UNITS_MESSAGE = "Use ns, us, ms, s, m, h, d, w, M or mon (month) or y";
+    private static final String MICROSECONDS = "us";
+    private static final String MONTHS = "mon";
+    private static final BigDecimal NANOS_PER_MICRO = BigDecimal.valueOf(TextReader.unitNanos(MICROSECONDS));
+    // The exact units, largest first, that a fraction is held in.
+    private static final List<TimeUnit> EXACT_UNITS = List.of(
+            TimeUnit.HOURS, TimeUnit.MINUTES, TimeUnit.SECONDS, TimeUnit.MILLISECONDS, TimeUnit.NANOSECONDS);
     private static final long NANOS_PER_MILLI = 1_000_000L;
     private static final long MILLIS_PER_SECOND = 1_000L;
     private static final long MILLIS_PER_MINUTE = 60 * MILLIS_PER_SECOND;
@@ -95,15 +107,65 @@ public final class TimeLiteral {
     }
 
     private static SimpleDuration createPart(final String text, final String number, final String unit) {
-        final TimeUnit timeUnit = TimeUnit.fromShortForm(unit);
+        final TimeUnit timeUnit = switch (unit) {
+            case MICROSECONDS -> TimeUnit.NANOSECONDS;
+            case MONTHS -> TimeUnit.MONTHS;
+            default -> TimeUnit.fromShortForm(unit);
+        };
         if (timeUnit == null) {
             throw new DateTimeException("Unknown unit '" + unit + "' in '" + text + "'. " + UNITS_MESSAGE);
         }
+        final BigDecimal amount = MICROSECONDS.equals(unit)
+                ? new BigDecimal(number).multiply(NANOS_PER_MICRO)
+                : new BigDecimal(number);
         try {
-            return new SimpleDuration(Long.parseLong(number), timeUnit);
-        } catch (final NumberFormatException e) {
+            if (amount.stripTrailingZeros().scale() <= 0) {
+                return new SimpleDuration(amount.longValueExact(), timeUnit);
+            }
+            if (!EXACT_UNITS.contains(timeUnit)) {
+                throw new DateTimeException("'" + number + unit + "' in '" + text + "' can't have a fraction, as days, "
+                                            + "weeks, months and years follow the calendar");
+            }
+            final BigDecimal nanos = amount.multiply(BigDecimal.valueOf(exactNanos(timeUnit)));
+            if (nanos.stripTrailingZeros().scale() > 0) {
+                throw new DateTimeException("'" + number + unit + "' in '" + text + "' has a fraction of a "
+                                            + "nanosecond");
+            }
+            return inLargestUnit(nanos.toBigIntegerExact());
+        } catch (final ArithmeticException e) {
             throw new DateTimeException("The number in '" + text + "' is too large", e);
         }
+    }
+
+    // A literal as it would be written: one held in nanoseconds, as a microsecond or a fraction is, in the largest
+    // unit that is at most it, so that `1.5ms` isn't shown as `1500000ns`.
+    private static String written(final SimpleDuration literal) {
+        if (!TimeUnit.NANOSECONDS.equals(literal.getTimeUnit())) {
+            return literal.toString();
+        }
+        final BigDecimal nanos = BigDecimal.valueOf(literal.getTime());
+        for (final String unit : List.of("ms", MICROSECONDS)) {
+            final BigDecimal unitNanos = BigDecimal.valueOf(TextReader.unitNanos(unit));
+            if (nanos.abs().compareTo(unitNanos) >= 0) {
+                return nanos.divide(unitNanos).stripTrailingZeros().toPlainString() + unit;
+            }
+        }
+        return literal.getTime() + TimeUnit.NANOSECONDS.getShortForm();
+    }
+
+    private static SimpleDuration inLargestUnit(final BigInteger nanos) {
+        for (final TimeUnit timeUnit : EXACT_UNITS) {
+            final BigInteger[] quotientAndRemainder = nanos.divideAndRemainder(
+                    BigInteger.valueOf(exactNanos(timeUnit)));
+            if (quotientAndRemainder[1].signum() == 0) {
+                return new SimpleDuration(quotientAndRemainder[0].longValueExact(), timeUnit);
+            }
+        }
+        throw new IllegalStateException("Every whole number of nanoseconds is one");
+    }
+
+    private static long exactNanos(final TimeUnit timeUnit) {
+        return TextReader.unitNanos(timeUnit.getShortForm());
     }
 
     /// Tells whether a literal is an amount of calendar time, so is a period and not a duration.
@@ -132,10 +194,10 @@ public final class TimeLiteral {
                 case MONTHS -> Period.ofMonths(amount);
                 case YEARS -> Period.ofYears(amount);
                 case NANOSECONDS, MILLISECONDS, SECONDS, MINUTES, HOURS -> throw new DateTimeException(
-                        "'" + literal + "' is not a period");
+                        "'" + written(literal) + "' is not a period");
             };
         } catch (final ArithmeticException e) {
-            throw new DateTimeException("'" + literal + "' is too long", e);
+            throw new DateTimeException("'" + written(literal) + "' is too long", e);
         }
     }
 
@@ -252,7 +314,7 @@ public final class TimeLiteral {
             return switch (literal.getTimeUnit()) {
                 case NANOSECONDS -> {
                     if (time % NANOS_PER_MILLI != 0) {
-                        throw new DateTimeException("'" + literal + "' can't be used as a duration, as "
+                        throw new DateTimeException("'" + written(literal) + "' can't be used as a duration, as "
                                                     + "durations are held to the millisecond");
                     }
                     yield time / NANOS_PER_MILLI;
@@ -263,12 +325,12 @@ public final class TimeLiteral {
                 case HOURS -> Duration.ofHours(time).toMillis();
                 case DAYS -> Duration.ofDays(time).toMillis();
                 case WEEKS -> Duration.ofDays(Math.multiplyExact(time, DAYS_PER_WEEK)).toMillis();
-                case MONTHS, YEARS -> throw new DateTimeException("'" + literal + "' can't be used as a "
+                case MONTHS, YEARS -> throw new DateTimeException("'" + written(literal) + "' can't be used as a "
                                                                   + "duration, as months and years vary in "
                                                                   + "length");
             };
         } catch (final ArithmeticException e) {
-            throw new DateTimeException("'" + literal + "' is too long", e);
+            throw new DateTimeException("'" + written(literal) + "' is too long", e);
         }
     }
 }
