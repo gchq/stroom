@@ -36,6 +36,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
   **Review uses of `sum()` that count booleans**, e.g. change `sum(a = b)` to `sum(if(a = b, 1, 0))`.
 
+* A day that its month doesn't have, such as `2024-02-30T10:00:00Z`, is no longer a date. Previously it was changed to
+  the last day of the month. This is so wherever ISO 8601 dates are read, other than by the date functions of XSLT when
+  they are given a pattern.
+
+  **Review feeds whose data could have such dates.** A header of received data, such as `EffectiveTime`, is kept as it
+  was sent, and data receipt rules treat it as having no time. That is before every date, so it matches `<`, `<=` and
+  `!=` and no other condition on dates. A date field of a Lucene index with such a date is left out and reported as an
+  error, and so is a record of statistics or Plan B. A reference data lookup for such a time gives a warning and finds
+  nothing.
+
 ## [v7.14]
 
 * Wildcard values for Elasticsearch `keyword` fields are now matched **case-sensitively**, so `Admin*` no

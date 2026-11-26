@@ -63,6 +63,30 @@ class TestExpressionMatcher {
             TYPE.getFldName(),
             TYPE);
 
+    // They have no value, as StroomQL makes them.
+    @Test
+    void nullConditionsNeedNoValue() {
+        final Map<String, Object> attributeMap = new HashMap<>();
+        attributeMap.put(TYPE.getFldName(), "type");
+        for (final String value : Arrays.asList("", null, "x")) {
+            for (final QueryField field : List.of(TYPE, FEED)) {
+                final boolean isNull = field == FEED;
+                test(attributeMap, nullTerm(field, Condition.IS_NULL, value), isNull);
+                test(attributeMap, nullTerm(field, Condition.IS_NOT_NULL, value), !isNull);
+            }
+        }
+    }
+
+    private static ExpressionOperator nullTerm(final QueryField field, final Condition condition, final String value) {
+        return ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field(field.getFldName())
+                        .condition(condition)
+                        .value(value)
+                        .build())
+                .build();
+    }
+
     @Test
     void testSimpleMatch_match() {
         test(createAttributeMap(), createExpression(Op.AND, "TEST_FEED"), true);

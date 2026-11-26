@@ -152,7 +152,7 @@ public class ExpressionMatcher {
             if (docRef == null || docRef.getUuid() == null) {
                 throw new MatchException("DocRef not set for field: " + termField);
             }
-        } else {
+        } else if (!Condition.IS_NULL.equals(condition) && !Condition.IS_NOT_NULL.equals(condition)) {
             if (termValue == null || termValue.isEmpty()) {
                 throw new MatchException("Value not set");
             }

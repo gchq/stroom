@@ -20,8 +20,6 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
-import stroom.query.api.UserTimeZone;
-import stroom.query.api.UserTimeZone.Use;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.util.date.DateUtil;
@@ -54,8 +52,9 @@ public final class DateTermResolver {
     /// @param dateTimeSettings The date time settings of the search, or `null`.
     /// @return A copy of the expression with its date terms resolved. A value that can't be read is left as
     /// it is, for whatever reads it next to report, and so are disabled terms, as nothing reads them.
-    /// @throws DateTimeException If a date depends on the time zone of the search and it is unknown. What reads it
-    ///                           next would take it to be UTC.
+    /// @throws DateTimeException If the time zone of the search is unknown and there is a date with no offset or one
+    ///                           that is relative, such as `day()`. What reads it next would take it to be UTC. This
+    ///                           includes `now()`, as it does in the searches of other data sources.
     public static ExpressionOperator resolve(final ExpressionOperator expression,
                                              final Collection<QueryField> fields,
                                              final DateTimeSettings dateTimeSettings) {
@@ -101,7 +100,7 @@ public final class DateTermResolver {
                         .map(date -> DateUtil.createNormalDateTimeString(date.toInstant()))
                         .orElse(part));
             } catch (final DateTimeException | ArithmeticException e) {
-                if (isDateInUtc(trimmed, dateTimeSettings)) {
+                if (DateExpressionParser.isDateInUtc(trimmed, dateTimeSettings)) {
                     // So it is the time zone that can't be read.
                     throw e;
                 }
@@ -109,16 +108,5 @@ public final class DateTermResolver {
             }
         }
         return String.join(DELIMITER, dates);
-    }
-
-    private static boolean isDateInUtc(final String value, final DateTimeSettings dateTimeSettings) {
-        try {
-            return DateExpressionParser.parse(value, dateTimeSettings.copy()
-                            .timeZone(UserTimeZone.builder().use(Use.UTC).build())
-                            .build())
-                    .isPresent();
-        } catch (final DateTimeException | ArithmeticException e) {
-            return false;
-        }
     }
 }

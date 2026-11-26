@@ -51,7 +51,7 @@ class TestDateExpressionParser {
 
     @ParameterizedTest
     @ValueSource(strings = {"2024-02-30T10:00:00Z", "2024-02-30T10:00:00.000Z", "2024-02-30T10:00:00+01:00",
-            "2024-02-30T10:00:00+0100", "2024-02-30T10:00:00", "2024-02-30T24:00:00Z"})
+            "2024-02-30T10:00:00+0100", "2024-02-30T10:00:00", "2024-02-30T24:00:00Z", "2024-02-30T24:00:00"})
     void dayThatTheMonthDoesNotHave(final String text) {
         for (final String value : new String[]{text, text + " + 1h"}) {
             assertThatThrownBy(() -> DateExpressionParser.parse(value, nowEpochMilli))
@@ -69,12 +69,23 @@ class TestDateExpressionParser {
             "2024-13-01T10:00:00|Invalid value for MonthOfYear (valid values 1 - 12): 13",
             "2024-07-01T25:00:00Z|Invalid value for HourOfDay (valid values 0 - 23): 25",
             "2024-02-30T10:00:00Z[Europe/London]|Invalid date 'FEBRUARY 30'",
-            "2024-07-01T10:00:00Zsoon|unparsed text found at index 19",
+            "2024-07-01T10:00:00Zsoon|unparsed text found at index 20",
             "soon|could not be parsed at index 0"})
     void theErrorSaysWhatIsWrong(final String text, final String message) {
         assertThatThrownBy(() -> DateExpressionParser.parse(text, nowEpochMilli))
                 .isInstanceOf(DateTimeException.class)
                 .hasMessageContaining(message);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2024-07-01T24:00:00Z,2024-07-02T00:00:00Z",
+            "2024-07-01T24:00:00+01:00,2024-07-01T23:00:00Z",
+            "2024-07-01T24:00:00,2024-07-02T00:00:00Z",
+            "2024-02-29T24:00:00,2024-03-01T00:00:00Z",
+            "2023-12-31T24:00,2024-01-01T00:00:00Z"})
+    void endOfADay(final String text, final Instant expected) {
+        assertThat(DateExpressionParser.parse(text, nowEpochMilli).orElseThrow().toInstant()).isEqualTo(expected);
     }
 
     @Test

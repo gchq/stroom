@@ -147,7 +147,11 @@ public final class DateUtil {
      * @throws IllegalArgumentException if date does not parse
      */
     public static long parseNormalDateTimeString(final String date) {
-        return parseNormalDateTimeStringToInstant(date).toEpochMilli();
+        try {
+            return parseNormalDateTimeStringToInstant(date).toEpochMilli();
+        } catch (final ArithmeticException e) {
+            throw new IllegalArgumentException("Unable to parse date: \"" + date + "\": It is too large", e);
+        }
     }
 
     /**
@@ -230,7 +234,12 @@ public final class DateUtil {
             } catch (final RuntimeException e) {
                 // If we were unable to parse the value as an ISO8601 date then try
                 // and get it as a long.
-                return parseDateAsMillisSinceEpoch(date);
+                try {
+                    return Long.parseLong(date);
+                } catch (final NumberFormatException e2) {
+                    // It looks like a date, so say what is wrong with it as one.
+                    throw e;
+                }
             }
         }
     }

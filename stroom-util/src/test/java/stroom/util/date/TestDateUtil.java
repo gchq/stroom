@@ -47,11 +47,35 @@ class TestDateUtil {
         assertThatThrownBy(() -> DateUtil.parseNormalDateTimeStringToInstant(text))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> DateUtil.parseUnknownString(text))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid date '");
         assertThatThrownBy(() -> DateUtil.normaliseDate(text, false))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid date '");
         assertThat(DateUtil.normaliseDate(text, true)).isEqualTo(text);
+    }
+
+    @Test
+    void dateThatIsTooLarge() {
+        for (final String text : new String[]{"+999999999-06-10T00:00:00Z", "-999999999-06-10T00:00:00Z"}) {
+            assertThatThrownBy(() -> DateUtil.parseNormalDateTimeString(text))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Unable to parse date: \"" + text + "\": It is too large");
+            assertThatThrownBy(() -> DateUtil.parseUnknownString(text))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Unable to parse date: \"" + text + "\": It is too large");
+            assertThat(DateUtil.parseNormalDateTimeStringToInstant(text)).isNotNull();
+        }
+    }
+
+    @Test
+    void numbersThatLookLikeDates() {
+        assertThat(DateUtil.parseUnknownString("-5")).isEqualTo(-5);
+        assertThat(DateUtil.parseUnknownString("+5")).isEqualTo(5);
+        assertThatThrownBy(() -> DateUtil.parseUnknownString("soon"))
+                .hasMessageContaining("as numeric milliseconds since epoch");
+        assertThatThrownBy(() -> DateUtil.parseUnknownString("2024-13-01T00:00:00Z"))
+                .hasMessageContaining("Invalid value for MonthOfYear");
     }
 
     @ParameterizedTest

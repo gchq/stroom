@@ -19,6 +19,8 @@ package stroom.query.common.v2;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.TimeFilter;
 import stroom.query.api.TimeRange;
+import stroom.query.api.UserTimeZone;
+import stroom.query.api.UserTimeZone.Use;
 import stroom.query.api.token.AbstractToken;
 import stroom.query.api.token.TokenException;
 import stroom.query.api.token.TokenType;
@@ -27,11 +29,13 @@ import stroom.query.language.token.TimeLiteral;
 import stroom.util.date.DateUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.time.SimpleDuration;
 
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
@@ -310,6 +314,24 @@ public class DateExpressionParser {
         }
     }
 
+    /// Tells whether text that can't be read as a date could be if the time zone were UTC, so that it is the time zone
+    /// that is the matter and not the text.
+    ///
+    /// @param value            The text.
+    /// @param dateTimeSettings The date time settings that it can't be read with, or `null`.
+    /// @return True if it could be.
+    static boolean isDateInUtc(final String value, final DateTimeSettings dateTimeSettings) {
+        final DateTimeSettings utc = NullSafe.getOrElseGet(
+                dateTimeSettings, DateTimeSettings::copy, DateTimeSettings::builder)
+                .timeZone(UserTimeZone.builder().use(Use.UTC).build())
+                .build();
+        try {
+            return parse(value, utc).isPresent();
+        } catch (final DateTimeException | ArithmeticException e) {
+            return false;
+        }
+    }
+
     private static ZonedDateTime parseTimeString(final String trimmed,
                                                  final DateTimeSettings dateTimeSettings)
             throws DateTimeParseException {
@@ -333,7 +355,9 @@ public class DateExpressionParser {
     private static LocalDateTime parseLocal(final String trimmed,
                                             final DateTimeParseException... zonedExceptions) {
         try {
-            return LocalDateTime.parse(trimmed);
+            final LocalDateTime dateTime = LocalDateTime.parse(trimmed, DateUtil.DEFAULT_ISO_PARSER);
+            DateUtil.checkDay(trimmed, DateUtil.DEFAULT_ISO_PARSER, dateTime.toLocalDate());
+            return dateTime;
         } catch (final DateTimeParseException e) {
             // If there is more text after a local datetime then it is meant to have a time zone, so say what is wrong
             // with its values.

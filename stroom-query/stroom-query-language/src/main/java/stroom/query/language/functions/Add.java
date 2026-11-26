@@ -68,6 +68,11 @@ class Add extends NumericFunction {
         private final Supplier<ZoneId> zone;
         private final boolean summing;
 
+        /// Makes a calculator.
+        ///
+        /// @param zone    Gets the time zone that periods are added in.
+        /// @param summing True to total the values of a column, which can be dates as an average is worked out from a
+        ///                total. Dates can't otherwise be added together.
         Calc(final Supplier<ZoneId> zone, final boolean summing) {
             this.zone = zone;
             this.summing = summing;

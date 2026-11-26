@@ -1,0 +1,972 @@
+# Types and comparisons
+
+**Status:** agreed 2026-11-25. Nothing is built yet, other than where [Stroom today](#how-stroom-differs-today)
+already agrees. [Getting there](#getting-there) has the plan.
+
+This record says what types of value there are, how each is written, read, cast, shown and stored, and when two values
+are equal, in order or missing. It is for every place in Stroom that has values.
+
+The rules follow what is established in other tools, mostly SQL (PostgreSQL above all) and Kusto, and not what Stroom
+does today. [Why](#why) says which rule follows which.
+
+- **Types:** [types](#types), [what establishes a type](#what-establishes-a-type), [writing values](#writing-values),
+  [reading text](#reading-text), [casts](#casts), [showing values](#showing-values), [tests of type](#tests-of-type)
+- **Using values:** [operators](#operators), [equality and order](#equality-and-order), [nulls](#nulls),
+  [errors](#errors), [conditions](#conditions), [queries and filters](#queries-and-filters)
+- **Rows:** [sorting](#sorting-rows), [grouping and joining](#grouping-and-joining),
+  [precision and storage](#precision-and-storage)
+
+
+## Ground rules
+
+1. **How a value is written decides its type.** A value in quotes is always text, and a bare word is always a name or
+   a keyword. The one exception is the name of a document after `from`, `join`, `as` and `dictionary`, which is in
+   quotes as no value can be there.
+2. **Types don't mix.** In arithmetic a long widens to a decimal and either widens to a double, and a date widens to a
+   datetime. Anything else is cast by a function, or refused.
+3. **A comparison with null is null**, as in SQL, and only what is true is kept.
+4. **Equality is exact.** Case matters, and there are no wildcards and no tolerance. There are other operators for
+   those, and as in Kusto, `contains`, `starts with`, `ends with` and `has` ignore case unless `_cs` is added.
+5. **A cast that can't be done is null.** A value that doesn't fit is never wrapped or clamped. What is lost is only
+   what this record says: the fraction of a number that is cast to a long, the digits of a decimal after its 38th,
+   what a double can't hold, the time of a datetime that is cast to a date, and digits of a time that are finer than
+   its type or its store.
+6. **A mistake is reported.** It is refused when the query is compiled if it can be seen then, and is otherwise an
+   error value for that row.
+7. **The same expression means the same thing** in `eval`, `select`, `where`, `filter` and `having`, and for every
+   data source. A search for words is an operator of its own, [`has`](#data-sources), and is the one exception: on an
+   analysed field in a `where` it is the source's own search.
+8. **There is one reader of text for each type**, used by casts and by data sources alike. Literals have a grammar of
+   their own, and share only its checks of range and of the calendar.
+9. **Grouping, joining and sorting agree with `=` and `<`**, other than that nulls are one group and have a place in a
+   sort, that a column's format says how it is sorted, and that
+   [dates are not grouped with datetimes](#grouping-and-joining).
+10. **Boxes that people type into are not the language.** They need no quotes, and have
+    [rules of their own](#queries-and-filters).
+
+
+## Types
+
+| Kind | Types | Holds | Range and precision |
+| --- | --- | --- | --- |
+| Text | `string` | Characters | |
+| Boolean | `boolean` | True or false | |
+| Number | `long` | A whole number | 64 bits |
+| | `double` | A binary fraction | 64 bits: about 15 digits. There is no NaN or infinity. |
+| | `decimal` | An exact decimal | 38 digits in all, of which up to 38 can be after the point |
+| Date | `date` | A day, in no time zone | Years 1 to 9999 |
+| | `datetime` | An instant, in no time zone | 1 nanosecond, years 1 to 9999 |
+| Duration | `duration` | An exact length of time | 1 nanosecond, up to the difference of any two datetimes |
+| Period | `period` | Calendar months and days, each of which can be negative | A day |
+| IP address | `ip` | An IPv4 or IPv6 address | |
+| List | `list` | Values of one type, in order, such as a list of `string` | |
+| JSON | `json` | Parsed JSON | |
+| XML | `xml` | XML | |
+| Any | `any` | A value whose type isn't known until the query runs | |
+| Null | `null` | No value. Blank text is a value, and is not null. | |
+| Error | `error` | A message | |
+
+- **Every column has one type**, which is known when the query is compiled, and may be `any`.
+- `any` is for such as `getState()` from a Plan B map of any type, or a field of Elasticsearch with no mapping. It can
+  be shown, joined by `concat()`, tested with `is null` or for its type, sorted and grouped, and can be the key of a
+  join with another `any`. `if()` and the like can give it only if every branch is `any` or null. Anything else needs
+  a cast.
+- Narrower numbers are only a way to store them. A `byte`, `short`, `integer` or `float` of a source or of Plan B is
+  read as a long or a double. A float is read as the double that is nearest to its shortest text, so one of 0.1 is
+  `0.1`. A source that holds floats only narrows by them, with the nearest float and including it, and Stroom checks.
+  If only the source has the value then the float by its shortest text is the value.
+- A year is 12 months and a week is 7 days, and are held as those.
+- There is no type for a time of day, which is the duration since midnight that `timeOfDay()` gives:
+  `timeOfDay(Time) > 18h`.
+- There is none for a datetime that keeps its time zone, nor for one that has none.
+- There is none for UUIDs, bytes or subnets, which are text.
+
+
+## What establishes a type
+
+| Where a value comes from | What establishes its type |
+| --- | --- |
+| Written in StroomQL or an expression | How it is written |
+| A field | What the data source declares. It is read once, by the same reader as a cast, and is null if it can't be read. A field with no declared type is text, or `any` if the source gives values of different types. |
+| A header of received data | Stroom, for those it knows, such as `EffectiveTime` (datetime), `Size` (long) and `RemoteAddress` (IP address). Others are text. |
+| Events searched with no index | Text. A query casts them with `eval`. |
+| A function or operator | Its definition |
+| A parameter | What the dashboard or query declares, and refused if it can't be read. Text if nothing is declared. Its value is never put into the text of the query. In a term of an expression tree, a value of only `${x}` is the parameter, read as the field's type, and `${x}` in other text is joined to it as text, for a field of text only. |
+| Typed in a quick filter, a column filter, or as the value of a term of an expression tree or rule | The field's type or the column's format, as there are no quotes: see [quick filters](#quick-filters) and [column filters](#column-filters) |
+
+A type is never guessed from what a value looks like, and a column's format never changes the type of its values.
+
+
+## Writing values
+
+| Written | Type |
+| --- | --- |
+| `'text'`, `"text"`, `"""text"""` | Text, whatever it holds |
+| `5`, `0x1F`, `1_000` | Long |
+| `5.5`, `.5`, `1e3`, `1.5E-3` | Double |
+| `true`, `false` | Boolean |
+| `null` | Null, which can be used as a value of every type |
+| `2024-07-01` | Date |
+| `2024-07-01T09:30`, `2024-07-01T09:30:00.123456789+01:00` | Datetime |
+| `90m`, `1h30m`, `1.5h`, `250us`, `1ns` | Duration |
+| `1d`, `3M`, `1y2M`, `1w2d` | Period |
+| `['a', 'b']` | List |
+| `Name`, `${My field}` | The field or column with that name |
+| `param('p')` | The parameter `p`, of the type that it is declared with |
+| `name(…)` | A function |
+
+**Text.** Single and double quotes mean the same, and each can hold the other. The escapes are `\\`, `\'`, `\"`, `\n`,
+`\r`, `\t` and `\u0041`, and any other is refused, so `'C:\Users'` is caught. Triple quotes hold text exactly as
+written, new lines and backslashes included, so suit paths, regular expressions and the backslashes of `like`:
+`"""\%"""`.
+
+**Numbers.** One that doesn't fit its type is refused, so a whole number over 9,223,372,036,854,775,807 needs a point
+or an exponent. `5.`, `1,000`, `5L` and `5f` are refused, as is a number that starts with a zero and another digit,
+such as `07`. A sign is an operator, other than that `-9223372036854775808` can be written. There is no literal for a
+decimal: use `toDecimal('0.10')`.
+
+**Dates and datetimes.** ISO 8601 with a 4 digit year, and no quotes. With no time it is a date. A fraction of a
+second has 1 to 9 digits. An offset is `Z`, `+01:00`, `+0100` or `+01`. With no offset it is in the time zone of the
+query: its own setting, or the user's preference, or UTC for a rule that nobody is running. A time that the clocks
+skip moves on by the length of the gap, and one that happens twice is the first. `24:00` is the midnight that ends the
+day. An impossible day or time, such as 30 February or a leap second, is refused, and so is anything of its shape that
+isn't a date: 4 digits and then one or two groups of `-` and 1 or 2 digits, with no spaces, such as `2024-7-1` and
+`2024-10`. A literal that a letter or digit comes straight after is refused, so `2024-07-01T09:30-10h` needs a space
+before its `-`.
+
+**Durations and periods.** Units are case-sensitive, with no spaces. `ns`, `us`, `ms`, `s`, `m` and `h` are exact, so
+make a duration, and can have a fraction: `1.5h`. `d`, `w`, `M` and `y` follow the calendar, so make a period, and
+can't: `1.5d` is refused, as is a fraction of a nanosecond. The two can't be in one literal: `1d2h` is refused. `mon`
+is the same as `M`, as in Splunk: `3mon`.
+
+**Lists.** The values are of one type, with the widening of arithmetic, or null. `[]` and `[null]` are lists of
+whatever type is wanted where they are used, and of `any` if none is, as a column of only `null` is. `Groups[0]` is
+the first, and null past the end. `expand Groups` gives a row for each. `length(Groups)` counts them, and
+`'admin' in Groups` and `hasValue(Groups, 'admin')` look for one. Where `x` isn't a list, `x in (Groups)` is refused,
+as it is a list of one list, with advice to drop the brackets.
+
+**JSON.** `doc['user']['name']` gives JSON, which has to be cast, or null if it isn't there or is JSON's null.
+`jsonValue(doc, '$.user.name')` does the same with a path. A dot is only ever for a joined source's field:
+`logon.UserId`.
+
+**Others.** There is no literal for an IP address, JSON or XML: use `toIp('10.0.0.1')`, `parseJson()` and
+`parseXml()`.
+
+**Names.** Case matters, and an unknown name that differs only by case is refused with the right one suggested. A name
+with a space or a symbol is `${My field}`, as is one that is also a keyword, such as `${true}`. Only after `from`,
+`join`, `as` and `dictionary`, where a value can't be, is a name in quotes. Keywords and functions' names ignore case.
+
+**Unknown names.** If a source declares all its fields then a name that isn't one, nor a column, is refused, with the
+closest suggested. If it doesn't, as for events with no index, the name is a field of text, or of `any` if the source
+gives values of different types, that is null where a row doesn't have it. `fieldIfExists('X')` is for one that may
+not be there.
+
+
+## Reading text
+
+By casts, and by data sources that have text. A value of type text is kept as it is. For every other type, text is
+trimmed first and blank text is null.
+
+| Type | Text that is read |
+| --- | --- |
+| Long | An optional sign and a decimal number, with an optional fraction and exponent, whose value is whole: `+5`, `005`, `5.0` and `1e3`. `5.7` is null. |
+| Double | The same, whole or not, as the nearest value: `5.7`, `.5`, `1.5E-3` |
+| Decimal | As a double, but exactly. Null if it doesn't fit. |
+| Boolean | `true` or `false` in any case, or `1` or `0` |
+| Date | `2024-07-01` |
+| Datetime | ISO 8601, as it is written above, and also with a lower case `t` and `z` and with more than 9 digits of a second, which are cut off. With no time it is midnight. With no offset it is UTC, unless the source or the cast names a zone, as in `toDateTime(X, 'Europe/London')`, as Kusto's `todatetime()` is, so that a value never depends on who reads it. Only a literal is in the time zone of the query. |
+| Duration | Numbers and exact units as above, and also with `d` and `w` (24 hours a day), spaces between the parts and a sign, or ISO 8601: `PT1H30M`, or a clock, with a sign, days and a fraction if it has them, as Kusto's `totimespan()` reads it: `1.02:30:00`, `-00:00:01.5` |
+| Period | Whole numbers and calendar units as above, with a sign, or ISO 8601: `P1Y2M3D` |
+| IP address | IPv4 or IPv6, in any of its usual forms |
+
+- Text that can't be read, or whose value is out of range, is null. `NaN` and infinity are not read.
+- A source's own NaN or infinity, such as a database's, is null.
+- Hexadecimal and `_` are only for literals, as data rarely means them as numbers.
+- A plain number is not a datetime or a duration, as it has no unit.
+
+Text in another form is read by a function that is told the form: `parseDate(text, pattern)`,
+`parseDateTime(text[, pattern[, zone]])`, `parseDuration(text[, pattern])`, `parsePeriod(text)`, `parseJson(text)` and
+`parseXml(text)`. They give null for text that can't be read too.
+
+
+## Casts
+
+`toString()`, `toBoolean()`, `toLong()`, `toDouble()`, `toDecimal()`, `toDate()`, `toDateTime()`, `toDuration()`,
+`toPeriod()`, `toIp()` and `toList()`.
+
+| From | To | |
+| --- | --- | --- |
+| Anything | Its own type | The same value |
+| Anything | Text | As it is [shown](#showing-values) |
+| Text | Anything else | Read, and null if it can't be. `toList()` makes a list of one. |
+| Boolean | Long, double, decimal | 1 or 0 |
+| Long, double, decimal | Boolean | 0 is false, and any other number is true |
+| Double, decimal | Long | Fraction dropped towards zero, and null if it doesn't fit |
+| Long, double | Decimal | Exact for a long. A double as its shortest text, and null if it doesn't fit. |
+| Long, decimal | Double | The nearest |
+| Date | Datetime | Midnight in the time zone of the query |
+| Datetime | Date | The day in the time zone of the query, or of `toDate(time, zone)` |
+| Period | Duration | 24 hours a day, and null if it has months |
+| JSON | Boolean, long, double, decimal, list | If it is one of those, and null if not. A number is as a decimal would be. A list is of JSON, or of another type if it is named: `toList(doc['groups'], 'string')`. Cast its text for other types. |
+| Any | Anything | As from the type that it turns out to be. A list is of `any`, or of another type if it is named, as for JSON. |
+| List | The type of its values, other than text | If it has one value, and null if not. `Groups[0]` is for text. |
+
+Anything else is refused, such as a datetime or a duration with a number.
+
+- Null gives null, and an error gives that error.
+- *Null* is for a value that can't be cast. *Refused* is for a type that can't be, whatever the value. A constant
+  other than `null` that would be null, such as `toLong('abc')`, is refused too.
+- Casting a number to a long drops its fraction, and casting text doesn't: `toLong(5.7)` is 5 and `toLong(-5.7)` is
+  -5, but a field of text that holds `5.7` gives null. `toLong(toDouble(X))` says that it is to be dropped, and
+  `round()` rounds.
+- Numbers become datetimes and back by functions that say the unit: `fromEpoch(Seconds, 's')` and
+  `toEpoch(Time, 'ms')`. They become durations and back by multiplying and dividing: `Seconds * 1s` and
+  `Elapsed / 1s`.
+- `makeDate()`, `makeDateTime()` and `makePeriod()` make values from parts, and give null for parts that can't be.
+
+
+## Showing values
+
+`toString()`, `concat()` and a column with a General format show a value in the same way. Casting the text of any type
+but a list, JSON, XML or an error gives the same value back.
+
+| Type | Shown as |
+| --- | --- |
+| Long | Digits |
+| Double | The shortest digits that are that value, with an exponent if it is below 0.000001 or from 1e21 up, as in JavaScript and JSON: `0.1`, `5`, `0.000001`, `1e-7`, `1e+300` |
+| Decimal | Digits, with no zeros at the end: `0.1` |
+| Boolean | `true`, `false` |
+| Date | `2024-07-01` |
+| Datetime | `2024-07-01T09:30:00.000Z`, in UTC, with 3 digits of a second, or 6 or 9 if it needs them |
+| Duration | `1d2h30m`, exactly, with a fraction of a second as `ms`, `us` and `ns`. The reader reads it, and as a literal it is refused with `26h30m` suggested. |
+| Period | `P1Y2M3D` |
+| IP address | `10.0.0.1`, or the shortest form of IPv6 |
+| List | `['a', 'b']` |
+| JSON, XML | Its text. JSON that is text is shown without its quotes. |
+| Null | Nothing. `toString()` of it is null. |
+| Error | `ERR: ` and the message. `toString()` of it is the error. |
+
+A column's format changes how its values are shown, sorted and filtered, and not the values. A Duration format can
+show a duration as a clock, as `1.02:30:00` in the way of Kusto.
+
+
+## Tests of type
+
+`typeOf()` gives the name of a value's type. `isString()`, `isBoolean()`, `isLong()`, `isDouble()`, `isDecimal()`,
+`isDate()`, `isDateTime()`, `isDuration()`, `isPeriod()`, `isIp()`, `isList()`, `isJson()` and `isXml()` test for one,
+and `isNumber()` for a long, double or decimal. They test the type a value has and not what it could be read as, so
+are mostly for `any`. `isNull()`, `isError()` and `isValue()`, which is true if it is neither, are for every value.
+
+
+## Operators
+
+| | Types | Result |
+| --- | --- | --- |
+| `+` `-` `*` `%` | Longs | Long, exactly |
+| `+` `-` `*` `/` `%` | Decimals, or decimal and long | Decimal, rounded to 38 digits if it needs more |
+| `+` `-` `*` `/` `%` | A double, and a long, double or decimal | Double |
+| `/` | Longs | Double, so `5 / 2` is 2.5. `div(a, b)` is whole division, exactly, towards zero. |
+| `^` | Numbers | Double |
+| `+` | Text | Joined text |
+| `+` | Lists of one type | Joined list |
+| `+` `-` | Date and period | Date |
+| `+` `-` | Datetime and duration or period, or date and duration | Datetime. A period follows the calendar in the time zone of the query. |
+| `-` | Dates | Period of days |
+| `-` | Datetimes, or date and datetime | Duration |
+| `+` `-` | Durations, or periods | The same |
+| `*` | Duration and number, or period and long | The same |
+| `/` | Duration and number | Duration |
+| `/` | Durations | Double |
+| `-` with nothing before it | Number, duration or period | The same |
+| `=` `!=` | The same kind, other than JSON, XML and `any` | Boolean |
+| `<` `<=` `>` `>=` `between` | Numbers, text, dates and datetimes, durations or IP addresses, both of one kind | Boolean |
+| `in` | A value, and values or a list of its kind, or `dictionary` and a name in quotes | Boolean |
+| `and` `or` `not` | Booleans | Boolean |
+| [Text operators](#text-operators) | Text | Boolean |
+
+- Anything else is refused: `'a' + 5`, `1h + 5`, `1d + 2h`, `Time > 1719792000000`, `1 = true`, `Size > '5'`,
+  `1h = 3600000`.
+- A result that is out of range, or isn't a number, is an [error](#errors), as is dividing by zero. Arithmetic never
+  gives NaN or infinity.
+- `%` has the sign of the number before it, so `a = div(a, b) * b + a % b`.
+- `abs()` of a number or a duration is of the same type, as in `abs(EndTime - StartTime) > 1h`. `sign()` of one is the
+  long -1, 0 or 1. Both refuse a period, which can have months and days of different signs. `abs()` of the smallest
+  long is out of range, so is an error.
+- `datetimeDiff('day', a, b)` is the long number of days that `a` is after `b`, counted as the days that begin between
+  them in the time zone of the query, as Kusto's `datetime_diff` is, which is accepted too. The parts are `year`,
+  `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, `millisecond`, `microsecond` and `nanosecond`, and
+  `a` and `b` are dates or datetimes.
+- Adding months to a day that the month doesn't have gives its last day: `2024-01-31 + 1M` is `2024-02-29`.
+- A period and a duration don't add or compare: `toDuration(1d) + 2h` says that a day is 24 hours. `Time + 1d + 2h` is
+  allowed, as each is added to a datetime.
+
+**Functions** are the same. Each says what types it takes, and text is only read by `to…()` and `parse…()`. Those that
+take any type include `toString()`, `concat()` and `count()`.
+
+**Order.** Signs come first, then `^`, then `*` `/` `%`, then `+` `-`, then comparisons and the text operators, then
+`not`, then `and`, then `or`. So `-2 ^ 2` is 4, and `not a = b` is `not (a = b)`. Those at one level go from left to
+right. A comparison of a comparison, `a < b < c`, is refused. The ends of `x between a and b` are worked out before
+any `and` after it.
+
+**One type.** The branches of `if()` and `case()`, the values of a list (`['a', 'b']`), and what is given to
+`max(a, b)`, `min(a, b)` and `coalesce()` are of one type, with the widening of arithmetic. Null can be one of them.
+`if(x, 1, 'none')` is refused.
+
+### Totals
+
+| Function | Takes | Gives |
+| --- | --- | --- |
+| `count()` | Anything | Long, and 0 for no rows |
+| `sum()` | Long, double, decimal or duration | The same type |
+| `avg()` | Long, double, decimal, duration or datetime | Double for long, and otherwise the same type |
+| `min()`, `max()` | A type that has an order | The same type |
+
+Nulls are left out, other than by `count()` with nothing in its brackets. All but `count()` are null for no values. A
+`sum()` of longs that goes out of range is an error, as arithmetic is, and the query reports it.
+
+
+## Equality and order
+
+| Kind | `=` | `<` |
+| --- | --- | --- |
+| Number | The same exact value, whatever their types, with no widening or tolerance. `5 = 5.0` is true, `0.1 + 0.2 = 0.3` and `toDecimal('0.1') = 0.1` are false, and `-0 = 0`. | By value |
+| Text | The same characters | By character, so `'10' < '9'` and `'Z' < 'a'` |
+| Date | The same day, or the same instant whatever its offset. A date with a datetime is midnight in the time zone of the query, so `toDate(Time) = 2024-07-01` finds the whole day and `Time = 2024-07-01` only midnight. | By time |
+| Duration | The same length | By length |
+| Period | The same months and the same days: `12M = 1y` and `7d = 1w` are true, and `1M = 30d` is false | Refused |
+| Boolean | The same | Refused |
+| IP address | The same address, however it was written. `::ffff:10.0.0.1` is `10.0.0.1`. | IPv4 before IPv6, and then by number |
+| List | The same values in the same order, with nulls in the same places the same | Refused |
+| JSON, XML, any | Refused: cast it | Refused |
+
+- Text is compared as it is written, by its code points, with no normalising and whatever the language of the server.
+  That is the order of the bytes of UTF-8. Ignoring case is by Unicode's simple folding, where Kusto's is for ASCII
+  only. `normalise()` is for text that needs it. Lengths and positions count code points, from 0.
+- A fraction with a point is a double, so a decimal that isn't a whole number is compared with `toDecimal('0.1')`.
+  Comparing it with a double literal is allowed, but is warned about if they can't be equal.
+- `between` and `inRange()` include both ends. `in (…)`, `in […]` and the tests of `case()` are `=` with each value,
+  so the values aren't made one type first and each compares exactly. `in dictionary` is `=` with each line of the
+  dictionary, read as the type of what is before it. Blank lines are not values, and a line that can't be read is left
+  out and reported.
+- `inSubnet(Source, '10.0.0.0/8')` tests an IP address.
+- Two lists are of one kind if their values are, and compare value by value as `=` does.
+- Comparing a date with a datetime isn't limited by the range of a datetime, so the midnight of `0001-01-01` in any
+  time zone has its place.
+
+### Text operators
+
+| Operator | Does | Case | The other way |
+| --- | --- | --- | --- |
+| `=`, `!=` | Exactly the same, or not | Matters | `=~`, `!~` |
+| `in` | One of a list | Matters | `in~` |
+| `like` | The whole text matches the pattern, where `%` is any characters and `_` is one. A backslash makes either an ordinary character. | Matters | `like~` |
+| `matches regex` | A match of a regular expression anywhere in the text, unless it has `^` or `$` | Matters | `matches regex~` |
+| `contains`, `starts with`, `ends with` | As named | Ignored | `contains_cs`, `starts with_cs`, `ends with_cs` |
+| `has` | All of the words, as [below](#data-sources) | Ignored | `has_cs` |
+
+`not` before any of them but the first is its opposite: `Name not like 'a%'`. To order text ignoring case, use
+`lowerCase()`.
+
+`_cs` is written with no space before it. Kusto's spellings mean the same, so its users can type what they know: `==`,
+`startswith`, `endswith`, their `_cs` forms, and `!` before `contains`, `startswith`, `endswith`, `has` and `in`, as
+in `!contains_cs` and `!in~`. The help and the checker's suggestions use StroomQL's own.
+
+
+## Nulls
+
+| | Result |
+| --- | --- |
+| Any comparison or arithmetic with null, including `null = null`, `x != 5` and `'a' + null` | Null |
+| `x is null`, `x is not null` | True or false |
+| `a is distinct from b`, `a is not distinct from b` | True or false: as `!=` and `=`, with two nulls the same |
+| `null in (…)`, and `x in (…)` with no match and a null in the list | Null, and so is `not in` |
+| `null and false`, `null or true` | `false`, `true` |
+| Any other `and` or `or` with null, and `not null` | Null |
+| `if(null, a, b)` | `b` |
+| `concat('a', null)` | `a` |
+
+- `where`, `filter` and `having` keep a row only if their condition is true, so `x != 5` leaves out rows with no `x`.
+  Use `x is distinct from 5` to keep them.
+- A field that a row or event doesn't have is null.
+- A function that is given a null gives null. The exceptions are `concat()`, `coalesce()`, `if()`, `case()`,
+  `max(a, b)` and `min(a, b)`, which leave nulls out, and the tests of type. `concat(null, null)` is blank, and
+  `max(null, null)` is null.
+
+
+## Errors
+
+- What can be seen to be wrong is refused when the query is compiled: types that don't match, an unknown name, or a
+  constant that can't be read.
+- A row gives an error value if a result is out of range, it divides by zero, an `any` turns out to be of a type that
+  its cast refuses, or a pattern that isn't a constant can't be used.
+- `isError()`, `isNull()`, `isValue()`, `typeOf()` and `is null` see an error and don't pass it on: `is null` is false
+  for one. Anything else that is worked out from an error is that error, and so is `and`, `or`, `not` or `if()` of
+  one, even `false and` an error, so that a mistake is always reported. An error comes before a null: an error with a
+  null is the error. What `if()`, `case()` and `coalesce()` don't need isn't worked out, so can't be an error.
+- A condition that is an error keeps no row, under `not` too. The query reports how many there were, with an example.
+  Rows that a data source left out, because of the rest of the condition, aren't looked at so aren't counted.
+- Aggregates leave errors out and report them, so one bad row doesn't spoil a total.
+
+
+## Conditions
+
+- A condition is a boolean. `if(Count, …)` is refused: write `Count != 0`.
+- `where`, `filter` and `having` take any boolean expression, with an expression on either side of an operator:
+  `where toLong(Size) > Limit`. The values of `in (…)` are expressions too, so can hold commas and spaces in quotes.
+- `now()`, `second()`, `minute()`, `hour()`, `day()`, `week()`, `month()` and `year()` are functions that give a
+  datetime: `Time > day() - 1w`. A week starts on a Monday, as in ISO 8601 and Stroom today, for these, for rounding
+  and for `datetimeDiff()`.
+
+### Expression trees and rules
+
+These, with receipt rules, processor filters and conditional formatting rules, are conditions that are made of terms
+and not written, so have no quotes.
+
+- A value is read as its field's type, by the one reader, and one that can't be read is refused. A datetime can be
+  written as a constant expression, such as `day() - 1w`, as can the ends of a time range.
+- Everything else is as StroomQL: `=` matches case and *contains* doesn't, `!=` never matches null, and there is an
+  operator to choose for anything else.
+- **A conditional formatting rule** is the exception. It is on a column and not a field, and colours what a person
+  sees, so it matches as a [column filter](#column-filters) does: by the column's format, ignoring case, with `!=`
+  finding no value, and with `=` comparing a value that can't be read with the text shown.
+- A term with no value is refused, and can't be saved or run. One that is already saved, or whose value can't be read,
+  is an error, so the whole condition matches nothing, even under *not* or *or*, and is reported. *Is blank* is for
+  blank text.
+- The values of `in` are kept apart, so can hold commas and spaces.
+
+### Data sources
+
+A source works out what it can of a `where`. What it can't work out exactly it narrows, finding at least the right
+rows, and Stroom checks those. So a condition gives the same rows whatever the source, other than
+[`has`](#data-sources) on an analysed field, and only the work differs.
+
+| Source | `=` on text | How |
+| --- | --- | --- |
+| Plan B, Data Connection, rule results, tasks, `filter`, `having` | Exact | Stroom compares |
+| SQL: the Meta Store, processor tasks, annotations, index shards | Exact | The database, with a test that has case and accents beside the one that uses the column's index, as its collation ignores both |
+| SQL Statistics | Exact | The database narrows, and Stroom checks the tags |
+| Elasticsearch `keyword`, and a Lucene or Solr Keyword field with case | Exact | The index |
+| A Lucene or Solr Keyword field that ignores case | Exact, if the value can be fetched | The index narrows, and Stroom checks |
+| An analysed field: Lucene, Solr or Elasticsearch `text` | Exact, if the value can be fetched | The index narrows by the words, and Stroom checks |
+
+The other conditions on text work in the same way. Numbers, datetimes and IP addresses are exact in every source that
+has them.
+
+- **`has` finds words**: `Message has 'failed login'`. All of the words must be there, and quotes inside it mean a
+  phrase. It works on any text, anywhere, as in Kusto: a word is a run of letters and digits, and case is ignored, or
+  matters with `has_cs`. On an analysed field in a `where` it is the source's own search, and the text is split by the
+  field's analyser, which can find other rows than the same `has` in a `filter`. Its case is then the analyser's, and
+  `has_cs` on a field whose analyser lowers case is narrowed by the index and checked by Stroom, so needs the value to
+  be fetched. The help for a field says how it is analysed.
+- **A condition that has to be checked is refused if the value can't be fetched**, as for an indexed field that isn't
+  stored and has no extraction pipeline. This is found when the query is compiled, and the message suggests `has` in
+  place of `=`.
+- **A condition that the index can't narrow is allowed**, and every row that the rest of the query leaves is checked.
+  `!=` on an analysed field is one, as is `=` with text that the field's analyser drops, such as `10` for an Alpha
+  field. It is warned about only if nothing else narrows the rows.
+- **The value that is checked is the one the query shows**, so a row never contradicts its condition. That is so for
+  precision too: an index of milliseconds narrows to the millisecond, and Stroom checks the nanoseconds that are
+  extracted. If only the index has the value then its milliseconds are the value. But if a pipeline has been changed
+  since the data was indexed then a row whose value only matches since isn't found, as the index doesn't have it. The
+  help says to rebuild an index if its pipeline changes.
+- **A streamed rule** has no index, so uses the field's analyser on the event in memory. `has` then finds the same
+  events as it does in a scheduled rule.
+- **A source's other searches are functions** that only it has, in a `where`:
+  `has(Message, 'login', 'fuzziness', 'AUTO')` for Elasticsearch's options, as names and values in turn, and
+  `similar(Vector, 'text')` for vectors. They are refused anywhere else. The options of saved terms become these.
+
+
+## Queries and filters
+
+Rows are chosen in three ways, for different purposes, and each has rules of its own. They share the [types](#types),
+the [reader](#reading-text) of each type and the [formats](#formats), and are otherwise as said here.
+
+| | [StroomQL](#stroomql-queries) | [Quick filter](#quick-filters) | [Column filter](#column-filters) |
+| --- | --- | --- | --- |
+| Where | Queries and rules, and the expression trees of dashboards, processors and receipt rules | The box above a list or tree of things that Stroom holds | The box, ticks and settings of a column of results |
+| Chooses | Events and rows of data sources | Things in the list | Rows of the results that have been found |
+| Is for | Being saved and run again | Finding something now | Looking through results now |
+| Fields | Any, by name | The list's own: those it looks in by default, or one that is named, `type:Feed` | Its column |
+| Text | In quotes | Bare. Quotes keep a space in a value. | Bare. Quotes keep a space in a value. |
+| With no operator | Refused | Contains | Contains, for text. Equals, for anything else. |
+| Case | Matters for `=`, `in`, `like` and regular expressions, and not for `contains` and the like | Ignored, unless the match type says | Ignored, unless the match type says |
+| No value, with `!=` | Not found | Found | Found |
+| Functions and expressions | Yes | No | No |
+| A mistake | Refused when compiled, or an error value for the row | Said at the box, and nothing is found | Said at the box, and nothing is found |
+| Worked out by | The source, which narrows, and Stroom, which checks | The database or Stroom, with the same result | Stroom, from the results that are stored |
+
+### StroomQL queries
+
+Everything else in this record is about StroomQL. In short:
+
+- A value's type is how it is written, `=` is exact and case matters, there is an operator for anything else, and a
+  comparison with null is null, so `!=` doesn't find a field with no value.
+- `where` chooses events before they are grouped, and is worked out by the [source](#data-sources) as far as it can
+  be, and checked by Stroom. `filter` chooses rows after `eval`, and `having` after grouping. A condition means the
+  same in all three.
+- Names, types and operators are checked when the query is compiled, and what is wrong is refused with the reason. A
+  saved query that no longer fits, as when a field's type has changed, is refused when it is run.
+- The [expression trees and rules](#expression-trees-and-rules) of dashboards, processor filters and receipt rules are
+  StroomQL that is made of terms, so have no quotes. Conditional formatting rules are made of terms too, but match as
+  column filters do.
+- A parameter is a value, and is never put into the text of a query.
+
+### Quick filters
+
+The box above a list or tree of things that Stroom holds, such as the explorer, users and groups, processors, tasks,
+dependencies, annotations, properties, and the values of a column's ticks. It is for finding something by what a
+person remembers of it, so is forgiving, as a search box is.
+
+- **Fields.** Each list says which fields it has, and which of them a bare term looks in. A thing is found if any of
+  those matches. `name:abc` looks only in that field. A name that isn't one of the list's fields is part of the value,
+  so `12:30` and `http://host` need nothing more. Names ignore case, and the help of the box lists them.
+- **Terms.** Spaces separate terms, and every term must match. `and`, `or`, `not` and brackets combine them, with
+  `not` first, then `and`, then `or`. Quotes, single or double, keep a space in one value, as in `"failed login"`, and
+  do nothing else, so `"5"` is `5`.
+- **Match types** are the first characters of a term.
+
+| Typed | Finds |
+| --- | --- |
+| `abc` | Contains `abc` |
+| `=abc` | Equals `abc`, with `*` and `?` as wildcards |
+| `^abc` | Starts with `abc` |
+| `$abc` | Ends with `abc` |
+| `/a.c` | Has a match of the regular expression anywhere |
+| `~abc` | Has the characters in order, with anything between: `xaxbxc` |
+| `?ABC` | Has words that start with them: `AlphaBravoCharlie` |
+| `>5`, `>=5`, `<5` and `<=5` | Is after or before the value in order |
+| `!` before any of these | Doesn't match it. `!=abc` is not equal. |
+| `==abc`, `=+abc`, `=^abc`, `=$abc` and `=/a.c` | Equals, contains, starts with, ends with and the regular expression, with case |
+| `\=abc` | Contains `=abc`, as `\` makes the next character part of the value |
+
+- **Case** is ignored unless the match type says, and accents are not. A list gives the same result whether the
+  database or Stroom filters it, so where the database's collation ignores accents it is given an exact test as well,
+  as a [data source](#data-sources) is.
+- **Types.** A field of a list has a type, such as text, long, datetime, duration, user or document. Equals and order
+  compare values, so what is typed is read as the field's type by its [reader](#reading-text): `created:>2024-07-01`.
+  The other match types look at the text that the list shows. A user or a document is its name.
+- **What can't be read** as the type of a named field is said at the box. In a bare term, a field whose type can't
+  read the value doesn't match, so `=abc` looks in the text fields and not in a number.
+- **No value.** A field with no value matches nothing, and so `!` before anything finds it, as it reads "doesn't
+  contain".
+- **Not the language.** There are no functions, expressions, casts or parameters, and no `in`, `between` or
+  dictionaries.
+- **A mistake**, such as a match type that a field can't do, is said at the box with what it can do, and the list
+  shows nothing until it is put right.
+
+### Column filters
+
+The filters of a column of a table of results, on a dashboard or in a query: the box below its heading, the ticks of
+its values, and the include and exclude of its settings. A row is shown only if every filter of the table matches it.
+Conditional formatting rules read a column's values as these do, as [above](#expression-trees-and-rules).
+
+The box and the ticks choose from the results that are stored, after grouping. So totals are filtered and not changed,
+and changing them doesn't run the search again. [Include and exclude](#include-and-exclude) are different.
+
+**The box** has the terms and match types of a [quick filter](#quick-filters), on its one column and with no names of
+fields. It differs from StroomQL in these ways and no others.
+
+| | |
+| --- | --- |
+| Quotes | None are needed, other than to keep a space in a value, as spaces separate terms. What is typed after the match type is the value. |
+| Operators | The [match types of a quick filter](#quick-filters). With none, text contains what is typed and anything else is equal to it. |
+| Type | The column's format, if it is Number, Date Time, Duration or Text. It says how to read what is typed and the values too, [below](#formats): by the format's own pattern first, so a person can type what they see, as `>01/07/2024` on a column shown as `dd/MM/yyyy`, and then as a literal is written. With a General format it is the type of each value, so `5` is text against text and a number against a number. Either way, a number that is typed is read as a double when it is compared with a double, and otherwise as a decimal, so `0.1` finds either and `>2.5` works on whole numbers. |
+| What can't be read | `=` and `!=` compare it with the text of the value, so `N/A` finds `N/A`. `>` and the like are a mistake, said at the box. |
+| Order | `>` on a text column is in the order of text, ignoring case, so it needn't be a run of the column when it is sorted, which is exact. Give it a Number format, or cast it, to compare numbers. |
+| Case | Ignored, unless the match type says |
+| Wildcards | `*` and `?` in the value of `=` and `!=`, against the text of the value. A value with one is compared as text, and `\*` and `\?` are the characters. |
+| Not equal | Shows rows with no value too, as `is distinct from` does |
+| Lists, JSON, XML and errors | Compared as the text of the value, whatever the column's format |
+| Blank | No filter |
+
+The text of a value is what is shown in the column, with its format.
+
+**The ticks** list the values that the column has, as it shows them, with no value as one of them, and a
+[quick filter](#quick-filters) of their own over that text. A row is shown if its value is ticked, compared exactly as
+text.
+
+#### Include and exclude
+
+Lines of regular expressions, and dictionaries, in a column's settings. A value is kept if an include line has a match
+anywhere in it, or there are none, and no exclude line does. Case matters, and `${param}` is replaced in the text
+first, as these are patterns and not values. A dictionary's lines are whole values, with `*` as a wildcard, as today.
+
+They act on values as they are found, before grouping, so they change totals and need the search to run again. They
+look at the text of a value with no format, and no value is empty text. In StroomQL they are a `where` with
+`matches regex`, or a `filter` for a column of `eval`, and the help says so. They can't be set on a column that
+totals, such as `count()`, which has no value before grouping, and the help points to the box, or to `having`, as
+Kusto and Splunk filter after `summarize` and `stats`.
+
+### Formats
+
+How a column's format reads a value, for column filters, conditional formatting rules and sorting. What it can't read
+is as a null.
+
+| Format | Reads |
+| --- | --- |
+| General | Every value as it is |
+| Text | Every value as the text it is shown as |
+| Number | Numbers as they are, and text as a decimal, or a double if it doesn't fit one. |
+| Date Time | Dates and datetimes as they are, and text by the format's pattern, or else as a datetime |
+| Duration | Durations and periods of days, and text by the format's form, such as a clock, or else as a duration |
+
+
+## Sorting rows
+
+As `<`, and then:
+
+- A sort is ascending unless `desc` is given, as in SQL and Splunk, where Kusto's is descending.
+- Nulls are first ascending and last descending, as if they were the smallest value. `nulls first` and `nulls last`
+  change it.
+- Values that have no `<` are put in order so that they have a place: false is before true, periods are by months and
+  then days, lists are by their values, and JSON and XML are by their text.
+- A column of `any` is in order of type first: boolean, number, date, duration, period, IP address, text, list, JSON,
+  XML and error. An error in any other column is last ascending.
+- A column's [format](#formats) says how to read its values, if it has one. What can't be read is with the nulls.
+- `sort by lowerCase(Name)` ignores case.
+
+
+## Grouping and joining
+
+- Values are the same if they are `=`, or are JSON or XML with the same text. Where types meet, in `any` or in the
+  keys of a join, long `5` and double `5.0` are the same, and text `'5'` and number `5` are not.
+- A date and a datetime are never the same here, as which instant a date is depends on the time zone of the query.
+- Nulls are one group, and so are errors with the same message. `countUnique()`, `countDistinct()` and `dcount()`
+  leave both out.
+- A join never matches nulls or errors. Blank text is a value, so does match. Keys of different kinds are refused, as
+  are a date with a datetime and `any` with anything but `any`.
+- Lists are the same if each of their values is.
+
+
+## Precision and storage
+
+- **Precision is not part of a type.** Every datetime and duration is compared, grouped and worked out to the
+  nanosecond, whatever it came from. One from milliseconds has zeros.
+- **Digits that don't fit are cut off**, and never rounded: those of a datetime towards the earlier time, so that a
+  value doesn't move into the next second, day or window, and those of a duration towards zero. That is so for text
+  with more than 9 digits, and for a store that holds fewer.
+- **A value that is out of range** is null from a cast, refused as a literal and an error from arithmetic.
+  `9999-12-31` and `0001-01-01`, which data often uses for never or no date, are in range.
+- **A store can declare a lower precision**, and can have a narrower range. What is read from it is what it stored, so
+  a value with finer digits is never equal. A value that is outside its range isn't stored, and is reported.
+
+| Where a precision is declared | |
+| --- | --- |
+| Plan B time keys | Day (2 bytes), hour (3), minute and second (4), millisecond (6) or nanosecond (8), as now |
+| Lucene date fields | Milliseconds as now, or nanoseconds from 1677 to 2262, in 8 bytes either way |
+| Elasticsearch | Its `date` is milliseconds and its `date_nanos` is nanoseconds |
+| SQL | As the column |
+| Times that Stroom keeps of its own, such as `now()`, and times picked in the user interface | Milliseconds |
+
+### Stored values
+
+In results, Plan B values and messages between nodes. Each has a byte for its type before it.
+
+| Value | Bytes |
+| --- | --- |
+| Null, boolean | 0, 1 |
+| Long, double | 8 |
+| Decimal | 1 of scale, and the digits as a whole number in as few as it needs, up to 16 |
+| Date | 4 |
+| Datetime | 5 for whole seconds, 7 for milliseconds, 8 for microseconds and 9 for nanoseconds |
+| Duration | 6, 7, 8 and 10 |
+| Period | 8: months and days |
+| IP address | 4 or 16 |
+| Text, JSON, XML, error | Its own |
+| List | The type and number of its values, and then the values |
+
+- The numbers of types that are stored now are kept, so old data is still read: type 6, a date of milliseconds, is
+  read as a datetime, type 10 as a duration, type 14 as a period, and a byte, short, integer or float as a long or a
+  double. New values have new numbers.
+- **Each value has one form**, so that rows are grouped by their bytes. A decimal has no zeros at its end, `-0` is
+  `0`, and an IPv4 address is never in its IPv6 form. Where number types meet, in `any` or in the keys of a join, a
+  double or a decimal that is a whole number and fits a long is keyed as a long, and one of any other value is keyed
+  as a decimal if it fits that exactly.
+- Stored values are compact, and don't have to sort by their bytes. [Sort tables](#sort-tables) do that.
+- A datetime is 39 bits of the seconds since the start of year 1, a bit that says whether there is more, 10 bits of
+  milliseconds, another such bit, 10 of microseconds, another, and 10 of nanoseconds, filled with zeros to a whole
+  byte. It ends as soon as the rest is zero. A duration is the same with 40 bits of seconds, offset so that it can be
+  negative. A prototype of this was tested on 300,000 of each: every value has one form, which marks its own end.
+- In LMDB, which packs entries into pages with no compression and rounds each to an even length, 2 bytes fewer for a
+  datetime was measured to save 0% to 7% of a row.
+
+### Sort tables
+
+The results table holds rows in no order, with values in their compact form. A sort is a table of its own, written
+when the sort is asked for, so the sort can be changed after the results are collected and the results are never
+written again. A page of sorted rows is a range of the sort table.
+
+- Its key is the sort columns, each in a form whose bytes sort as its values do, and then the key of the row in the
+  results.
+- **Each sort column has its full width**, by its type: 9 bytes for a datetime, 10 for a duration, 8 for a long or a
+  double, and so on. In a column of `any`, numbers need a form in common.
+- Text has no greatest length, so can't have a full width. It is followed by a mark that sorts before any character.
+  An LMDB key is limited to 511 bytes by default, so long text is cut short. The columns after text that is cut are
+  left out of the key, and rows whose keys are then the same are put in order from their values in the results.
+- A column's first byte is the place of nulls, and of the type in a column of `any`. The bytes of a descending column
+  are inverted.
+- A column's format is applied when the key is made.
+- It is written when the search is complete. Until then rows are sorted in memory, as grouped values change as results
+  arrive.
+- The latest few are kept for a set of results, by a setting, and the one that was used longest ago is dropped. If
+  every column's direction is turned round then the same table is read backwards, unless `nulls first` or `nulls last`
+  is asked for.
+
+
+## Why
+
+Each rule with what it follows. Facts with no source are general knowledge that has not been checked.
+
+| Rule | Follows | Differs from |
+| --- | --- | --- |
+| Types don't mix | PostgreSQL, which took out its automatic casts to text as they "too often caused surprising behavior" [1]. Trino: "will not convert between character and numeric types" [2]. Kusto refuses, with "Cannot compare values of types string and real" [3]. | MySQL, where `0 = 'x6'` is true [4]. Splunk, which chooses for each pair of values [5]. |
+| Quotes are text | Kusto, which has brackets for names [6]. ES\|QL, which has backticks [7]. | BigQuery [8] and ES\|QL [9], which read quoted text as a date next to a date |
+| Null | PostgreSQL [10], MySQL [11] and SQL Server [12] | Kusto: `null != 5` is true [13] |
+| Exact equality of text | Kusto: `==`, and `=~` to ignore case [14] | Splunk's `search`, and MySQL, which ignore case [11] |
+| Exact equality of numbers | Python, which compares `Decimal` with `float` exactly | PostgreSQL and BigQuery, which widen to a double |
+| Casts give null | Kusto [15], Trino's `try_cast` [2] | PostgreSQL's cast fails the query |
+| Longs | Kusto [16] [17]. Out of range is an error in PostgreSQL [18]. | SPL and JavaScript have one number type. SPL2 has `int` and `long`, and `5` is an `int`. |
+| `5 / 2` is 2.5 | MySQL, to lose nothing without being asked | Kusto: `1/2` is 0 [17], PostgreSQL |
+| A fraction is dropped by a cast of a number, and not of text | Kusto, for numbers [19]. PostgreSQL refuses text with a fraction as an integer. | PostgreSQL, which rounds a number |
+| A float is read by its shortest text | None | PostgreSQL, which widens it exactly |
+| `2024-01-31 + 1M` is `2024-02-29` | PostgreSQL and Java | PHP, which runs over |
+| A list equals value by value | PostgreSQL | Kusto, where it has to be cast |
+| No NaN or infinity | MySQL. Out of range is an error in PostgreSQL [18]. | PostgreSQL, which has both [18], and Kusto |
+| Escapes | Kusto [20] and ES\|QL [7], both with a raw form | PostgreSQL has none in plain quotes [21] |
+| Number forms | PostgreSQL, other than `5.` [21] | Kusto, which has no separators on its page [16] |
+| Dates have no quotes | None: Kusto has `datetime(2024-07-01)` [22] | |
+| Datetimes are 1 ns, years 1 to 9999 | The range of Kusto [22] and BigQuery [8]. Java's `Instant` [41] and Grafana's server [42] have 1 ns, as do OpenTelemetry's timestamps [30]. | 64 bits of nanoseconds, as ClickHouse at its finest [28] and Elasticsearch's `date_nanos` [29], only reach 1677 to 2262. Kusto: 100 ns. PostgreSQL [23] and BigQuery: 1 µs. |
+| One precision | Kusto, Java | Trino: `TIMESTAMP(p)` [31]. ClickHouse: `DateTime64(p)` [28]. |
+| Digits are cut off | ClickHouse, for whole seconds [32] | Trino, which rounds [31] |
+| A date type | PostgreSQL [23], Trino [31], Parquet [33] and Iceberg [34] | Kusto, where `date` is `datetime` [35] |
+| A date widens | BigQuery: `DATE` to `DATETIME` [8] | |
+| No time of day | Kusto, where `time` is `timespan` [35] | PostgreSQL, BigQuery and Trino |
+| Long and double | BigQuery, where the smaller names are all `INT64` [36] | Kusto: int, long and real [35] |
+| Decimal | Kusto: 128 bits [37]. BigQuery and Trino: 38 digits [36] [31]. It widens to double in BigQuery and PostgreSQL. | |
+| Bytes that sort, in sort tables | FoundationDB's tuples [43] and CockroachDB's keys [44] | |
+| Names: case matters, and an unknown one is refused | Kusto [6] | SQL ignores case unless a name is quoted |
+| `any` has to be cast | Kusto's `dynamic` [40] | |
+| One type for `if()` | PostgreSQL and Kusto | |
+| Totals keep their type | BigQuery | PostgreSQL, where the sum of longs is numeric |
+| Row errors are values | None of them: it is so that one bad event doesn't stop a search | PostgreSQL, which fails the query |
+| Text by code points | PostgreSQL in its C collation and Java. Kusto's docs don't say. | Language-aware collations. Splunk, which sorts text that looks like a number as a number. |
+| IPv4 in IPv6 is IPv4 | Trino, which holds both in one form | PostgreSQL keeps the two apart |
+| `date - date` is a period | BigQuery: an interval | PostgreSQL: a whole number |
+| JSON by brackets, then cast | Kusto's `dynamic` [40], PostgreSQL's subscripts | Kusto also has dots |
+| Lists count from 0 | Kusto, JSON | SQL counts from 1 |
+| IP address | PostgreSQL [38], Trino [31], Elasticsearch [39] | Kusto and BigQuery list none |
+| List and JSON | PostgreSQL and BigQuery have both [36] | Kusto has `dynamic` for either [40] |
+| No UUID or bytes | | PostgreSQL and Trino have both |
+| Time zone of the query | PostgreSQL's session [23] | Kusto: always UTC [22] |
+| Dates and numbers don't mix | PostgreSQL: "Comparing a date to an integer should be (and now is) rejected" [1] | |
+| Duration literals | Kusto: `1.5h` [24] | It has no weeks, months or compounds [24] |
+| Periods have no order | Java's `Period` | PostgreSQL's `interval`, with a month as 30 days |
+| Conditions are booleans | PostgreSQL and Kusto | MySQL |
+| `like` has `%` and `_` | SQL and Splunk's `like()`. Kusto has no `like`. | Elasticsearch, and Splunk's `search`: `*` and `?` |
+| `contains`, `starts with`, `ends with` and `has` ignore case, with `_cs` to match it | Kusto. Splunk's `search` ignores case. | PostgreSQL, and Splunk's `like()` |
+| `has` works on any text | Kusto | Elasticsearch's `match`, which is for analysed fields |
+| Any number but 0 is true | Kusto, Splunk and PostgreSQL | |
+| A sort is ascending | SQL and Splunk | Kusto, which is descending |
+| `mon` is a month | Splunk | Kusto, which has no month |
+| Kusto's spellings of text operators are accepted | Kusto | |
+| `abs()` and `sign()` | Kusto and SQL, and Splunk for `abs()` | |
+| `datetimeDiff()` counts the boundaries between | Kusto's `datetime_diff` | |
+| A double has an exponent outside 0.000001 to 1e21 | JavaScript and JSON | Java, from 0.001 to 10,000,000 |
+| A week starts on a Monday | ISO 8601 | Kusto's `startofweek` and Splunk's `@w0`, which start on a Sunday |
+| A clock is read as a duration | Kusto's `totimespan()` | |
+| `has` with words needs all of them, anywhere | Splunk's words, and Kusto's `has_all` | Elasticsearch's `match_phrase` |
+| Grammars in ANTLR 4 | Trino, Spark SQL and ES\|QL | Stroom today, whose parser is written by hand. PostgreSQL uses Bison. |
+| `=` is exact for every source, and `has` is the index's own search | ES\|QL, where text fields without a full-text function "are case-sensitive and need to match the full string" [45] and `:` is for full text [46]. Kusto: `==`, and `has` for its term index [14]. Trino doesn't send conditions on text to MySQL, which may ignore case [47]. | Elasticsearch's own queries, where `match` is usual for a text field |
+| What the index can't narrow is checked row by row | Kusto, which scans the column [14] | |
+| Nulls in order | Kusto [25] | PostgreSQL, the opposite [26] |
+| Quick filters and column filters find no value for `!=` | Spreadsheets | SQL, and Splunk's `search`: `!=` leaves them out but `NOT` doesn't [27] |
+| A box with a mistake shows nothing | Kusto and SQL, where a query with a mistake gives no rows | Grids that keep the last good result while typing |
+| Boxes ignore case and not accents | Kusto's `=~` and `contains`, which ignore case only for ASCII, and Elasticsearch's standard analyser | MySQL's default collation and Windows search, which ignore accents |
+| Spaces in a box separate terms that must all match | GitHub's and Google's search, and Splunk's `search` | Spreadsheets' column filters, where what is typed is one value |
+| Include and exclude are kept, before grouping | Stroom's saved dashboards | |
+
+
+## How Stroom differs today
+
+Measured on this branch by evaluating about 100 literals, 9 casts of about 75 values, every pair of 27 values with
+four comparisons and of 16 with four operators, and about 60 conditions, and by reading the code of the data sources.
+
+| Today | By these rules |
+| --- | --- |
+| **Writing** | |
+| `2024-07-01` is `2016` | A date |
+| `5` is a double, and `9007199254740993` is rounded | A long |
+| `true`, `null`, `.5` and `PT1H` are fields' names | `true`, `null` and `.5` are values. `PT1H` is an unknown name. |
+| `1h30m` and `1.5h` are refused in expressions | Durations |
+| `now() - 1d2h` is allowed in conditions and time ranges | `now() - 1d - 2h` |
+| `'a\nb'` is `anb` | A new line |
+| `where X = apple` is text, `where 'X' = 5` is the field and `having Y > Nothing` adds a column | A name, refused, refused |
+| `having Elapsed > 1h` is refused, and `'1h'` is a duration if the column's format is Duration: issue 6115 | A duration, and text that is refused |
+| `where X is null` is refused, and `= null` is the text | Works, and is null |
+| `in (-1)` is refused, and `in ('a b', 'c,d')` is split at the comma and the space | Works, and is two values |
+| A condition's value has no type, so `5` and `'5'` are the same | It has the type it is written with |
+| **Casts** | |
+| `toLong(X)` of text is 3600000 for `1h` and 60000, a minute, for `1M`. `toLong()` of a datetime is milliseconds. | Null, null and refused |
+| `toLong(X)` of `1e3` is an error, though `toDouble(X)` is 1000 | 1000 |
+| `toInteger(1e10)` is 2147483647, and `toInteger('9223372036854775808')` is -1 | There is no `toInteger()`. `toLong(1e10)` is 10000000000, and text that doesn't fit is null. |
+| For text, `toBoolean(X)` of `a` is false, `toLong(X)` of blank is an error and `toDate(X)` of blank is null | Null |
+| `toDate(5)` and `toDuration(5)` are milliseconds | Refused |
+| **Operators** | |
+| `'5' + 5` is `55` | Refused |
+| Whole numbers become doubles, so adding one to the largest long gives 9223372036854776000 | An error, and refused if it is seen when compiled |
+| `1h + 5`, `1d + 5`, a datetime and a number, and `1 / 1h` work | Refused |
+| `null() + true()` is null and `true() + null()` is an error | Refused |
+| **Types and precision** | |
+| Datetimes and durations are milliseconds. Plan B's time keys can be nanoseconds, but come back as milliseconds. `1ns` is refused. | Nanoseconds |
+| Datetimes go to the year 292 million | 1 to 9999 |
+| There are six number types, and `5.0` of a float is not a double | Long, double and decimal |
+| A database's `DECIMAL` with a fraction is a double | A decimal |
+| A field with many values is text with commas in | A list |
+| Addresses are text, other than in Elasticsearch, where the field type is IPv4 | IP addresses |
+| **Comparing** | |
+| `'apple' > 5` and `'apple' < true()` are true, and `'5' = 5` and `1 = true()` are true | Refused |
+| `'10' < '9'` is false and `'10' < '9a'` is true | Both true |
+| `2024-07-01T00:00:00Z > 1h` and `1h = 3600000` are true | Refused |
+| A float and a double are equal within a millionth, and `-0.0 = 0` is false | Exact, true |
+| A float of 0.1 is shown as `0.10000000149011612` | `0.1`, as it is read as the double that is nearest to its shortest text |
+| `null() = null()` and `null() != 5` are true | Null |
+| `1d = 24h` is true | Refused |
+| Text compares with case in expressions, and without in conditions, where `=` has wildcards. `in` has case. | Exact in both |
+| `if('a', 1, 2)` is 2, and `if(null(), 1, 2)` and `not(null())` are null | Refused, 2, null |
+| `case('5', 5, …)` is not a match, and `inRange(null(), 1, 2)` is an error | Refused, null |
+| **Rows** | |
+| Nulls are last ascending, text ignores case, and text that can be read as a number is in its order | First, exact, text order |
+| Long `5` and double `5` are two groups, and joins compare text and don't match blanks | One group, by value, match |
+| **Data sources** | |
+| `=` on an analysed field finds its words in any order and case, on a Keyword field has wildcards, and in SQL ignores case and accents | Exact. `has` is for the words. |
+| `!=` matches a row with no value in memory and in Lucene, Solr and Elasticsearch, fails in `ExpressionMatcher` and doesn't match in SQL | Doesn't match |
+| `is null` is dropped by Lucene, Solr and Elasticsearch: issue 5914 | Works |
+| `not (x != 5)` matches nothing in Lucene: issue 5915 | As `x = 5` where there is a value |
+| `<` in a Lucene float field never matches a negative number or zero | Matches |
+| A term with no value is dropped, so a receipt rule of only that term matches everything | Matches nothing, and is reported |
+| Extraction reads `5d` and `0x1p3` as doubles, CSV refuses them, and neither trims in the same way | One reader |
+| **Filters** | |
+| The boxes of the Elasticsearch index's fields, the picker of a query's columns, key bindings and the floor map match a lower-case `contains` in the browser, so have none of a quick filter's syntax | As every other quick filter, read by the server |
+
+
+## Getting there
+
+Decided 2026-11-25, and the stages revised 2026-11-26.
+
+- **One language.** There is only the new one, in the next major version, with a checker. It lists every document that
+  doesn't compile or may mean something else, and offers the fix where it is certain, such as taking the quotes off a
+  date, or making `=` on an analysed field `has`. A rule that doesn't compile is stopped and reported, and is never
+  run differently without anyone knowing.
+- **Issue 4047.** This is part of it, and it isn't merged until this is built.
+- **The filter rules on this branch**, which are not committed, are set aside as a patch, for what column filters
+  need. The fixes with them that hold under any rules are to be committed first.
+- **All the types** are part of this, including decimal, IP address, list and JSON.
+- **Grammars in ANTLR 4.** StroomQL, quick filters and column filters each have a grammar, which is what they are. The
+  two filters share the rules of a term and its match types, and a column filter has no names of fields. Today's query
+  model can't hold what this record decides, as its terms are a field, a condition and text, and it has no `like`,
+  `has`, `=~` or `is distinct from`. So the model changes, to typed values, expressions on either side and the new
+  conditions, and what is saved in dashboards, processor filters and rules is moved to it. Mistakes are reported in
+  words of this record, with where they are, by an error strategy of Stroom's own and not ANTLR's. The grammars are in
+  `stroom-query-language`, and are only run by the server.
+
+Each stage is reviewed and committed on its own, with the build and its tests passing after each. From stage 3, saved
+content can change its meaning, so the branch isn't run against real content until stage 9. The help and
+`BREAKING_CHANGES.md` are written in each stage, for what it changes.
+
+0. ANTLR 4, with its Gradle plugin, and the test that runs the table of cases.
+1. Every type, decimal and IP address included, with its precision, its storage and its one reader. `TimeLiteral`
+   becomes the reader of durations and periods, with `mon`. Text is read as UTC, and literals in the time zone of the
+   query.
+2. Casts, functions and arithmetic, with `abs()` and `sign()`, and how values are shown, with the clock form of the
+   Duration format. Until stage 4 a mix of types is an error for the row, as it can't yet be refused.
+3. The grammar of StroomQL, with entry rules for a query, an expression and a date term. It replaces the tokeniser and
+   the code that groups its tokens in `SearchRequestFactory` and `JoinLineParser`, and `ExpressionParser` for `eval`,
+   `select`, `having` and the columns of dashboards, `DateExpressionParser` for time ranges and date terms, and the
+   completion of `QueryServiceImpl`, which reads a query that is only part written. It has the literals, the names,
+   Kusto's spellings and `like` with `%`. The query model changes, and what is saved is moved to it. A checker lists
+   what no longer compiles, without changing it. The old tokeniser stays for the filters. The editor's colouring,
+   `mode-stroom_query.js`, is its own copy of the rules of tokens, in the browser, so is brought up to date by hand.
+   It is in the Ace folder, which needs approval to change.
+4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
+   and Stroom checking, so that `=` is exact everywhere at once. It starts with a test that each source finds at least
+   the right rows, for every Lucene analyser, as the rules for sources rest on that.
+5. `has` and the sources' own searches, receipt rules, processor filters, analytic rules, conditional formatting rules
+   and `${x}` in their values, and the editor of terms in the browser, by `stroom-gwt/UI-GUIDE.md`, with its stories.
+6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
+   the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
+   them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.
+7. Lists and JSON, with the fields of sources that have more than one value.
+8. Sorting and grouping by these rules, and then sort tables.
+9. The checker that fixes what is saved, where the fix is certain.
+
+
+## How this is kept true
+
+1. One reader for each type, and one class that compares, in `stroom-query-language`. Casts, operators, filters, rules
+   and data sources use them, and literals use the same checks of range and of the calendar.
+2. One table of cases is the test, with a row for each pair of types, each literal and each cast, run against every
+   data source. Each gives the same result, or refuses the condition where this record says that it can. `has` is
+   tested for each analyser on its own.
+3. A change to a rule changes this record, the table of cases, the help and `BREAKING_CHANGES.md` together, and a
+   change to what can be written changes a grammar.
+4. Each grammar has a table of what it reads and of what it refuses, with the message. A test checks that the keywords
+   of the editor's colouring are those of the grammar of StroomQL.
+
+
+## Sources
+
+1. <https://www.postgresql.org/docs/release/8.3.0/>, from a search's account of it
+2. <https://trino.io/docs/current/functions/conversion.html>
+3. <https://techcommunity.microsoft.com/discussions/azureobservability/alert-on-backup-jobs/268165>, from a search's
+   account of it. Kusto's own pages don't state the rule.
+4. <https://dev.mysql.com/doc/refman/8.4/en/type-conversion.html>
+5. <https://docs.splunk.com/Documentation/Splunk/9.2.0/SearchReference/Search>, from a search's account of it, as the
+   site refuses automated reading
+6. <https://learn.microsoft.com/en-us/kusto/query/schema-entities/entity-names>
+7. <https://www.elastic.co/docs/reference/query-languages/esql/esql-syntax>
+8. <https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/conversion_rules>
+9. <https://www.elastic.co/docs/reference/query-languages/esql/esql-implicit-casting>
+10. <https://www.postgresql.org/docs/current/functions-comparison.html>
+11. <https://dev.mysql.com/doc/refman/8.4/en/comparison-operators.html>
+12. <https://learn.microsoft.com/en-us/sql/t-sql/language-elements/null-and-unknown-transact-sql>
+13. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/null-values>. It has `null == null` as null,
+    though <https://learn.microsoft.com/en-us/kusto/query/logical-operators> has it as false.
+14. <https://learn.microsoft.com/en-us/kusto/query/datatypes-string-operators>
+15. <https://learn.microsoft.com/en-us/kusto/query/tolong-function>
+16. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/long>
+17. <https://learn.microsoft.com/en-us/kusto/query/numerical-operators>
+18. <https://www.postgresql.org/docs/current/datatype-numeric.html>
+19. <https://learn.microsoft.com/en-us/kusto/query/toint-function>
+20. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/string>
+21. <https://www.postgresql.org/docs/current/sql-syntax-lexical.html>
+22. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/datetime>
+23. <https://www.postgresql.org/docs/current/datatype-datetime.html>
+24. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/timespan>
+25. <https://learn.microsoft.com/en-us/kusto/query/sort-operator>
+26. <https://www.postgresql.org/docs/current/queries-order.html>
+27. <https://help.splunk.com/en/splunk-enterprise/search/search-manual/10.2/expressions-and-predicates/difference-between-and-not>,
+    from a search's account of it
+28. <https://clickhouse.com/docs/sql-reference/data-types/datetime64>
+29. <https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/date_nanos>, which is 1970 to 2262
+30. <https://opentelemetry.io/docs/specs/otel/logs/data-model/>
+31. <https://trino.io/docs/current/language/types.html>
+32. <https://clickhouse.com/docs/sql-reference/data-types/datetime>
+33. <https://parquet.apache.org/docs/file-format/types/logicaltypes/>
+34. <https://iceberg.apache.org/spec/>
+35. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/>
+36. <https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/data-types>, some of it from an account of the
+    page
+37. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/decimal>
+38. <https://www.postgresql.org/docs/current/datatype-net-types.html>
+39. <https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/field-data-types>
+40. <https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/dynamic>
+41. <https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Instant.html>
+42. <https://grafana.com/developers/plugin-tools/key-concepts/data-frames>. Its browser has a number with the
+    nanoseconds beside it:
+    <https://raw.githubusercontent.com/grafana/grafana/main/packages/grafana-data/src/types/dataFrame.ts>
+43. <https://github.com/apple/foundationdb/blob/main/design/tuple.md>
+44. <https://github.com/cockroachdb/cockroach/blob/master/docs/tech-notes/encoding.md>
+45. <https://www.elastic.co/docs/reference/query-languages/esql/limitations>
+46. <https://www.elastic.co/docs/reference/query-languages/esql/functions-operators/operators>
+47. <https://trinodb.github.io/docs.trino.io/367/connector/mysql.html>, an older version, from a search's account of
+    it
