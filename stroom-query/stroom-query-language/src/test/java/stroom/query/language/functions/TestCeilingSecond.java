@@ -42,7 +42,7 @@ public class TestCeilingSecond extends AbstractFunctionTest<CeilingSecond> {
         return Stream.of(
                 TestCase.of(
                         "string date (formatted)",
-                        ValDate.create(expectedMillis),
+                        ValDateTime.create(expectedMillis),
                         ValString.create(formattedInput)
                 )
         );

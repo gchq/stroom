@@ -64,8 +64,9 @@ class TestSubtract extends AbstractFunctionTest<Subtract> {
                         ValDuration.create(Duration.ofMinutes(2).toMillis())),
                 TestCase.of(
                         "date",
-                        ValDate.create(stroom.util.date.DateUtil.parseNormalDateTimeString("2020-10-01T00:02:00.000Z")),
-                        ValDate.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:04:00.000Z")),
+                        ValDateTime.create(
+                                stroom.util.date.DateUtil.parseNormalDateTimeString("2020-10-01T00:02:00.000Z")),
+                        ValDateTime.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:04:00.000Z")),
                         ValDuration.create(Duration.ofMinutes(2).toMillis()))
         );
     }

@@ -32,7 +32,7 @@ import stroom.query.api.UserTimeZone.Use;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.util.shared.ErrorMessage;
@@ -62,8 +62,8 @@ class TestAnalyticsNodeSearchTaskHandler {
             null,
             "+999999999-06-10T00:00:00Z",
             "2024-03-01T10:00:00.000Z");
-    private static final Val FIRST = ValDate.create(1_709_200_800_000L);
-    private static final Val LAST = ValDate.create(1_709_287_200_000L);
+    private static final Val FIRST = ValDateTime.create(1_709_200_800_000L);
+    private static final Val LAST = ValDateTime.create(1_709_287_200_000L);
 
     private final ErrorConsumer errorConsumer = new ErrorConsumerImpl();
 

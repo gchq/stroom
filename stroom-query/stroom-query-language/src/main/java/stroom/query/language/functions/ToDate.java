@@ -23,7 +23,7 @@ import java.util.function.Supplier;
 @FunctionDef(
         name = ToDate.NAME,
         commonCategory = FunctionCategory.CAST,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The value as the date type.",
         signatures = @FunctionSignature(
                 description = "Converts the supplied value to a date (if it can be). A number is " +
@@ -55,6 +55,6 @@ class ToDate extends AbstractCalendarFunction {
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return ValDate.create(DateReader.readMillis(vals[0], zone));
+        return ValDateTime.create(DateReader.readMillis(vals[0], zone));
     }
 }

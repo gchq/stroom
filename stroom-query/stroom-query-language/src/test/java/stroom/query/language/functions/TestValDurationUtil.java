@@ -299,7 +299,7 @@ class TestValDurationUtil {
         assertThat(ValDurationUtil.toMillis(ValString.create("-PT1H"))).isEqualTo(-3_600_000);
         for (final Val val : List.of(ValString.create("N/A"), ValString.create("Pending"), ValString.create("1M"),
                 ValString.create("1H"), ValString.create("P1M"), ValString.create("1e300"), ValString.create(" "),
-                ValDate.create(5), ValBoolean.TRUE, ValNull.INSTANCE, ValErr.create("bad"))) {
+                ValDateTime.create(5), ValBoolean.TRUE, ValNull.INSTANCE, ValErr.create("bad"))) {
             assertThat(ValDurationUtil.toMillis(val)).as(val.toString()).isNull();
         }
     }
@@ -308,7 +308,7 @@ class TestValDurationUtil {
     void valuesThatAreNotDurations() {
         for (final Val val : List.of(
                 ValBoolean.TRUE,
-                ValDate.create(0),
+                ValDateTime.create(0),
                 ValPeriod.create(0, 1, 0),
                 ValDouble.create(Double.NaN),
                 ValDouble.create(1e300),

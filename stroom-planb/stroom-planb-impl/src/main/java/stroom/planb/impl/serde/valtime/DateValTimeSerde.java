@@ -19,7 +19,7 @@ package stroom.planb.impl.serde.valtime;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 
 import java.nio.ByteBuffer;
 
@@ -32,7 +32,7 @@ public class DateValTimeSerde extends SimpleValTimeSerde {
     @Override
     Val readVal(final ByteBuffer byteBuffer) {
         final long l = byteBuffer.getLong();
-        return ValDate.create(l);
+        return ValDateTime.create(l);
     }
 
     @Override

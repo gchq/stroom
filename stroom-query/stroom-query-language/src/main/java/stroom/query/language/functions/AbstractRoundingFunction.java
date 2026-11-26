@@ -117,7 +117,7 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
             throw new IllegalArgumentException("'" + name + "' can only have an origin and time zone if its second "
                                                + "argument is a duration or period");
         }
-        if (by instanceof ValDate) {
+        if (by instanceof ValDateTime) {
             throw new IllegalArgumentException("Second argument of '" + name + "' can't be a date");
         }
         final Integer precision = by.toInteger();
@@ -159,7 +159,7 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
                 return ValErr.create("Can't round a period");
             }
             // A date or duration is a whole number of milliseconds.
-            return val instanceof ValDate || val instanceof ValDuration
+            return val instanceof ValDateTime || val instanceof ValDuration
                     ? val
                     : calculator.calc(val);
         };

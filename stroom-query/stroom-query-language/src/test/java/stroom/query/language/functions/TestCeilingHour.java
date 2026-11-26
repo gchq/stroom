@@ -66,20 +66,20 @@ class TestCeilingHour extends AbstractFunctionTest<CeilingHour> {
         return Stream.of(
                 TestCase.of(
                         "long date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValLong.create(time.toEpochMilli())),
                 TestCase.of(
                         "string date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
                 TestCase.of(
                         "long date New York",
-                        ValDate.create(truncatedNY.toEpochMilli()),
+                        ValDateTime.create(truncatedNY.toEpochMilli()),
                         ValLong.create(timeNY.toEpochMilli())),
 
                 TestCase.of(
                         "long date Tokyo",
-                        ValDate.create(truncatedTokyo.toEpochMilli()),
+                        ValDateTime.create(truncatedTokyo.toEpochMilli()),
                         ValLong.create(timeTokyo.toEpochMilli()))
         );
     }
@@ -92,9 +92,9 @@ class TestCeilingHour extends AbstractFunctionTest<CeilingHour> {
                         .timeZone(UserTimeZone.fromId("Australia/Lord_Howe"))
                         .build())
                 .build();
-        final Val time = ValDate.create(Instant.parse("2024-04-06T15:15:00Z").toEpochMilli());
-        final Val one = ValDate.create(Instant.parse("2024-04-06T14:00:00Z").toEpochMilli());
-        final Val two = ValDate.create(Instant.parse("2024-04-06T15:30:00Z").toEpochMilli());
+        final Val time = ValDateTime.create(Instant.parse("2024-04-06T15:15:00Z").toEpochMilli());
+        final Val one = ValDateTime.create(Instant.parse("2024-04-06T14:00:00Z").toEpochMilli());
+        final Val two = ValDateTime.create(Instant.parse("2024-04-06T15:30:00Z").toEpochMilli());
 
         assertThat(DateFunctionTestUtil.eval(lordHowe, "floorHour(${field})", time)).isEqualTo(one);
         assertThat(DateFunctionTestUtil.eval(lordHowe, "ceilingHour(${field})", time)).isEqualTo(two);

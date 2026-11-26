@@ -58,20 +58,20 @@ public class TestFloorHour extends AbstractFunctionTest<FloorHour> {
         return Stream.of(
                 TestCase.of(
                         "long date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValLong.create(time.toEpochMilli())),
                 TestCase.of(
                         "string date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
                 TestCase.of(
                         "long date New York",
-                        ValDate.create(truncatedNY.toEpochMilli()),
+                        ValDateTime.create(truncatedNY.toEpochMilli()),
                         ValLong.create(timeNY.toEpochMilli())),
 
                 TestCase.of(
                         "long date Tokyo",
-                        ValDate.create(truncatedTokyo.toEpochMilli()),
+                        ValDateTime.create(truncatedTokyo.toEpochMilli()),
                         ValLong.create(timeTokyo.toEpochMilli()))
         );
     }

@@ -94,7 +94,7 @@ class TestExpressionParserCases {
     private static String typeName(final Val val) {
         return switch (val.type()) {
             case STRING -> "text";
-            case DATE -> "datetime";
+            case DATETIME -> "datetime";
             case ERR -> ERROR;
             default -> val.type().getName();
         };

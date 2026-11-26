@@ -28,7 +28,7 @@ import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.FilteredMapper;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.security.mock.MockSecurityContext;
@@ -132,7 +132,7 @@ class TestHavingOnSelectAlias {
         // Column order, from the parse: the selected pair, three hidden id columns, then the
         // duplicate the having clause added.
         final Values wellAfterTheFloor = values(
-                ValDate.create(FLOOR_MS + 60_000L),
+                ValDateTime.create(FLOOR_MS + 60_000L),
                 ValString.create("alice@example.org"),
                 ValString.EMPTY, ValString.EMPTY, ValString.EMPTY,
                 ValString.create("Effective Time"));
@@ -149,7 +149,7 @@ class TestHavingOnSelectAlias {
         final Predicate<Values> predicate = predicateFor(tableSettings(QUERY, 0L));
 
         final Values anyRow = values(
-                ValDate.create(FLOOR_MS),
+                ValDateTime.create(FLOOR_MS),
                 ValString.create("alice@example.org"),
                 ValString.EMPTY, ValString.EMPTY, ValString.EMPTY,
                 ValString.create("Effective Time"));
@@ -320,7 +320,7 @@ class TestHavingOnSelectAlias {
         for (int i = 0; i < size; i++) {
             vals[i] = ValString.EMPTY;
         }
-        vals[timeIndex] = ValDate.create(timeMs);
+        vals[timeIndex] = ValDateTime.create(timeMs);
         return values(vals);
     }
 

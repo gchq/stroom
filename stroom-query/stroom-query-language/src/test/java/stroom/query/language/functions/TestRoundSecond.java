@@ -50,12 +50,12 @@ public class TestRoundSecond extends AbstractFunctionTest<RoundSecond> {
         return Stream.of(
                 TestCase.of(
                         "string date (formatted)",
-                        ValDate.create(expectedMillis),
+                        ValDateTime.create(expectedMillis),
                         ValString.create(formattedInput)
                 ),
                 TestCase.of(
                         "string date (formatted)",
-                        ValDate.create(expectedMillisDown),
+                        ValDateTime.create(expectedMillisDown),
                         ValString.create(formattedInputDown)
                 )
         );

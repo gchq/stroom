@@ -72,38 +72,38 @@ public class TestCeilingTime extends AbstractFunctionTest<CeilingTime> {
         return Stream.of(
                 TestCase.of(
                         "Ceiling time with valid inputs",
-                        ValDate.create(expectedMillis),
-                        ValDate.create(inputMillis),
+                        ValDateTime.create(expectedMillis),
+                        ValDateTime.create(inputMillis),
                         ValString.create("PT15M")       //duration
                 ),
                 TestCase.of(
                         "Ceiling time with invalid duration",
                         ValErr.create("Invalid duration format: INVALID"),
-                        ValDate.create(inputMillis),
+                        ValDateTime.create(inputMillis),
                         ValString.create("INVALID")
                 ),
                 TestCase.of(
                         "Ceiling to 15 minutes",
-                        ValDate.create(expectedMillisWithZone),
-                        ValDate.create(inputMillisWithZone),
+                        ValDateTime.create(expectedMillisWithZone),
+                        ValDateTime.create(inputMillisWithZone),
                         ValString.create("PT15M")
                 ),
                 TestCase.of(
                         "Ceiling to hourly",
-                        ValDate.create(hourlyExpectedMillis),
-                        ValDate.create(hourlyInputMillis),
+                        ValDateTime.create(hourlyExpectedMillis),
+                        ValDateTime.create(hourlyInputMillis),
                         ValString.create("PT1H")
                 ),
                 TestCase.of(
                         "Ceiling to daily",
-                        ValDate.create(dailyExpectedMillis),
-                        ValDate.create(dailyInputMillis),
+                        ValDateTime.create(dailyExpectedMillis),
+                        ValDateTime.create(dailyInputMillis),
                         ValString.create("P1D")
                 ),
                 TestCase.of(
                         "Ceiling to 15 seconds",
-                        ValDate.create(secondsExpectedMillis),
-                        ValDate.create(secondsInputMillis),
+                        ValDateTime.create(secondsExpectedMillis),
+                        ValDateTime.create(secondsInputMillis),
                         ValString.create("PT15S")
                 ),
                 TestCase.of(
@@ -114,38 +114,38 @@ public class TestCeilingTime extends AbstractFunctionTest<CeilingTime> {
                 ),
                 TestCase.of(
                         "Exactly on boundary",
-                        ValDate.create(exactExpectedMillis),
-                        ValDate.create(exactInputMillis),
+                        ValDateTime.create(exactExpectedMillis),
+                        ValDateTime.create(exactInputMillis),
                         ValString.create("PT30M")
                 ),
                 TestCase.of(
                         "Just before boundary",
-                        ValDate.create(beforeExpectedMillis),
-                        ValDate.create(beforeInputMillis),
+                        ValDateTime.create(beforeExpectedMillis),
+                        ValDateTime.create(beforeInputMillis),
                         ValString.create("PT30M")
                 ),
                 TestCase.of(
                         "Cross day boundary",
-                        ValDate.create(crossDayExpectedMillis),
-                        ValDate.create(crossDayInputMillis),
+                        ValDateTime.create(crossDayExpectedMillis),
+                        ValDateTime.create(crossDayInputMillis),
                         ValString.create("PT15M")
                 ),
                 TestCase.of(
                         "Before 1970 mid bucket",
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 55, 0))),
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 52, 30))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 55, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 52, 30))),
                         ValString.create("PT5M")
                 ),
                 TestCase.of(
                         "Before 1970 one milli before the epoch",
-                        ValDate.create(utcMillis(LocalDateTime.of(1970, 1, 1, 0, 0, 0))),
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 59, 59, 999_000_000))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1970, 1, 1, 0, 0, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 59, 59, 999_000_000))),
                         ValString.create("PT1H")
                 ),
                 TestCase.of(
                         "Before 1970 exactly on boundary",
-                        ValDate.create(utcMillis(LocalDateTime.of(1950, 6, 15, 8, 45, 0))),
-                        ValDate.create(utcMillis(LocalDateTime.of(1950, 6, 15, 8, 45, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1950, 6, 15, 8, 45, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1950, 6, 15, 8, 45, 0))),
                         ValString.create("PT15M")
                 )
         );

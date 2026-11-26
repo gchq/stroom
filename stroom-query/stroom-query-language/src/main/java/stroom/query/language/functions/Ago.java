@@ -27,7 +27,7 @@ import java.util.function.Supplier;
         name = Ago.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The date and time.",
         signatures = @FunctionSignature(
                 description = "Gets the time that was a duration or period before now, in the time zone of the " +
@@ -78,6 +78,6 @@ class Ago extends AbstractCalendarFunction {
             throw new IllegalArgumentException("referenceTime not set in searchRequest.dateTimeSettings");
         }
         final Val amount = toAmount(vals[0]);
-        return DateArithmetic.subtract(ValDate.create(now), amount, zone);
+        return DateArithmetic.subtract(ValDateTime.create(now), amount, zone);
     }
 }

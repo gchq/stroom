@@ -24,7 +24,7 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -48,9 +48,12 @@ class TestSqlRowConsumer {
             new SqlColumn("joined", FieldType.DATE, Types.TIMESTAMP));
 
     private static final Val[][] ROWS = {
-            {ValInteger.create(1), ValString.create("Smith"), ValDate.create(Instant.parse("2020-01-01T00:00:00Z"))},
-            {ValInteger.create(2), ValString.create("Jones"), ValDate.create(Instant.parse("2024-06-01T00:00:00Z"))},
-            {ValInteger.create(10), ValString.create("Brown"), ValDate.create(Instant.parse("2026-01-01T00:00:00Z"))}};
+            {ValInteger.create(1), ValString.create("Smith"),
+                    ValDateTime.create(Instant.parse("2020-01-01T00:00:00Z"))},
+            {ValInteger.create(2), ValString.create("Jones"),
+                    ValDateTime.create(Instant.parse("2024-06-01T00:00:00Z"))},
+            {ValInteger.create(10), ValString.create("Brown"),
+                    ValDateTime.create(Instant.parse("2026-01-01T00:00:00Z"))}};
 
     private final List<Val[]> received = new ArrayList<>();
 

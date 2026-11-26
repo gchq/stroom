@@ -84,7 +84,7 @@ class TestParamFactory {
             "2024-07-01T09:00:00,2024-07-01T08:00:00Z",
             "2024-01-01T09:00:00,2024-01-01T09:00:00Z"})
     void testDate(final String literal, final Instant expected) {
-        assertThat(create(literal, TokenType.DATE_TIME)).isEqualTo(ValDate.create(expected.toEpochMilli()));
+        assertThat(create(literal, TokenType.DATE_TIME)).isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
     @Test
@@ -112,14 +112,14 @@ class TestParamFactory {
     @Test
     void testDateWithNoContextIsUtc() {
         assertThat(paramFactory.create(null, new FieldIndex(), Tokeniser.parse("2024-07-01T09:00:00").getFirst()))
-                .isEqualTo(ValDate.create(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli()));
     }
 
     @Test
     void testDateWithAnOffsetDoesNotNeedTheZone() {
         assertThat(paramFactory.create(DateFunctionTestUtil.UNKNOWN_ZONE, new FieldIndex(),
                 Tokeniser.parse("2024-07-01T09:00:00Z").getFirst()))
-                .isEqualTo(ValDate.create(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli()));
         assertThatThrownBy(() -> paramFactory.create(DateFunctionTestUtil.UNKNOWN_ZONE, new FieldIndex(),
                 Tokeniser.parse("2024-07-01T09:00:00").getFirst()))
                 .isInstanceOf(TokenException.class)

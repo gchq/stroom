@@ -18,7 +18,7 @@ package stroom.dataconnection.impl;
 
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
@@ -124,10 +124,10 @@ public final class AthenaTypeMapper {
 
     private static Val readDate(final String text, final int sqlType) {
         return switch (sqlType) {
-            case Types.DATE -> ValDate.create(LocalDate.parse(text).atStartOfDay(ZoneOffset.UTC).toInstant());
-            case Types.TIMESTAMP_WITH_TIMEZONE -> ValDate.create(
+            case Types.DATE -> ValDateTime.create(LocalDate.parse(text).atStartOfDay(ZoneOffset.UTC).toInstant());
+            case Types.TIMESTAMP_WITH_TIMEZONE -> ValDateTime.create(
                     ZonedDateTime.parse(text, TIMESTAMP_WITH_ZONE_FORMAT).toInstant());
-            default -> ValDate.create(LocalDateTime.parse(text, TIMESTAMP_FORMAT).toInstant(ZoneOffset.UTC));
+            default -> ValDateTime.create(LocalDateTime.parse(text, TIMESTAMP_FORMAT).toInstant(ZoneOffset.UTC));
         };
     }
 

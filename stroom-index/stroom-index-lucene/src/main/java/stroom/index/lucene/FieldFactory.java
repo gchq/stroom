@@ -20,7 +20,7 @@ import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
@@ -174,7 +174,7 @@ public class FieldFactory {
             }
             case DATE -> {
                 final long val = indexableField.numericValue().longValue();
-                return ValDate.create(val);
+                return ValDateTime.create(val);
             }
             case TEXT -> {
                 return ValString.create(indexableField.stringValue());

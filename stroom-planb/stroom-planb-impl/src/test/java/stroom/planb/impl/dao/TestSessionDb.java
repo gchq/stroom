@@ -36,7 +36,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.util.io.ByteSize;
 import stroom.util.io.FileUtil;
 import stroom.util.shared.PageRequest;
@@ -107,8 +107,8 @@ class TestSessionDb {
             fieldIndex.create(SessionFields.END);
 
             final InstantRange outerRange = InstantRange.combine(highRange, lowRange);
-            final ValDate minTime = ValDate.create(outerRange.min());
-            final ValDate maxTime = ValDate.create(outerRange.max());
+            final ValDateTime minTime = ValDateTime.create(outerRange.min());
+            final ValDateTime maxTime = ValDateTime.create(outerRange.max());
             final List<Val[]> results = new ArrayList<>();
             final ExpressionPredicateFactory expressionPredicateFactory = new ExpressionPredicateFactory();
             db.search(
@@ -193,8 +193,8 @@ class TestSessionDb {
         for (final Val[] vals : results) {
             final Instant start = day.plus(6, ChronoUnit.HOURS);
             final Instant end = day.plus(15, ChronoUnit.HOURS);
-            assertThat(vals[1]).isEqualTo(ValDate.create(start));
-            assertThat(vals[2]).isEqualTo(ValDate.create(end));
+            assertThat(vals[1]).isEqualTo(ValDateTime.create(start));
+            assertThat(vals[2]).isEqualTo(ValDateTime.create(end));
             day = day.plus(1, ChronoUnit.DAYS);
         }
     }

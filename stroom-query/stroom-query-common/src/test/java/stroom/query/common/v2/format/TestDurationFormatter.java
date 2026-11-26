@@ -23,7 +23,7 @@ import stroom.query.api.Format;
 import stroom.query.api.Format.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
@@ -74,7 +74,7 @@ class TestDurationFormatter {
                 ValString.create(""),
                 ValString.create("1M"),
                 ValPeriod.create(0, 1, 0),
-                ValDate.create(0),
+                ValDateTime.create(0),
                 ValBoolean.create(true),
                 ValDouble.create(Double.NaN),
                 ValErr.create("bad"))) {

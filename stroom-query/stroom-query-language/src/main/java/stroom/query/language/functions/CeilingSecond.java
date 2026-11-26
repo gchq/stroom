@@ -23,7 +23,7 @@ import java.time.ZonedDateTime;
         name = CeilingSecond.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.CEILING_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
                 description = "Rounds the supplied time up to the start of the next second, unless it is the start " +

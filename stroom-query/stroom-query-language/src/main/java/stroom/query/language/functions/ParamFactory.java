@@ -50,7 +50,7 @@ public class ParamFactory {
                     return createRef(token.getUnescapedText(), fieldIndex);
 
                 case DATE_TIME:
-                    return ValDate.create(DateReader.parseDateTime(
+                    return ValDateTime.create(DateReader.parseDateTime(
                             token.getText(), new QueryZone(expressionContext)));
 
                 case DURATION:

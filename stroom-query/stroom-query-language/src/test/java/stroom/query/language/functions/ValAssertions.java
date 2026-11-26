@@ -138,7 +138,7 @@ public class ValAssertions {
     public static ValAssertion valDate(final long expectedEpochMs) {
         return (Val out) ->
                 Assertions.assertThat(out)
-                        .isInstanceOf(ValDate.class)
+                        .isInstanceOf(ValDateTime.class)
                         .extracting(Val::toLong)
                         .isEqualTo(expectedEpochMs);
     }

@@ -117,7 +117,7 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
     /// @throws IllegalArgumentException If it isn't one.
     static int toInt(final Val val, final String what) {
         final Double number = switch (val) {
-            case final ValDate ignored -> null;
+            case final ValDateTime ignored -> null;
             case final ValDuration ignored -> null;
             case final ValNumber valNumber -> valNumber.toDouble();
             // Not toDouble(), as that also reads text such as '2h'.

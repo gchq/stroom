@@ -59,7 +59,7 @@ import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -305,9 +305,9 @@ public class MetaDaoImpl implements MetaDao {
         valueMapper.map(MetaFields.STATUS, META_M.STATUS, v -> Optional.of(getStatus(v))
                 .map(w -> (Val) ValString.create(w.getDisplayValue()))
                 .orElse(ValNull.INSTANCE));
-        valueMapper.map(MetaFields.STATUS_TIME, META_M.STATUS_TIME, ValDate::create);
-        valueMapper.map(MetaFields.CREATE_TIME, META_M.CREATE_TIME, ValDate::create);
-        valueMapper.map(MetaFields.EFFECTIVE_TIME, META_M.EFFECTIVE_TIME, ValDate::create);
+        valueMapper.map(MetaFields.STATUS_TIME, META_M.STATUS_TIME, ValDateTime::create);
+        valueMapper.map(MetaFields.CREATE_TIME, META_M.CREATE_TIME, ValDateTime::create);
+        valueMapper.map(MetaFields.EFFECTIVE_TIME, META_M.EFFECTIVE_TIME, ValDateTime::create);
     }
 
     private Val getPipelineName(final String uuid) {

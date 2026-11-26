@@ -216,7 +216,7 @@ class TestTimeRounder {
             "1715768400000,2024-05-15T10:00:00Z"})
     void textDates(final String text, final Instant expected) {
         assertThat(create(Mode.FLOOR, "PT1H", null).round(ValString.create(text), LONDON))
-                .isEqualTo(ValDate.create(expected.toEpochMilli()));
+                .isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
     @ParameterizedTest
@@ -268,7 +268,7 @@ class TestTimeRounder {
                 .isEqualTo(ValNull.INSTANCE);
         assertThat(create(Mode.CEILING, "PT1H", null).round(ValDuration.create(Long.MAX_VALUE), LONDON).type())
                 .isEqualTo(Type.ERR);
-        assertThat(create(Mode.CEILING, "P1Y", null).round(ValDate.create(Long.MAX_VALUE), LONDON).type())
+        assertThat(create(Mode.CEILING, "P1Y", null).round(ValDateTime.create(Long.MAX_VALUE), LONDON).type())
                 .isEqualTo(Type.ERR);
     }
 

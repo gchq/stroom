@@ -98,7 +98,7 @@ class Add extends NumericFunction {
         @Override
         Val calc(final Val current, final Val value) {
             if (!current.type().isValue() || !value.type().isValue()
-                || (summing && Type.DATE.equals(current.type()) && Type.DATE.equals(value.type()))) {
+                || (summing && Type.DATETIME.equals(current.type()) && Type.DATETIME.equals(value.type()))) {
                 return super.calc(current, value);
             }
             try {

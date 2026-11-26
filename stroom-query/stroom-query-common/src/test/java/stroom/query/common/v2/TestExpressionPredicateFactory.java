@@ -35,7 +35,7 @@ import stroom.query.language.filter.FieldProviderImpl;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -105,7 +105,7 @@ class TestExpressionPredicateFactory {
             ValPeriod.create(0, 0, 1),
             ValString.create("1M"),
             ValString.create("soon"),
-            ValDate.create(0),
+            ValDateTime.create(0),
             ValNull.INSTANCE);
 
     @ParameterizedTest

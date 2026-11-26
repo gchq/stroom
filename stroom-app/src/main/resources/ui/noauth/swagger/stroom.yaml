@@ -24133,7 +24133,7 @@ components:
         mapping:
           boolean: "#/components/schemas/ValBoolean"
           byte: "#/components/schemas/ValByte"
-          date: "#/components/schemas/ValDate"
+          date: "#/components/schemas/ValDateTime"
           decimal: "#/components/schemas/ValDecimal"
           double: "#/components/schemas/ValDouble"
           duration: "#/components/schemas/ValDuration"
@@ -24141,6 +24141,7 @@ components:
           float: "#/components/schemas/ValFloat"
           integer: "#/components/schemas/ValInteger"
           ip: "#/components/schemas/ValIp"
+          localDate: "#/components/schemas/ValDate"
           long: "#/components/schemas/ValLong"
           "null": "#/components/schemas/ValNull"
           number: "#/components/schemas/ValNumber"
@@ -24172,6 +24173,15 @@ components:
             type: string
             format: byte
     ValDate:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          epochDay:
+            type: integer
+            format: int32
+    ValDateTime:
       type: object
       allOf:
       - $ref: "#/components/schemas/Val"

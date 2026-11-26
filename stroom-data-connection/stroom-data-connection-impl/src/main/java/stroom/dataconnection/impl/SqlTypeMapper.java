@@ -19,7 +19,7 @@ package stroom.dataconnection.impl;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
@@ -154,19 +154,19 @@ public final class SqlTypeMapper {
                 final LocalDate date = resultSet.getObject(columnIndex, LocalDate.class);
                 yield date == null
                         ? null
-                        : ValDate.create(date.atStartOfDay(ZoneOffset.UTC).toInstant());
+                        : ValDateTime.create(date.atStartOfDay(ZoneOffset.UTC).toInstant());
             }
             case Types.TIMESTAMP_WITH_TIMEZONE -> {
                 final OffsetDateTime dateTime = resultSet.getObject(columnIndex, OffsetDateTime.class);
                 yield dateTime == null
                         ? null
-                        : ValDate.create(dateTime.toInstant());
+                        : ValDateTime.create(dateTime.toInstant());
             }
             default -> {
                 final LocalDateTime dateTime = resultSet.getObject(columnIndex, LocalDateTime.class);
                 yield dateTime == null
                         ? null
-                        : ValDate.create(dateTime.toInstant(ZoneOffset.UTC));
+                        : ValDateTime.create(dateTime.toInstant(ZoneOffset.UTC));
             }
         };
     }

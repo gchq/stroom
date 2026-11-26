@@ -48,7 +48,7 @@ class TestFormatDate {
 
         assertThat(evalInLondon("formatDate(" + millis + params + ")", ValNull.INSTANCE))
                 .isEqualTo(ValString.create(expected));
-        assertThat(evalInLondon("formatDate(${field}" + params + ")", ValDate.create(millis)))
+        assertThat(evalInLondon("formatDate(${field}" + params + ")", ValDateTime.create(millis)))
                 .isEqualTo(ValString.create(expected));
     }
 
@@ -89,7 +89,7 @@ class TestFormatDate {
                     .hasMessageContaining("'abc' is not a date");
         }
         assertThatThrownBy(() -> DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "formatDate(${field})", ValDate.create(0)))
+                DateFunctionTestUtil.UNKNOWN_ZONE, "formatDate(${field})", ValDateTime.create(0)))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("Unknown time zone 'Mars/Base'");
     }
@@ -117,14 +117,14 @@ class TestFormatDate {
 
     @Test
     void formattedDateIsReadBack() throws ParseException {
-        final Val date = ValDate.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
+        final Val date = ValDateTime.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
 
         assertThat(evalInLondon("parseDate(formatDate(${field}))", date)).isEqualTo(date);
     }
 
     @Test
     void noSettingsIsUtc() throws ParseException {
-        final Val date = ValDate.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
+        final Val date = ValDateTime.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
 
         assertThat(evalWithNoSettings("formatDate(${field})", date))
                 .isEqualTo(ValString.create("2024-07-01T08:00:00.000Z"));

@@ -39,7 +39,7 @@ import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProcess;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.security.api.SecurityContext;
@@ -766,7 +766,7 @@ public class UpdatableSqlTemporalStore implements UpdatableTemporalStore {
                 final Object o = attributeMap.get(fieldName);
                 if (o != null) {
                     if (UpdatableTemporalStore.TIME_FIELD.getFldName().equals(fieldName)) {
-                        val = ValDate.create((Long) o);
+                        val = ValDateTime.create((Long) o);
                     } else {
                         val = ValString.create(String.valueOf(o));
                     }

@@ -35,11 +35,11 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "start",
-                                argType = ValDate.class,
+                                argType = ValDateTime.class,
                                 description = "The date to start from."),
                         @FunctionArg(
                                 name = "end",
-                                argType = ValDate.class,
+                                argType = ValDateTime.class,
                                 description = "The date to end at. The period is negative if it is before the start."),
                         @FunctionArg(
                                 name = "timezone",

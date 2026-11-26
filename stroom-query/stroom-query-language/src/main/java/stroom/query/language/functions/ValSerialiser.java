@@ -56,8 +56,8 @@ public final class ValSerialiser {
         SERIALISERS[Type.LONG.getId()] = new Serialiser(
                 input -> ValLong.create(input.readLong()),
                 (output, value) -> output.writeLong(value.toLong()));
-        SERIALISERS[Type.DATE.getId()] = new Serialiser(
-                input -> ValDate.create(input.readLong()),
+        SERIALISERS[Type.DATETIME.getId()] = new Serialiser(
+                input -> ValDateTime.create(input.readLong()),
                 (output, value) -> output.writeLong(value.toLong()));
         SERIALISERS[Type.STRING.getId()] = new Serialiser(
                 input -> ValString.create(input.readString()),
@@ -88,6 +88,10 @@ public final class ValSerialiser {
                     output.writeByte((byte) decimal.scale());
                     output.writeBytes(decimal.unscaledValue().toByteArray());
                 });
+        // The days since 1970-01-01.
+        SERIALISERS[Type.DATE.getId()] = new Serialiser(
+                input -> ValDate.ofEpochDay(input.readInt()),
+                (output, value) -> output.writeInt(((ValDate) value).getEpochDay()));
         // 4 bytes for IPv4 and 16 for IPv6.
         SERIALISERS[Type.IP.getId()] = new Serialiser(
                 input -> ValIp.create(input.readBytes()),

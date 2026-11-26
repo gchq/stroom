@@ -50,7 +50,7 @@ import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.DateUtil;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
@@ -463,7 +463,7 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
                             if (time == null) {
                                 values[i] = ValNull.INSTANCE;
                             } else {
-                                values[i] = ValDate.create(time);
+                                values[i] = ValDateTime.create(time);
                             }
                         } else if (field.equals(AnalyticFields.VALUE_FIELD)) {
                             values[i] = ValString.create(value);

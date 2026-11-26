@@ -60,7 +60,7 @@ class TestDateReader {
 
     @Test
     void numbersAndDates() {
-        assertThat(DateReader.readMillis(ValDate.create(5), NOT_NEEDED)).isEqualTo(5);
+        assertThat(DateReader.readMillis(ValDateTime.create(5), NOT_NEEDED)).isEqualTo(5);
         assertThat(DateReader.readMillis(ValLong.create(5), NOT_NEEDED)).isEqualTo(5);
         assertThat(DateReader.readMillis(ValDouble.create(5.9), NOT_NEEDED)).isEqualTo(5);
     }

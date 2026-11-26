@@ -21,6 +21,7 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValByte;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
@@ -42,6 +43,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -66,7 +68,7 @@ class TestUniqueValHasher {
                 Arguments.of(ValDouble.create(1.5D), 0x58bdc64af8b48dc4L),
                 Arguments.of(ValInteger.create(1), 0x7b2778a4c6f9151fL),
                 Arguments.of(ValLong.create(1), 0xd8ab8df0ba7704d7L),
-                Arguments.of(ValDate.create(1_790_000_000_000L), 0x6e5fd7499dec5ce0L),
+                Arguments.of(ValDateTime.create(1_790_000_000_000L), 0x6e5fd7499dec5ce0L),
                 Arguments.of(ValString.create("1"), 0x15521b14c85d67d1L),
                 Arguments.of(ValString.create("user1"), 0x98c3a7e82cf38a65L),
                 Arguments.of(ValString.create("h" + Character.toString(0xE9)), 0x60cde8bda7db84bdL),
@@ -78,7 +80,8 @@ class TestUniqueValHasher {
                 Arguments.of(ValShort.create((short) 1), 0x78eef5bc1f3ad3f9L),
                 Arguments.of(ValXml.create(new byte[]{1, 2, 3}), 0xe9f3dcfa643c8824L),
                 Arguments.of(ValDecimal.create(new BigDecimal("1.5")), 0x1b97c248b839c831L),
-                Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0x31983f2ef37efea4L));
+                Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0x31983f2ef37efea4L),
+                Arguments.of(ValDate.create(LocalDate.of(2024, 7, 1)), 0x514c124fa9a01f30L));
     }
 
     @ParameterizedTest
@@ -146,7 +149,7 @@ class TestUniqueValHasher {
         assertSpread(ValLong::create);
         assertSpread(ValInteger::create);
         assertSpread(i -> ValLong.create((long) i << 32));
-        assertSpread(i -> ValDate.create(1_790_000_000_000L + i * 1000L));
+        assertSpread(i -> ValDateTime.create(1_790_000_000_000L + i * 1000L));
         assertSpread(ValDouble::create);
         assertSpread(i -> ValString.create(String.valueOf(i)));
         assertSpread(i -> ValString.create("user" + i + "@example.com"));
@@ -194,7 +197,7 @@ class TestUniqueValHasher {
                 ValDouble.create(0D),
                 ValDouble.create(-0D),
                 ValDouble.create(Double.NaN),
-                ValDate.create(1L),
+                ValDateTime.create(1L),
                 ValDuration.create(1L),
                 ValPeriod.create(0, 0, 0),
                 ValPeriod.create(0, 0, 1),

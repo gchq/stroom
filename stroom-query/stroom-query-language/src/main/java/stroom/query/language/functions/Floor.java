@@ -79,7 +79,7 @@ import java.math.RoundingMode;
                                                 "15m, 1d or 3M."),
                                 @FunctionArg(
                                         name = "origin",
-                                        argType = ValDate.class,
+                                        argType = ValDateTime.class,
                                         description = "The date to count multiples from, or null() for the " +
                                                 "default.")}),
                 @FunctionSignature(
@@ -98,7 +98,7 @@ import java.math.RoundingMode;
                                                 "15m, 1d or 3M."),
                                 @FunctionArg(
                                         name = "origin",
-                                        argType = ValDate.class,
+                                        argType = ValDateTime.class,
                                         description = "The date to count multiples from, or null() for the " +
                                                 "default. Quote a date with no offset, e.g. " +
                                                 "'2024-04-01T00:00:00', for it to be in the timezone."),

@@ -48,7 +48,7 @@ import stroom.query.common.v2.DateTermResolver;
 import stroom.query.common.v2.FieldInfoResultPageFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -1130,7 +1130,7 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
             case TEXT -> ValString.create((String) object);
             case INTEGER -> ValInteger.create((Integer) object);
             case LONG, ID -> ValLong.create((long) object);
-            case DATE -> ValDate.create((long) object);
+            case DATE -> ValDateTime.create((long) object);
             case DOC_REF -> getPipelineNameAsVal((DocRef) object);
             default -> throw new RuntimeException("Unexpected field type " + field.getFldType());
         };

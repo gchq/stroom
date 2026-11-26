@@ -38,7 +38,7 @@ class TestFromEpoch {
             "-1|s|1969-12-31T23:59:59Z",
             "-1|us|1969-12-31T23:59:59.999Z"})
     void dates(final String amount, final String unit, final Instant expected) throws ParseException {
-        final ValDate date = ValDate.create(expected.toEpochMilli());
+        final ValDateTime date = ValDateTime.create(expected.toEpochMilli());
         assertThat(eval("fromEpoch(${field}, '" + unit + "')", ValString.create(amount))).isEqualTo(date);
         if (!amount.contains(".")) {
             assertThat(eval("fromEpoch(${field}, '" + unit + "')", ValLong.create(Long.parseLong(amount))))

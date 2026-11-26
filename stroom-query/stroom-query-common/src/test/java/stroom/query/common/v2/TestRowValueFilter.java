@@ -21,7 +21,7 @@ import stroom.query.api.ColumnFilter;
 import stroom.query.api.ColumnValueSelection;
 import stroom.query.api.Format;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValLong;
@@ -54,7 +54,7 @@ class TestRowValueFilter {
             ValPeriod.create(0, 0, 1),
             ValString.create("1M"),
             ValString.create("soon"),
-            ValDate.create(0),
+            ValDateTime.create(0),
             ValNull.INSTANCE);
 
     @ParameterizedTest

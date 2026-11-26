@@ -35,7 +35,7 @@ import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValDurationUtil;
 import stroom.query.language.functions.ValInteger;
@@ -286,7 +286,7 @@ public class FlatResultCreator implements ResultCreator {
                                         // Ensure a column has a format if none explicitly set.
                                         if (val.type().isValue() && (column.getFormat() == null ||
                                                                      column.getFormat().getType() == Type.GENERAL)) {
-                                            if (stroom.query.language.functions.Type.DATE.equals(val.type())) {
+                                            if (stroom.query.language.functions.Type.DATETIME.equals(val.type())) {
                                                 column = column.copy().format(Format.DATE_TIME).build();
                                             } else if (val.type().isNumber()) {
                                                 column = column.copy().format(Format.NUMBER).build();
@@ -405,7 +405,7 @@ public class FlatResultCreator implements ResultCreator {
                 case final ValLong number -> number.toDouble();
                 case final ValInteger number -> number.toDouble();
                 // Its number would be a long duration.
-                case final ValDate date -> date.toString();
+                case final ValDateTime date -> date.toString();
                 case final ValNumber number -> number.unwrap();
                 default -> val.toString();
             };

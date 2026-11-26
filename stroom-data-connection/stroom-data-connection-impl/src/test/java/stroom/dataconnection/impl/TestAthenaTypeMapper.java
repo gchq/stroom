@@ -19,7 +19,7 @@ package stroom.dataconnection.impl;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
@@ -101,22 +101,22 @@ class TestAthenaTypeMapper {
     @Test
     void timestampIsTakenAsUtc() {
         assertThat(read("2026-11-10 09:30:00.123", "timestamp"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00.123Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00.123Z")));
         assertThat(read("2026-11-10 09:30:00", "timestamp"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
     }
 
     @Test
     void timestampWithZoneKeepsItsInstant() {
         assertThat(read("2026-11-10 10:30:00.000 Europe/Paris", "timestamp(3) with time zone"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
         assertThat(read("2026-11-10 09:30:00.000 UTC", "timestamp(3) with time zone"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
     }
 
     @Test
     void dateIsMidnightUtc() {
-        assertThat(read("2026-11-10", "date")).isEqualTo(ValDate.create(Instant.parse("2026-11-10T00:00:00Z")));
+        assertThat(read("2026-11-10", "date")).isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T00:00:00Z")));
     }
 
     @Test

@@ -42,7 +42,7 @@ public final class ValDecimal implements ValNumber {
 
     @JsonCreator
     private ValDecimal(@JsonProperty("value") final BigDecimal value) {
-        this.value = Objects.requireNonNull(toDecimal(value), "Value is null");
+        this.value = toDecimal(Objects.requireNonNullElse(value, BigDecimal.ZERO));
     }
 
     /// Creates a decimal.

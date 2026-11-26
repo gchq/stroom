@@ -71,8 +71,8 @@ class TestSum extends AbstractFunctionTest<Sum> {
                         ValDuration.create(Duration.ofMinutes(2).toMillis())),
                 TestCase.of(
                         "date",
-                        ValDate.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:02:00.000Z")),
-                        ValDate.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:00:00.000Z")),
+                        ValDateTime.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:02:00.000Z")),
+                        ValDateTime.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:00:00.000Z")),
                         ValDuration.create(Duration.ofMinutes(2).toMillis())),
                 TestCase.of(
                         "null",

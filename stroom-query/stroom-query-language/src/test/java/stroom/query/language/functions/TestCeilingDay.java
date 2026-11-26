@@ -66,20 +66,20 @@ class TestCeilingDay extends AbstractFunctionTest<CeilingDay> {
         return Stream.of(
                 TestCase.of(
                         "long date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValLong.create(time.toEpochMilli())),
                 TestCase.of(
                         "string date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
                 TestCase.of(
                         "long date New York",
-                        ValDate.create(truncatedNY.toEpochMilli()),
+                        ValDateTime.create(truncatedNY.toEpochMilli()),
                         ValLong.create(timeNY.toEpochMilli())),
 
                 TestCase.of(
                         "long date Tokyo",
-                        ValDate.create(truncatedTokyo.toEpochMilli()),
+                        ValDateTime.create(truncatedTokyo.toEpochMilli()),
                         ValLong.create(timeTokyo.toEpochMilli()))
         );
     }
@@ -94,7 +94,9 @@ class TestCeilingDay extends AbstractFunctionTest<CeilingDay> {
                 .build();
 
         assertThat(DateFunctionTestUtil.eval(
-                beirut, "ceilingDay(${field})", ValDate.create(Instant.parse("2024-03-31T10:00:00Z").toEpochMilli())))
-                .isEqualTo(ValDate.create(Instant.parse("2024-03-31T21:00:00Z").toEpochMilli()));
+                beirut,
+                "ceilingDay(${field})",
+                ValDateTime.create(Instant.parse("2024-03-31T10:00:00Z").toEpochMilli())))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-03-31T21:00:00Z").toEpochMilli()));
     }
 }

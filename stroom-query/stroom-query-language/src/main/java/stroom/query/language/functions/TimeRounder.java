@@ -199,7 +199,7 @@ final class TimeRounder {
     }
 
     private Val roundDate(final long millis, final ZoneId zone) {
-        return ValDate.create(round(Instant.ofEpochMilli(millis).atZone(zone)).toInstant().toEpochMilli());
+        return ValDateTime.create(round(Instant.ofEpochMilli(millis).atZone(zone)).toInstant().toEpochMilli());
     }
 
     // Text can be a date, a number of milliseconds since the epoch or a duration.

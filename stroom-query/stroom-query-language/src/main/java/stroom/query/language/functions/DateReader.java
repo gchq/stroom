@@ -49,7 +49,7 @@ final class DateReader {
     /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
     static long readMillis(final Val val, final Supplier<ZoneId> zone) {
         final Long millis = switch (val) {
-            case final ValDate date -> date.toLong();
+            case final ValDateTime date -> date.toLong();
             case final ValString text -> parse(text.toString().trim(), zone);
             default -> isNumber(val)
                     ? val.toLong()

@@ -72,38 +72,38 @@ public class TestRoundTime extends AbstractFunctionTest<RoundTime> {
         return Stream.of(
                 TestCase.of(
                         "Round time with valid inputs",
-                        ValDate.create(expectedMillis),
-                        ValDate.create(inputMillis),
+                        ValDateTime.create(expectedMillis),
+                        ValDateTime.create(inputMillis),
                         ValString.create("PT15M")       //duration
                 ),
                 TestCase.of(
                         "Round time with invalid duration",
                         ValErr.create("Invalid duration format: INVALID"),
-                        ValDate.create(inputMillis),
+                        ValDateTime.create(inputMillis),
                         ValString.create("INVALID")
                 ),
                 TestCase.of(
                         "Round to 15 minutes",
-                        ValDate.create(expectedMillisWithZone),
-                        ValDate.create(inputMillisWithZone),
+                        ValDateTime.create(expectedMillisWithZone),
+                        ValDateTime.create(inputMillisWithZone),
                         ValString.create("PT15M")
                 ),
                 TestCase.of(
                         "Round to hourly",
-                        ValDate.create(hourlyExpectedMillis),
-                        ValDate.create(hourlyInputMillis),
+                        ValDateTime.create(hourlyExpectedMillis),
+                        ValDateTime.create(hourlyInputMillis),
                         ValString.create("PT1H")
                 ),
                 TestCase.of(
                         "Round to daily",
-                        ValDate.create(dailyExpectedMillis),
-                        ValDate.create(dailyInputMillis),
+                        ValDateTime.create(dailyExpectedMillis),
+                        ValDateTime.create(dailyInputMillis),
                         ValString.create("P1D")
                 ),
                 TestCase.of(
                         "Round to 15 seconds",
-                        ValDate.create(secondsExpectedMillis),
-                        ValDate.create(secondsInputMillis),
+                        ValDateTime.create(secondsExpectedMillis),
+                        ValDateTime.create(secondsInputMillis),
                         ValString.create("PT15S")
                 ),
                 TestCase.of(
@@ -114,44 +114,44 @@ public class TestRoundTime extends AbstractFunctionTest<RoundTime> {
                 ),
                 TestCase.of(
                         "Exactly on boundary",
-                        ValDate.create(exactExpectedMillis),
-                        ValDate.create(exactInputMillis),
+                        ValDateTime.create(exactExpectedMillis),
+                        ValDateTime.create(exactInputMillis),
                         ValString.create("PT30M")
                 ),
                 TestCase.of(
                         "Just before boundary",
-                        ValDate.create(beforeExpectedMillis),
-                        ValDate.create(beforeInputMillis),
+                        ValDateTime.create(beforeExpectedMillis),
+                        ValDateTime.create(beforeInputMillis),
                         ValString.create("PT30M")
                 ),
                 TestCase.of(
                         "Cross day boundary",
-                        ValDate.create(crossDayExpectedMillis),
-                        ValDate.create(crossDayInputMillis),
+                        ValDateTime.create(crossDayExpectedMillis),
+                        ValDateTime.create(crossDayInputMillis),
                         ValString.create("PT15M")
                 ),
                 TestCase.of(
                         "Before 1970 rounds down",
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 50, 0))),
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 52, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 50, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 52, 0))),
                         ValString.create("PT5M")
                 ),
                 TestCase.of(
                         "Before 1970 rounds up",
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 55, 0))),
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 53, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 55, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 53, 0))),
                         ValString.create("PT5M")
                 ),
                 TestCase.of(
                         "Before 1970 half way rounds up",
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 50, 0))),
-                        ValDate.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 47, 30))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 50, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1969, 12, 31, 23, 47, 30))),
                         ValString.create("PT5M")
                 ),
                 TestCase.of(
                         "Before 1970 exactly on boundary",
-                        ValDate.create(utcMillis(LocalDateTime.of(1955, 1, 1, 5, 0, 0))),
-                        ValDate.create(utcMillis(LocalDateTime.of(1955, 1, 1, 5, 0, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1955, 1, 1, 5, 0, 0))),
+                        ValDateTime.create(utcMillis(LocalDateTime.of(1955, 1, 1, 5, 0, 0))),
                         ValString.create("PT1H")
                 )
         );

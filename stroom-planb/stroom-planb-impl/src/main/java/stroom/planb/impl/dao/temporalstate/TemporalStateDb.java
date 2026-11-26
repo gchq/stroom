@@ -58,7 +58,7 @@ import stroom.query.api.ExpressionUtil;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
@@ -471,7 +471,7 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
         for (int i = 0; i < fields.length; i++) {
             converters[i] = switch (fields[i]) {
                 case TemporalStateFields.KEY -> kv -> ValString.create(kv.getKey().getPrefix().toString());
-                case TemporalStateFields.EFFECTIVE_TIME -> kv -> ValDate.create(kv.getKey().getTime());
+                case TemporalStateFields.EFFECTIVE_TIME -> kv -> ValDateTime.create(kv.getKey().getTime());
                 case TemporalStateFields.VALUE_TYPE -> kv -> ValString.create(kv.getValue().type().toString());
                 case TemporalStateFields.VALUE -> LazyKV::getValue;
                 default -> kv -> ValNull.INSTANCE;

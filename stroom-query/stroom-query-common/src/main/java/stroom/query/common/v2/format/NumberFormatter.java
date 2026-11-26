@@ -18,7 +18,7 @@ package stroom.query.common.v2.format;
 
 import stroom.query.api.NumberFormatSettings;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValPeriod;
 import stroom.util.shared.NullSafe;
@@ -65,7 +65,7 @@ public class NumberFormatter implements Formatter {
         return switch (val) {
             case final ValDuration valDuration -> String.valueOf(valDuration.toLong());
             case final ValPeriod valPeriod -> String.valueOf(valPeriod.toLong());
-            case final ValDate valDate -> String.valueOf(valDate.toLong());
+            case final ValDateTime valDate -> String.valueOf(valDate.toLong());
             default -> val.toString();
         };
     }

@@ -57,7 +57,7 @@ import java.util.Map;
 /// Picking the version current at `t` means comparing each row's effective time against
 /// `t`, and the `EffectiveTime` column arrives as text. It happens to be ISO-8601 today
 /// — StroomQL sets no `Format` on select columns, so `Unformatted` calls
-/// `ValDate.toString()`, which is always `DateUtil.createNormalDateTimeString` — but
+/// `ValDateTime.toString()`, which is always `DateUtil.createNormalDateTimeString` — but
 /// relying on that would make the map's correctness depend on a formatter default two modules away.
 /// So `FloorMapQueryBuilder` also selects `toLong(EffectiveTime)` as
 /// [#EFFECTIVE_TIME_MS_COLUMN], giving raw epoch millis with no separators, and this class

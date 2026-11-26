@@ -75,7 +75,7 @@ import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
@@ -387,10 +387,10 @@ public class SessionDb extends AbstractDb<Session, Session> {
                                final Integer endIndex,
                                final Instant sessionEnd) {
         if (startIndex != null) {
-            vals[startIndex] = ValDate.create(sessionStart);
+            vals[startIndex] = ValDateTime.create(sessionStart);
         }
         if (endIndex != null) {
-            vals[endIndex] = ValDate.create(sessionEnd);
+            vals[endIndex] = ValDateTime.create(sessionEnd);
         }
         return vals;
     }
@@ -595,8 +595,8 @@ public class SessionDb extends AbstractDb<Session, Session> {
         for (int i = 0; i < fields.length; i++) {
             converters[i] = switch (fields[i]) {
                 case SessionFields.KEY -> kv -> kv.getKey().getPrefix().getVal();
-                case SessionFields.START -> kv -> ValDate.create(kv.getKey().getStart());
-                case SessionFields.END -> kv -> ValDate.create(kv.getKey().getEnd());
+                case SessionFields.START -> kv -> ValDateTime.create(kv.getKey().getStart());
+                case SessionFields.END -> kv -> ValDateTime.create(kv.getKey().getEnd());
                 default -> kv -> ValNull.INSTANCE;
             };
         }

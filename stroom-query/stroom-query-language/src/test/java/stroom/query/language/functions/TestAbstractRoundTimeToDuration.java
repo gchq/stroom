@@ -68,7 +68,7 @@ class TestAbstractRoundTimeToDuration {
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
 
         for (int row = 0; row < 2; row++) {
-            generator.set(Val.of(ValDate.create(millis("2025-04-07T10:44:30Z"))), storedValues);
+            generator.set(Val.of(ValDateTime.create(millis("2025-04-07T10:44:30Z"))), storedValues);
             assertThat(generator.eval(storedValues, null).toString())
                     .isEqualTo("ERR: Invalid duration format: INVALID");
         }
@@ -193,7 +193,7 @@ class TestAbstractRoundTimeToDuration {
         final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
         final Generator generator = createGenerator(zoneId, expression, valueReferenceIndex);
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
-        generator.set(Val.of(ValDate.create(inputMillis)), storedValues);
+        generator.set(Val.of(ValDateTime.create(inputMillis)), storedValues);
         return generator.eval(storedValues, null);
     }
 

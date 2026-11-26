@@ -54,7 +54,7 @@ public class ValuesFunctionFactory implements ValueFunctionFactory<Values> {
     public Function<Values, Long> createDateExtractor() {
         return item -> {
             final Val val = item.getValue(index);
-            if (Type.LONG.equals(val.type()) || Type.DATE.equals(val.type())) {
+            if (Type.LONG.equals(val.type()) || Type.DATETIME.equals(val.type())) {
                 return val.toLong();
             } else {
                 final String string = val.toString();

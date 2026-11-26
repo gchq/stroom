@@ -42,7 +42,7 @@ public class TestFloorSecond extends AbstractFunctionTest<FloorSecond> {
         return Stream.of(
                 TestCase.of(
                         "string date (formatted)",
-                        ValDate.create(expectedMillis),
+                        ValDateTime.create(expectedMillis),
                         ValString.create(formattedInput)
                 )
         );

@@ -42,7 +42,7 @@ import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -647,7 +647,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     }
 
     private void addEvent(final DataStore dataStore, final String time, final String userId) {
-        dataStore.accept(Val.of(ValDate.create(Instant.parse(time).toEpochMilli()), ValString.create(userId)));
+        dataStore.accept(Val.of(ValDateTime.create(Instant.parse(time).toEpochMilli()), ValString.create(userId)));
     }
 
     private List<List<String>> windowRows(final DataStore dataStore, final TableSettings tableSettings) {
@@ -1250,7 +1250,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     // As addCountDistinctRows() but with the time of each row.
     private void addRuleRows(final DataStore dataStore, final int from, final int to) {
-        final Val time = ValDate.create(Instant.parse("2026-03-10T09:14:00Z").toEpochMilli());
+        final Val time = ValDateTime.create(Instant.parse("2026-03-10T09:14:00Z").toEpochMilli());
         for (int i = from; i < to; i++) {
             dataStore.accept(Val.of(time, ValString.create("a"), ValString.create("value" + i)));
             dataStore.accept(Val.of(time, ValString.create("a"), ValString.create("value" + i)));

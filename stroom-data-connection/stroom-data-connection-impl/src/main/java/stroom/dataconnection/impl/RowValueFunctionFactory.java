@@ -54,7 +54,7 @@ class RowValueFunctionFactory implements ValueFunctionFactory<Val[]> {
     public Function<Val[], Long> createDateExtractor() {
         return row -> {
             final Val val = row[index];
-            if (Type.DATE.equals(val.type()) || Type.LONG.equals(val.type())) {
+            if (Type.DATETIME.equals(val.type()) || Type.LONG.equals(val.type())) {
                 return val.toLong();
             }
             final String text = val.toString();

@@ -70,6 +70,10 @@ public class ValComparators {
     static final Comparator<Val> AS_DECIMAL_COMPARATOR = CompareUtil.name(
             "ValAsDecimal",
             (val1, val2) -> ((ValDecimal) val1).getValue().compareTo(((ValDecimal) val2).getValue()));
+    // Only for comparing two dates.
+    static final Comparator<Val> AS_DATE_COMPARATOR = CompareUtil.name(
+            "ValAsDate",
+            (val1, val2) -> ((ValDate) val1).getDate().compareTo(((ValDate) val2).getDate()));
     // Only for comparing two IP addresses.
     static final Comparator<Val> AS_IP_COMPARATOR = CompareUtil.name(
             "ValAsIp",
@@ -130,11 +134,12 @@ public class ValComparators {
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.LONG, AS_LONG_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DOUBLE, AS_DOUBLE_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.FLOAT, AS_FLOAT_COMPARATOR);
-        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATE, AS_LONG_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATETIME, AS_LONG_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DURATION, AS_LONG_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.PERIOD, AS_PERIOD_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DECIMAL, AS_DECIMAL_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.IP, AS_IP_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATE, AS_DATE_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.STRING, AS_DOUBLE_THEN_CASE_INSENSITIVE_STRING_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.XML, AS_CASE_INSENSITIVE_STRING_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.ERR, AS_CASE_INSENSITIVE_STRING_COMPARATOR); // always prefixed with Err:
@@ -164,11 +169,11 @@ public class ValComparators {
         addTypePair(Type.DURATION, Type.DOUBLE, AS_LONG_COMPARATOR);
         addTypePair(Type.DURATION, Type.STRING, AS_LONG_THEN_STRING_COMPARATOR_FACTORY);
 
-        addTypePair(Type.DATE, Type.LONG, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.INTEGER, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.FLOAT, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.DOUBLE, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.STRING, AS_LONG_THEN_STRING_COMPARATOR_FACTORY);
+        addTypePair(Type.DATETIME, Type.LONG, AS_LONG_COMPARATOR);
+        addTypePair(Type.DATETIME, Type.INTEGER, AS_LONG_COMPARATOR);
+        addTypePair(Type.DATETIME, Type.FLOAT, AS_LONG_COMPARATOR);
+        addTypePair(Type.DATETIME, Type.DOUBLE, AS_LONG_COMPARATOR);
+        addTypePair(Type.DATETIME, Type.STRING, AS_LONG_THEN_STRING_COMPARATOR_FACTORY);
 
         addTypePair(Type.BYTE, Type.LONG, AS_LONG_COMPARATOR);
         addTypePair(Type.BYTE, Type.FLOAT, AS_DOUBLE_COMPARATOR);

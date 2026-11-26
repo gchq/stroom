@@ -69,7 +69,7 @@ class TestPeriodBetween {
         for (int hours = 0; hours < 24 * 500; hours += 7) {
             final ZonedDateTime end = start.plusHours(hours);
             final Val val = eval("periodBetween(" + start.toInstant() + ", ${field})",
-                    ValDate.create(end.toInstant().toEpochMilli()));
+                    ValDateTime.create(end.toInstant().toEpochMilli()));
             final Period period = ((ValPeriod) val).toPeriod();
             assertThat(start.plus(period)).as(period + " to " + end).isBeforeOrEqualTo(end);
             assertThat(start.plus(period.plusDays(1))).as(period + " to " + end).isAfter(end);
@@ -88,7 +88,7 @@ class TestPeriodBetween {
         for (int hours = 1; hours < 24 * 500; hours += 7) {
             final ZonedDateTime end = start.minusHours(hours);
             final Val val = eval("periodBetween(" + start.toInstant() + ", ${field})",
-                    ValDate.create(end.toInstant().toEpochMilli()));
+                    ValDateTime.create(end.toInstant().toEpochMilli()));
             final Period period = ((ValPeriod) val).toPeriod();
             assertThat(start.plus(period)).as(period + " to " + end).isAfterOrEqualTo(end);
             assertThat(start.plus(period.minusDays(1))).as(period + " to " + end).isBefore(end);

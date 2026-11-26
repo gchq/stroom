@@ -20,7 +20,7 @@ import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 
 import org.lmdbjava.Txn;
 
@@ -35,7 +35,7 @@ public class DateSessionSerde extends SimpleSessionSerde {
     @Override
     Val readPrefix(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
         final long l = byteBuffer.getLong();
-        return ValDate.create(l);
+        return ValDateTime.create(l);
     }
 
     @Override

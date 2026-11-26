@@ -65,7 +65,7 @@ class TestDateArithmetic {
             "sum(2024-03-30T12:00:00Z, 1d)|2024-03-31T11:00:00.000Z"})
     void datesWithAmounts(final String expression, final String expected) throws ParseException {
         assertThat(eval(expression))
-                .isEqualTo(ValDate.create(DateUtil.parseNormalDateTimeString(expected)));
+                .isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString(expected)));
     }
 
     @ParameterizedTest
@@ -296,8 +296,8 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "round(2024-01-01T00:00:00.123Z)|date",
-            "floor(2024-01-01T00:00:00.123Z)|date",
+            "round(2024-01-01T00:00:00.123Z)|datetime",
+            "floor(2024-01-01T00:00:00.123Z)|datetime",
             "ceiling(1h)|duration",
             "round(1.5)|double",
             "1d|period",
@@ -312,12 +312,12 @@ class TestDateArithmetic {
 
     @Test
     void fieldsAreWorkedOutAsConstantsAre() throws ParseException {
-        final Val date = ValDate.create(DateUtil.parseNormalDateTimeString("2024-03-30T12:00:00Z"));
+        final Val date = ValDateTime.create(DateUtil.parseNormalDateTimeString("2024-03-30T12:00:00Z"));
 
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, "${field} + 1d", date))
-                .isEqualTo(ValDate.create(DateUtil.parseNormalDateTimeString("2024-03-31T11:00:00Z")));
+                .isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString("2024-03-31T11:00:00Z")));
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.NO_SETTINGS, "${field} + 1d", date))
-                .isEqualTo(ValDate.create(DateUtil.parseNormalDateTimeString("2024-03-31T12:00:00Z")));
+                .isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString("2024-03-31T12:00:00Z")));
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "${field} + 1M", ValDuration.create(1)).type()).isEqualTo(Type.ERR);
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, "${field} - 1M", ValNull.INSTANCE))
@@ -387,7 +387,7 @@ class TestDateArithmetic {
             "2024-01-01T00:00:00+0100-1e1 * 1s|2023-12-31T22:59:50.000Z",
             "2024-01-01T00:00:00Z+1e2 * 1d|2024-04-09T23:00:00.000Z"})
     void orderAndExponents(final String expression, final String expected) throws ParseException {
-        assertThat(eval(expression)).isEqualTo(ValDate.create(DateUtil.parseNormalDateTimeString(expected)));
+        assertThat(eval(expression)).isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString(expected)));
     }
 
     @ParameterizedTest
@@ -448,7 +448,7 @@ class TestDateArithmetic {
                 .isEqualTo(ValDouble.create(1.5));
         assertThat(evalGroup("stDev(${field})", ValLong.create(1), ValLong.create(3)))
                 .isEqualTo(ValDouble.create(1));
-        assertThat(evalGroup("stDev(${field})", ValDate.create(1), ValDate.create(3)))
+        assertThat(evalGroup("stDev(${field})", ValDateTime.create(1), ValDateTime.create(3)))
                 .isEqualTo(ValDouble.create(1));
         assertThat(evalGroup("variance(${field})", one, three).type()).isEqualTo(Type.DOUBLE);
         assertThat(evalGroup("average(${field})", ValPeriod.create(0, 1, 0), day).toString())
@@ -503,7 +503,7 @@ class TestDateArithmetic {
     @Test
     void datesCanStillBeTotalledForAnAverage() {
         final Calculator calculator = Add.Calc.createForSum(null);
-        final ValDate date = ValDate.create(1000);
+        final ValDateTime date = ValDateTime.create(1000);
 
         assertThat(calculator.calc(calculator.calc(ValNull.INSTANCE, date), date)).isEqualTo(ValDouble.create(2000));
     }
@@ -511,7 +511,7 @@ class TestDateArithmetic {
     @Test
     void timeOutOfRange() {
         assertThatThrownBy(() -> DateArithmetic.add(
-                ValDate.create(Long.MAX_VALUE), ValPeriod.create(1, 0, 0), () -> ZoneOffset.UTC))
+                ValDateTime.create(Long.MAX_VALUE), ValPeriod.create(1, 0, 0), () -> ZoneOffset.UTC))
                 .isInstanceOfAny(DateTimeException.class, ArithmeticException.class);
     }
 

@@ -50,7 +50,7 @@ public class ValFunctionFactory implements ValueFunctionFactory<Val> {
     @Override
     public Function<Val, Long> createDateExtractor() {
         return values -> {
-            if (Type.LONG.equals(values.type()) || Type.DATE.equals(values.type())) {
+            if (Type.LONG.equals(values.type()) || Type.DATETIME.equals(values.type())) {
                 return values.toLong();
             } else {
                 final String string = values.toString();

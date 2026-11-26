@@ -75,14 +75,14 @@ class TestToDate {
             "2024-04-30T00:30:00+01:00,2024-04-29T23:30:00Z"})
     void dayThatTheMonthHas(final String text, final Instant expected) throws ParseException {
         assertThat(eval("toDate(${field})", ValString.create(text)))
-                .isEqualTo(ValDate.create(expected.toEpochMilli()));
+                .isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
     @Test
     void theTimeZoneIsOnlyNeededForTextWithNoOffset() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "toDate(${field})", ValString.create("2024-01-01T00:00:00Z")))
-                .isEqualTo(ValDate.create(1704067200000L));
+                .isEqualTo(ValDateTime.create(1704067200000L));
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "toDate(${field})", ValString.create("2024-01-01T00:00:00"))
                 .toString())
@@ -98,14 +98,14 @@ class TestToDate {
             "2024-07-01|2024-06-30T23:00:00Z",
             "1719824400000|2024-07-01T09:00:00Z"})
     void texts(final String text, final Instant expected) throws ParseException {
-        final ValDate date = ValDate.create(expected.toEpochMilli());
+        final ValDateTime date = ValDateTime.create(expected.toEpochMilli());
         assertThat(eval("toDate(${field})", ValString.create(text))).isEqualTo(date);
         assertThat(eval("toDate('" + text + "')")).isEqualTo(date);
     }
 
     @Test
     void otherTypes() throws ParseException {
-        final ValDate date = ValDate.create(1719824400000L);
+        final ValDateTime date = ValDateTime.create(1719824400000L);
         assertThat(eval("toDate(${field})", ValLong.create(1719824400000L))).isEqualTo(date);
         assertThat(eval("toDate(${field})", date)).isEqualTo(date);
         assertThat(eval("toDate(${field})", ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);

@@ -106,7 +106,7 @@ public class ValDurationUtil {
     public static Val toDuration(final Val val, final DurationPattern pattern) {
         final boolean isPlainNumber = val instanceof ValNumber
                                       && !(val instanceof ValDuration)
-                                      && !(val instanceof ValDate)
+                                      && !(val instanceof ValDateTime)
                                       && DateReader.isLong(val);
         return isPlainNumber
                 ? toDuration(val.toString(), text -> multiplyUnit(val, pattern))
@@ -178,7 +178,7 @@ public class ValDurationUtil {
                     ? ValDuration.create(period.toLong())
                     : ValErr.create("A period of months or years can't be used as a duration");
             case final ValString text -> toDuration(text.toString(), textReader);
-            case final ValDate ignored -> ValErr.create("A date is not a duration");
+            case final ValDateTime ignored -> ValErr.create("A date is not a duration");
             case final ValNumber number -> DateReader.isLong(number)
                     ? ValDuration.create(number.toLong())
                     : ValErr.create("A " + number.type().getName()

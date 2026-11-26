@@ -41,11 +41,11 @@ import java.util.function.Supplier;
                                               "day, hour, minute, second and millisecond."),
                         @FunctionArg(
                                 name = "start",
-                                argType = ValDate.class,
+                                argType = ValDateTime.class,
                                 description = "The date to count from."),
                         @FunctionArg(
                                 name = "end",
-                                argType = ValDate.class,
+                                argType = ValDateTime.class,
                                 description = "The date to count to."),
                         @FunctionArg(
                                 name = "timezone",

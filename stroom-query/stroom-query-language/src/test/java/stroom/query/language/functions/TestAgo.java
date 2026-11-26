@@ -78,7 +78,7 @@ class TestAgo {
             "ago('1500us')|2024-03-31T10:59:59.999Z",
             "ago('1500000ns')|2024-03-31T10:59:59.999Z"})
     void times(final String expression, final Instant expected) throws ParseException {
-        final ValDate date = ValDate.create(expected.toEpochMilli());
+        final ValDateTime date = ValDateTime.create(expected.toEpochMilli());
         assertThat(DateFunctionTestUtil.eval(CONTEXT, expression, ValNull.INSTANCE)).isEqualTo(date);
     }
 
@@ -93,7 +93,7 @@ class TestAgo {
     @Test
     void fields() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(CONTEXT, "ago(${field})", ValDuration.create(7_200_000)))
-                .isEqualTo(ValDate.create(Instant.parse("2024-03-31T09:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-03-31T09:00:00Z").toEpochMilli()));
         assertThat(DateFunctionTestUtil.eval(CONTEXT, "ago(${field})", ValNull.INSTANCE))
                 .isEqualTo(ValNull.INSTANCE);
         assertThat(DateFunctionTestUtil.eval(CONTEXT, "ago(${field})", ValLong.create(5)).toString())

@@ -34,6 +34,7 @@ import org.junit.jupiter.api.TestFactory;
 
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -91,8 +92,8 @@ class TestValSerialiser {
                 .addCase(ValInteger.create(123), ValInteger.create(123))
                 .addCase(ValLong.create(-123L), ValLong.create(-123L))
                 .addCase(ValLong.create(123L), ValLong.create(123L))
-                .addCase(ValDate.create(nowMs), ValDate.create(nowMs))
-                .addCase(ValDate.create(nowDateStr), ValDate.create(nowDateStr))
+                .addCase(ValDateTime.create(nowMs), ValDateTime.create(nowMs))
+                .addCase(ValDateTime.create(nowDateStr), ValDateTime.create(nowDateStr))
                 .addCase(ValString.create("hello world!"), ValString.create("hello world!"))
                 .addCase(ValString.create(""), ValString.EMPTY)
                 .addCase(ValErr.create("Bad things happened"), ValErr.create("Bad things happened"))
@@ -107,6 +108,9 @@ class TestValSerialiser {
                         decimal("-99999999999999999999999999999999999999"))
                 .addCase(decimal("0"), decimal("0"))
                 .addCase(ip("10.0.0.1"), ip("10.0.0.1"))
+                .addCase(ValDate.create(LocalDate.of(2024, 7, 1)), ValDate.create(LocalDate.of(2024, 7, 1)))
+                .addCase(ValDate.create(ValDate.MIN), ValDate.create(ValDate.MIN))
+                .addCase(ValDate.create(ValDate.MAX), ValDate.create(ValDate.MAX))
                 .addCase(ip("255.255.255.255"), ip("255.255.255.255"))
                 .addCase(ip("2001:db8::1"), ip("2001:db8::1"))
                 .withNameFunction(testCase ->
@@ -131,8 +135,8 @@ class TestValSerialiser {
                 ValDouble.create(1.23D),
                 ValInteger.create(-123),
                 ValInteger.create(123),
-                ValLong.create(-123L), ValLong.create(123L), ValDate.create(nowMs),
-                ValDate.create(nowDateStr),
+                ValLong.create(-123L), ValLong.create(123L), ValDateTime.create(nowMs),
+                ValDateTime.create(nowDateStr),
                 ValString.create("hello world!"),
                 ValString.create(""),
                 ValErr.create("Bad things happened"),

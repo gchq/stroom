@@ -23,7 +23,7 @@ import java.time.ZonedDateTime;
         name = Year.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The current date and time truncated to the start of the year.",
         signatures = @FunctionSignature(
                 description = "Returns the current date and time truncated to the start of the year, in the time " +
@@ -39,7 +39,7 @@ class Year extends AbstractCurrentDateTimeFunction {
         super(expressionContext, name);
         final ZonedDateTime referenceTime = getReferenceTime();
         final ZonedDateTime time = ZonedDateTime.of(referenceTime.getYear(), 1, 1, 0, 0, 0, 0, referenceTime.getZone());
-        generator = new StaticValueGen(ValDate.create(time.toInstant().toEpochMilli()));
+        generator = new StaticValueGen(ValDateTime.create(time.toInstant().toEpochMilli()));
     }
 
     @Override

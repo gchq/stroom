@@ -18,7 +18,7 @@ package stroom.statistics.impl.sql.search;
 
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValLong;
@@ -421,7 +421,7 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
 
     private Val getResultSetDateMs(final ResultSet resultSet, final String column) {
         try {
-            return ValDate.create(resultSet.getLong(column));
+            return ValDateTime.create(resultSet.getLong(column));
         } catch (final SQLException e) {
             throw new RuntimeException(String.format("Error extracting field %s", column), e);
         }

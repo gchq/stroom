@@ -1750,15 +1750,15 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         return Stream.of(
                         TestCase.of(
                                 "parseDate(${val1})",
-                                ValDate.create(1393071132888L),
+                                ValDateTime.create(1393071132888L),
                                 Val.of("2014-02-22T12:12:12.888Z")),
                         TestCase.of(
                                 "parseDate(${val1}, 'yyyy MM dd')",
-                                ValDate.create(1393027200000L),
+                                ValDateTime.create(1393027200000L),
                                 Val.of("2014 02 22")),
                         TestCase.of(
                                 "parseDate(${val1}, 'yyyy MM dd', '+0400')",
-                                ValDate.create(1393012800000L),
+                                ValDateTime.create(1393012800000L),
                                 Val.of("2014 02 22"))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
@@ -2157,8 +2157,8 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("sum(if(true(),1,0),if(false(),1,0),toInteger(true()))", ValDouble.create(2)),
                         // Dates and durations are numbers.
                         TestCase.of("${val1}+${val2}",
-                                ValDate.create(1500),
-                                Val.of(ValDate.create(1000), ValDuration.create(500))),
+                                ValDateTime.create(1500),
+                                Val.of(ValDateTime.create(1000), ValDuration.create(500))),
                         TestCase.of("${val1}+${val2}",
                                 ValDuration.create(1500),
                                 Val.of(ValDuration.create(1000), ValDuration.create(500)))

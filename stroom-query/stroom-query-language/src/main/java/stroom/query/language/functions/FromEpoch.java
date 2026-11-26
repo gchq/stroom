@@ -27,7 +27,7 @@ import java.util.function.Supplier;
         name = FromEpoch.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Epoch",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The date and time.",
         signatures = @FunctionSignature(
                 description = "Makes a date from the time since the epoch (1 Jan 1970).",
@@ -64,7 +64,7 @@ class FromEpoch extends AbstractCalendarFunction {
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return ValDate.create(EpochUnit.fromName(vals[1].toString()).toMillis(toNumber(vals[0])));
+        return ValDateTime.create(EpochUnit.fromName(vals[1].toString()).toMillis(toNumber(vals[0])));
     }
 
     private static BigDecimal toNumber(final Val val) {

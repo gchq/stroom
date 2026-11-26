@@ -23,6 +23,7 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValByte;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
@@ -133,7 +134,7 @@ public class ValSerdeUtil {
                 byteBuffer.flip();
                 return function.apply(byteBuffer);
             });
-            case LONG, DURATION, DATE -> byteBuffers.use(len + Long.BYTES, byteBuffer -> {
+            case LONG, DURATION, DATETIME -> byteBuffers.use(len + Long.BYTES, byteBuffer -> {
                 prefix.getConsumer().accept(byteBuffer);
                 byteBuffer.put(type.getId());
                 byteBuffer.putLong(val.toLong());
@@ -193,6 +194,15 @@ public class ValSerdeUtil {
                     return function.apply(byteBuffer);
                 });
             }
+            case DATE -> byteBuffers.use(len + Integer.BYTES, byteBuffer -> {
+                // The days since 1970-01-01.
+                prefix.getConsumer().accept(byteBuffer);
+                byteBuffer.put(type.getId());
+                byteBuffer.putInt(((ValDate) val).getEpochDay());
+                suffix.getConsumer().accept(byteBuffer);
+                byteBuffer.flip();
+                return function.apply(byteBuffer);
+            });
             case IP -> {
                 // 4 bytes for IPv4 and 16 for IPv6.
                 final byte[] bytes = ((ValIp) val).getBytes();
@@ -231,7 +241,7 @@ public class ValSerdeUtil {
             case LONG -> ValLong.create(byteBuffer.getLong());
             case FLOAT -> ValFloat.create(byteBuffer.getFloat());
             case DOUBLE -> ValDouble.create(byteBuffer.getDouble());
-            case DATE -> ValDate.create(byteBuffer.getLong());
+            case DATETIME -> ValDateTime.create(byteBuffer.getLong());
             case DURATION -> ValDuration.create(byteBuffer.getLong());
             case PERIOD -> ValPeriod.create(byteBuffer.getInt(), byteBuffer.getInt(), byteBuffer.getInt());
             case STRING -> ValString.create(ByteBufferUtils.toString(byteBuffer));
@@ -242,6 +252,7 @@ public class ValSerdeUtil {
                 yield ValDecimal.create(new BigDecimal(new BigInteger(ByteBufferUtils.getBytes(byteBuffer)), scale));
             }
             case IP -> ValIp.create(ByteBufferUtils.getBytes(byteBuffer));
+            case DATE -> ValDate.ofEpochDay(byteBuffer.getInt());
         };
     }
 
@@ -386,8 +397,8 @@ public class ValSerdeUtil {
 
     private static long getDate(final Val val) {
         try {
-            if (Type.DATE.equals(val.type())) {
-                final ValDate valDate = (ValDate) val;
+            if (Type.DATETIME.equals(val.type())) {
+                final ValDateTime valDate = (ValDateTime) val;
                 return valDate.toLong();
             } else {
                 return val.toLong();

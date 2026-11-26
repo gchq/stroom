@@ -43,7 +43,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "effectiveTime",
                                 description = "The effective time for the state lookup.",
-                                argType = ValDate.class,
+                                argType = ValDateTime.class,
                                 isOptional = true)}))
 class GetState extends AbstractManyChildFunction {
 

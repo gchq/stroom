@@ -18,7 +18,7 @@ package stroom.dataconnection.impl;
 
 import stroom.dataconnection.shared.DataColumnType;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -74,9 +74,9 @@ class TestLdapValues {
     @Test
     void generalizedTimeIsADate() {
         assertThat(LdapValues.read(new Attribute("modifyTimestamp", "20261112093000Z"), DataColumnType.DATE))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-12T09:30:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-12T09:30:00Z").toEpochMilli()));
         assertThat(LdapValues.read(new Attribute("whenCreated", "20261112093000.5+0100"), DataColumnType.DATE))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-12T08:30:00.500Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-12T08:30:00.500Z").toEpochMilli()));
     }
 
     @Test
@@ -85,7 +85,7 @@ class TestLdapValues {
         final long ticks = (Instant.parse("2026-11-12T09:30:00Z").toEpochMilli() + 11_644_473_600_000L) * 10_000L;
 
         assertThat(LdapValues.read(new Attribute("lastLogonTimestamp", Long.toString(ticks)), DataColumnType.DATE))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-12T09:30:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-12T09:30:00Z").toEpochMilli()));
         assertThat(LdapValues.read(new Attribute("accountExpires", "0"), DataColumnType.DATE))
                 .as("never")
                 .isEqualTo(ValNull.INSTANCE);
@@ -98,7 +98,7 @@ class TestLdapValues {
     @Test
     void isoDatesAreReadToo() {
         assertThat(LdapValues.read(new Attribute("hired", "2026-11-12"), DataColumnType.DATE))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-12T00:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-12T00:00:00Z").toEpochMilli()));
         assertThatThrownBy(() -> LdapValues.read(new Attribute("hired", "soon"), DataColumnType.DATE))
                 .isInstanceOf(IllegalArgumentException.class);
     }

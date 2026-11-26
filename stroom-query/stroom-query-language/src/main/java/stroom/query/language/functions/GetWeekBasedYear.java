@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "time",
-                                argType = ValDate.class,
+                                argType = ValDateTime.class,
                                 description = "The date and time."),
                         @FunctionArg(
                                 name = "timezone",

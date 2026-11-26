@@ -58,7 +58,7 @@ class TestRoundDateTimeConstantDuration {
         exp.addValueReferences(valueReferenceIndex);
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
         final Generator generator = exp.createGenerator();
-        generator.set(Val.of(ValDate.create(INPUT)), storedValues);
+        generator.set(Val.of(ValDateTime.create(INPUT)), storedValues);
         return generator.eval(storedValues, null).toString();
     }
 

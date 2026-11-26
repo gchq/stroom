@@ -19,7 +19,7 @@ package stroom.dataconnection.impl;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
@@ -182,14 +182,14 @@ class TestSqlTypeMapper {
                 .thenReturn(LocalDateTime.of(2026, 11, 10, 9, 30));
 
         assertThat(read(1, Types.TIMESTAMP))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
     }
 
     @Test
     void dateIsMidnightUtc() throws SQLException {
         Mockito.when(resultSet.getObject(1, LocalDate.class)).thenReturn(LocalDate.of(2026, 11, 10));
 
-        assertThat(read(1, Types.DATE)).isEqualTo(ValDate.create(Instant.parse("2026-11-10T00:00:00Z")));
+        assertThat(read(1, Types.DATE)).isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T00:00:00Z")));
     }
 
     @Test
@@ -198,7 +198,7 @@ class TestSqlTypeMapper {
                 .thenReturn(OffsetDateTime.of(2026, 11, 10, 10, 30, 0, 0, ZoneOffset.ofHours(1)));
 
         assertThat(read(1, Types.TIMESTAMP_WITH_TIMEZONE))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
     }
 
     @Test

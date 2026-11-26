@@ -21,7 +21,7 @@ import stroom.query.common.v2.StringFieldValue;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
@@ -92,7 +92,7 @@ public class FieldValueExtractor {
                 case DATE -> {
                     // Accept epoch millis as well as ISO 8601, as both are Elasticsearch's default date format
                     final long val = DateUtil.parseUnknownString(value);
-                    return ValDate.create(val);
+                    return ValDateTime.create(val);
                 }
                 case TEXT, KEYWORD, IPV4_ADDRESS -> {
                     return ValString.create(value);

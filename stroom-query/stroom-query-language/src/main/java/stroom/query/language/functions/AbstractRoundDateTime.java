@@ -92,7 +92,7 @@ abstract class AbstractRoundDateTime extends AbstractDateTimeFunction {
                 final ZonedDateTime dateTime = DateReader.readIfDate(value, zoneId);
                 return dateTime == null
                         ? ValNull.INSTANCE
-                        : ValDate.create(adjuster.adjust(dateTime).toInstant().toEpochMilli());
+                        : ValDateTime.create(adjuster.adjust(dateTime).toInstant().toEpochMilli());
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());
             }

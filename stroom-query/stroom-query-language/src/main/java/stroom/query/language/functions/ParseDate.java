@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 @FunctionDef(
         name = ParseDate.NAME,
         commonCategory = FunctionCategory.DATE,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The date and time.",
         signatures = {
                 @FunctionSignature(
@@ -152,11 +152,11 @@ class ParseDate extends AbstractFunction {
             return ValNull.INSTANCE;
         } else if (formatter != null) {
             // Not trimmed, as a pattern may have spaces at its start or end.
-            return ValDate.create(DateUtil.parse(text, formatter, zone));
+            return ValDateTime.create(DateUtil.parse(text, formatter, zone));
         } else if (val instanceof ValNumber) {
-            return ValDate.create(DateReader.readMillis(val, zone));
+            return ValDateTime.create(DateReader.readMillis(val, zone));
         }
-        return ValDate.create(DateReader.parseDate(text.trim(), zone));
+        return ValDateTime.create(DateReader.parseDate(text.trim(), zone));
     }
 
     @Override

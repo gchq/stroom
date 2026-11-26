@@ -49,15 +49,15 @@ class TestMakeDate {
             // 01:30 happens twice on 27 October, and the first is used.
             "makeDate(2024, 10, 27, 1, 30)|2024-10-27T00:30:00Z"})
     void dates(final String expression, final Instant expected) throws ParseException {
-        assertThat(eval(expression)).isEqualTo(ValDate.create(expected.toEpochMilli()));
+        assertThat(eval(expression)).isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
     @Test
     void fields() throws ParseException {
         assertThat(eval("makeDate(2024, ${field}, 1)", ValLong.create(7)))
-                .isEqualTo(ValDate.create(Instant.parse("2024-06-30T23:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-06-30T23:00:00Z").toEpochMilli()));
         assertThat(eval("makeDate(2024, 7, 1, 0, 0, 0, 0, ${field})", ValString.create("UTC")))
-                .isEqualTo(ValDate.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
         assertThat(eval("makeDate(2024, ${field}, 1)", ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
     }
 
@@ -71,7 +71,7 @@ class TestMakeDate {
     void queryParameters(final String expression, final String param, final Instant expected) throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, expression, Map.of("p", param), ValNull.INSTANCE))
-                .isEqualTo(ValDate.create(expected.toEpochMilli()));
+                .isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
     @ParameterizedTest

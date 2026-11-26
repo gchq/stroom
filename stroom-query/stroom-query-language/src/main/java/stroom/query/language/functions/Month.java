@@ -23,7 +23,7 @@ import java.time.ZonedDateTime;
         name = Month.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The current date and time truncated to the start of the month.",
         signatures = @FunctionSignature(
                 description = "Returns the current date and time truncated to the start of the month, in the time " +
@@ -46,7 +46,7 @@ class Month extends AbstractCurrentDateTimeFunction {
                 0,
                 0,
                 referenceTime.getZone());
-        generator = new StaticValueGen(ValDate.create(time.toInstant().toEpochMilli()));
+        generator = new StaticValueGen(ValDateTime.create(time.toInstant().toEpochMilli()));
     }
 
     @Override

@@ -24,7 +24,7 @@ import java.time.temporal.ChronoUnit;
         name = Day.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The current date and time truncated to the start of the day.",
         signatures = @FunctionSignature(
                 description = "Returns the current date and time truncated to the start of the day, in the time zone " +
@@ -40,7 +40,7 @@ class Day extends AbstractCurrentDateTimeFunction {
         super(expressionContext, name);
         final ZonedDateTime referenceTime = getReferenceTime();
         final ZonedDateTime time = referenceTime.truncatedTo(ChronoUnit.DAYS);
-        generator = new StaticValueGen(ValDate.create(time.toInstant().toEpochMilli()));
+        generator = new StaticValueGen(ValDateTime.create(time.toInstant().toEpochMilli()));
     }
 
     @Override

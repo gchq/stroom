@@ -23,7 +23,7 @@ import stroom.query.language.functions.TimeRounder.Mode;
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.ROUND_SUB_CATEGORY,
         commonDescription = "Rounds the supplied time up to a multiple of a duration or period.",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = {
                 @FunctionSignature(
@@ -35,7 +35,7 @@ import stroom.query.language.functions.TimeRounder.Mode;
                                         name = "time",
                                         description = "The date, a number of milliseconds since the epoch (1 Jan " +
                                                 "1970), or text of either. Text that is not a date gives a null.",
-                                        argType = ValDate.class),
+                                        argType = ValDateTime.class),
                                 @FunctionArg(
                                         name = "duration",
                                         description = "The duration or period to ceiling by, e.g. 15m, 1d or 3M, or " +
@@ -50,7 +50,7 @@ import stroom.query.language.functions.TimeRounder.Mode;
                                         name = "time",
                                         description = "The date, a number of milliseconds since the epoch (1 Jan " +
                                                 "1970), or text of either. Text that is not a date gives a null.",
-                                        argType = ValDate.class),
+                                        argType = ValDateTime.class),
                                 @FunctionArg(
                                         name = "duration",
                                         description = "The duration or period to ceiling by, e.g. 15m, 1d or 3M, or " +
@@ -60,7 +60,7 @@ import stroom.query.language.functions.TimeRounder.Mode;
                                 @FunctionArg(
                                         name = "origin",
                                         description = "The time to count multiples from.",
-                                        argType = ValDate.class)})})
+                                        argType = ValDateTime.class)})})
 class CeilingTime extends AbstractRoundTimeToDuration {
 
     static final String NAME = "ceilingTime";

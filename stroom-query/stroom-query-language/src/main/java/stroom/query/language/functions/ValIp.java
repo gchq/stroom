@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import stroom.util.shared.SerialisationTestConstructor;
+
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -40,10 +42,22 @@ public final class ValIp implements Val {
     private static final int IPV4_BYTES = 4;
     private static final int IPV6_BYTES = 16;
 
+    @JsonProperty
+    private final String value;
     @JsonIgnore
     private final byte[] bytes;
     @JsonIgnore
     private final InetAddress address;
+
+    @JsonCreator
+    private ValIp(@JsonProperty("value") final String value) {
+        this(InetAddresses.forString(Objects.requireNonNull(value, "Value is null")));
+    }
+
+    @SerialisationTestConstructor
+    private ValIp() {
+        this("10.0.0.1");
+    }
 
     private ValIp(final InetAddress address) {
         final InetAddress oneForm = InetAddresses.isMappedIPv4Address(InetAddresses.toAddrString(address))
@@ -51,11 +65,7 @@ public final class ValIp implements Val {
                 : address;
         this.address = oneForm;
         this.bytes = oneForm.getAddress();
-    }
-
-    @JsonCreator
-    private static ValIp fromJson(@JsonProperty("value") final String value) {
-        return create(InetAddresses.forString(value));
+        this.value = InetAddresses.toAddrString(oneForm);
     }
 
     /// Creates an address.
@@ -85,6 +95,7 @@ public final class ValIp implements Val {
     /// Gets the address.
     ///
     /// @return The address.
+    @JsonIgnore
     public InetAddress getAddress() {
         return address;
     }
@@ -92,6 +103,7 @@ public final class ValIp implements Val {
     /// Gets the bytes of the address, as it is stored: 4 for IPv4 and 16 for IPv6.
     ///
     /// @return A copy of the bytes.
+    @JsonIgnore
     public byte[] getBytes() {
         return bytes.clone();
     }
@@ -104,10 +116,9 @@ public final class ValIp implements Val {
         return address instanceof Inet4Address;
     }
 
-    @JsonProperty("value")
     @Override
     public String toString() {
-        return InetAddresses.toAddrString(address);
+        return value;
     }
 
     @Override

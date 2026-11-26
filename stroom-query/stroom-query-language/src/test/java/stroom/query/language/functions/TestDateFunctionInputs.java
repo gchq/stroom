@@ -48,7 +48,7 @@ class TestDateFunctionInputs {
     private static final ExpressionContext UNKNOWN_ZONE = createContext("Mars/Base");
 
     private static final List<Input> DATES = List.of(
-            literal(DATE, ValDate.create(Instant.parse(DATE).toEpochMilli())),
+            literal(DATE, ValDateTime.create(Instant.parse(DATE).toEpochMilli())),
             text(DATE),
             text("2024-07-03T09:00:00"),
             text("2024-07-03"),

@@ -88,67 +88,67 @@ class TestIsWeekend extends AbstractFunctionTest<IsWeekend> {
                 TestCase.of(
                         "long date UTC",
                         ValBoolean.create(false),
-                        ValDate.create(weekdayUTC.toEpochMilli())),
+                        ValDateTime.create(weekdayUTC.toEpochMilli())),
                 TestCase.of(
                         "string date UTC",
                         ValBoolean.create(true),
-                        ValDate.create(weekendUTC.toEpochMilli())),
+                        ValDateTime.create(weekendUTC.toEpochMilli())),
                 TestCase.of(
                         "long date UTC+5",
                         ValBoolean.create(false),
-                        ValDate.create(weekdayUTCPlus5.toEpochMilli())),
+                        ValDateTime.create(weekdayUTCPlus5.toEpochMilli())),
                 TestCase.of(
                         "string date UTC+5",
                         ValBoolean.create(true),
-                        ValDate.create(weekendUTCPlus5.toEpochMilli())),
+                        ValDateTime.create(weekendUTCPlus5.toEpochMilli())),
                 TestCase.of(
                         "Monday",
                         ValBoolean.create(false),
-                        ValDate.create(mondayUTC.toEpochMilli())),
+                        ValDateTime.create(mondayUTC.toEpochMilli())),
                 TestCase.of(
                         "Tuesday",
                         ValBoolean.create(false),
-                        ValDate.create(tuesdayUTC.toEpochMilli())),
+                        ValDateTime.create(tuesdayUTC.toEpochMilli())),
                 TestCase.of(
                         "Wednesday",
                         ValBoolean.create(false),
-                        ValDate.create(wednesdayUTC.toEpochMilli())),
+                        ValDateTime.create(wednesdayUTC.toEpochMilli())),
                 TestCase.of(
                         "Friday",
                         ValBoolean.create(false),
-                        ValDate.create(fridayUTC.toEpochMilli())),
+                        ValDateTime.create(fridayUTC.toEpochMilli())),
                 TestCase.of(
                         "Saturday",
                         ValBoolean.create(true),
-                        ValDate.create(saturdayUTC.toEpochMilli())),
+                        ValDateTime.create(saturdayUTC.toEpochMilli())),
                 TestCase.of(
                         "Friday night (23:59:59)",
                         ValBoolean.create(false),
-                        ValDate.create(fridayNightUTC.toEpochMilli())),
+                        ValDateTime.create(fridayNightUTC.toEpochMilli())),
                 TestCase.of(
                         "Saturday morning (00:00:00)",
                         ValBoolean.create(true),
-                        ValDate.create(saturdayMorningUTC.toEpochMilli())),
+                        ValDateTime.create(saturdayMorningUTC.toEpochMilli())),
                 TestCase.of(
                         "Sunday night (23:59:59)",
                         ValBoolean.create(true),
-                        ValDate.create(sundayNightUTC.toEpochMilli())),
+                        ValDateTime.create(sundayNightUTC.toEpochMilli())),
                 TestCase.of(
                         "Monday morning (00:00:00)",
                         ValBoolean.create(false),
-                        ValDate.create(mondayMorningUTC.toEpochMilli())),
+                        ValDateTime.create(mondayMorningUTC.toEpochMilli())),
                 TestCase.of(
                         "December 2024 (Saturday)",
                         ValBoolean.create(true),
-                        ValDate.create(decemberWeekend.toEpochMilli())),
+                        ValDateTime.create(decemberWeekend.toEpochMilli())),
                 TestCase.of(
                         "January 2026 (Friday)",
                         ValBoolean.create(false),
-                        ValDate.create(januaryWeekday.toEpochMilli())),
+                        ValDateTime.create(januaryWeekday.toEpochMilli())),
                 TestCase.of(
                         "Saturday in UTC-8",
                         ValBoolean.create(true),
-                        ValDate.create(saturdayUTCMinus8.toEpochMilli())),
+                        ValDateTime.create(saturdayUTCMinus8.toEpochMilli())),
                 TestCase.of(
                         "Error",
                         ValErr.create("bad"),
@@ -195,6 +195,6 @@ class TestIsWeekend extends AbstractFunctionTest<IsWeekend> {
     }
 
     private static Val date(final String text) {
-        return ValDate.create(Instant.parse(text).toEpochMilli());
+        return ValDateTime.create(Instant.parse(text).toEpochMilli());
     }
 }

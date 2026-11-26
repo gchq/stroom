@@ -57,7 +57,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         final String params = otherParams == null
                 ? ""
                 : otherParams;
-        final Val date = ValDate.create(expected.toEpochMilli());
+        final Val date = ValDateTime.create(expected.toEpochMilli());
 
         assertThat(evalInLondon("parseDate('" + text + "'" + params + ")", ValNull.INSTANCE)).isEqualTo(date);
         assertThat(evalInLondon("parseDate(${field}" + params + ")", ValString.create(text))).isEqualTo(date);
@@ -79,8 +79,8 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         final long millis = Instant.parse("2024-07-01T08:00:00Z").toEpochMilli();
 
         assertThat(evalInLondon("typeOf(parseDate('2024-07-01T08:00:00Z'))", ValNull.INSTANCE))
-                .isEqualTo(ValString.create("date"));
-        assertThat(evalInLondon("parseDate(" + millis + ")", ValNull.INSTANCE)).isEqualTo(ValDate.create(millis));
+                .isEqualTo(ValString.create("datetime"));
+        assertThat(evalInLondon("parseDate(" + millis + ")", ValNull.INSTANCE)).isEqualTo(ValDateTime.create(millis));
     }
 
     @Test
@@ -88,9 +88,9 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         final String expression = "parseDate('2024 07 01', 'yyyy MM dd', ${field})";
 
         assertThat(evalInLondon(expression, ValString.create("America/New_York")))
-                .isEqualTo(ValDate.create(Instant.parse("2024-07-01T04:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T04:00:00Z").toEpochMilli()));
         assertThat(evalInLondon(expression, ValString.create("UTC")))
-                .isEqualTo(ValDate.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
         assertThat(evalInLondon(expression, ValString.create("Mars/Base")).toString())
                 .contains("Unknown time zone 'Mars/Base'");
         assertThat(evalInLondon(expression, ValNull.INSTANCE).toString()).contains("There is no time zone");
@@ -99,13 +99,13 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
     // Without a pattern a number is milliseconds, but a pattern is of text.
     @Test
     void numbers() throws ParseException {
-        final ValDate date = ValDate.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
+        final ValDateTime date = ValDateTime.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
         assertThat(evalInLondon("parseDate(1719820800000)", ValNull.INSTANCE)).isEqualTo(date);
         assertThat(evalInLondon("parseDate(2024-07-01T08:00:00Z)", ValNull.INSTANCE)).isEqualTo(date);
         assertThat(evalInLondon("parseDate(${field})", ValLong.create(1719820800000L))).isEqualTo(date);
         assertThat(evalInLondon("parseDate(${field})", date)).isEqualTo(date);
 
-        final ValDate day = ValDate.create(Instant.parse("2024-06-30T23:00:00Z").toEpochMilli());
+        final ValDateTime day = ValDateTime.create(Instant.parse("2024-06-30T23:00:00Z").toEpochMilli());
         assertThat(evalInLondon("parseDate(20240701, 'yyyyMMdd')", ValNull.INSTANCE)).isEqualTo(day);
         assertThat(evalInLondon("parseDate(${field}, 'yyyyMMdd')", ValLong.create(20240701))).isEqualTo(day);
     }
@@ -170,12 +170,12 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
 
     @Test
     void zoneNames() throws ParseException {
-        final ValDate date = ValDate.create(Instant.parse("2024-07-01T04:00:00Z").toEpochMilli());
+        final ValDateTime date = ValDateTime.create(Instant.parse("2024-07-01T04:00:00Z").toEpochMilli());
         assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', 'America/New_York')", ValNull.INSTANCE))
                 .isEqualTo(date);
         // A blank that is written is UTC, as it always has been.
         assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', '')", ValNull.INSTANCE))
-                .isEqualTo(ValDate.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
         // A short name is refused, whether it is written or comes from a field.
         assertThatThrownBy(() -> evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', 'BST')", ValNull.INSTANCE))
                 .hasMessageContaining("Unknown time zone 'BST'");
@@ -185,7 +185,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
 
     @Test
     void offsetOfADateWithNoTime() throws ParseException {
-        final ValDate date = ValDate.create(Instant.parse("2024-06-30T22:00:00Z").toEpochMilli());
+        final ValDateTime date = ValDateTime.create(Instant.parse("2024-06-30T22:00:00Z").toEpochMilli());
 
         assertThat(evalInLondon("parseDate('2024 07 01 +02', 'yyyy MM dd X')", ValNull.INSTANCE)).isEqualTo(date);
         assertThat(evalInLondon("parseDate(${field}, 'yyyy MM dd X')", ValString.create("2024 07 01 +02")))
@@ -198,7 +198,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
     @Test
     void theTimeZoneIsOnlyNeededForTextWithNoOffset() throws ParseException {
         final ExpressionContext unknown = DateFunctionTestUtil.UNKNOWN_ZONE;
-        final ValDate date = ValDate.create(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli());
+        final ValDateTime date = ValDateTime.create(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli());
         assertThat(DateFunctionTestUtil.eval(unknown, "parseDate('2024-07-01T09:00:00Z')", ValNull.INSTANCE))
                 .isEqualTo(date);
         assertThat(DateFunctionTestUtil.eval(
@@ -283,20 +283,20 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
             "29 Feb 24|dd MMM yy|2024-02-29T00:00:00Z"})
     void dayThatTheMonthHas(final String text, final String pattern, final Instant expected) throws ParseException {
         assertThat(evalInLondon("parseDate(${field}, \"" + pattern + "\", 'UTC')", ValString.create(text)))
-                .isEqualTo(ValDate.create(expected.toEpochMilli()));
+                .isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
     @Test
     void dateWithNoTimeThatHasNoMidnight() throws ParseException {
         assertThat(evalInLondon("parseDate(${field}, 'yyyy-MM-dd', 'Africa/Cairo')", ValString.create("2024-04-26")))
-                .isEqualTo(ValDate.create(Instant.parse("2024-04-25T22:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-04-25T22:00:00Z").toEpochMilli()));
         final ExpressionContext cairo = ExpressionContext.builder()
                 .dateTimeSettings(DateTimeSettings.builder()
                         .timeZone(UserTimeZone.builder().use(Use.ID).id("Africa/Cairo").build())
                         .build())
                 .build();
         assertThat(DateFunctionTestUtil.eval(cairo, "parseDate(${field})", ValString.create("2024-04-26")))
-                .isEqualTo(ValDate.create(Instant.parse("2024-04-25T22:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-04-25T22:00:00Z").toEpochMilli()));
     }
 
     @Test
@@ -315,7 +315,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
     @Test
     void noSettingsIsUtc() throws ParseException {
         assertThat(evalWithNoSettings("parseDate(${field})", ValString.create("2024-07-01T08:00:00")))
-                .isEqualTo(ValDate.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli()));
     }
 
     @Override
@@ -336,51 +336,51 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
                         Val.create("")),
                 TestCase.of(
                         "0 milli",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59Z")),
                 TestCase.of(
                         "1 milli",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.1Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.1Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.1Z")),
                 TestCase.of(
                         "2 milli",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.12Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.12Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.12Z")),
                 TestCase.of(
                         "3 milli",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.123Z")),
                 TestCase.of(
                         "4 milli",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.1234Z")),
                 TestCase.of(
                         "+0000 offset",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.123+0000")),
                 TestCase.of(
                         "+0200 offset",
-                        ValDate.create(Instant.parse("2010-01-01T21:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T21:59:59.123Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.123+0200")),
                 TestCase.of(
                         "+00:00 offset",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.123+00:00")),
                 TestCase.of(
                         "+02:00 offset",
-                        ValDate.create(Instant.parse("2010-01-01T21:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T21:59:59.123Z").toEpochMilli()),
                         Val.create("2010-01-01T23:59:59.123+02:00")),
 
 
                 TestCase.of(
                         "3 milli + format",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.123Z").toEpochMilli()),
                         Val.create("20100101 235959123Z"),
                         ValString.create("yyyyMMdd HHmmssSSSXX")),
 
                 TestCase.of(
                         "3 milli + format + zone",
-                        ValDate.create(Instant.parse("2010-01-01T23:59:59.123Z")
+                        ValDateTime.create(Instant.parse("2010-01-01T23:59:59.123Z")
                                 .minus(2, ChronoUnit.HOURS)
                                 .toEpochMilli()),
                         Val.create("20100101 235959123"),
@@ -399,7 +399,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
 
     @Test
     void spacesAroundTextWithNoPattern() throws ParseException {
-        final Val expected = ValDate.create(1_720_000_800_000L);
+        final Val expected = ValDateTime.create(1_720_000_800_000L);
         final String text = " 2024-07-03T10:00:00Z ";
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "parseDate('" + text + "')", ValNull.INSTANCE)).isEqualTo(expected);
@@ -408,7 +408,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         // A pattern can have spaces of its own.
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "parseDate(${field}, ' yyyy-MM-dd')", ValString.create(" 2024-07-03")))
-                .isEqualTo(ValDate.create(1_719_961_200_000L));
+                .isEqualTo(ValDateTime.create(1_719_961_200_000L));
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "parseDate(${field}, 'yyyy-MM-dd')", ValString.create(" 2024-07-03"))
                 .type()).isEqualTo(Type.ERR);

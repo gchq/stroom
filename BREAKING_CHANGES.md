@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v8.0]
 
+* `typeOf()` of a date and time, such as `now()`, is now `datetime` and not `date`. `date` is the name of a new type,
+  for a day with no time.
+
+  **Review expressions that compare `typeOf()` with `'date'`**, e.g. change `typeOf(x) = 'date'` to
+  `typeOf(x) = 'datetime'`.
+
 * `countUnique()` is deprecated, though it works as before. Use the new `countDistinct()` or `dcount()` instead.
 
   **Don't change an existing table builder rule to use either.** The values that the rule has already stored for

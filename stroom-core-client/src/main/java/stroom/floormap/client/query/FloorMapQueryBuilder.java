@@ -50,7 +50,7 @@ public final class FloorMapQueryBuilder {
     /// the held history, which means comparing each row's effective time against
     /// that position — and the `EffectiveTime` column arrives as text. It is
     /// ISO-8601 today, because StroomQL sets no `Format` on select columns and
-    /// so `Unformatted` calls `ValDate.toString()`, but resting the map's
+    /// so `Unformatted` calls `ValDateTime.toString()`, but resting the map's
     /// correctness on a formatter default two modules away is not worth the one extra
     /// column it costs to avoid.
     ///

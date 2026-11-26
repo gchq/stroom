@@ -20,6 +20,7 @@ import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValIp;
@@ -28,6 +29,7 @@ import stroom.query.language.functions.ValPeriod;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,7 +41,7 @@ class TestValSerdeUtil {
     @Test
     void timesAreReadAsTheyAreWritten() {
         final List<Val> values = List.of(
-                ValDate.create(1234L),
+                ValDateTime.create(1234L),
                 ValDuration.create(-1234L),
                 ValPeriod.create(1, -2, 3),
                 ValPeriod.create(0, 0, Integer.MAX_VALUE));
@@ -58,6 +60,8 @@ class TestValSerdeUtil {
                 ValDecimal.create(new BigDecimal("0.00000000000000000000000000000000000001")),
                 ValDecimal.create(BigDecimal.ZERO),
                 ValIp.create(new byte[]{10, 0, 0, 1}),
+                ValDate.create(LocalDate.of(2024, 7, 1)),
+                ValDate.create(LocalDate.of(1, 1, 1)),
                 ValIp.create(new byte[]{0x20, 0x01, 0x0d, (byte) 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}));
 
         for (final Val value : values) {

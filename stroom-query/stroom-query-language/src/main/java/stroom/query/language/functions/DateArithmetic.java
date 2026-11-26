@@ -66,7 +66,7 @@ final class DateArithmetic {
 
     private static Val addNumbers(final Val left, final Val right) {
         if (isDate(left) && isDuration(right) || isDuration(left) && isDate(right)) {
-            return ValDate.create(Math.addExact(left.toLong(), right.toLong()));
+            return ValDateTime.create(Math.addExact(left.toLong(), right.toLong()));
         } else if (isDuration(left) || isDuration(right)) {
             return ValDuration.create(Math.addExact(toMillis(left), toMillis(right)));
         }
@@ -96,7 +96,7 @@ final class DateArithmetic {
         if (isDate(left) && isDate(right)) {
             return ValDuration.create(Math.subtractExact(left.toLong(), right.toLong()));
         } else if (isDate(left) && isDuration(right)) {
-            return ValDate.create(Math.subtractExact(left.toLong(), right.toLong()));
+            return ValDateTime.create(Math.subtractExact(left.toLong(), right.toLong()));
         } else if (isDuration(left) || isDuration(right)) {
             return ValDuration.create(Math.subtractExact(toMillis(left), toMillis(right)));
         }
@@ -319,7 +319,7 @@ final class DateArithmetic {
 
     private static Val shift(final Val date, final Period period, final Supplier<ZoneId> zone) {
         final ZonedDateTime zonedDateTime = Instant.ofEpochMilli(date.toLong()).atZone(zone.get());
-        return ValDate.create(zonedDateTime.plus(period).toInstant().toEpochMilli());
+        return ValDateTime.create(zonedDateTime.plus(period).toInstant().toEpochMilli());
     }
 
     // A value such as text that can't be used as a number.
@@ -362,7 +362,7 @@ final class DateArithmetic {
     }
 
     private static boolean isDate(final Val val) {
-        return Type.DATE.equals(val.type());
+        return Type.DATETIME.equals(val.type());
     }
 
     private static boolean isDuration(final Val val) {

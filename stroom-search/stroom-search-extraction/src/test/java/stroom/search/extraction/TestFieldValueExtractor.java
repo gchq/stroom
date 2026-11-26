@@ -22,7 +22,7 @@ import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.StringFieldValue;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 
@@ -64,19 +64,19 @@ class TestFieldValueExtractor {
     @Test
     void testDate_iso() {
         assertThat(convert(FieldType.DATE, "2026-10-23T11:19:40.000Z"))
-                .isEqualTo(ValDate.create(1792754380000L));
+                .isEqualTo(ValDateTime.create(1792754380000L));
     }
 
     @Test
     void testDate_isoWithoutMillis() {
         assertThat(convert(FieldType.DATE, "2026-10-23T11:19:40Z"))
-                .isEqualTo(ValDate.create(1792754380000L));
+                .isEqualTo(ValDateTime.create(1792754380000L));
     }
 
     @Test
     void testDate_epochMillis() {
         assertThat(convert(FieldType.DATE, "1792754380000"))
-                .isEqualTo(ValDate.create(1792754380000L));
+                .isEqualTo(ValDateTime.create(1792754380000L));
     }
 
     @Test

@@ -113,7 +113,7 @@ class TestAbstractRoundingFunction {
             "floorTime(2024-05-15T10:20:00Z, '3M')|2024-03-31T23:00:00Z",
             "floorTime(2024-05-15T10:20:00Z, 'P3M')|2024-03-31T23:00:00Z"})
     void dates(final String expression, final Instant expected) throws ParseException {
-        assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValDate.create(expected.toEpochMilli()));
+        assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
     @ParameterizedTest
@@ -209,7 +209,7 @@ class TestAbstractRoundingFunction {
     void datesAndDurationsHaveNoDecimalPlaces(final String function) throws ParseException {
         final String expression = function.replace("{}", "${field}");
         for (final long millis : new long[]{0, 1788713250100L, 31041600, 1719820800001L, -1, Long.MAX_VALUE}) {
-            assertThat(eval(expression, Map.of(), ValDate.create(millis))).isEqualTo(ValDate.create(millis));
+            assertThat(eval(expression, Map.of(), ValDateTime.create(millis))).isEqualTo(ValDateTime.create(millis));
             assertThat(eval(expression, Map.of(), ValDuration.create(millis))).isEqualTo(ValDuration.create(millis));
         }
     }
@@ -233,7 +233,7 @@ class TestAbstractRoundingFunction {
             "floorTime(${field}, 1M, 5m)|Invalid origin",
             "floorTime(${field}, 1M, 'soon')|Invalid origin"})
     void errors(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression, Map.of(), ValDate.create(0));
+        final Val val = eval(expression, Map.of(), ValDateTime.create(0));
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
         assertThat(val.toString()).contains(message);
     }
@@ -266,34 +266,34 @@ class TestAbstractRoundingFunction {
             "floor(${field}, 1d, null(), 'BST')|Unknown time zone 'BST'. Use a name such as Europe/London",
             "floor(${field}, 1d, null(), '')|There is no time zone"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
-        assertThatThrownBy(() -> eval(expression, Map.of(), ValDate.create(0)))
+        assertThatThrownBy(() -> eval(expression, Map.of(), ValDateTime.create(0)))
                 .hasMessageContaining(message);
     }
 
     @Test
     void queryParameters() throws ParseException {
-        final Val time = ValDate.create(Instant.parse("2024-05-15T10:20:00Z").toEpochMilli());
+        final Val time = ValDateTime.create(Instant.parse("2024-05-15T10:20:00Z").toEpochMilli());
 
         for (final String by : new String[]{"PT15M", "15m"}) {
             assertThat(eval("floor(${field}, param('by'))", Map.of("by", by), time))
-                    .isEqualTo(ValDate.create(Instant.parse("2024-05-15T10:15:00Z").toEpochMilli()));
+                    .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T10:15:00Z").toEpochMilli()));
         }
         assertThat(eval("floor(${field}, param('by'))", Map.of("by", "3M"), time))
-                .isEqualTo(ValDate.create(Instant.parse("2024-03-31T23:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-03-31T23:00:00Z").toEpochMilli()));
         assertThat(eval("floor(${field}, param('by'))", Map.of("by", "2"), ValDouble.create(1.239)))
                 .isEqualTo(ValDouble.create(1.23));
         assertThat(eval("floor(${field}, param('by'))", Map.of("by", "soon"), time).toString())
                 .contains("is not a number of decimal places, a duration or a period: soon");
         assertThat(eval("floor(${field}, 1w, param('origin'))", Map.of("origin", "2024-01-07T00:00:00"), time))
-                .isEqualTo(ValDate.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
         assertThat(eval("floor(${field}, 1d, '+12024-01-01')", Map.of(), time))
                 .isEqualTo(eval("floor(${field}, 1d, '+12024-01-01T00:00:00')", Map.of(), time));
         assertThat(eval("floor(${field}, 1w, param('origin'))", Map.of("origin", "1704585600000"), time))
-                .isEqualTo(ValDate.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
         assertThat(eval("floor(${field}, param('by') + 1)", Map.of("by", "1"), ValDouble.create(1.239)).type())
                 .isEqualTo(Type.ERR);
         assertThat(eval("floor(${field}, 1d, null(), param('zone'))", Map.of("zone", "America/New_York"), time))
-                .isEqualTo(ValDate.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
     }
 
     @Test
@@ -301,7 +301,7 @@ class TestAbstractRoundingFunction {
         final String expression = "floor(2024-05-15T10:20:00Z, 1d, null(), ${field})";
 
         assertThat(eval(expression, Map.of(), ValString.create("America/New_York")))
-                .isEqualTo(ValDate.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
         assertThat(eval(expression, Map.of(), ValString.create("Mars/Base")).toString())
                 .contains("Unknown time zone 'Mars/Base'");
         assertThat(eval(expression, Map.of(), ValString.create("")).toString()).contains("There is no time zone");

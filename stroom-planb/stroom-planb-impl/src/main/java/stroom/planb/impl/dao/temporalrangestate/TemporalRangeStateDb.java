@@ -59,7 +59,7 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -423,7 +423,7 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
             converters[i] = switch (fields[i]) {
                 case TemporalRangeStateFields.KEY_START -> kv -> ValLong.create(kv.getKey().getKeyStart());
                 case TemporalRangeStateFields.KEY_END -> kv -> ValLong.create(kv.getKey().getKeyEnd());
-                case TemporalRangeStateFields.EFFECTIVE_TIME -> kv -> ValDate.create(kv.getKey().getTime());
+                case TemporalRangeStateFields.EFFECTIVE_TIME -> kv -> ValDateTime.create(kv.getKey().getTime());
                 case TemporalRangeStateFields.VALUE_TYPE -> kv -> ValString.create(kv.getValue().type().toString());
                 case TemporalRangeStateFields.VALUE -> LazyKV::getValue;
                 default -> kv -> ValNull.INSTANCE;

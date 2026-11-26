@@ -32,7 +32,7 @@ import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
@@ -87,7 +87,7 @@ class TestFlatResultCreator {
         assertThat(FlatResultCreator.convertGroup(column, ValDouble.create(1e300))).isEqualTo(1e300);
         assertThat(FlatResultCreator.convertGroup(column, ValFloat.create(1.5F))).isEqualTo(1.5F);
         // Not a number, which would be a long duration.
-        assertThat(FlatResultCreator.convertGroup(column, ValDate.create(5))).isEqualTo("1970-01-01T00:00:00.005Z");
+        assertThat(FlatResultCreator.convertGroup(column, ValDateTime.create(5))).isEqualTo("1970-01-01T00:00:00.005Z");
         assertThat(FlatResultCreator.convertGroup(column, ValBoolean.create(true))).isEqualTo("true");
         assertThat(FlatResultCreator.convertGroup(column, ValErr.create("bad"))).isEqualTo("ERR: bad");
         for (final String text : List.of("1h", "60m", "soon", "later", "1500")) {

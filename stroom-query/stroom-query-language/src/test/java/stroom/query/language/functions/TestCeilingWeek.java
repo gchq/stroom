@@ -41,11 +41,11 @@ public class TestCeilingWeek extends AbstractFunctionTest<CeilingWeek> {
         return Stream.of(
                 TestCase.of(
                         "long date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValLong.create(time.toEpochMilli())),
                 TestCase.of(
                         "string date",
-                        ValDate.create(truncated.toEpochMilli()),
+                        ValDateTime.create(truncated.toEpochMilli()),
                         ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli())))
         );
     }

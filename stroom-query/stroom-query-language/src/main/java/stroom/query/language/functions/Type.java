@@ -26,7 +26,7 @@ public enum Type implements HasPrimitiveValue {
     DOUBLE("double", 3, true, true, false, false),
     INTEGER("integer", 4, true, true, false, false),
     LONG("long", 5, true, true, false, false),
-    DATE("date", 6, true, true, false, false),
+    DATETIME("datetime", 6, true, true, false, false),
     STRING("string", 7, true, false, false, false),
     ERR("error", 9, false, false, true, false),
     DURATION("duration", 10, true, true, false, false),
@@ -35,7 +35,8 @@ public enum Type implements HasPrimitiveValue {
     XML("xml", 13, true, false, false, false),
     PERIOD("period", 14, true, false, false, false),
     DECIMAL("decimal", 15, true, true, false, false),
-    IP("ip", 16, true, false, false, false);
+    IP("ip", 16, true, false, false, false),
+    DATE("date", 17, true, false, false, false);
 
     private final String name;
     private final byte id;

@@ -27,7 +27,7 @@ import java.util.function.Supplier;
         name = MakeDate.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Calendar",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The date and time.",
         signatures = @FunctionSignature(
                 description = "Makes a date from its parts in a time zone. A time that the " +
@@ -137,6 +137,6 @@ class MakeDate extends AbstractCalendarFunction {
         }
         final LocalDateTime local = LocalDateTime.of(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5])
                 .with(ChronoField.MILLI_OF_SECOND, parts[6]);
-        return ValDate.create(DateReader.toMillis(local.atZone(zone.get()).toInstant(), local.toString()));
+        return ValDateTime.create(DateReader.toMillis(local.atZone(zone.get()).toInstant(), local.toString()));
     }
 }
