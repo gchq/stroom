@@ -306,7 +306,9 @@ take any type include `toString()`, `concat()` and `count()`.
 **Order.** Signs come first, then `^`, then `*` `/` `%`, then `+` `-`, then comparisons and the text operators, then
 `not`, then `and`, then `or`. So `-2 ^ 2` is 4, and `not a = b` is `not (a = b)`. Those at one level go from left to
 right. A comparison of a comparison, `a < b < c`, is refused. The ends of `x between a and b` are worked out before
-any `and` after it.
+any `and` after it. `not` is also a function, as in Kusto: `not(a = b)`, and `and(a, b)` and `or(a, b)` are kept. A
+condition with `and` and `or` and no brackets between them, such as `a and b or c`, runs, and the checker warns of it
+and offers the brackets that say what it means: `(a and b) or c`.
 
 **One type.** The branches of `if()` and `case()`, the values of a list (`['a', 'b']`), and what is given to
 `max(a, b)`, `min(a, b)` and `coalesce()` are of one type, with the widening of arithmetic. Null can be one of them.
@@ -521,8 +523,9 @@ person remembers of it, so is forgiving, as a search box is.
   those matches. `name:abc` looks only in that field. A name that isn't one of the list's fields is part of the value,
   so `12:30` and `http://host` need nothing more. Names ignore case, and the help of the box lists them.
 - **Terms.** Spaces separate terms, and every term must match. `and`, `or`, `not` and brackets combine them, with
-  `not` first, then `and`, then `or`. Quotes, single or double, keep a space in one value, as in `"failed login"`, and
-  do nothing else, so `"5"` is `5`.
+  `not` first, then `or`, then `and`, as in Splunk's search bar, and a space is the same as `and`. So `a b or c` and
+  `a and b or c` are both `a and (b or c)`. StroomQL is the other way about, as its expressions are. Quotes, single or
+  double, keep a space in one value, as in `"failed login"`, and do nothing else, so `"5"` is `5`.
 - **Match types** are the first characters of a term.
 
 | Typed | Finds |
@@ -783,6 +786,9 @@ Each rule with what it follows. Facts with no source are general knowledge that 
 | A box with a mistake shows nothing | Kusto and SQL, where a query with a mistake gives no rows | Grids that keep the last good result while typing |
 | Boxes ignore case and not accents | Kusto's `=~` and `contains`, which ignore case only for ASCII, and Elasticsearch's standard analyser | MySQL's default collation and Windows search, which ignore accents |
 | Spaces in a box separate terms that must all match | GitHub's and Google's search, and Splunk's `search` | Spreadsheets' column filters, where what is typed is one value |
+| `not`, then `and`, then `or` in StroomQL | Kusto, SQL, Splunk's `eval` and `where`, and XPath | Splunk's `search`, where `OR` comes before `AND` |
+| `not`, then `or`, then `and` in boxes, with a space as `and` | Splunk's `search` and Google's search | StroomQL, Kusto and SQL |
+| A warning for `and` and `or` with no brackets | Linters, such as ESLint's `no-mixed-operators` | Kusto and SQL, which say nothing |
 | Include and exclude are kept, before grouping | Stroom's saved dashboards | |
 
 
@@ -846,6 +852,8 @@ four comparisons and of 16 with four operators, and about 60 conditions, and by 
 | A term with no value is dropped, so a receipt rule of only that term matches everything | Matches nothing, and is reported |
 | Extraction reads `5d` and `0x1p3` as doubles, CSV refuses them, and neither trims in the same way | One reader |
 | **Filters** | |
+| In a quick filter, a space comes after `or` and `and` before it, so `a b or c` is `a and (b or c)` and `a and b or c` is `(a and b) or c` | Both are `a and (b or c)` |
+| `and`, `or` and `not` in `eval` and `select` are only functions: `and(a, b)` | They are operators in every clause, and the functions are kept |
 | The boxes of the Elasticsearch index's fields, the picker of a query's columns, key bindings and the floor map match a lower-case `contains` in the browser, so have none of a quick filter's syntax | As every other quick filter, read by the server |
 
 
