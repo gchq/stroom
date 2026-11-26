@@ -77,7 +77,7 @@ does today. [Why](#why) says which rule follows which.
   If only the source has the value then the float by its shortest text is the value.
 - A year is 12 months and a week is 7 days, and are held as those.
 - There is no type for a time of day, which is the duration since midnight that `timeOfDay()` gives:
-  `timeOfDay(Time) > 18h`.
+  `timeOfDay(Time) > 18h`. A source's column of a time of day, such as SQL's `TIME`, is read as that duration.
 - There is none for a datetime that keeps its time zone, nor for one that has none.
 - There is none for UUIDs, bytes or subnets, which are text.
 
@@ -831,6 +831,7 @@ four comparisons and of 16 with four operators, and about 60 conditions, and by 
 | A database's `DECIMAL` with a fraction is a double | A decimal |
 | A field with many values is text with commas in | A list |
 | Addresses are text, other than in Elasticsearch, where the field type is IPv4 | IP addresses |
+| A database's `TIME` is text | A duration since midnight |
 | **Comparing** | |
 | `'apple' > 5` and `'apple' < true()` are true, and `'5' = 5` and `1 = true()` are true | Refused |
 | `'10' < '9'` is false and `'10' < '9a'` is true | Both true |
@@ -887,7 +888,8 @@ content can change its meaning, so the branch isn't run against real content unt
 1. Every type, decimal and IP address included, with its precision, its storage and its one reader. `TimeLiteral`
    becomes the reader of durations and periods, with `mon`. Text is read as UTC, and literals in the time zone of the
    query. So is the text of `parseDate()` and `parseDateTime()` with no zone, which on this branch is in the time zone
-   of the query, with their help and the changelog.
+   of the query, with their help and the changelog. A source's column of a time of day, such as SQL's `TIME`, is read
+   as a duration since midnight.
 2. Casts, functions and arithmetic, with `abs()` and `sign()`, and how values are shown, with the clock form of the
    Duration format. Until stage 4 a mix of types is an error for the row, as it can't yet be refused.
 3. The grammar of StroomQL, with entry rules for a query, an expression and a date term. It replaces the tokeniser and
