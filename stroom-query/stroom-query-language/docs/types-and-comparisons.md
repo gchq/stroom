@@ -897,7 +897,9 @@ content can change its meaning, so the branch isn't run against real content unt
    It is in the Ace folder, which needs approval to change.
 4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
    and Stroom checking, so that `=` is exact everywhere at once. It starts with a test that each source finds at least
-   the right rows, for every Lucene analyser, as the rules for sources rest on that.
+   the right rows, for every Lucene analyser, as the rules for sources rest on that. A result of an analytic rule
+   whose time can't be read, which `not (Time > x)` and `Time != x` find today, as receipt rules' `!=` does, is then
+   found by neither.
 5. `has` and the sources' own searches, receipt rules, processor filters, analytic rules, conditional formatting rules
    and `${x}` in their values, and the editor of terms in the browser, by `stroom-gwt/UI-GUIDE.md`, with its stories.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
@@ -919,6 +921,12 @@ content can change its meaning, so the branch isn't run against real content unt
    change to what can be written changes a grammar.
 4. Each grammar has a table of what it reads and of what it refuses, with the message. A test checks that the keywords
    of the editor's colouring are those of the grammar of StroomQL.
+
+The tables are Markdown, in `stroom-query-language/src/testFixtures/resources/stroom/query/language/cases`, so that
+the tests of the data sources can run them too. Each case has the stage of the plan from which it holds.
+`CaseTable.CURRENT_STAGE` is the stage that is built, which each stage raises, and only the cases up to it are run,
+unless the system property `testAllCases` is `true`, which shows what is still to do. The grammars are in
+`stroom-query-language/src/main/antlr`.
 
 
 ## Sources

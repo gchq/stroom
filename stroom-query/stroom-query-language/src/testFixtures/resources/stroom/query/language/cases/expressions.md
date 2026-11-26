@@ -1,0 +1,118 @@
+# Expressions
+
+The table of cases of what an expression gives, from `stroom-query-language/docs/types-and-comparisons.md`. Each is
+worked out with no rows, in UTC, on 2024-07-01 at 12:00.
+
+- **Gives** is the value as it is shown. For an error or a refused expression it is a part of the message, or empty
+  for any message.
+- **Type** is the type of the value in the record's words, or `error`, or `refused` for an expression that is not run.
+- **Stage** is the stage of the record's plan from which the case holds.
+
+A case of a later stage than the one that is built isn't run, unless the system property `testAllCases` is
+`true`.
+
+## Literals
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `5` | `5` | long | 3 |
+| `0x1F` | `31` | long | 3 |
+| `1_000` | `1000` | long | 3 |
+| `-9223372036854775808` | `-9223372036854775808` | long | 3 |
+| `9223372036854775808` | | refused | 3 |
+| `5.` | | refused | 0 |
+| `07` | | refused | 3 |
+| `5L` | | refused | 0 |
+| `5.5` | `5.5` | double | 0 |
+| `.5` | `0.5` | double | 3 |
+| `1e3` | `1000` | double | 0 |
+| `1.5E-3` | `0.0015` | double | 0 |
+| `true` | `true` | boolean | 3 |
+| `null` | | null | 0 |
+| `'it\'s'` | `it's` | text | 0 |
+| `"a 'b'"` | `a 'b'` | text | 0 |
+| `"""C:\Users"""` | `C:\Users` | text | 0 |
+| `'C:\Users'` | | refused | 3 |
+| `2024-07-01` | `2024-07-01` | date | 3 |
+| `2024-07-01T09:30` | `2024-07-01T09:30:00.000Z` | datetime | 3 |
+| `2024-07-01T09:30:00.123456789+01:00` | `2024-07-01T08:30:00.123456789Z` | datetime | 3 |
+| `2024-02-30` | | refused | 3 |
+| `2024-7-1` | | refused | 3 |
+| `2024-07-01T09:30-10h` | | refused | 3 |
+| `90m` | `1h30m` | duration | 0 |
+| `1.5h` | `1h30m` | duration | 3 |
+| `250us` | `250us` | duration | 3 |
+| `1d` | `P1D` | period | 0 |
+| `3mon` | `P3M` | period | 3 |
+| `1y2M` | `P1Y2M` | period | 3 |
+| `1d2h` | | refused | 0 |
+| `1.5d` | | refused | 0 |
+
+## Arithmetic
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `1 + 2` | `3` | long | 3 |
+| `5 / 2` | `2.5` | double | 0 |
+| `div(5, 2)` | `2` | long | 3 |
+| `10 - 3 + 2` | `9` | long | 3 |
+| `2 + 3 * 4` | `14` | long | 3 |
+| `-2 ^ 2` | `4` | double | 0 |
+| `2 ^ 10` | `1024` | double | 0 |
+| `-7 % 3` | `-1` | long | 3 |
+| `7 % -3` | `1` | long | 3 |
+| `1.5 + 1.25` | `2.75` | double | 0 |
+| `1.5 / 0.0` | | error | 0 |
+| `9223372036854775807 + 1` | | error | 3 |
+| `'a' + 'b'` | `ab` | text | 0 |
+| `'a' + 5` | | refused | 4 |
+| `1h + 5` | | refused | 4 |
+| `1d + 2h` | | refused | 4 |
+| `1h = 3600000` | | refused | 4 |
+| `1 = true` | | refused | 4 |
+| `2024-01-31 + 1M` | `2024-02-29` | date | 3 |
+| `2024-07-02 - 2024-07-01` | `P1D` | period | 3 |
+| `2024-07-01T12:00Z - 2024-07-01T09:30Z` | `2h30m` | duration | 3 |
+| `1h / 1m` | `60` | double | 0 |
+| `1h * 2` | `2h` | duration | 0 |
+| `toDuration(1d) + 2h` | `1d2h` | duration | 0 |
+| `abs(-5)` | `5` | long | 3 |
+| `abs(-1h)` | `1h` | duration | 3 |
+| `abs(1d)` | | refused | 4 |
+| `abs(-9223372036854775808)` | | error | 3 |
+| `sign(-2.5)` | `-1` | long | 2 |
+| `datetimeDiff('day', 2024-07-03, 2024-07-01)` | `2` | long | 3 |
+
+## Casts
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `toLong(5.7)` | `5` | long | 0 |
+| `toLong(-5.7)` | `-5` | long | 0 |
+| `toLong('5.7')` | | refused | 4 |
+| `toLong('abc')` | | refused | 4 |
+| `toLong(null)` | | null | 0 |
+| `toBoolean(2.5)` | `true` | boolean | 0 |
+| `toBoolean(0.0)` | `false` | boolean | 0 |
+| `toString(true)` | `true` | text | 3 |
+| `toString(0.1)` | `0.1` | text | 0 |
+| `toString(5.0)` | `5` | text | 0 |
+| `toString(1e-7)` | `1e-7` | text | 3 |
+| `toString(1e21)` | `1e+21` | text | 3 |
+| `toDecimal('0.10')` | `0.1` | decimal | 2 |
+| `toDuration(1d)` | `1d` | duration | 0 |
+| `toDuration(1M)` | | refused | 4 |
+| `toDateTime(2024-07-01)` | `2024-07-01T00:00:00.000Z` | datetime | 3 |
+| `toDate(2024-07-01T23:30Z)` | `2024-07-01` | date | 3 |
+
+## Conditions
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `1.5 = 1.5` | `true` | boolean | 0 |
+| `true or false and false` | `true` | boolean | 3 |
+| `not 1 = 2` | `true` | boolean | 3 |
+| `not(1.5 = 2.5)` | `true` | boolean | 0 |
+| `1 < 2 < 3` | | refused | 3 |
+| `null + 1` | | null | 0 |
+| `null = null` | | null | 4 |

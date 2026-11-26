@@ -3,6 +3,7 @@
 eventLogging = "6.0-beta.2_schema-v4.1.0"
 
 # ------------3rd-party------------
+antlr = "4.13.2" # the tool and the runtime must be the same version
 aws = "2.57.3"
 commons-io = "2.21.0"
 dropwizard = "5.0.2" # used to set the dropwizard-bom version, that controls lots of dependency versions
@@ -34,6 +35,8 @@ swagger = "3.0.0"
 eventLogging = { module = "uk.gov.gchq.eventlogging:event-logging", version.ref = "eventLogging" }
 
 #------3rd Party-libs---------------
+antlr4 = { module = "org.antlr:antlr4", version.ref = "antlr" } # the tool, only to build grammars
+antlr4-runtime = { module = "org.antlr:antlr4-runtime", version.ref = "antlr" }
 assertj-core = { module = "org.assertj:assertj-core" } # version controlled by dropwizard-dependencies
 aws-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws" }
 aws-athena = { module = "software.amazon.awssdk:athena" } # version controlled by AWS BOM
