@@ -59,7 +59,7 @@ class TestAbstractRoundingFunction {
             // Origins.
             "floor(2024-03-15T10:00:00Z, 1y, 2024-04-01T00:00:00Z)|2023-04-01T00:00:00Z",
             "floor(2024-03-15T10:00:00Z, 1y, '2024-04-01T00:00:00')|2023-03-31T23:00:00Z",
-            // Text with no offset is in the zone of the query.
+            // Text written with no offset is in the time zone of the query, as its author wrote it.
             "floorTime('2024-05-15T10:20:00', 1h)|2024-05-15T09:00:00Z",
             "floorMonth('2024-05-15')|2024-04-30T23:00:00Z",
             // Spaces and fractions.

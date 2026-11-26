@@ -36,6 +36,7 @@ import java.time.temporal.ChronoUnit;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
 import java.util.Locale;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /// Moves times onto multiples of a duration or period.
@@ -180,19 +181,30 @@ final class TimeRounder {
                 : text.trim();
     }
 
-    /// Rounds a value.
+    /// Rounds a value with a time zone that was given to the function, so text with no offset is read in it.
     ///
     /// @param val  A duration, or a date or any value that can be used as one.
     /// @param zone The time zone to count the multiples of a date in.
     /// @return The rounded value, a null if it is blank text, or an error.
     Val round(final Val val, final ZoneId zone) {
+        return round(val, () -> zone, zone);
+    }
+
+    /// Rounds a value.
+    ///
+    /// @param val      A duration, or a date or any value that can be used as one.
+    /// @param textZone Gets the time zone that the function counts in, which text is read in as
+    ///                 [DateReader#textZone(Supplier)] says.
+    /// @param zone     The time zone to count the multiples of a date in.
+    /// @return The rounded value, a null if it is blank text, or an error.
+    Val round(final Val val, final Supplier<ZoneId> textZone, final ZoneId zone) {
         try {
             return switch (val) {
                 case final ValPeriod ignored -> ValErr.create("Can't round a period");
                 case final ValDuration duration -> ValDuration.create(roundDuration(duration.toDuration()));
-                case final ValString text -> roundText(text.toString().trim(), zone);
+                case final ValString text -> roundText(text.toString().trim(), textZone, zone);
                 case final ValDateTime dateTime -> roundDate(dateTime.toInstant(), zone);
-                default -> roundDate(Instant.ofEpochMilli(DateReader.readMillis(val, () -> zone)), zone);
+                default -> roundDate(DateReader.readInstant(val, textZone), zone);
             };
         } catch (final RuntimeException e) {
             return ValErr.create(e.getMessage());
@@ -204,13 +216,13 @@ final class TimeRounder {
     }
 
     // Text can be a date, a number of milliseconds since the epoch or a duration.
-    private Val roundText(final String text, final ZoneId zone) {
+    private Val roundText(final String text, final Supplier<ZoneId> textZone, final ZoneId zone) {
         if (text.isEmpty()) {
             return ValNull.INSTANCE;
         }
-        final Long date = DateReader.parse(text, () -> zone);
+        final Instant date = DateReader.parseInstant(text, textZone);
         if (date != null) {
-            return roundDate(Instant.ofEpochMilli(date), zone);
+            return roundDate(date, zone);
         }
         final long millis;
         try {

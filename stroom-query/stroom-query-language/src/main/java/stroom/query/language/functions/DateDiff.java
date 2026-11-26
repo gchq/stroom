@@ -42,17 +42,18 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "start",
                                 argType = ValDateTime.class,
-                                description = "The date to count from."),
+                                description = "The date to count from. " + DateReader.TEXT_HELP),
                         @FunctionArg(
                                 name = "end",
                                 argType = ValDateTime.class,
-                                description = "The date to count to."),
+                                description = "The date to count to. " + DateReader.TEXT_HELP),
                         @FunctionArg(
                                 name = "timezone",
                                 argType = ValString.class,
                                 isOptional = true,
                                 description = "The time zone, e.g. 'Europe/London', which can be a field. The time " +
-                                              "zone of the query if it is not given.")}))
+                                              "zone of the query if it is not given. Text of a date with no " +
+                                              "offset is in the given time zone.")}))
 class DateDiff extends AbstractCalendarFunction {
 
     static final String NAME = "dateDiff";
@@ -68,6 +69,11 @@ class DateDiff extends AbstractCalendarFunction {
     @Override
     int getZonePos(final Param[] params) {
         return 3;
+    }
+
+    @Override
+    boolean isDate(final int pos) {
+        return pos == 1 || pos == 2;
     }
 
     @Override

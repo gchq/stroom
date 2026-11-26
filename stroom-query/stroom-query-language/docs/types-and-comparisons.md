@@ -125,14 +125,14 @@ or an exponent. `5.`, `1,000`, `5L` and `5f` are refused, as is a number that st
 such as `07`. A sign is an operator, other than that `-9223372036854775808` can be written. There is no literal for a
 decimal: use `toDecimal('0.10')`.
 
-**Dates and datetimes.** ISO 8601 with a 4 digit year, and no quotes. With no time it is a date. A fraction of a
-second has 1 to 9 digits. An offset is `Z`, `+01:00`, `+0100` or `+01`. With no offset it is in the time zone of the
-query: its own setting, or the user's preference, or UTC for a rule that nobody is running. A time that the clocks
-skip moves on by the length of the gap, and one that happens twice is the first. `24:00` is the midnight that ends the
-day. An impossible day or time, such as 30 February or a leap second, is refused, and so is anything of its shape that
-isn't a date: 4 digits and then one or two groups of `-` and 1 or 2 digits, with no spaces, such as `2024-7-1` and
-`2024-10`. A literal that a letter or digit comes straight after is refused, so `2024-07-01T09:30-10h` needs a space
-before its `-`.
+**Dates and datetimes.** ISO 8601 with a 4 digit year, and no quotes. With no time it is a date. A fraction of a second
+has 1 to 9 digits. An offset is `Z`, `+01:00`, `+0100` or `+01`. With no offset it is in the time zone of the query: its
+own setting, or the user's preference, and for a rule or report the time zone that is set on it, or else that of the
+user it runs as. A time that the clocks skip moves on by the length of the gap, and one that happens twice is the first.
+`24:00` is the midnight that ends the day. An impossible day or time, such as 30 February or a leap second, is refused,
+and so is anything of its shape that isn't a date: 4 digits and then one or two groups of `-` and 1 or 2 digits, with no
+spaces, such as `2024-7-1` and `2024-10`. A literal that a letter or digit comes straight after is refused, so
+`2024-07-01T09:30-10h` needs a space before its `-`.
 
 **Durations and periods.** Units are case-sensitive, with no spaces. `ns`, `us`, `ms`, `s`, `m` and `h` are exact, so
 make a duration, and can have a fraction: `1.5h`. `d`, `w`, `M` and `y` follow the calendar, so make a period, and
@@ -174,7 +174,7 @@ trimmed first and blank text is null.
 | Decimal | As a double, but exactly. Null if it doesn't fit. |
 | Boolean | `true` or `false` in any case, or `1` or `0` |
 | Date | `2024-07-01` |
-| Datetime | ISO 8601, as it is written above, and also with a lower case `t` and `z` and with more than 9 digits of a second, which are cut off. With no time it is midnight. With no offset it is UTC, unless the source or the cast names a zone, as in `toDateTime(X, 'Europe/London')`, as Kusto's `todatetime()` is, so that a value never depends on who reads it. Only a literal is in the time zone of the query. |
+| Datetime | ISO 8601, as it is written above, and also with a lower case `t` and `z` and with more than 9 digits of a second, which are cut off. With no time it is midnight. With no offset, what the query's author wrote is in the time zone of the query: a literal, text given to a function in the expression, a query parameter, a term and a time range. Data that doesn't say its time zone, such as a field, is in UTC, whether or not it has a time, as Kusto's `todatetime()` reads it, so that a value never depends on who reads it. A function or a source that names a zone, as in `toDateTime(X, 'Europe/London')`, reads in that zone. A rule or report is in the time zone that is set on it, or else that of the user it runs as. The origin of `floor()`, `ceiling()` and `round()` is a local time in the zone that multiples are counted in. Decided 2026-11-26. |
 | Duration | Numbers and exact units as above, and also with `d` and `w` (24 hours a day), which can have a fraction as they are exact here, so `1.5d` is 36 hours, spaces between the parts and a sign, or ISO 8601: `PT1H30M`, or a clock, with a sign, days and a fraction if it has them, as Kusto's `totimespan()` reads it: `1.02:30:00`, `-00:00:01.5` |
 | Period | Whole numbers and calendar units as above, with a sign, or ISO 8601: `P1Y2M3D` |
 | IP address | IPv4 or IPv6, in any of its usual forms |
@@ -186,8 +186,9 @@ trimmed first and blank text is null.
 
 Text in another form is read by a function that is told the form: `parseDate(text, pattern)`,
 `parseDateTime(text[, pattern[, zone]])`, `parseDuration(text[, pattern])`, `parsePeriod(text)`, `parseJson(text)` and
-`parseXml(text)`. They give null for text that can't be read too, and read text with no offset as UTC, as casts do,
-unless they are given a zone.
+`parseXml(text)`. They give null for text that can't be read too. They read data with no offset as UTC, as casts do,
+and text with no offset that is written in the expression in the time zone of the query, unless they are given a
+zone.
 
 
 ## Casts
@@ -790,7 +791,7 @@ Each rule with what it follows. Facts with no source are general knowledge that 
 | `=` is exact for every source, and `has` is the index's own search | ES\|QL, where text fields without a full-text function "are case-sensitive and need to match the full string" [45] and `:` is for full text [46]. Kusto: `==`, and `has` for its term index [14]. Trino doesn't send conditions on text to MySQL, which may ignore case [47]. | Elasticsearch's own queries, where `match` is usual for a text field |
 | What the index can't narrow is checked row by row | Kusto, which scans the column [14] | |
 | Nulls in order | Kusto [25] | PostgreSQL, the opposite [26] |
-| Text with no offset is UTC, in casts and in `parseDateTime()`, unless a zone is given | Kusto's `todatetime()` | Splunk's `strptime()`, which uses the zone of the user |
+| Data with no offset is UTC, in casts and in `parseDateTime()`, unless a zone is given, and what the author wrote is in the time zone of the query | Kusto's `todatetime()` for data, and Splunk's `strptime()`, which uses the zone of the user, for what is written | Kusto, which is UTC for both, and Splunk, which is the user's for both |
 | Quick filters and column filters find no value for `!=` | Spreadsheets | SQL, and Splunk's `search`: `!=` leaves them out but `NOT` doesn't [27] |
 | A box with a mistake shows nothing | Kusto and SQL, where a query with a mistake gives no rows | Grids that keep the last good result while typing |
 | Boxes ignore case and not accents | Kusto's `=~` and `contains`, which ignore case only for ASCII, and Elasticsearch's standard analyser | MySQL's default collation and Windows search, which ignore accents |
@@ -894,10 +895,9 @@ content can change its meaning, so the branch isn't run against real content unt
 
 0. ANTLR 4, with its Gradle plugin, and the test that runs the table of cases.
 1. Every type, decimal and IP address included, with its precision, its storage and its one reader. `TimeLiteral`
-   becomes the reader of durations and periods, with `mon`. Text is read as UTC, and literals in the time zone of the
-   query. So is the text of `parseDate()` and `parseDateTime()` with no zone, which on this branch is in the time zone
-   of the query, with their help and the changelog. A source's column of a time of day, such as SQL's `TIME`, is read
-   as a duration since midnight.
+   becomes the reader of durations and periods, with `mon`. Data with no offset is read as UTC, and what the author
+   wrote, literals and text given to functions in the expression and as query parameters, in the time zone of the
+   query, with the help and the changelog.
 2. Casts, functions and arithmetic, with `abs()` and `sign()`, and how values are shown, with the clock form of the
    Duration format. Until stage 4 a mix of types is an error for the row, as it can't yet be refused.
 3. The grammar of StroomQL, with entry rules for a query, an expression and a date term. It replaces the tokeniser and
@@ -909,12 +909,16 @@ content can change its meaning, so the branch isn't run against real content unt
    `mode-stroom_query.js`, is its own copy of the rules of tokens, in the browser, so is brought up to date by hand.
    It is in the Ace folder, which needs approval to change.
 4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
-   and Stroom checking, so that `=` is exact everywhere at once. It starts with a test that each source finds at least
-   the right rows, for every Lucene analyser, as the rules for sources rest on that. A result of an analytic rule
-   whose time can't be read, which `not (Time > x)` and `Time != x` find today, as receipt rules' `!=` does, is then
-   found by neither.
+   and Stroom checking, so that `=` is exact everywhere at once. The types of fields gain duration, decimal, IP address
+   and date, so that a source declares them: SQL's `TIME` is a duration since midnight, its `DATE` a date and its
+   `DECIMAL` with a fraction a decimal. Moved from stage 1 on 2026-11-26, as a field's type can't yet be one of them. It
+   starts with a test that each source finds at least the right rows, for every Lucene analyser, as the rules for
+   sources rest on that. A result of an analytic rule whose time can't be read, which `not (Time > x)` and `Time != x`
+   find today, as receipt rules' `!=` does, is then found by neither.
 5. `has` and the sources' own searches, receipt rules, processor filters, analytic rules, conditional formatting rules
    and `${x}` in their values, and the editor of terms in the browser, by `stroom-gwt/UI-GUIDE.md`, with its stories.
+   Analytic rules and reports have a time zone that their author can set, and run in that of the user they run as if
+   none is set, where today they are in UTC.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.

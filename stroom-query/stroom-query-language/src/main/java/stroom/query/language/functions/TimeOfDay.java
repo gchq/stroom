@@ -16,7 +16,9 @@
 
 package stroom.query.language.functions;
 
+import java.time.Duration;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoField;
 import java.util.function.Supplier;
 
@@ -34,13 +36,14 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "time",
                                 argType = ValDateTime.class,
-                                description = "The date and time."),
+                                description = "The date and time. " + DateReader.TEXT_HELP),
                         @FunctionArg(
                                 name = "timezone",
                                 argType = ValString.class,
                                 isOptional = true,
                                 description = "The time zone, e.g. 'Europe/London', which can be a field. The time " +
-                                              "zone of the query if it is not given.")}))
+                                              "zone of the query if it is not given. Text of a date with no " +
+                                              "offset is in the given time zone.")}))
 class TimeOfDay extends AbstractCalendarFunction {
 
     static final String NAME = "timeOfDay";
@@ -59,12 +62,19 @@ class TimeOfDay extends AbstractCalendarFunction {
     }
 
     @Override
+    boolean isDate(final int pos) {
+        return pos == 0;
+    }
+
+    @Override
     void checkConstant(final int pos, final Val val) {
         DateReader.check(val);
     }
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return ValDuration.create(DateReader.read(vals[0], zone.get()).get(ChronoField.MILLI_OF_DAY));
+        // To the nanosecond, as the date is.
+        final ZonedDateTime time = DateReader.read(vals[0], zone);
+        return ValDuration.create(Duration.ofNanos(time.getLong(ChronoField.NANO_OF_DAY)));
     }
 }

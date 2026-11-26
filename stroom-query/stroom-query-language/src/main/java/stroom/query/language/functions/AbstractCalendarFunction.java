@@ -65,9 +65,39 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                     }
                 }
             }
+            // Text of a date written in the expression is in the time zone of the query, as its author wrote it, so
+            // a mistake in it, or in the time zone, is reported now.
+            if (zonePos == NO_ZONE || zonePos >= params.length) {
+                for (int i = 0; i < params.length; i++) {
+                    if (isDate(i) && params[i] instanceof final ValString text && !DateReader.isBlank(text)) {
+                        readWritten(text);
+                    }
+                }
+            }
         } catch (final DateTimeException | IllegalArgumentException | ArithmeticException e) {
             throw new ParseException(e.getMessage(), 0);
         }
+    }
+
+    /// Tells whether a parameter is a date, so that text of it that is written in the expression, or given as a
+    /// query parameter, is read in the time zone of the query, as its author wrote it.
+    ///
+    /// @param pos The position of the parameter.
+    /// @return True if it is a date.
+    boolean isDate(final int pos) {
+        return false;
+    }
+
+    private Val readParameter(final ValString text) {
+        try {
+            return readWritten(text);
+        } catch (final RuntimeException e) {
+            return ValErr.create(e.getMessage());
+        }
+    }
+
+    private ValDateTime readWritten(final ValString text) {
+        return ValDateTime.create(DateReader.readInstant(text, DateReader.authorZone(queryZone)));
     }
 
     /// Gets the position of the time zone parameter.
@@ -106,7 +136,21 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
         if (val != null) {
             resolved[last] = val;
         }
-        return new Gen(this, childGenerators, getZonePos(resolved));
+        final int zonePos = getZonePos(resolved);
+        // Text of a date written in the expression, given as a query parameter or in a column whose expression is a
+        // constant, is written by the query's author, so is read in the time zone of the query. Data is read when the
+        // function is worked out. One that a time zone is given for is read in that time zone.
+        final Generator[] generators = Arrays.copyOf(childGenerators, childGenerators.length);
+        if (zonePos == NO_ZONE || zonePos >= params.length) {
+            for (int i = 0; i < params.length; i++) {
+                if (isDate(i)
+                    && ConstantParam.getValue(params[i]) instanceof final ValString text
+                    && !DateReader.isBlank(text)) {
+                    generators[i] = new StaticValueGen(readParameter(text));
+                }
+            }
+        }
+        return new Gen(this, generators, zonePos);
     }
 
     /// Reads a value as a whole number.

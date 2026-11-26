@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import java.text.ParseException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.function.Supplier;
 
 abstract class AbstractRoundDateTime extends AbstractDateTimeFunction {
 
@@ -53,7 +54,11 @@ abstract class AbstractRoundDateTime extends AbstractDateTimeFunction {
     @Override
     public Generator createGenerator() {
         final Generator childGenerator = function.createGenerator();
-        return new RoundGenerator(childGenerator, new RoundDateCalculator(zoneId, getAdjuster()));
+        // Text written in the expression is in the time zone of the query, as its author wrote it.
+        final Supplier<ZoneId> zone = DateReader.isWritten(params[0])
+                ? DateReader.authorZone(queryZone)
+                : queryZone;
+        return new RoundGenerator(childGenerator, new RoundDateCalculator(zone, getAdjuster()));
     }
 
     @Override
@@ -73,12 +78,12 @@ abstract class AbstractRoundDateTime extends AbstractDateTimeFunction {
 
     public static final class RoundDateCalculator implements RoundCalculator {
 
-        private final ZoneId zoneId;
+        private final Supplier<ZoneId> zone;
         private final DateTimeAdjuster adjuster;
 
-        RoundDateCalculator(final ZoneId zoneId,
+        RoundDateCalculator(final Supplier<ZoneId> zone,
                             final DateTimeAdjuster adjuster) {
-            this.zoneId = zoneId;
+            this.zone = zone;
             this.adjuster = adjuster;
         }
 
@@ -89,7 +94,7 @@ abstract class AbstractRoundDateTime extends AbstractDateTimeFunction {
                     return ValErr.create("A duration is not a date. Use floor, ceiling or round to round a duration");
                 }
 
-                final ZonedDateTime dateTime = DateReader.readIfDate(value, zoneId);
+                final ZonedDateTime dateTime = DateReader.readIfDate(value, zone);
                 return dateTime == null
                         ? ValNull.INSTANCE
                         : ValDateTime.create(adjuster.adjust(dateTime).toInstant().toEpochMilli());

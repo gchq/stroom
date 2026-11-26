@@ -33,7 +33,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "time",
                                 argType = ValDateTime.class,
-                                description = "The date and time."),
+                                description = "The date and time. " + DateReader.TEXT_HELP),
                         @FunctionArg(
                                 name = "unit",
                                 argType = ValString.class,
@@ -53,6 +53,11 @@ class ToEpoch extends AbstractCalendarFunction {
     @Override
     int getZonePos(final Param[] params) {
         return NO_ZONE;
+    }
+
+    @Override
+    boolean isDate(final int pos) {
+        return pos == 0;
     }
 
     @Override

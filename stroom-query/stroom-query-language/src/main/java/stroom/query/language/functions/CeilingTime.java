@@ -59,7 +59,7 @@ import stroom.query.language.functions.TimeRounder.Mode;
                                         argType = Val.class),
                                 @FunctionArg(
                                         name = "origin",
-                                        description = "The time to count multiples from.",
+                                        description = "The time to count multiples from. " + DateReader.ORIGIN_HELP,
                                         argType = ValDateTime.class)})})
 class CeilingTime extends AbstractRoundTimeToDuration {
 

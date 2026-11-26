@@ -39,9 +39,9 @@ import java.util.function.Supplier;
                                 argType = ValString.class,
                                 description = "The date string, e.g. '2014-02-22'"),
                         description = "Parse dateString as an ISO 8601 date with an optional time " +
-                                "and offset, e.g. '2014-02-22T12:12:12.888Z' or '2014-02-22'. If dateString has no " +
-                                "offset then it is in the time zone of the query. Put dates in quotes, as " +
-                                "2014-02-22 without them is a subtraction. A number is milliseconds since the epoch."),
+                                "and offset, e.g. '2014-02-22T12:12:12.888Z' or '2014-02-22'. " +
+                                DateReader.TEXT_HELP + " Put dates in quotes, as 2014-02-22 without them is a " +
+                                "subtraction. A number is milliseconds since the epoch."),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -54,8 +54,8 @@ import java.util.function.Supplier;
                                         description = "The format pattern, e.g. 'yyyy MM dd'. Parts in square " +
                                                 "brackets are optional, e.g. 'yyyy-MM-dd[ HH:mm]'.")},
                         description = "Parse dateString using the supplied date format pattern. If dateString " +
-                                      "has no offset then it is in the time zone of the query, or UTC if the " +
-                                      "pattern ends with a quoted 'Z', 'UTC' or 'GMT'."),
+                                      "has no offset then it is as for the first form. Give a time zone to read it " +
+                                      "in another."),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -114,6 +114,8 @@ class ParseDate extends AbstractFunction {
                 // The text says that it is in UTC, so the time must be.
                 zone = () -> ZoneOffset.UTC;
             } else {
+                // Text in a field is data, so in UTC, and text written in the expression is in the time zone of the
+                // query, as DateReader.textZone and authorZone say.
                 zone = new QueryZone(expressionContext);
             }
 
@@ -123,8 +125,9 @@ class ParseDate extends AbstractFunction {
                 hasAggregate = function.hasAggregate();
             } else {
                 // Report a mistake now, rather than as an error in every row.
+                // Written in the expression, so in the time zone of the query, or the one that is given.
                 final Val val = parse((Val) param, formatter, zoneFunction == null
-                        ? zone
+                        ? DateReader.authorZone(zone)
                         : () -> ZoneOffset.UTC);
                 if (zoneFunction == null) {
                     gen = new StaticValueFunction(val).createGenerator();
@@ -152,7 +155,7 @@ class ParseDate extends AbstractFunction {
             return ValNull.INSTANCE;
         } else if (formatter != null) {
             // Not trimmed, as a pattern may have spaces at its start or end.
-            return ValDateTime.create(DateUtil.parse(text, formatter, zone));
+            return ValDateTime.create(DateUtil.parseInstant(text, formatter, zone));
         } else if (val instanceof ValNumber) {
             return ValDateTime.create(DateReader.readInstant(val, zone));
         }
@@ -167,7 +170,10 @@ class ParseDate extends AbstractFunction {
 
         final Generator childGenerator = function.createGenerator();
         return zoneFunction == null
-                ? new Gen(new Generator[]{childGenerator}, formatter, zone)
+                // A query parameter is written by the query's author, as a constant is.
+                ? new Gen(new Generator[]{childGenerator}, formatter, DateReader.isWritten(function)
+                ? DateReader.authorZone(zone)
+                : zone)
                 : new Gen(new Generator[]{childGenerator, zoneFunction.createGenerator()}, formatter, null);
     }
 

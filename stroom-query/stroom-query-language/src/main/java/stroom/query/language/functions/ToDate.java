@@ -28,8 +28,8 @@ import java.util.function.Supplier;
         signatures = @FunctionSignature(
                 description = "Converts the supplied value to a date (if it can be). A number is " +
                               "milliseconds since the epoch, and text is an ISO 8601 date with " +
-                              "an optional time and offset. Text with no offset is in the time " +
-                              "zone of the query.",
+                              "an optional time and offset. " + DateReader.TEXT_HELP + " Data that doesn't say its " +
+                              "time zone is in UTC, as a cast in Kusto is, so that it doesn't depend on who reads it.",
                 args = {
                         @FunctionArg(
                                 name = "value",
@@ -50,6 +50,11 @@ class ToDate extends AbstractCalendarFunction {
     @Override
     int getZonePos(final Param[] params) {
         return NO_ZONE;
+    }
+
+    @Override
+    boolean isDate(final int pos) {
+        return pos == 0;
     }
 
     @Override

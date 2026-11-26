@@ -56,7 +56,7 @@ class TestDateReader {
             "2024-07-01,2024-06-30T23:00:00Z"})
     void textThatNeedsTheTimeZone(final String text, final Instant expected) {
         assertThat(DateReader.readMillis(ValString.create(text), () -> LONDON)).isEqualTo(expected.toEpochMilli());
-        assertThat(DateReader.read(ValString.create(text), LONDON)).isEqualTo(expected.atZone(LONDON));
+        assertThat(DateReader.read(ValString.create(text), () -> LONDON)).isEqualTo(expected.atZone(LONDON));
     }
 
     @Test
@@ -87,17 +87,18 @@ class TestDateReader {
 
     @Test
     void readIfDate() {
-        assertThat(DateReader.readIfDate(ValString.create("2024-07-01T09:00:00"), LONDON))
+        assertThat(DateReader.readIfDate(ValString.create("2024-07-01T09:00:00"), () -> LONDON))
                 .isEqualTo(Instant.parse("2024-07-01T08:00:00Z").atZone(LONDON));
         for (final Val val : List.of(ValNull.INSTANCE, ValErr.create("bad"), ValString.create(" "),
                 ValString.create("soon"), ValString.create("-12345678901234567890"),
                 ValString.create("12345678901234567890"), ValString.create("+999999999-01-01"),
                 ValString.create("2h"), ValString.create("+2h"), ValString.create("1.5h 30m"),
                 ValString.create("-PT1H"), ValString.create("1M"), ValString.create("1H"))) {
-            assertThat(DateReader.readIfDate(val, LONDON)).as(val.toString()).isNull();
+            assertThat(DateReader.readIfDate(val, () -> LONDON)).as(val.toString()).isNull();
         }
         for (final Val val : List.of(ValDuration.create(5), ValBoolean.TRUE, ValDouble.create(Double.NaN))) {
-            assertThatThrownBy(() -> DateReader.readIfDate(val, LONDON)).isInstanceOf(DateTimeException.class);
+            assertThatThrownBy(() -> DateReader.readIfDate(val, () -> LONDON))
+                    .isInstanceOf(DateTimeException.class);
         }
     }
 

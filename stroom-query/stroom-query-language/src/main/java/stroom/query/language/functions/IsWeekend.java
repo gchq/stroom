@@ -31,7 +31,7 @@ import java.time.ZonedDateTime;
                 args = @FunctionArg(
                         name = "time",
                         description = "The date, a number of milliseconds since the epoch (1 Jan 1970), or text of " +
-                                "either. Text that is not a date gives a null.",
+                                "either. Text that is not a date gives a null. " + DateReader.TEXT_HELP,
                         argType = Val.class)))
 class IsWeekend extends AbstractDateTimeFunction {
 
@@ -72,7 +72,10 @@ class IsWeekend extends AbstractDateTimeFunction {
 
     public Val calc(final Val value) {
         try {
-            final ZonedDateTime dateTime = DateReader.readIfDate(value, zoneId);
+            // Text written in the expression is in the time zone of the query, as its author wrote it.
+            final ZonedDateTime dateTime = DateReader.readIfDate(value, DateReader.isWritten(params[0])
+                    ? DateReader.authorZone(queryZone)
+                    : queryZone);
             if (dateTime == null) {
                 return ValNull.INSTANCE;
             }

@@ -36,7 +36,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "start",
                                 argType = ValDateTime.class,
-                                description = "The date to start from."),
+                                description = "The date to start from. " + DateReader.TEXT_HELP),
                         @FunctionArg(
                                 name = "end",
                                 argType = ValDateTime.class,
@@ -46,7 +46,8 @@ import java.util.function.Supplier;
                                 argType = ValString.class,
                                 isOptional = true,
                                 description = "The time zone, e.g. 'Europe/London', which can be a field. The time " +
-                                              "zone of the query if it is not given.")}))
+                                              "zone of the query if it is not given. Text of a date with no " +
+                                              "offset is in the given time zone.")}))
 class PeriodBetween extends AbstractCalendarFunction {
 
     static final String NAME = "periodBetween";
@@ -65,6 +66,11 @@ class PeriodBetween extends AbstractCalendarFunction {
     }
 
     @Override
+    boolean isDate(final int pos) {
+        return pos <= 1;
+    }
+
+    @Override
     void checkConstant(final int pos, final Val val) {
         DateReader.check(val);
     }
@@ -72,8 +78,8 @@ class PeriodBetween extends AbstractCalendarFunction {
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
         final ZoneId zoneId = zone.get();
-        final ZonedDateTime start = DateReader.read(vals[0], zoneId);
-        final ZonedDateTime end = DateReader.read(vals[1], zoneId);
+        final ZonedDateTime start = DateReader.read(vals[0], zone);
+        final ZonedDateTime end = DateReader.read(vals[1], zone);
         return ValPeriod.create(between(start, end));
     }
 

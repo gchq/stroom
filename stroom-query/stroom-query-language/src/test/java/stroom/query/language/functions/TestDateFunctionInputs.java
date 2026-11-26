@@ -54,6 +54,8 @@ class TestDateFunctionInputs {
             text("2024-07-03"),
             text("2024-07-03T09:00:00.123+02:00"),
             text(" 2024-07-03T09:00:00Z "));
+    // Text that is read in UTC, or in a time zone that a function is given.
+    private static final List<Input> NO_OFFSET = List.of(DATES.get(2), DATES.get(3));
     private static final List<Input> NUMBERS = List.of(
             literal("1719997200000", ValLong.create(1719997200000L)),
             literal("2", ValLong.create(2)),
@@ -307,13 +309,29 @@ class TestDateFunctionInputs {
         final List<String> problems = new ArrayList<>();
         for (final Input input : ALL) {
             final boolean blankZoneIsUtc = NULLS.contains(input) && BLANK_ZONE_IS_UTC.contains(argument.template);
+            // Text with no offset that is written in the expression is in the time zone of the query, and in a field
+            // is data, which is in UTC, unless the function is given a time zone.
+            final boolean noOffset = NO_OFFSET.contains(input) && !argument.template.contains("'Europe/London'");
+            // The text with UTC's offset can only be compared where there is no pattern that it wouldn't fit.
+            final boolean hasPattern = argument.template.contains("'yyyy");
             if (!blankZoneIsUtc) {
-                final List<String> results = argument.evalEveryWay(LONDON, input).stream()
+                final List<String> results = (noOffset
+                        ? argument.evalConstantEveryWay(LONDON, input)
+                        : argument.evalEveryWay(LONDON, input)).stream()
                         .map(Result::getSummary)
                         .distinct()
                         .toList();
                 if (results.size() > 1) {
                     problems.add(input + " gives " + results);
+                }
+            }
+            if (noOffset && !hasPattern) {
+                final String inUtc = argument.evalField(LONDON, text(input.text().contains("T")
+                        ? input.text() + "Z"
+                        : input.text() + "T00:00:00Z")).getSummary();
+                final String field = argument.evalField(LONDON, input).getSummary();
+                if (!field.equals(inUtc)) {
+                    problems.add(input + " in a field gives " + field + " not " + inUtc);
                 }
             }
         }
@@ -457,8 +475,14 @@ class TestDateFunctionInputs {
     private static void assertDates(final Argument argument, final List<Input> notDates) {
         final List<String> problems = new ArrayList<>();
         for (final Input input : Stream.concat(DATES.stream(), NUMBERS.stream()).toList()) {
-            // The same as it would be for the date itself.
-            final Val date = new Argument("toDate({})").evalField(LONDON, input).val;
+            // The same as it would be for the date itself. Text of a time with no offset is read in a time zone that
+            // the function is given, so is the same as that text with the offset of London in July.
+            final Input same = argument.template().contains("'Europe/London'") && NO_OFFSET.contains(input)
+                    ? text(input.text().contains("T")
+                    ? input.text() + "+01:00"
+                    : input.text() + "T00:00:00+01:00")
+                    : input;
+            final Val date = new Argument("toDate({})").evalField(LONDON, same).val;
             final String expected = argument.evalField(LONDON, field("date", date)).getSummary();
             final String actual = argument.evalField(LONDON, input).getSummary();
             if (!actual.equals(expected) || actual.equals(ERROR)) {

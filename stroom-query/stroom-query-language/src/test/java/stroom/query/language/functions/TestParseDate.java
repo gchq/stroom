@@ -36,31 +36,37 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class TestParseDate extends AbstractFunctionTest<ParseDate> {
 
+    // Text with no offset that is written in the expression is in the time zone of the query, an hour ahead of UTC
+    // in July, as its author wrote it. Text in a field is data, which is in UTC if it doesn't say.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            // With no offset the date is in the zone of the query, an hour ahead of UTC in July.
-            "2024-07-01T09:00:00.000||2024-07-01T08:00:00Z",
-            "2024-07-01T09:00:00||2024-07-01T08:00:00Z",
-            "2024-01-01T09:00:00||2024-01-01T09:00:00Z",
-            "2024-07-01||2024-06-30T23:00:00Z",
-            "2024-01-01||2024-01-01T00:00:00Z",
-            "2024 07 01|, 'yyyy MM dd'|2024-06-30T23:00:00Z",
-            // An offset or zone in the text or the call wins.
-            "2024-07-01T09:00:00Z||2024-07-01T09:00:00Z",
-            "2024-07-01T09:00:00.000+0200||2024-07-01T07:00:00Z",
-            "2024 07 01 09 +02|, 'yyyy MM dd HH X'|2024-07-01T07:00:00Z",
-            "2024 07 01|, 'yyyy MM dd', 'UTC'|2024-07-01T00:00:00Z",
+            "2024-07-01T09:00:00.000||2024-07-01T08:00:00Z|2024-07-01T09:00:00Z",
+            "2024-07-01T09:00:00||2024-07-01T08:00:00Z|2024-07-01T09:00:00Z",
+            "2024-01-01T09:00:00||2024-01-01T09:00:00Z|2024-01-01T09:00:00Z",
+            "2024 07 01 09|, 'yyyy MM dd HH'|2024-07-01T08:00:00Z|2024-07-01T09:00:00Z",
+            "2024-07-01||2024-06-30T23:00:00Z|2024-07-01T00:00:00Z",
+            "2024-01-01||2024-01-01T00:00:00Z|2024-01-01T00:00:00Z",
+            "2024 07 01|, 'yyyy MM dd'|2024-06-30T23:00:00Z|2024-07-01T00:00:00Z",
+            // A time zone that is given is used for both.
+            "2024 07 01|, 'yyyy MM dd', 'UTC'|2024-07-01T00:00:00Z|2024-07-01T00:00:00Z",
+            "2024 07 01|, 'yyyy MM dd', 'Europe/London'|2024-06-30T23:00:00Z|2024-06-30T23:00:00Z",
+            // An offset in the text wins.
+            "2024-07-01T09:00:00Z||2024-07-01T09:00:00Z|2024-07-01T09:00:00Z",
+            "2024-07-01T09:00:00.000+0200||2024-07-01T07:00:00Z|2024-07-01T07:00:00Z",
+            "2024 07 01 09 +02|, 'yyyy MM dd HH X'|2024-07-01T07:00:00Z|2024-07-01T07:00:00Z",
             // Text that says it is in UTC is.
-            "2024-07-01T08:00:00Z|, \"yyyy-MM-dd'T'HH:mm:ss'Z'\"|2024-07-01T08:00:00Z"})
-    void parseDateUsesTheZoneOfTheQuery(final String text, final String otherParams, final Instant expected)
-            throws ParseException {
+            "2024-07-01T08:00:00Z|, \"yyyy-MM-dd'T'HH:mm:ss'Z'\"|2024-07-01T08:00:00Z|2024-07-01T08:00:00Z"})
+    void textWrittenIsInTheZoneOfTheQueryAndDataInUtc(final String text,
+                                                       final String otherParams,
+                                                       final Instant written,
+                                                       final Instant inField) throws ParseException {
         final String params = otherParams == null
                 ? ""
                 : otherParams;
-        final Val date = ValDateTime.create(expected.toEpochMilli());
-
-        assertThat(evalInLondon("parseDate('" + text + "'" + params + ")", ValNull.INSTANCE)).isEqualTo(date);
-        assertThat(evalInLondon("parseDate(${field}" + params + ")", ValString.create(text))).isEqualTo(date);
+        assertThat(evalInLondon("parseDate('" + text + "'" + params + ")", ValNull.INSTANCE))
+                .isEqualTo(ValDateTime.create(written));
+        assertThat(evalInLondon("parseDate(${field}" + params + ")", ValString.create(text)))
+                .isEqualTo(ValDateTime.create(inField));
     }
 
     @Test
@@ -107,7 +113,9 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
 
         final ValDateTime day = ValDateTime.create(Instant.parse("2024-06-30T23:00:00Z").toEpochMilli());
         assertThat(evalInLondon("parseDate(20240701, 'yyyyMMdd')", ValNull.INSTANCE)).isEqualTo(day);
-        assertThat(evalInLondon("parseDate(${field}, 'yyyyMMdd')", ValLong.create(20240701))).isEqualTo(day);
+        // In a field it is data, which is in UTC.
+        assertThat(evalInLondon("parseDate(${field}, 'yyyyMMdd')", ValLong.create(20240701)))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z")));
     }
 
     @Test
@@ -204,15 +212,13 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         assertThat(DateFunctionTestUtil.eval(
                 unknown, "parseDate(${field})", ValString.create("2024-07-01T09:00:00Z")))
                 .isEqualTo(date);
+        // Text with no offset is in UTC, so needs no time zone either.
         assertThat(DateFunctionTestUtil.eval(
-                unknown, "parseDate(${field})", ValString.create("2024-07-01T09:00:00")).toString())
-                .contains("Unknown time zone 'Mars/Base'");
+                unknown, "parseDate(${field})", ValString.create("2024-07-01T09:00:00")))
+                .isEqualTo(date);
         // With a position, as any mistake in a constant has.
-        for (final String text : new String[]{"2024-07-01T09:00:00", "soon"}) {
-            assertThatThrownBy(() -> DateFunctionTestUtil.eval(
-                    unknown, "parseDate('" + text + "')", ValNull.INSTANCE))
-                    .isInstanceOf(TokenException.class);
-        }
+        assertThatThrownBy(() -> DateFunctionTestUtil.eval(unknown, "parseDate('soon')", ValNull.INSTANCE))
+                .isInstanceOf(TokenException.class);
     }
 
     @Test
@@ -295,7 +301,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
                         .timeZone(UserTimeZone.builder().use(Use.ID).id("Africa/Cairo").build())
                         .build())
                 .build();
-        assertThat(DateFunctionTestUtil.eval(cairo, "parseDate(${field})", ValString.create("2024-04-26")))
+        assertThat(DateFunctionTestUtil.eval(cairo, "parseDate('2024-04-26')", ValNull.INSTANCE))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-04-25T22:00:00Z").toEpochMilli()));
     }
 
@@ -307,9 +313,14 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         }
         assertThat(evalInLondon("parseDate(${field})", ValString.create("+999999999-01-01")))
                 .isEqualTo(ValErr.create("'+999999999-01-01' is not in the years 1 to 9999"));
+        // In a field it is data, which is in UTC, so needs no time zone, but written in the expression it is in the
+        // time zone of the query.
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "parseDate(${field})", ValString.create("2024-07-01")).toString())
-                .contains("Unknown time zone 'Mars/Base'");
+                DateFunctionTestUtil.UNKNOWN_ZONE, "parseDate(${field})", ValString.create("2024-07-01")))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z")));
+        assertThatThrownBy(() -> DateFunctionTestUtil.eval(
+                DateFunctionTestUtil.UNKNOWN_ZONE, "parseDate('2024-07-01')", ValNull.INSTANCE))
+                .hasMessageContaining("Unknown time zone 'Mars/Base'");
     }
 
     @Test
@@ -408,7 +419,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         // A pattern can have spaces of its own.
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "parseDate(${field}, ' yyyy-MM-dd')", ValString.create(" 2024-07-03")))
-                .isEqualTo(ValDateTime.create(1_719_961_200_000L));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-03T00:00:00Z")));
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "parseDate(${field}, 'yyyy-MM-dd')", ValString.create(" 2024-07-03"))
                 .type()).isEqualTo(Type.ERR);

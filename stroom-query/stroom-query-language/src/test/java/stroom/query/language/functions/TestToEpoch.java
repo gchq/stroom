@@ -46,17 +46,17 @@ class TestToEpoch {
     }
 
     @Test
-    void theTimeZoneIsOnlyNeededForTextWithNoOffset() throws ParseException {
+    void noTimeZoneIsNeeded() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(2024-01-01T00:00:00Z, 's')", ValNull.INSTANCE))
                 .isEqualTo(ValLong.create(1704067200L));
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(${field}, 's')", ValString.create("2024-01-01T00:00:00Z")))
                 .isEqualTo(ValLong.create(1704067200L));
+        // Text with no offset is in UTC, so needs no time zone either.
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(${field}, 's')", ValString.create("2024-01-01T00:00:00"))
-                .toString())
-                .contains("Unknown time zone 'Mars/Base'");
+                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(${field}, 's')", ValString.create("2024-01-01T00:00:00")))
+                .isEqualTo(ValLong.create(1704067200L));
     }
 
     @ParameterizedTest

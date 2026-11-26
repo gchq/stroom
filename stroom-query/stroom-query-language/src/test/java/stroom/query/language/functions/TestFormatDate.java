@@ -96,14 +96,19 @@ class TestFormatDate {
 
     @Test
     void textWithNoOffset() throws ParseException {
+        final ValString field = ValString.create("2024-07-01T09:00:00");
+        // Written in the expression, it is in the time zone of the query, as its author wrote it.
+        assertThat(evalInLondon("formatDate('2024-07-01T09:00:00')", field))
+                .isEqualTo(ValString.create("2024-07-01T09:00:00.000+0100"));
+        assertThat(evalInLondon("formatDate('2024-07-01T09:00:00', \"HH:mm'Z'\")", field))
+                .isEqualTo(ValString.create("08:00Z"));
+        // In a field it is data, which is in UTC if it doesn't say, and shown in the time zone of the query.
+        assertThat(evalInLondon("formatDate(${field})", field))
+                .isEqualTo(ValString.create("2024-07-01T10:00:00.000+0100"));
+        assertThat(evalInLondon("formatDate(${field}, \"HH:mm'Z'\")", field))
+                .isEqualTo(ValString.create("09:00Z"));
         for (final String date : new String[]{"'2024-07-01T09:00:00'", "${field}"}) {
-            final ValString field = ValString.create("2024-07-01T09:00:00");
-            // It is in the time zone that it is formatted in.
-            assertThat(evalInLondon("formatDate(" + date + ")", field))
-                    .isEqualTo(ValString.create("2024-07-01T09:00:00.000+0100"));
-            // Text that says it is in UTC is, but it is still read in the time zone of the query.
-            assertThat(evalInLondon("formatDate(" + date + ", \"HH:mm'Z'\")", field))
-                    .isEqualTo(ValString.create("08:00Z"));
+            // It is read in a time zone that is given, and shown in it.
             assertThat(evalInLondon("formatDate(" + date + ", 'HH XX', 'America/New_York')", field))
                     .isEqualTo(ValString.create("09 -0400"));
         }

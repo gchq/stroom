@@ -32,13 +32,14 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "time",
                                 argType = ValDateTime.class,
-                                description = "The date and time."),
+                                description = "The date and time. " + DateReader.TEXT_HELP),
                         @FunctionArg(
                                 name = "timezone",
                                 argType = ValString.class,
                                 isOptional = true,
                                 description = "The time zone, e.g. 'Europe/London', which can be a field. The time " +
-                                              "zone of the query if it is not given.")}))
+                                              "zone of the query if it is not given. Text of a date with no " +
+                                              "offset is in the given time zone.")}))
 class GetWeekOfYear extends AbstractCalendarFunction {
 
     static final String NAME = "getWeekOfYear";
@@ -57,12 +58,17 @@ class GetWeekOfYear extends AbstractCalendarFunction {
     }
 
     @Override
+    boolean isDate(final int pos) {
+        return pos == 0;
+    }
+
+    @Override
     void checkConstant(final int pos, final Val val) {
         DateReader.check(val);
     }
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return DateField.WEEK_OF_YEAR.get(DateReader.read(vals[0], zone.get()));
+        return DateField.WEEK_OF_YEAR.get(DateReader.read(vals[0], zone));
     }
 }

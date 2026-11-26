@@ -39,8 +39,51 @@ final class DateReader {
 
     private static final double MAX_LONG = 0x1p63;
 
+    /// What the help of a function says of text it reads as a date.
+    static final String TEXT_HELP = "Text with no offset is in the time zone of the query if it is written in the "
+                                    + "expression, and in UTC if it comes from a field, unless a time zone is "
+                                    + "given.";
+    /// What the help of floor, ceiling and round says of an origin.
+    static final String ORIGIN_HELP = "Text of an origin with no offset is a local time in the time zone that "
+                                      + "multiples are counted in, as a fiscal year starts on 1 April wherever it "
+                                      + "is.";
+
     private DateReader() {
         // Static methods only.
+    }
+
+    /// Gets the time zone of text with no offset that a function reads from data, such as a field. Data that
+    /// doesn't say its time zone is in UTC, so that its value doesn't depend on who reads it, unless the function was
+    /// given a time zone.
+    ///
+    /// @param zone The time zone that the function counts days, hours and the like in: one that it was given, or the
+    ///             time zone of the query.
+    /// @return The time zone it was given, or UTC if it is the time zone of the query.
+    static Supplier<ZoneId> textZone(final Supplier<ZoneId> zone) {
+        return zone instanceof QueryZone
+                ? () -> ZoneOffset.UTC
+                : zone;
+    }
+
+    /// Tells whether a parameter is written by the query's author, as a constant or a query parameter is, rather than
+    /// read from data.
+    ///
+    /// @param param The parameter.
+    /// @return True if its value is known before any row is read.
+    static boolean isWritten(final Param param) {
+        return param instanceof Val || ConstantParam.getValue(param) != null;
+    }
+
+    /// Gets the time zone of text with no offset that is written in an expression, such as a constant given to a
+    /// function. Its author wrote it in the time zone of the query, unless the function was given one.
+    ///
+    /// @param zone The time zone that the function counts in: one that it was given, or the time zone of the query.
+    /// @return The same time zone, which text is read in.
+    static Supplier<ZoneId> authorZone(final Supplier<ZoneId> zone) {
+        // Not the query's time zone as such, which textZone() would read data in UTC for.
+        return zone instanceof final QueryZone queryZone
+                ? queryZone::get
+                : zone;
     }
 
     /// Reads a value as a date.
@@ -78,11 +121,12 @@ final class DateReader {
     /// Reads a value as a date in a time zone.
     ///
     /// @param val  A date, a number of milliseconds since the epoch, or text of either.
-    /// @param zone The time zone of text that has no offset, and of the date that is returned.
+    /// @param zone Gets the time zone that the function counts in, which is also that of the date that is returned.
+    ///             Text is read in it as [#textZone(Supplier)] says.
     /// @return The date.
     /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
-    static ZonedDateTime read(final Val val, final ZoneId zone) {
-        return readInstant(val, () -> zone).atZone(zone);
+    static ZonedDateTime read(final Val val, final Supplier<ZoneId> zone) {
+        return readInstant(val, zone).atZone(zone.get());
     }
 
     private static boolean isNumber(final Val val) {
@@ -94,10 +138,10 @@ final class DateReader {
     /// Reads a value as a date in a time zone, for functions that have always given a null for text that is not a date.
     ///
     /// @param val  A date, a number of milliseconds since the epoch, or text of either.
-    /// @param zone The time zone of text that has no offset, and of the date that is returned.
+    /// @param zone Gets the time zone that the function counts in, which is also that of the date that is returned.
     /// @return The date, or `null` if the value is null, blank or text that is not a date.
     /// @throws DateTimeException If the value is anything else that is not a date, such as a duration.
-    static ZonedDateTime readIfDate(final Val val, final ZoneId zone) {
+    static ZonedDateTime readIfDate(final Val val, final Supplier<ZoneId> zone) {
         if (isBlank(val)) {
             return null;
         }
@@ -187,9 +231,10 @@ final class DateReader {
     /// @throws DateTimeParseException If the text is not a date.
     /// @throws DateTimeException      If the date is too large.
     static Instant parseDate(final String text, final Supplier<ZoneId> zone) {
+        // A day or a time with no offset is as textZone() says.
         return DATE_PATTERN.matcher(text).matches()
-                ? inRange(LocalDate.parse(text).atStartOfDay(zone.get()).toInstant(), text)
-                : parseDateTime(text, zone);
+                ? inRange(LocalDate.parse(text).atStartOfDay(textZone(zone).get()).toInstant(), text)
+                : parseDateTime(text, textZone(zone));
     }
 
     /// Reads text as a date and time.

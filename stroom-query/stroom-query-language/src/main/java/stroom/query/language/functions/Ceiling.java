@@ -57,7 +57,7 @@ import java.math.RoundingMode;
                                 @FunctionArg(
                                         name = "value",
                                         argType = Val.class,
-                                        description = "The date or duration to round."),
+                                        description = "The date or duration to round. " + DateReader.TEXT_HELP),
                                 @FunctionArg(
                                         name = "by",
                                         argType = Val.class,
@@ -66,12 +66,12 @@ import java.math.RoundingMode;
                 @FunctionSignature(
                         description = "Rounds the supplied date up to a multiple of a duration or period, " +
                                 "counted from the " +
-                                "origin in the time zone of the query.",
+                                "origin in the time zone of the query. " + DateReader.ORIGIN_HELP,
                         args = {
                                 @FunctionArg(
                                         name = "value",
                                         argType = Val.class,
-                                        description = "The date to round."),
+                                        description = "The date to round. " + DateReader.TEXT_HELP),
                                 @FunctionArg(
                                         name = "by",
                                         argType = Val.class,
@@ -90,7 +90,7 @@ import java.math.RoundingMode;
                                 @FunctionArg(
                                         name = "value",
                                         argType = Val.class,
-                                        description = "The date to round."),
+                                        description = "The date to round. " + DateReader.TEXT_HELP),
                                 @FunctionArg(
                                         name = "by",
                                         argType = Val.class,

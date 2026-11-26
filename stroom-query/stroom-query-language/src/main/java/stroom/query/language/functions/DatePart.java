@@ -17,6 +17,7 @@
 package stroom.query.language.functions;
 
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
@@ -32,7 +33,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "time",
                                 argType = ValDateTime.class,
-                                description = "The date and time."),
+                                description = "The date and time. " + DateReader.TEXT_HELP),
                         @FunctionArg(
                                 name = "part",
                                 argType = ValString.class,
@@ -44,7 +45,8 @@ import java.util.function.Supplier;
                                 argType = ValString.class,
                                 isOptional = true,
                                 description = "The time zone, e.g. 'Europe/London', which can be a field. The time " +
-                                              "zone of the query if it is not given.")}))
+                                              "zone of the query if it is not given. Text of a date with no " +
+                                              "offset is in the given time zone.")}))
 class DatePart extends AbstractCalendarFunction {
 
     static final String NAME = "datePart";
@@ -63,6 +65,11 @@ class DatePart extends AbstractCalendarFunction {
     }
 
     @Override
+    boolean isDate(final int pos) {
+        return pos == 0;
+    }
+
+    @Override
     void checkConstant(final int pos, final Val val) {
         if (pos == 1) {
             DateField.fromName(val.toString());
@@ -73,6 +80,7 @@ class DatePart extends AbstractCalendarFunction {
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return DateField.fromName(vals[1].toString()).get(DateReader.read(vals[0], zone.get()));
+        final ZonedDateTime time = DateReader.read(vals[0], zone);
+        return DateField.fromName(vals[1].toString()).get(time);
     }
 }

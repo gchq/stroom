@@ -37,7 +37,7 @@ import java.util.function.Supplier;
                                 name = "date",
                                 argType = ValLong.class,
                                 description = "The date, a number of milliseconds since the epoch (1 Jan 1970), or " +
-                                        "text of either."),
+                                        "text of either. " + DateReader.TEXT_HELP),
                         returnDescription = "A date string in the default date format pattern.",
                         description = "Convert the date to a string using the default date format pattern (" +
                                 DateUtil.DEFAULT_PATTERN + ") and the time zone of the query."),
@@ -55,7 +55,7 @@ import java.util.function.Supplier;
                         returnDescription = "A date string in the supplied date format pattern.",
                         description = "Convert the date to a string using the supplied date format pattern and " +
                                 "the time zone of the query, or UTC if the pattern ends with a quoted 'Z', 'UTC' or " +
-                                "'GMT'."),
+                                "'GMT'. " + DateReader.TEXT_HELP),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -76,7 +76,7 @@ import java.util.function.Supplier;
                                                 "they mean different things to different people.")},
                         returnDescription = "A date string in the supplied date format pattern.",
                         description = "Convert the date to a string using the supplied date format " +
-                                "pattern and timezone.")})
+                                "pattern and timezone. Text with no offset is in that timezone.")})
 class FormatDate extends AbstractFunction {
 
     static final String NAME = "formatDate";
@@ -84,8 +84,9 @@ class FormatDate extends AbstractFunction {
     private final ExpressionContext expressionContext;
     private DateTimeFormatter formatter = DateUtil.DEFAULT_FORMATTER;
     private ZoneId zoneId;
-    // The time zone of text that has no offset.
-    private Supplier<ZoneId> textZone = () -> zoneId;
+    // The time zone that text is read in, as DateReader.textZone and authorZone say: text in a field with no offset is
+    // in UTC, and text written in the expression is in the time zone of the query, unless a time zone is given.
+    private Supplier<ZoneId> textZone;
     private Function zoneFunction;
 
     private Generator gen;
@@ -109,12 +110,15 @@ class FormatDate extends AbstractFunction {
             if (params.length >= 3 && params[2] instanceof final Function func) {
                 zoneFunction = func;
             } else if (params.length >= 3) {
-                zoneId = FormatterCache.getZoneId(ParamParseUtil.parseStringParam(params, 2, name));
+                final ZoneId given = FormatterCache.getZoneId(ParamParseUtil.parseStringParam(params, 2, name));
+                zoneId = given;
+                textZone = () -> given;
             } else if (params.length == 2 && FormatterCache.isMarkedUtc(params[1].toString())) {
                 // The text says that it is in UTC, so the time must be.
                 zoneId = ZoneOffset.UTC;
                 textZone = new QueryZone(expressionContext);
             } else {
+                textZone = new QueryZone(expressionContext);
                 zoneId = UserTimeZoneUtil.getZoneId(expressionContext);
             }
 
@@ -125,7 +129,9 @@ class FormatDate extends AbstractFunction {
             } else {
                 // Report a mistake now, rather than as an error in every row.
                 if (zoneFunction == null) {
-                    gen = new StaticValueFunction(format((Val) param, formatter, zoneId, textZone)).createGenerator();
+                    // Written in the expression, so in the time zone of the query, or the one that is given.
+                    gen = new StaticValueFunction(format((Val) param, formatter, zoneId,
+                            DateReader.authorZone(textZone))).createGenerator();
                 } else {
                     format((Val) param, formatter, ZoneOffset.UTC, () -> ZoneOffset.UTC);
                     // The time zone may be different in each row.
@@ -144,7 +150,7 @@ class FormatDate extends AbstractFunction {
         return DateReader.isBlank(val)
                 ? ValNull.INSTANCE
                 : ValString.create(DateUtil.format(
-                        DateReader.readMillis(val, textZone), formatter, zoneId));
+                        DateReader.readInstant(val, textZone), formatter, zoneId));
     }
 
     @Override
@@ -155,7 +161,10 @@ class FormatDate extends AbstractFunction {
 
         final Generator childGenerator = function.createGenerator();
         return zoneFunction == null
-                ? new Gen(new Generator[]{childGenerator}, formatter, zoneId, textZone)
+                // A query parameter is written by the query's author, as a constant is.
+                ? new Gen(new Generator[]{childGenerator}, formatter, zoneId, DateReader.isWritten(function)
+                ? DateReader.authorZone(textZone)
+                : textZone)
                 : new Gen(new Generator[]{childGenerator, zoneFunction.createGenerator()}, formatter, null, null);
     }
 

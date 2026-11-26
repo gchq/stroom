@@ -86,7 +86,10 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
             final ValErr valErr = ValErr.create(e.getMessage());
             rounder = (val, zone) -> valErr;
         }
-        final Supplier<ZoneId> queryZone = new QueryZone(expressionContext);
+        // Text written in the expression is in the time zone of the query, as its author wrote it.
+        final Supplier<ZoneId> queryZone = DateReader.isWritten(params[0])
+                ? DateReader.authorZone(new QueryZone(expressionContext))
+                : new QueryZone(expressionContext);
         return childGenerators.length > ZONE_POS
                 ? new Gen(new Generator[]{childGenerators[0], childGenerators[ZONE_POS]}, rounder, queryZone)
                 : new Gen(new Generator[]{childGenerators[0]}, rounder, queryZone);
@@ -137,7 +140,7 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
         final TimeRounder timeRounder = by instanceof final ValPeriod period
                 ? TimeRounder.ofPeriod(getMode(), period.toPeriod(), origin)
                 : TimeRounder.ofDuration(getMode(), toDuration(by), origin);
-        return (val, zone) -> timeRounder.round(val, zone.get());
+        return (val, zone) -> timeRounder.round(val, zone, zone.get());
     }
 
     // A duration exactly, or a number of milliseconds.

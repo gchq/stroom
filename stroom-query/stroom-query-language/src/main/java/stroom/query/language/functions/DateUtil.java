@@ -125,7 +125,21 @@ public final class DateUtil {
     public static long parse(final String value,
                              final DateTimeFormatter formatter,
                              final Supplier<ZoneId> zone) {
-        return DateReader.toMillis(parseInternal(value, formatter, zone).toInstant(), value);
+        return DateReader.toMillis(parseInstant(value, formatter, zone), value);
+    }
+
+    /// Reads text as a date, to the nanosecond.
+    ///
+    /// @param value     The text.
+    /// @param formatter The format of the text, or `null` for ISO 8601 with a time.
+    /// @param zone      Gets the time zone that the function counts in. Text is read in it as
+    ///                  [DateReader#textZone(Supplier)] says. It is not asked for if the text has an offset.
+    /// @return The date.
+    /// @throws DateTimeException If the text is not a date in the format.
+    public static Instant parseInstant(final String value,
+                                       final DateTimeFormatter formatter,
+                                       final Supplier<ZoneId> zone) {
+        return parseInternal(value, formatter, zone).toInstant();
     }
 
     public static LocalDateTime parseLocal(final String value,
@@ -139,8 +153,19 @@ public final class DateUtil {
     public static String format(final Long value,
                                 final DateTimeFormatter formatter,
                                 final ZoneId zoneId) {
-        final ZonedDateTime zonedDateTime = Instant.ofEpochMilli(value)
-                .atZone(Objects.requireNonNullElse(zoneId, DEFAULT_ZONE_OFFSET));
+        return format(Instant.ofEpochMilli(value), formatter, zoneId);
+    }
+
+    /// Writes a date in a format, to the nanosecond if the format has the digits for it.
+    ///
+    /// @param value     The date.
+    /// @param formatter The format, or `null` for the default one.
+    /// @param zoneId    The time zone to write it in, or `null` for UTC.
+    /// @return The text.
+    public static String format(final Instant value,
+                                final DateTimeFormatter formatter,
+                                final ZoneId zoneId) {
+        final ZonedDateTime zonedDateTime = value.atZone(Objects.requireNonNullElse(zoneId, DEFAULT_ZONE_OFFSET));
         return Objects.requireNonNullElse(formatter, DEFAULT_FORMATTER)
                 .format(zonedDateTime);
     }
@@ -157,8 +182,9 @@ public final class DateUtil {
 
         return switch (temporalAccessor) {
             case final ZonedDateTime zonedDateTime -> zonedDateTime;
-            case final LocalDateTime localDateTime -> localDateTime.atZone(getZone(zone));
-            case final LocalDate localDate -> localDate.atStartOfDay(getZone(zone));
+            // A day or a time with no offset is as DateReader.textZone says.
+            case final LocalDateTime localDateTime -> localDateTime.atZone(getZone(DateReader.textZone(zone)));
+            case final LocalDate localDate -> localDate.atStartOfDay(getZone(DateReader.textZone(zone)));
             default -> throw new RuntimeException("Unexpected type " + temporalAccessor.getClass().getName());
         };
     }
