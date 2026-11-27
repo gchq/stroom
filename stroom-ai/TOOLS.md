@@ -2852,7 +2852,10 @@ neither is given.
   expressions), `fields`, `limit` (1 to 20, default 10), `allStreams`.
 * **Returns**: events file: a text summary ("n of m event(s) matched", any jq errors), the CSV path and a preview.
   Index: JSON (also structured content): `index` (`type`, `uuid`, `name`, `backend`), `searched`, `total`,
-  `hits`, `by_stream` (at most 20 even with `allStreams`), `affected` (with `allStreams`), `errors`, and `next`.
+  `hits` (at most 8 columns a hit: StreamId, EventId, the time, the searched fields, then `fields`),
+  `columns_left_out` (2026-11-27: the asked-for columns past the 8, named, with fewer fields or `run_stroomql`'s
+  select as the way to them; never dropped silently), `by_stream` (at most 20 even with `allStreams`), `affected`
+  (with `allStreams`), `errors`, and `next`.
   `next` says what to do: confirm the hit with the user and trace it with `locate_event`; or, if nothing matched,
   check the values with the user or ask for the ids from the dashboard row; or, if the index has no ids, ask for
   them.

@@ -3876,7 +3876,7 @@ Searches each event in a file from fetch_events, writing a table with one row pe
       "type" : "string"
     },
     "fields" : {
-      "description" : "With index: index fields to show for each hit beside StreamId, EventId and the time (the searched ones are shown too).",
+      "description" : "With index: index fields to show for each hit beside StreamId, EventId and the time (the searched ones are shown too); at most 8 columns in all, the rest said.",
       "items" : {
         "type" : "string"
       },

@@ -208,7 +208,9 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
                         .addStringProperty(TIME_TO_ARG, "With index: up to this time (ISO 8601, or Stroom's now()).")
                         .addProperty(FIELDS_ARG, stringArraySchema("With index: index fields to show for each hit "
                                                                    + "beside StreamId, EventId and the time (the "
-                                                                   + "searched ones are shown too)."))
+                                                                   + "searched ones are shown too); at most "
+                                                                   + IndexEvents.FIND_COLUMNS + " columns in "
+                                                                   + "all, the rest said."))
                         .addIntegerProperty(LIMIT_ARG, "With index: hits to return, newest first (default "
                                                        + IndexEvents.DEFAULT_HITS + ", at most "
                                                        + IndexEvents.MAX_HITS + ").")

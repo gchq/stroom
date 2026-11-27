@@ -395,6 +395,38 @@ class TestIndexEvents {
                 Mockito.anyString());
     }
 
+    @Test
+    void columnsAskedForPastTheMostAHitShowsAreSaidNotDroppedSilently() {
+        final List<String> asked = List.of("a", "b", "c", "d", "e", "f", "g");
+        final List<QueryField> listed = new ArrayList<>(List.of(QueryField.createKeyword("StreamId"),
+                QueryField.createKeyword("EventId"), QueryField.createKeyword("user.name")));
+        asked.forEach(name -> listed.add(QueryField.createKeyword(name)));
+        fields(listed.toArray(QueryField[]::new));
+        final List<Probe> probes = new ArrayList<>();
+        Mockito.when(indexSearches.search(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.anyString()))
+                .thenAnswer(invocation -> {
+                    probes.add(invocation.getArgument(1));
+                    return new Found(List.of(), List.of(), true);
+                });
+        Mockito.when(indexSearches.count(Mockito.any(), Mockito.any(), Mockito.anyString()))
+                .thenReturn(new Counted(0L, List.of(), true));
+
+        final Map<String, Object> found = indexEvents.find(context, new Find("i", List.of(new Term("user.name",
+                null, "alice")), null, null, asked, 10, false));
+
+        // StreamId, EventId, the searched field, then the first five asked for.
+        assertThat(probes.getFirst().columns()).extracting(Column::getName)
+                .containsExactly("StreamId", "EventId", "user.name", "a", "b", "c", "d", "e");
+        assertThat(found.get("columns_left_out")).asString()
+                .isEqualTo("Not shown: f, g (a hit shows at most " + IndexEvents.FIND_COLUMNS + " columns, "
+                           + "StreamId, EventId, the time and the searched fields first). Ask for fewer fields, or "
+                           + "run_stroomql with a select of them (its rows are saved as a table file, which table "
+                           + "reads).");
+        // Within the cap: nothing said.
+        assertThat(indexEvents.find(context, new Find("i", List.of(new Term("user.name", null, "alice")), null,
+                null, List.of("a"), 10, false))).doesNotContainKey("columns_left_out");
+    }
+
     private Map<String, Object> find(final List<Term> where, final String timeFrom, final boolean allStreams) {
         return indexEvents.find(context, new Find("i", where, timeFrom, null, List.of(), 10, allStreams));
     }

@@ -226,6 +226,15 @@ class TestE2eObjectArrays extends AbstractE2eTest {
                 .containsEntry("Resources.Grants.User", "bob, ann, ann")
                 .containsEntry("Folders.Acl.User", "bob, ann")
                 .containsEntry("Devices.Ports.Number", "22, 53, 80"));
+        assertThat(cells).doesNotContainKey("columns_left_out");
+        // A ninth column isn't shown, and is said.
+        final Map<String, Object> nine = json("search_events", args("index", access.getUuid(), "where",
+                List.of(Map.of("field", "Subject", "value", "first")), "fields", List.of("Tags",
+                        "Resources.Grants.User", "Folders.Acl.User", "Devices.Ports.Number", "Devices.Host")));
+        assertThat(list(nine, "hits")).singleElement().satisfies(hit -> assertThat(hit)
+                .doesNotContainKey("Devices.Host"));
+        assertThat(nine.get("columns_left_out")).asString().startsWith("Not shown: Devices.Host (")
+                .contains("run_stroomql");
 
         // Two levels of nesting: paired within one grant, and a grant within its resource.
         final Map<String, Object> inOneGrant = search(access, "Resources.Grants.Role", "read",

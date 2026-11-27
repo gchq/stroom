@@ -150,7 +150,8 @@ public class IndexEvents {
     ///
     /// @param context The call, told what each search is doing as it runs.
     /// @param find    What to find.
-    /// @return The result: `{index, searched, total, hits, by_stream, affected?, errors?, arrays_of_objects?, next}`.
+    /// @return The result: `{index, searched, total, hits, by_stream, affected?, errors?, columns_left_out?,
+    ///         arrays_of_objects?, next}`.
     /// @throws WorkspaceException saying why, for an index that isn't one the user can use, a field it doesn't
     ///                            have, a search whose answer would mislead, or nothing to search for.
     public Map<String, Object> find(final ToolCallContext context, final Find find) {
@@ -229,8 +230,12 @@ public class IndexEvents {
         final VectorFields.VectorField rankedBy = ranked.isEmpty()
                 ? null
                 : ranked.getFirst();
-        final List<Column> columns = new ArrayList<>(shown(listed, timeField, terms, find.fields()).stream()
+        final List<String> wanted = shown(listed, timeField, terms, find.fields()).stream()
                 .filter(name -> !vectorNames.contains(name))
+                .toList();
+        final List<String> leftOut = wanted.subList(Math.min(FIND_COLUMNS, wanted.size()), wanted.size());
+        final List<Column> columns = new ArrayList<>(wanted.stream()
+                .limit(FIND_COLUMNS)
                 .map(name -> name.equals(timeField)
                         ? IndexSearches.column(name).copy()
                                 .sort(new Sort(rankedBy == null
@@ -302,6 +307,12 @@ public class IndexEvents {
                     .distinct()
                     .map(vector -> vector.name() + " is a " + vector.describe(vector.equals(rankedBy)))
                     .toList());
+        }
+        if (!leftOut.isEmpty()) {
+            result.put("columns_left_out", "Not shown: " + String.join(", ", leftOut) + " (a hit shows at most "
+                                           + FIND_COLUMNS + " columns, StreamId, EventId, the time and the searched "
+                                           + "fields first). Ask for fewer fields, or run_stroomql with a select of "
+                                           + "them (its rows are saved as a table file, which table reads).");
         }
         final List<String> arrays = objectArrays == null
                 ? List.of()
@@ -445,7 +456,8 @@ public class IndexEvents {
                 .limit(FIELDS_NAMED).toList()));
     }
 
-    // The columns each hit shows: its stream and event ids and the time, the fields searched and those asked for.
+    // The columns each hit would show: its stream and event ids and the time, the fields searched and those asked
+    // for; at most FIND_COLUMNS are shown, the rest said.
     private static List<String> shown(final Set<String> listed,
                                       final String timeField,
                                       final List<Term> terms,
@@ -461,7 +473,7 @@ public class IndexEvents {
         }
         terms.forEach(term -> shown.add(term.field()));
         shown.addAll(fields);
-        return shown.stream().limit(FIND_COLUMNS).toList();
+        return List.copyOf(shown);
     }
 
     private static ExpressionOperator expression(final List<Term> children) {
