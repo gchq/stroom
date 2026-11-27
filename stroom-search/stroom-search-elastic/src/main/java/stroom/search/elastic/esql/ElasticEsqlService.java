@@ -104,7 +104,7 @@ import java.util.stream.Collectors;
 /// so, and the rows of a query with no `KEEP` of its own have only those fields. The `KEEP` isn't in the query the
 /// result gives ([Result#query()]), which is the query as the caller wrote it, after `FROM`. A field the document
 /// lists that the index doesn't have (the document's fields not refreshed since) is left out and the query run
-/// again; a document that lists no fields is refused before anything is run.
+/// again, once, the result naming it ([Result#missingFields()]) so the user can refresh them; a document that lists no fields is refused before anything is run.
 public class ElasticEsqlService implements ElasticEsql {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticEsqlService.class);
@@ -264,7 +264,7 @@ public class ElasticEsqlService implements ElasticEsql {
                 }
                 return new Result(query, indexName, response.columns(), response.rows(), response.tookMs(),
                         limited.limit(), joinNotes(capNote, limited.note()), truncated, pipeline.groups(), total,
-                        totalNote, version, response.warnings(), timeZone);
+                        totalNote, version, response.warnings(), timeZone, ran.missing(listed));
             });
         });
     }
@@ -850,5 +850,12 @@ public class ElasticEsqlService implements ElasticEsql {
     /// @param keep     The fields the query read.
     private record Ran(Response response, List<String> keep) {
 
+        // The fields listed that weren't kept: those the index doesn't have.
+        private List<String> missing(final List<String> listed) {
+            final Set<String> kept = Set.copyOf(keep);
+            return listed.stream()
+                    .filter(name -> !kept.contains(name))
+                    .toList();
+        }
     }
 }

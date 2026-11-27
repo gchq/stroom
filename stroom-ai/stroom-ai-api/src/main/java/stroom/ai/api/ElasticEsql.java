@@ -293,6 +293,8 @@ public interface ElasticEsql {
     ///                    none.
     /// @param timeZone    The time zone the query's own date work and the rows' dates were in, as the request
     ///                    gave it; null for UTC (none was asked for, or the cluster refused it).
+    /// @param missingFields The fields the document lists that its index doesn't have (its fields not refreshed
+    ///                    from the index since), left out of the query, in name order; empty for none.
     record Result(String query,
                   String indexName,
                   List<Column> columns,
@@ -306,13 +308,17 @@ public interface ElasticEsql {
                   String totalNote,
                   String version,
                   List<String> warnings,
-                  String timeZone) {
+                  String timeZone,
+                  List<String> missingFields) {
 
         /// Copies the lists, so the result can't be changed.
         public Result {
             warnings = warnings == null
                     ? List.of()
                     : List.copyOf(warnings);
+            missingFields = missingFields == null
+                    ? List.of()
+                    : List.copyOf(missingFields);
             columns = columns == null
                     ? List.of()
                     : List.copyOf(columns);
@@ -323,7 +329,7 @@ public interface ElasticEsql {
                             .toList();
         }
 
-        /// @return A builder for what a query in UTC gave, with no columns, rows or warnings.
+        /// @return A builder for what a query in UTC gave, with no columns, rows, warnings or missing fields.
         public static Builder builder() {
             return new Builder();
         }
@@ -349,6 +355,7 @@ public interface ElasticEsql {
             private String version;
             private List<String> warnings = List.of();
             private String timeZone;
+            private List<String> missingFields = List.of();
 
             private Builder() {
             }
@@ -451,10 +458,18 @@ public interface ElasticEsql {
                 return this;
             }
 
+            /// @param missingFields The fields the document lists that its index doesn't have, left out of the
+            ///                      query; null or empty for none.
+            /// @return This builder.
+            public Builder missingFields(final List<String> missingFields) {
+                this.missingFields = missingFields;
+                return this;
+            }
+
             /// @return What the query gave.
             public Result build() {
                 return new Result(query, indexName, columns, rows, tookMs, limit, limitNote, truncated, grouped,
-                        totalRows, totalNote, version, warnings, timeZone);
+                        totalRows, totalNote, version, warnings, timeZone, missingFields);
             }
         }
     }

@@ -155,6 +155,7 @@ class TestElasticEsqlService {
         assertThat(result.totalRows()).isNull();
         assertThat(result.version()).isEqualTo("9.5.3");
         assertThat(result.limitNote()).contains("had no LIMIT");
+        assertThat(result.missingFields()).isEmpty();
         assertThat(result.query()).isEqualTo("""
                 FROM proxy-logs
                 | STATS total = SUM(bytes) BY user
@@ -469,6 +470,8 @@ class TestElasticEsqlService {
         final Result result = service.query(request("| STATS total = SUM(bytes) BY user"));
 
         assertThat(result.rows()).hasSize(2);
+        // Named in the result, so the user can refresh the doc's fields (decided by the user 2026-11-28).
+        assertThat(result.missingFields()).containsExactly("title");
         final List<LoggedRequest> sent = ELASTIC.findAll(WireMock.postRequestedFor(
                 WireMock.urlPathEqualTo(QUERY_PATH)));
         assertThat(sent).hasSize(2);
