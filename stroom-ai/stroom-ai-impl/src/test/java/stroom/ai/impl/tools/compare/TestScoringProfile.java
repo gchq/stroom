@@ -237,20 +237,100 @@ class TestScoringProfile {
     }
 
     @Test
-    void inAZoneWhoseOffsetIsntWholeHoursTheHoursAreCountedByTheirStartAndSaid() {
-        // Adelaide is UTC+09:30: the hourly aggregate's hours start at half past its hours.
+    void inAHalfHourZoneTimesOnTheHourAreCountedToTheMinuteWithinTheHourlyAggregatesOwnHours() {
+        // Adelaide is UTC+09:30: the hourly aggregate's hours start at half past its hours, so 08:00 falls within
+        // 07:30-08:30 and 18:00 within 17:30-18:30, and each hour 23:30-00:30 spans midnight.
         final ZoneId adelaide = ZoneId.of("Australia/Adelaide");
-        final Instant from = BASE_FROM.atStartOfDay(adelaide).toInstant();
-        final Instant to = WINDOW_TO.atStartOfDay(adelaide).toInstant();
-        final ScoringProfile profile = profile("- working hours: Mon-Fri 08:30-17:30");
+        final ScoringProfile profile = profile("- working hours: Mon-Fri 08:00-18:00");
+        final LocalDate monday = LocalDate.of(2026, 5, 11);
 
-        assertThat(profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, from, to, adelaide)).isEmpty();
-        assertThat(profile.outsideHoursNote(adelaide, from)).hasValueSatisfying(note -> assertThat(note)
-                .contains("Australia/Adelaide's offset from UTC isn't a whole number of hours"));
-        assertThat(profile.outsideHoursNote(ZONE, from)).isEmpty();
-        assertThat(profile("- threshold: 4").outsideHoursNote(adelaide, from)).isEmpty();
-        assertThat(profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), "user.id", from, to, ZONE))
-                .hasValueSatisfying(query -> assertThat(query.groups()).containsExactly("user.id"));
+        final AggregateQuery query = assertExact(profile, adelaide, monday.minusDays(2), 9);
+
+        assertThat(query.times().zone()).isEqualTo(adelaide);
+        assertThat(query.times().parts()).containsExactly(
+                new AggregateQuery.TimesOfDay.Part(EnumSet.allOf(DayOfWeek.class), LocalTime.of(0, 0),
+                        LocalTime.of(0, 30)),
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(7, 30), LocalTime.of(8, 0)),
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(18, 0), LocalTime.of(18, 30)),
+                new AggregateQuery.TimesOfDay.Part(EnumSet.allOf(DayOfWeek.class), LocalTime.of(23, 30), null));
+        final Instant from = monday.atStartOfDay(adelaide).toInstant();
+        final Instant to = monday.plusDays(7).atStartOfDay(adelaide).toInstant();
+        assertThat(profile.outsideHoursNote(adelaide, from, to)).isEmpty();
+        assertThat(profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), "user.id", from, to, adelaide))
+                .hasValueSatisfying(byPerson -> assertThat(byPerson.groups()).containsExactly("user.id"));
+        // A time not on the hour there is counted to the minute too, within the hour it falls in there; one at half
+        // past starts an hour there, so it is counted wholly.
+        final AggregateQuery quarterPast = assertExact(profile("- working hours: Mon-Fri 08:15-17:30"), adelaide,
+                monday, 5);
+        assertThat(quarterPast.times().parts()).containsExactly(
+                new AggregateQuery.TimesOfDay.Part(EnumSet.allOf(DayOfWeek.class), LocalTime.of(0, 0),
+                        LocalTime.of(0, 30)),
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(7, 30), LocalTime.of(8, 15)),
+                new AggregateQuery.TimesOfDay.Part(EnumSet.allOf(DayOfWeek.class), LocalTime.of(23, 30), null));
+        // India (UTC+05:30) and Newfoundland (UTC-03:30) are aligned the same way.
+        assertExact(profile, ZoneId.of("Asia/Kolkata"), monday, 5);
+        assertExact(profile, ZoneId.of("America/St_Johns"), monday, 5);
+    }
+
+    @Test
+    void inAQuarterHourZoneTheHoursAreCountedToTheMinuteWithinTheHourlyAggregatesOwnHours() {
+        // Nepal is UTC+05:45: the hourly aggregate's hours start at a quarter to its hours.
+        final ZoneId kathmandu = ZoneId.of("Asia/Kathmandu");
+        final ScoringProfile profile = profile("""
+                - working hours: Mon-Fri 08:30-17:00
+                - working hours: Sat 10:00-12:00
+                """);
+
+        final AggregateQuery query = assertExact(profile, kathmandu, LocalDate.of(2026, 5, 9), 9);
+
+        assertThat(query.times().parts()).containsExactly(
+                new AggregateQuery.TimesOfDay.Part(EnumSet.allOf(DayOfWeek.class), LocalTime.of(0, 0),
+                        LocalTime.of(0, 45)),
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(7, 45), LocalTime.of(8, 30)),
+                new AggregateQuery.TimesOfDay.Part(Set.of(DayOfWeek.SATURDAY), LocalTime.of(9, 45),
+                        LocalTime.of(10, 0)),
+                new AggregateQuery.TimesOfDay.Part(Set.of(DayOfWeek.SATURDAY), LocalTime.of(12, 0),
+                        LocalTime.of(12, 45)),
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(17, 0), LocalTime.of(17, 45)),
+                new AggregateQuery.TimesOfDay.Part(EnumSet.allOf(DayOfWeek.class), LocalTime.of(23, 45), null));
+    }
+
+    @Test
+    void daylightSavingInAHalfHourZoneKeepsTheHoursCountedToTheMinute() {
+        // Adelaide leaves daylight saving (UTC+10:30 to +09:30) on Sunday 5 April 2026 and returns to it on Sunday 4
+        // October 2026: its hours stay half past the hourly aggregate's either side, so a week round each change is
+        // counted exactly, every event on its own day.
+        final ZoneId adelaide = ZoneId.of("Australia/Adelaide");
+        final ScoringProfile profile = profile("""
+                - working hours: Mon-Fri 08:00-18:00
+                - working hours: Sun 01:00-04:00
+                """);
+
+        assertExact(profile, adelaide, LocalDate.of(2026, 4, 1), 8);
+        assertExact(profile, adelaide, LocalDate.of(2026, 9, 30), 8);
+        assertThat(profile.outsideHoursNote(adelaide, LocalDate.of(2026, 4, 1).atStartOfDay(adelaide).toInstant(),
+                LocalDate.of(2026, 10, 8).atStartOfDay(adelaide).toInstant())).isEmpty();
+    }
+
+    @Test
+    void anOffsetChangingByPartOfAnHourInThePeriodIsCountedByTheHourAndSaid() {
+        // Lord Howe Island leaves daylight saving (UTC+11:00 to +10:30) on 5 April 2026: the hourly aggregate's hours
+        // start on its hours before and at half past after, so no one set of times of day fits the period.
+        final ZoneId lordHowe = ZoneId.of("Australia/Lord_Howe");
+        final ScoringProfile profile = profile("- working hours: Mon-Fri 08:00-18:00");
+        final Instant from = LocalDate.of(2026, 4, 1).atStartOfDay(lordHowe).toInstant();
+        final Instant to = LocalDate.of(2026, 4, 9).atStartOfDay(lordHowe).toInstant();
+        final Instant after = LocalDate.of(2026, 4, 6).atStartOfDay(lordHowe).toInstant();
+
+        assertThat(profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, from, to, lordHowe)).isEmpty();
+        assertThat(profile.outsideHoursNote(lordHowe, from, to)).hasValueSatisfying(note -> assertThat(note)
+                .contains("Australia/Lord_Howe's offset from UTC changes by part of an hour in the period"));
+        // Within one side of the change it is counted to the minute.
+        assertThat(profile.outsideHoursNote(lordHowe, after, to)).isEmpty();
+        assertThat(profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, after, to, lordHowe))
+                .isPresent();
+        assertThat(profile("- threshold: 4").outsideHoursNote(lordHowe, from, to)).isEmpty();
+        assertThat(profile.outsideHoursNote(ZONE, from, to)).isEmpty();
     }
 
     @Test
@@ -431,6 +511,38 @@ class TestScoringProfile {
         final PopulationScreen.Ranking ranking = PopulationScreen.ranked(findings, WINDOW_FROM, Map.of());
 
         assertThat(ranking.ranked()).extracting(PopulationScreen.Ranked::person).containsExactly("chainer");
+    }
+
+    // Events every 7 minutes over the days in the zone, counted outside working hours from the hourly aggregate and
+    // the extra one, as the tool does: each asserted to be exactly those whose own time is outside them, on its own
+    // day, and the hourly aggregate alone asserted not to be. Returns the extra aggregate.
+    private static AggregateQuery assertExact(final ScoringProfile profile,
+                                              final ZoneId zone,
+                                              final LocalDate first,
+                                              final int days) {
+        final Instant from = first.atStartOfDay(zone).toInstant();
+        final Instant to = first.plusDays(days).atStartOfDay(zone).toInstant();
+        final CompareFixtures fixtures = new CompareFixtures(zone);
+        final List<Instant> times = new ArrayList<>();
+        for (Instant time = from; time.isBefore(to); time = time.plusSeconds(7 * 60)) {
+            times.add(time);
+        }
+        times.forEach(time -> fixtures.add("p1", time, Map.of()));
+
+        final AggregateQuery query = profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, from, to,
+                zone).orElseThrow();
+        final List<Table> tables = fixtures.aggregates().run(List.of(ActivityProfiles.hourly(CompareFixtures.SOURCE,
+                new ActivityProfiles.Scope(CompareFixtures.PERSON_FIELD, List.of("p1")), from, to), query),
+                fixtures.context());
+
+        final SortedMap<LocalDate, Double> expected = new TreeMap<>();
+        times.stream().map(time -> time.atZone(zone)).filter(time -> !profile.policy().working(time))
+                .forEach(time -> expected.merge(time.toLocalDate(), 1.0, Double::sum));
+        assertThat(profile.outsideHours(tables.get(0), tables.get(1), zone).get(ActivityScoring.OUTSIDE_HOURS))
+                .isEqualTo(expected);
+        assertThat(profile.outsideHours(tables.get(0), null, zone).get(ActivityScoring.OUTSIDE_HOURS))
+                .isNotEqualTo(expected);
+        return query;
     }
 
     private static Map<String, String> hourRow(final Instant hour, final int events) {

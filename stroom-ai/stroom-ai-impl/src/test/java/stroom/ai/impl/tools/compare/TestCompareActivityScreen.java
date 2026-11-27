@@ -887,6 +887,48 @@ class TestCompareActivityScreen {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aScreenCountsWorkingHoursOnTheHourToTheMinuteInAHalfHourZone() {
+        // In Adelaide (half an hour behind Sydney, UTC+09:30) the hourly aggregate's hours start at half past. From
+        // the step, the late leaver also works on past 16:00 there, within 15:30-16:30: by the hour alone inside
+        // hours of 08:00-16:00, as the hour starts before 16:00; 16:31-16:54 in Sydney is 16:01-16:24 there, before
+        // their usual last event.
+        fixtures.workdays("lateleaver", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "h",
+                DOMAIN, "intranet.corp.example"));
+        for (LocalDate date = STEP; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() <= 5) {
+                fixtures.minutes("lateleaver", date, 16 * 60 + 31, 16 * 60 + 54, 15);
+            }
+        }
+        fixtures.aggregates().pageSize(3);
+        tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Late work", """
+                - features: rhythm
+                - working hours: Mon-Fri 08:00-16:00
+                """)));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Late work");
+        arguments.put("timeZone", "Australia/Adelaide");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(people(json)).contains("lateleaver");
+        assertThat(ranked(json)).filteredOn(person -> "lateleaver".equals(person.get("person"))).singleElement()
+                .satisfies(person -> assertThat((List<Map<String, Object>>) person.get("findings"))
+                        .anySatisfy(finding -> assertThat(finding).containsEntry("feature",
+                                ActivityScoring.OUTSIDE_HOURS)));
+        assertThat(String.valueOf(json.get("notes"))).doesNotContain("offset from UTC");
+        // Read in pages by person, the times in each request those within the hourly aggregate's own hours there.
+        final List<AggregateQuery> within = fixtures.aggregates().paged().stream()
+                .filter(query -> query.times() != null)
+                .toList();
+        assertThat(within).hasSizeGreaterThan(1).allSatisfy(query -> {
+            assertThat(query.groups()).containsExactly(CompareFixtures.PERSON_FIELD);
+            assertThat(query.times().parts()).extracting(AggregateQuery.TimesOfDay.Part::text)
+                    .contains("[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 16:00-16:30");
+        });
+    }
+
+    @Test
     void aScreensWorkingHoursOnTheHourAddNoAggregate() {
         tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Late work",
                 "- working hours: Mon-Fri 09:00-16:00")));

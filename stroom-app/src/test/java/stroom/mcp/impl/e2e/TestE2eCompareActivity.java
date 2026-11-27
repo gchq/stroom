@@ -332,6 +332,52 @@ class TestE2eCompareActivity extends AbstractE2eTest {
             } finally {
                 delete(fineFolder.getDocRef());
             }
+
+            // In a zone whose offset isn't a whole number of hours (Adelaide, half an hour behind Sydney, UTC+09:30
+            // and +10:30 either side of daylight saving's end on 5 April) the hourly aggregate's hours start at half
+            // past, so a time on the hour is counted to the minute too: p1's events there are at :35 and :00, 08:35
+            // to 16:00; of them, 13:00 is outside hours to 13:00, which by the hour alone (12:30-13:30 starts
+            // inside) it isn't.
+            final ExplorerNode halfFolder = folder("System/E2E Working hours half hour zone "
+                                                   + Long.toHexString(System.nanoTime()));
+            documentationDoc(halfFolder, "SKILLS", """
+                    # Hours in Adelaide
+
+                    Reviews a person's hours only.
+
+                    ## Steps
+
+                    1. Compare:
+                       ```json
+                       {"tool": "compare_activity", "arguments": {"skill": "Hours in Adelaide", "person": \
+                    "{person}"}}
+                       ```
+
+                    ## Scoring
+
+                    - features: rhythm
+                    - working hours: Mon-Fri 08:00-13:00
+                    """);
+            try {
+                final Map<String, Object> half = json("compare_activity", args("skill", "Hours in Adelaide",
+                        "person", "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()),
+                        "windowFrom", WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(),
+                        "baselineFrom", FROM.toString(), "timeZone", "Australia/Adelaide", "peers", false));
+                LOGGER.info(() -> "compare_activity with working hours in a half hour zone: "
+                                  + JsonUtil.writeValueAsString(half, true));
+                assertThat(String.valueOf(half.get("notes"))).doesNotContain("offset from UTC");
+                final Map<String, Object> halfExplained = json("compare_activity", args("person", "p1", "explain",
+                        Map.of("feature", "outside_working_hours")));
+                LOGGER.info(() -> "compare_activity explain in a half hour zone: "
+                                  + JsonUtil.writeValueAsString(halfExplained, true));
+                // 13:00, then 13:35-16:00's six: seven a weekday before the step, 35 a week, 5 a day (by the hour
+                // alone six a weekday, 4.29 a day).
+                assertThat(halfExplained).containsEntry("flagged", true);
+                assertThat((List<String>) halfExplained.get("steps")).anySatisfy(step -> assertThat(step)
+                        .startsWith("Baseline: ").contains(" 5;").doesNotContain("4.29"));
+            } finally {
+                delete(halfFolder.getDocRef());
+            }
         } finally {
             delete(folder.getDocRef());
         }

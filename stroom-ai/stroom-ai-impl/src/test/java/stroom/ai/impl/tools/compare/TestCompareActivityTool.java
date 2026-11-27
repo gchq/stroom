@@ -918,6 +918,42 @@ class TestCompareActivityTool {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aSkillsWorkingHoursOnTheHourAreCountedToTheMinuteInAHalfHourZone() {
+        // In Adelaide (half an hour behind Sydney, UTC+09:30) the hourly aggregate's hours start at half past. From
+        // the step, p1 also works on past 17:00 there on weekdays, within 16:30-17:30, which by the hour alone is
+        // inside hours of 08:00-17:00 (it starts before 17:00); 17:31-17:59 in Sydney is 17:01-17:29 there.
+        for (LocalDate date = STEP; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() <= 5) {
+                fixtures.minutes("p1", date, 17 * 60 + 31, 17 * 60 + 59, 15);
+            }
+        }
+        tool.withSkills(skill("Hours review", """
+                - features: rhythm
+                - working hours: Mon-Fri 08:00-17:00
+                """));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Hours review");
+        arguments.put(CompareActivityTool.CATEGORIES_ARG, false);
+        arguments.put("timeZone", "Australia/Adelaide");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("feature", ActivityScoring.OUTSIDE_HOURS));
+        assertThat(String.valueOf(json.get("notes"))).doesNotContain("offset from UTC");
+        // One aggregate more for the source: the events outside the hours within the hours an edge falls within
+        // there, and within those spanning midnight, a day.
+        assertThat(fixtures.aggregates().ran()).filteredOn(query -> query.times() != null).isNotEmpty()
+                .allSatisfy(query -> assertThat(query.times().parts()).extracting(AggregateQuery.TimesOfDay.Part::text)
+                        .containsExactly(
+                                "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY] 00:00-00:30",
+                                "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 07:30-08:00",
+                                "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 17:00-17:30",
+                                "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY] 23:30-24:00"));
+    }
+
+    @Test
     void theCallsOwnPeriodIsTakenOverTheSkillsWindowAndSaid() {
         tool.withSkills(skill("Leaver review", "- window: 28 days against 140\n- peers: user.department"));
         final Map<String, Object> arguments = arguments();

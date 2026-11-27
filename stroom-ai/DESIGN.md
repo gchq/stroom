@@ -2616,10 +2616,18 @@ times as `AggregateQuery.TimesOfDay` (parts of days of the week, kept in the cac
 ranges of time (an `OR` of ranges in ES|QL and StroomQL, a `should` of ranges in a page's Query DSL:
 `ElasticAggregatePages.Scope.within`); a slice none of whose days holds a part isn't run. The screen reads it by
 person in pages as its other by-person aggregates, under the same stop checks and estimate. The result's line adds
-"the hours of <times> counted to the minute", which the workings and `explain` repeat. In a zone whose offset isn't
-a whole number of hours (e.g. Australia/Adelaide) the hourly aggregate's UTC hours don't start on the local hours, so
-there is no extra aggregate: every hour is counted by the time it starts, as before, and the result says so
-(`ScoringProfile.outsideHoursNote`; not yet settled with the user).
+"the hours of <times> counted to the minute", which the workings and `explain` repeat. Zones whose offset isn't a
+whole number of hours (decided by the user 2026-11-27: exact there too, times on the hour included): the hourly
+aggregate's hours are UTC's, so in the zone they start at the offset's minutes past the hour (half past in
+Australia/Adelaide and Asia/Kolkata, a quarter to in Asia/Kathmandu). The extra aggregate is aligned to those hours:
+an hour of the week is taken from it where an edge of the working hours falls within it, not at its start (08:00
+within 07:30-08:30 in Adelaide; 08:30 there starts an hour, so is counted wholly), and, off the zone's hours, where
+it spans midnight and holds time outside them, so each event is counted on its own day; its parts are the times
+outside the hours within those hours (`ScoringProfile.boundaries`, by the alignment of each hourly row's own offset).
+Daylight saving by whole hours (Adelaide's April and October) keeps the alignment. Only a zone whose offset changes by
+part of an hour within the period (Australia/Lord_Howe, +10:30 and +11:00) has no extra aggregate: every hour is
+counted by the time it starts and the result says so (`ScoringProfile.outsideHoursNote`). Not exact still: an edge
+within the hour of a daylight saving change itself (local times skipped or repeated), counted by the hour's start.
 
 **7. A silenced sensor** (decided by the user 2026-11-27). Of three kinds of gap (quiet: the person away; an
 outage: a source down everywhere; a targeted silence: a source down on one host while the person is active there),

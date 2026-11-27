@@ -747,8 +747,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                             values, from, to));
                 });
             }
-            // The scoring profile's working hours times not on the hour: the events outside them within those hours.
-            profile.outsideHoursNote(zone.zone(), from).filter(note -> !notes.contains(note)).ifPresent(notes::add);
+            // The scoring profile's working hours: the events outside them within the hourly aggregate's hours an
+            // edge of them falls within (or, off the zone's hours, that span midnight).
+            profile.outsideHoursNote(zone.zone(), from, to).filter(note -> !notes.contains(note))
+                    .ifPresent(notes::add);
             profile.outsideHoursQuery(source.source(), source.scope().filter(), null, from, to, zone.zone())
                     .ifPresent(query -> {
                         offsets.put(ActivityScoring.OUTSIDE_HOURS, queries.size() - start);
@@ -846,7 +848,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 }
             }
             // The scoring profile's working hours: the events a day outside them, from the hourly aggregate and, for
-            // the hours of times not on the hour, the events outside them within those hours.
+            // its hours not counted wholly in or out, the events outside them within those hours.
             final Integer within = offsetsBySource.get(index).get(ActivityScoring.OUTSIDE_HOURS);
             extras.putAll(profile.outsideHours(own.get(1), within == null
                     ? null
@@ -1151,7 +1153,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                                                                         + field,
                     ScoringProfile.extraQuery(source.source(), where, source.scope().field(), field, values, from,
                             to)));
-            profile.outsideHoursNote(zone.zone(), from).filter(note -> !notes.contains(note)).ifPresent(notes::add);
+            profile.outsideHoursNote(zone.zone(), from, to).filter(note -> !notes.contains(note))
+                    .ifPresent(notes::add);
             profile.outsideHoursQuery(source.source(), where, source.scope().field(), from, to, zone.zone())
                     .ifPresent(query -> queries.put(ActivityScoring.OUTSIDE_HOURS, query));
             byPerson.add(queries);
