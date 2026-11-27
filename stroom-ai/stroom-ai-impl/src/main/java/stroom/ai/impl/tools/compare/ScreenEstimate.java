@@ -42,13 +42,14 @@ import java.util.Optional;
 /// source's people (a count of the person field's distinct values over the period, one query a source), the pages
 /// of its aggregates by person to read (fewer where the pages kept hold the earlier days: a re-screen fetches only
 /// the new days), and an estimated time. A large screen is put to the user first: past the people setting
-/// (`screenAskPeople`) always, or past the query time limit; in the chat a short plain form (screen them all, or
+/// (`screenAskPeople`) always, or estimated past the screen time limit (`screenTimeLimit`, so it would end early);
+/// in the chat a short plain form (screen them all, or
 /// narrow it: fewer sources, a shorter window, a filter); over MCP the call is refused with the estimate unless it
 /// gives `runAnyway`, as characterisation's model calls are.
 final class ScreenEstimate {
 
     /// About how long a page of an aggregate takes to read, conservatively.
-    static final Duration PAGE_TIME = Duration.ofMillis(800);
+    static final Duration PAGE_TIME = Duration.ofMillis(500);
     /// About how long a person takes to score in a source, conservatively.
     static final Duration PERSON_TIME = Duration.ofMillis(25);
     /// The form's key.
@@ -213,11 +214,11 @@ final class ScreenEstimate {
         return sb.append(", about ").append(duration(time())).toString();
     }
 
-    /// Whether the screen is put to the user first: past the people setting, or estimated past the query time
+    /// Whether the screen is put to the user first: past the people setting, or estimated past the screen time
     /// limit.
     ///
     /// @param askPeople The people setting.
-    /// @param timeLimit The query time limit.
+    /// @param timeLimit The screen time limit.
     /// @return True to ask.
     boolean large(final int askPeople, final Duration timeLimit) {
         return people() > askPeople || time().compareTo(timeLimit) > 0;
@@ -230,7 +231,7 @@ final class ScreenEstimate {
     /// @param tool      The tool's name.
     /// @param runAnyway True if the call gives `runAnyway`.
     /// @param askPeople The people setting.
-    /// @param timeLimit The query time limit.
+    /// @param timeLimit The screen time limit.
     /// @param zone      The zone the days are in.
     /// @return What the result says of it, or null where the screen wasn't large.
     /// @throws WorkspaceException if the user chose to narrow it, or over MCP without `runAnyway`.

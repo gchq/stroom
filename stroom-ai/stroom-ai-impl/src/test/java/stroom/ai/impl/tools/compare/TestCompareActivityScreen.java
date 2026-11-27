@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.compare;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.FakeTabWorkspace;
+import stroom.ai.impl.tools.FormAnswers;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCall;
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -63,6 +65,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
@@ -471,6 +474,229 @@ class TestCompareActivityScreen {
                 .hasMessageStartingWith("The population screen stopped ")
                 .hasMessageContaining("no one was scored or ranked");
         assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+    }
+
+    @Test
+    void aScreenReadInSmallPagesRanksAsOneReadWhole() {
+        fixtures.aggregates().pageSize(5);
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        assertThat(people(json)).containsExactlyInAnyOrder("riser", "nightowl");
+        assertThat(json.get("others_scored")).isEqualTo(10);
+        // Many pages of each aggregate by person, each in person order.
+        assertThat(fixtures.aggregates().paged()).hasSizeGreaterThan(100);
+        assertThat(String.valueOf(json.get("notes"))).containsPattern("\\d+ page\\(s\\) read");
+    }
+
+    @Test
+    void aLargeScreenOverMcpIsRefusedWithItsEstimateUnlessRunAnyway() {
+        final String refused = errorIn(mcp(askingPast(5)), arguments());
+
+        assertThat(refused).contains("Not run: the screen is large: about 12 people in 1 source(s) (Proxy 12)")
+                .containsPattern("about \\d+ page\\(s\\) of aggregates to read")
+                .contains("fewer sources, a shorter window, or a where filter")
+                .contains("runAnyway=true");
+        // Counted, nothing read.
+        assertThat(fixtures.aggregates().paged()).isEmpty();
+        assertThat(fixtures.aggregates().ran()).isEmpty();
+
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.RUN_ANYWAY_ARG, true);
+        final Map<String, Object> json = json(mcp(askingPast(5)), arguments);
+        assertThat(people(json)).containsExactlyInAnyOrder("riser", "nightowl");
+        assertThat(String.valueOf(json.get("notes"))).contains("Screened as runAnyway asked: about 12 people");
+    }
+
+    @Test
+    void inAChatALargeScreenIsAskedFirstAndTheUserMayNarrowIt() {
+        final FormAnswers narrow = FormAnswers.answering(Map.of(ScreenEstimate.FORM, ScreenEstimate.NARROW));
+        final ToolResult narrowed = tool.execute(call(arguments()), chatAsking(narrow, askingPast(5)));
+
+        assertThat(narrowed.isError()).isTrue();
+        assertThat(narrowed.text()).contains("The user chose to narrow the screen (about 12 people");
+        assertThat(narrow.asked()).singleElement().asString().startsWith("This screen reads about 12 people")
+                .endsWith("Screen them all, or narrow it first (fewer sources, a shorter window, or a filter)?");
+        assertThat(fixtures.aggregates().paged()).isEmpty();
+
+        final FormAnswers screen = FormAnswers.answering(Map.of(ScreenEstimate.FORM, ScreenEstimate.SCREEN));
+        final ToolResult screened = tool.execute(call(arguments()), chatAsking(screen, askingPast(5)));
+        assertThat(screened.isError()).as(screened.text()).isFalse();
+        assertThat(screened.text()).contains("**Ranked** (2 of 12 with any finding)");
+    }
+
+    @Test
+    void aSmallScreenIsntAsked() {
+        final FormAnswers user = FormAnswers.answering(Map.of(ScreenEstimate.FORM, ScreenEstimate.NARROW));
+
+        final ToolResult result = tool.execute(call(arguments()), chatAsking(user, askingPast(300)));
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        assertThat(user.asked()).isEmpty();
+    }
+
+    @Test
+    void aStoppedScreenResumesFromThePagesItRead() {
+        fixtures.aggregates().pageSize(5);
+        final AtomicInteger read = new AtomicInteger();
+        final AtomicBoolean stopped = new AtomicBoolean();
+        fixtures.aggregates().onPage(() -> {
+            if (read.incrementAndGet() == 60) {
+                stopped.set(true);
+            }
+        });
+        assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(stopped::get)))
+                .isInstanceOf(ToolStoppedException.class)
+                .hasMessageContaining("as their pages were read: nothing was ranked")
+                .hasMessageContaining("so a re-run resumes from them");
+        final int firstRun = fixtures.aggregates().paged().size();
+        fixtures.aggregates().onPage(() -> {
+        });
+        fixtures.aggregates().paged().clear();
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        assertThat(people(json)).containsExactlyInAnyOrder("riser", "nightowl");
+        assertThat(String.valueOf(json.get("notes"))).containsPattern("\\d+ page\\(s\\) read and \\d+ from "
+                                                                      + "those kept in /outputs/compare/"
+                                                                      + "population/pages/");
+        // The pages read before the stop weren't fetched again.
+        assertThat(firstRun).isGreaterThanOrEqualTo(59);
+        final ToolResult again = tool.execute(call(arguments()), mcp(askingPast(5)));
+        assertThat(again.text()).contains("(a re-screen: only the days from " + WINDOW_TO.minusDays(1)
+                                          + " are fetched");
+    }
+
+    @Test
+    void aStopWhileThePeopleAreCountedSaysNothingWasRead() {
+        assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(() -> calledFrom(
+                ScreenEstimate.class.getName()))))
+                .isInstanceOf(ToolStoppedException.class)
+                .hasMessage("The population screen stopped while it counted the people: nothing was read, and no "
+                            + "one was scored or ranked.");
+        assertThat(fixtures.aggregates().paged()).isEmpty();
+    }
+
+    @Test
+    void aStopWhileTheAggregatesOfEveryoneAreReadSaysNoOneWasScored() {
+        assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(() -> calledFrom(
+                CachedAggregates.class.getName()))))
+                .isInstanceOf(ToolStoppedException.class)
+                .hasMessage("The population screen stopped while its aggregates were read: no one was scored or "
+                            + "ranked.");
+    }
+
+    @Test
+    void aStopWhileThePeopleAreRankedSaysEveryoneWasScoredAndRanksNoOne() {
+        assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(() -> calledFromMethod("ranked"))))
+                .isInstanceOf(ToolStoppedException.class)
+                .hasMessageStartingWith("The population screen stopped after scoring everyone (12 people in all)")
+                .hasMessageContaining("nothing was ranked");
+        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+    }
+
+    @Test
+    void periodsAndConsistencyAreScoredFromEachPersonsEventTypesADay() {
+        fields.add(QueryField.createKeyword("event.action"));
+        Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.any())).thenReturn(Map.of(
+                InstructionRules.PERSON_FIELD, new FieldRule(List.of("user.id"), "/Security"),
+                InstructionRules.HOST_FIELD, new FieldRule(List.of("host.name"), "/Security"),
+                InstructionRules.EVENT_TYPE_FIELD, new FieldRule(List.of("event.action"), "/Security")));
+        // On site every working day; a remote session after hours in the baseline, during the day from STEP.
+        fixtures.workdays("remote", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "h",
+                "event.action", "work"));
+        for (LocalDate date = FROM; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() > 5) {
+                continue;
+            }
+            fixtures.add("remote", at(date, 8, 30), Map.of("host.name", "door", "event.action", "badge_in"));
+            fixtures.add("remote", at(date, 17, 30), Map.of("host.name", "door", "event.action", "badge_out"));
+            final boolean during = !date.isBefore(STEP);
+            fixtures.add("remote", at(date, during ? 10 : 18, 0), Map.of("host.name", "vpn", "event.action",
+                    "vpn_connect"));
+            fixtures.add("remote", at(date, during ? 15 : 19, 0), Map.of("host.name", "vpn", "event.action",
+                    "vpn_disconnect"));
+        }
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.TYPE_ROLES_ARG, List.of("work: action", "badge_in: period_start on_site",
+                "badge_out: period_end on_site", "vpn_connect: period_start remote_session",
+                "vpn_disconnect: period_end remote_session"));
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(files.content("/outputs/compare/population/findings.csv").orElseThrow())
+                .contains("remote,").contains(",consistency:remote during on site,");
+        assertThat(people(json)).contains("remote");
+    }
+
+    @Test
+    void anEventTypeWithNoRoleIsSaid() {
+        fields.add(QueryField.createKeyword("event.action"));
+        Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.any())).thenReturn(Map.of(
+                InstructionRules.PERSON_FIELD, new FieldRule(List.of("user.id"), "/Security"),
+                InstructionRules.EVENT_TYPE_FIELD, new FieldRule(List.of("event.action"), "/Security")));
+        fixtures.add("other0", at(WINDOW_FROM, 10, 0), Map.of("host.name", "h", "event.action", "mystery"));
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        assertThat(String.valueOf(json.get("notes"))).contains("1 event type(s) of the event type field "
+                                                               + "event.action have no timeline role")
+                .contains(": mystery.");
+    }
+
+    @Test
+    void aTypeRoleThatCantBeReadIsRefused() {
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.TYPE_ROLES_ARG, List.of("badge_in on_site"));
+
+        assertThat(error(arguments)).contains("typeRoles: 'badge_in on_site' isn't 'type: role'");
+    }
+
+    private static Instant at(final LocalDate date, final int hour, final int minute) {
+        return date.atTime(hour, minute).atZone(ZONE).toInstant();
+    }
+
+    // The defaults, but a screen asked about past some people.
+    private static AiWorkspaceConfig askingPast(final int people) {
+        return new AiWorkspaceConfig(null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, people, null);
+    }
+
+    private ToolCallContext mcp(final AiWorkspaceConfig config) {
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A client")))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(UserQuestions.NONE)
+                .limits(SessionLimits.lookedUp(() -> config))
+                .sideCalls(ModelSideCalls.NONE)
+                .build();
+    }
+
+    private ToolCallContext chatAsking(final UserQuestions questions, final AiWorkspaceConfig config) {
+        return ToolCallContext.builder(ToolSession.chat(CHAT))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(questions)
+                .limits(SessionLimits.lookedUp(() -> config))
+                .build();
+    }
+
+    private String errorIn(final ToolCallContext context, final Map<String, Object> arguments) {
+        final ToolResult result = tool.execute(call(arguments), context);
+        assertThat(result.isError()).as(result.text()).isTrue();
+        return result.text();
+    }
+
+    // True if the stop is asked from within a class's code.
+    private static boolean calledFrom(final String className) {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
+                frame.getClassName().equals(className)));
+    }
+
+    // True if the stop is asked from within a method of the population screen's.
+    private static boolean calledFromMethod(final String method) {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
+                frame.getClassName().equals(PopulationScreen.class.getName())
+                && frame.getMethodName().equals(method)));
     }
 
     // Every aggregate run, whole or a page.

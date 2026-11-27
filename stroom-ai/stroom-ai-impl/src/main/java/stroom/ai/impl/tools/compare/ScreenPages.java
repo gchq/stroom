@@ -217,7 +217,8 @@ final class ScreenPages {
             if (!held.isEmpty() && segment.fromMs() > covered) {
                 break;
             }
-            final long usableTo = i + 1 < complete.size() && complete.get(i + 1).fromMs() <= segment.toMs()
+            final boolean followed = i + 1 < complete.size() && complete.get(i + 1).fromMs() <= segment.toMs();
+            final long usableTo = followed
                     ? complete.get(i + 1).fromMs()
                     : dayStart(segment.toMs() - 1, context.zone());
             final long heldFrom = Math.max(from, segment.fromMs());
@@ -226,7 +227,7 @@ final class ScreenPages {
                 held.add(new Held(segment, heldFrom, heldTo));
             }
             covered = Math.max(covered, usableTo);
-            if (usableTo < segment.toMs()) {
+            if (!followed) {
                 break;
             }
         }

@@ -935,7 +935,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final ScreenEstimate estimate = ScreenEstimate.count(usable.stream().map(source -> source.source().name())
                 .toList(), paged, pages, index, runContext);
         NullSafe.consume(estimate.confirm(context, request.id(), NAME, booleanArg(request, RUN_ANYWAY_ARG, false),
-                config.getScreenAskPeople(), config.getQueryTimeLimit().getDuration(), zone.zone()), notes::add);
+                config.getScreenAskPeople(), config.getScreenTimeLimit().getDuration(), zone.zone()), notes::add);
 
         stop.reading(folder);
         progress.say("Aggregating everyone in " + usable.size() + " source(s) for " + periods.describe());

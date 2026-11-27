@@ -40,6 +40,7 @@ final class InMemoryAggregates implements AggregateRunner {
     private final Map<String, List<Map<String, Object>>> events = new LinkedHashMap<>();
     private final List<AggregateQuery> ran = new ArrayList<>();
     private final List<AggregateQuery> paged = new ArrayList<>();
+    private final Map<AggregateQuery, List<Map<String, String>>> sorted = new LinkedHashMap<>();
     private int pageSize = Integer.MAX_VALUE;
     private Runnable onPage = () -> {
     };
@@ -47,6 +48,7 @@ final class InMemoryAggregates implements AggregateRunner {
     /// @param uuid The index's uuid.
     /// @return The index's events, to add to.
     List<Map<String, Object>> source(final String uuid) {
+        sorted.clear();
         return events.computeIfAbsent(uuid, k -> new ArrayList<>());
     }
 
@@ -82,8 +84,12 @@ final class InMemoryAggregates implements AggregateRunner {
             throw new TaskTerminatedException();
         }
         paged.add(query);
-        final List<Map<String, String>> rows = new ArrayList<>(rows(query, context));
-        rows.sort(AggregateRunner.rowOrder(query));
+        // Each query's rows worked out once, as an index holds them, then paged.
+        final List<Map<String, String>> rows = sorted.computeIfAbsent(query, key -> {
+            final List<Map<String, String>> all = new ArrayList<>(rows(key, context));
+            all.sort(AggregateRunner.rowOrder(key));
+            return all;
+        });
         final int from = after == null
                 ? 0
                 : ((Number) after.get("row")).intValue();
@@ -98,6 +104,10 @@ final class InMemoryAggregates implements AggregateRunner {
 
     @Override
     public Optional<Distinct> distinct(final AggregateQuery query, final Context context) {
+        // As the count does while it runs: the call's stop ends it.
+        if (context.stopped() != null && context.stopped().getAsBoolean()) {
+            throw new TaskTerminatedException();
+        }
         final List<Map<String, String>> rows = rows(new AggregateQuery(query.source(), query.filters(), query.from(),
                 query.to(), Bucket.NONE, List.of(query.groups().getFirst()), List.of(new Metric(
                 AggregateQuery.Kind.COUNT, null, "n")), Integer.MAX_VALUE), context);
