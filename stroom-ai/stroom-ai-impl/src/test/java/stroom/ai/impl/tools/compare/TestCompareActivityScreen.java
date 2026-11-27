@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.FieldRule;
@@ -184,6 +185,41 @@ class TestCompareActivityScreen {
                 .doesNotContain("row limit");
         // No rare field: the fields that could be screened for one (none here has many values).
         assertThat(json).doesNotContainKey("rare");
+    }
+
+    @Test
+    void byLogonIdASharedAccountAndAnOrphanPrivilegedAccountAreFindingsOfTheirOwn() {
+        // The index holds no person id: everyone by their logon id, the site's ## Accounts naming the shapes.
+        fields.removeIf(field -> field.getFldName().equals("user.id"));
+        fields.add(QueryField.createKeyword("user.name"));
+        Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.any())).thenReturn(Map.of(
+                InstructionRules.USER_FIELD, new FieldRule(List.of("user.name"), "/Security"),
+                InstructionRules.HOST_FIELD, new FieldRule(List.of("host.name"), "/Security")));
+        Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse(
+                "- any domain: admin {user}_a\n- never: svc_*\n", "the AGENTS doc in /Security"));
+        fixtures.workdays("alpha", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "ws-a"));
+        fixtures.workdays("beta", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "ws-b"));
+        // A duty account used from both their hosts the same days in the window.
+        fixtures.workdays("duty", WINDOW_FROM, WINDOW_TO, 12, 13, date -> 1, date -> Map.of("host.name", "ws-a"));
+        fixtures.workdays("duty", WINDOW_FROM, WINDOW_TO, 14, 15, date -> 1, date -> Map.of("host.name", "ws-b"));
+        // An admin account of no one screened, and their own admin account.
+        fixtures.workdays("gone_a", FROM, WINDOW_TO, 22, 23, date -> 1, date -> Map.of("host.name", "srv-9"));
+        fixtures.workdays("alpha_a", FROM, WINDOW_TO, 10, 11, date -> 1, date -> Map.of("host.name", "srv-9"));
+        fixtures.aggregates().source(CompareFixtures.PROXY.getUuid()).forEach(event ->
+                event.put("user.name", event.get("user.id")));
+
+        json(mcp(), arguments());
+
+        final String findings = files.content("/outputs/compare/population/" + CompareActivityTool.FINDINGS_FILE)
+                .orElseThrow();
+        assertThat(findings.lines().filter(line -> line.contains(ScreenAccounts.SHARED)).toList()).singleElement()
+                .asString().startsWith("duty,").contains("Used on the same day from the hosts of 2 people (alpha, "
+                                                         + "beta)");
+        assertThat(findings.lines().filter(line -> line.contains(ScreenAccounts.ORPHAN)).toList()).singleElement()
+                .asString().startsWith("gone_a,").contains("no account gone in the screen");
+        // The accounts were read by one aggregate of the window, by host and day.
+        assertThat(fixtures.aggregates().ran()).anySatisfy(query -> assertThat(query.groups())
+                .containsExactly("user.name", "host.name"));
     }
 
     @Test

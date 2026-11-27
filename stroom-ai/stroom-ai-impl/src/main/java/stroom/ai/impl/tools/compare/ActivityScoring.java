@@ -1266,6 +1266,10 @@ final class ActivityScoring {
             return SourceCoverage.LABEL;
         } else if (ScreenRoles.isRoleFeature(feature)) {
             return ScreenRoles.label(feature);
+        } else if (feature.equals(ScreenAccounts.SHARED)) {
+            return "A shared account";
+        } else if (feature.equals(ScreenAccounts.ORPHAN)) {
+            return "A privileged account with no person";
         }
         return "Events against peers";
     }
@@ -1421,7 +1425,9 @@ final class ActivityScoring {
         /// Where the activity came from.
         LOCATION,
         /// Values held by very few of the population, new for the person (a population screen's `rare`).
-        RARE
+        RARE,
+        /// An account of no one person: shared by several, or privileged with no person (a population screen's).
+        ACCOUNT
     }
 
 

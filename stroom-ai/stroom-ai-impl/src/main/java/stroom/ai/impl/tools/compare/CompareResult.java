@@ -242,7 +242,7 @@ final class CompareResult {
         run.scored().forEach(scored -> scored.notes().forEach(note -> notes.add(scored.source() + ": " + note)));
         if (run.logonIds() != null && !run.logonIds().isEmpty() && run.planned().stream()
                 .anyMatch(p -> p.usable() && p.label().startsWith("by logon id"))) {
-            notes.add(PersonScope.OTHER_ACCOUNTS);
+            notes.add(PersonScope.OTHER_ACCOUNTS_LINKED);
         }
         if (!notes.isEmpty()) {
             sb.append("\n**Notes**\n");

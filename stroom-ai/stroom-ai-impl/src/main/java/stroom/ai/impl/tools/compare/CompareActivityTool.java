@@ -36,6 +36,9 @@ import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.TimelinePeriod;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
+import stroom.ai.impl.tools.accounts.AccountLinking;
+import stroom.ai.impl.tools.accounts.AccountLinksKept;
+import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Fields;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Scope;
 import stroom.ai.impl.tools.compare.ActivityScoring.FeedSpan;
@@ -47,6 +50,7 @@ import stroom.ai.impl.tools.compare.ActivityScoring.Unit;
 import stroom.ai.impl.tools.compare.AggregateQuery.Source;
 import stroom.ai.impl.tools.compare.AggregateRunner.Context;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
@@ -90,6 +94,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -549,10 +554,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         if (!peers) {
             notes.add("Peers not compared: peers: true compares them with the others of their " + element + ".");
         }
-        final List<Planned> planned = plan(request, context, person, logonIds, targets, categoriesAsked,
+        final List<Planned> asPlanned = plan(request, context, person, logonIds, targets, categoriesAsked,
                 locationAsked, new Sources(periods.baselineFrom().atStartOfDay(zone.zone()).toInstant(),
                         periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes));
-        planned.stream().filter(Planned::usable).forEach(source -> notes.addAll(source.defaults()));
+        asPlanned.stream().filter(Planned::usable).forEach(source -> notes.addAll(source.defaults()));
         final String folder = FOLDER + safe(NullSafe.isBlankString(person)
                 ? String.join("_", logonIds)
                 : person) + "/";
@@ -562,6 +567,12 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 config.getJoinWorkers(), context.stopped());
         final Instant from = periods.baselineFrom().atStartOfDay(zone.zone()).toInstant();
         final Instant to = periods.windowTo().atStartOfDay(zone.zone()).toInstant();
+        // The person's other accounts where a source is read by logon id (an ## Accounts rule's, a linked line's,
+        // the chat's): each linked one compared against its own baseline, named by the account.
+        final Map<Planned, String> linkedNames = new IdentityHashMap<>();
+        final int[] accountQueries = new int[1];
+        final List<Planned> planned = withLinkedAccounts(context, logonIds, asPlanned, runner, runContext, from, to,
+                notes, linkedNames, accountQueries);
 
         context.progress().report("Aggregating " + planned.size() + " source(s) for " + periods.describe());
         final List<AggregateQuery> queries = new ArrayList<>();
@@ -618,7 +629,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 queries.add(ActivityProfiles.feeds(source.source(), source.feedBy(), from, to));
             }
             offsetsBySource.add(offsets);
-            final boolean peersHere = peers && source.hasEventIds();
+            final boolean peersHere = peers && source.hasEventIds() && !linkedNames.containsKey(source);
             if (peersHere) {
                 queries.add(ActivityProfiles.active(source.source(), source.scope().field(), from, to,
                         ActivityProfiles.MAX_ROWS));
@@ -637,7 +648,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         int peopleRead = 0;
         boolean peersDeclined = false;
         int index = 0;
-        int queriesRun = 0;
+        int queriesRun = accountQueries[0];
         for (final Planned source : planned.stream().filter(Planned::usable).toList()) {
             final int start = at.get(index)[0];
             final List<Table> own = tables.subList(start, start + at.get(index)[1]);
@@ -654,7 +665,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     seenCutShort.add(source.fields().breadth().get(i));
                 }
             }
-            if (peers && source.hasEventIds() && !peersDeclined) {
+            if (linkedNames.containsKey(source)) {
+                // A linked account is compared with its own baseline only: its peers are the person's.
+                LOGGER.debug("No peers for the linked account {}", linkedNames.get(source));
+            } else if (peers && source.hasEventIds() && !peersDeclined) {
                 final Table active = own.getLast();
                 final int cap = MAX_PEOPLE - peopleRead;
                 if (active.rows().size() > cap && !askedToReadFirst(request, context, source, active.rows().size(),
@@ -701,7 +715,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final List<FeedSpan> feeds = offsetsBySource.get(index).containsKey(FEEDS)
                     ? feeds(source, own.get(offsetsBySource.get(index).get(FEEDS)), zone, notes)
                     : List.of();
-            data.add(new SourceData(source.source().name(), source.label(), source.fields(),
+            data.add(new SourceData(linkedNames.getOrDefault(source, source.source().name()), source.label(),
+                    source.fields(),
                     ActivityProfiles.days(own.get(0), own.get(1), source.fields(), zone.zone()),
                     ActivityProfiles.hourOfWeek(own.get(1), zone.zone()), seen, seenCutShort,
                     ActivityProfiles.population(own.get(2)), null, extra).withFeeds(feeds)
@@ -929,6 +944,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             }
         }
 
+        // The accounts of no one person (shared, or privileged with no person), where a source is read by logon id.
+        final Map<Integer, List<AccountRules.Line>> accountLines = screenAccounts(context, usable, where, windowStart,
+                to, batch);
+
         // Asked first: the people, the pages and the time, before anything else is read.
         stop.counting();
         progress.say("Counting the people in " + usable.size() + " source(s) for " + periods.describe());
@@ -951,6 +970,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final List<Map<String, Instant>> firstActive = new ArrayList<>();
         final Set<String> rebaselined = new LinkedHashSet<>();
         final Map<String, Map<String, PopulationScreen.Hours>> hoursOf = new LinkedHashMap<>();
+        // Everyone scored, in any source: an account none of them is, and no link names, has no person.
+        final Set<String> screened = new LinkedHashSet<>();
         int queriesRun = ran.stream().mapToInt(Table::queries).sum();
         for (int i = 0; i < usable.size(); i++) {
             final Planned source = usable.get(i);
@@ -1071,6 +1092,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         : "") + ".");
             }
             people.put(name, scores.size());
+            screened.addAll(scores.keySet());
             firstActive.add(first);
             // Each finding against everyone else's in the source: a shift the population shares is listed apart.
             scores.forEach((who, score) -> {
@@ -1101,6 +1123,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
         notes.addAll(pages.notes());
         refuseEmptyBaseline(firstActive, windowStart, periods, zone.zone());
+        final String accountsWindow = periods.windowFrom() + " to " + periods.windowTo().minusDays(1);
+        accountLines.forEach((i, lines) -> ScreenAccounts.find(usable.get(i).source().name(),
+                        tables.get(i + ":" + ScreenAccounts.TABLE), screened, lines, accountsWindow)
+                .forEach((who, finding) -> findings.computeIfAbsent(who, k -> new ArrayList<>()).add(finding)));
         stop.ranking();
         // The rare values' holders, in a second round: one aggregate a source, filtered to its rare values.
         final List<AggregateQuery> holderQueries = new ArrayList<>();
@@ -1174,6 +1200,31 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         return context.session().isChat()
                 ? ToolResult.text(ScreenResult.markdown(run, files)).withStructuredContent(structured)
                 : ToolResult.text(JsonUtil.writeValueAsString(structured, false)).withStructuredContent(structured);
+    }
+
+    // For each source a screen reads by logon id with a host field, its accounts by host and day in the window
+    // (ScreenAccounts), added to the batch; the ## Accounts lines that apply to each, by its place.
+    private Map<Integer, List<AccountRules.Line>> screenAccounts(final ToolCallContext context,
+                                                                 final List<Planned> usable,
+                                                                 final Map<String, List<String>> where,
+                                                                 final Instant from,
+                                                                 final Instant to,
+                                                                 final PopulationScreen.Batch batch) {
+        final Map<Integer, List<AccountRules.Line>> out = new LinkedHashMap<>();
+        for (int i = 0; i < usable.size(); i++) {
+            final Planned source = usable.get(i);
+            if (!source.label().startsWith(PersonScope.By.LOGON.label())) {
+                continue;
+            }
+            final Optional<TimelineFields.Found> host = timelineFields.find(context.session(), source.doc(),
+                    InstructionRules.HOST_FIELD, List.of(), source.allFields()::contains);
+            if (host.isPresent()) {
+                batch.add(i + ":" + ScreenAccounts.TABLE, List.of(ScreenAccounts.query(source.source(), where,
+                        source.scope().field(), host.get().field(), from, to)));
+                out.put(i, timelineFields.accounts(context.session(), source.doc()));
+            }
+        }
+        return out;
     }
 
     // A screen ranks each person against their own baseline: with no event before the window in any source (a window
@@ -1790,6 +1841,92 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     .toList()) + ".");
         }
         return planned;
+    }
+
+    // The planned sources with, after each read by logon id, one more for each of the person's other accounts linked
+    // there (CompareAccounts: an ## Accounts rule's shape, a linked line, the chat's links), at most
+    // CompareAccounts.MAX_LINKED a source: its own scope, so its own baseline, named by the account. Each account
+    // found is said in the notes with the line or link that decided it.
+    private List<Planned> withLinkedAccounts(final ToolCallContext context,
+                                             final List<String> logonIds,
+                                             final List<Planned> planned,
+                                             final AggregateRunner runner,
+                                             final Context runContext,
+                                             final Instant from,
+                                             final Instant to,
+                                             final List<String> notes,
+                                             final Map<Planned, String> linkedNames,
+                                             final int[] queries) {
+        if (NullSafe.isEmptyCollection(logonIds)) {
+            return planned;
+        }
+        final Kept kept = AccountLinksKept.read(sessionWorkspace(context));
+        final List<AggregateQuery> asked = new ArrayList<>();
+        final Map<Integer, List<AccountRules.Line>> linesAt = new LinkedHashMap<>();
+        for (int i = 0; i < planned.size(); i++) {
+            final Planned source = planned.get(i);
+            if (!source.usable() || !source.label().startsWith(PersonScope.By.LOGON.label())) {
+                continue;
+            }
+            final List<AccountRules.Line> lines = timelineFields.accounts(context.session(), source.doc());
+            final List<String> candidates = CompareAccounts.candidates(logonIds, lines, kept);
+            if (candidates.isEmpty()) {
+                continue;
+            }
+            final Set<String> fields = new LinkedHashSet<>();
+            EsqlQueryTool.fields(queryServiceProvider.get(), source.doc()).forEach(field ->
+                    fields.add(field.getFldName()));
+            final String domainField = timelineFields.find(context.session(), source.doc(),
+                    InstructionRules.DOMAIN_FIELD, List.of(), fields::contains).map(TimelineFields.Found::field)
+                    .orElse(null);
+            final List<Transform> transforms = source.scope().transforms();
+            asked.add(CompareAccounts.query(source.source(), source.scope().field(), domainField,
+                    candidates.stream().map(account -> Transform.applyAll(transforms, account)).distinct().toList(),
+                    from, to).withTransformed(source.scope().field(), transforms));
+            linesAt.put(i, lines);
+        }
+        if (asked.isEmpty()) {
+            return planned;
+        }
+        context.progress().report("Looking for the person's other accounts in " + asked.size() + " source(s)");
+        final List<Table> tables = runner.run(asked, runContext);
+        queries[0] += tables.stream().mapToInt(Table::queries).sum();
+        final List<Planned> out = new ArrayList<>();
+        int at = 0;
+        for (int i = 0; i < planned.size(); i++) {
+            final Planned source = planned.get(i);
+            out.add(source);
+            if (!linesAt.containsKey(i)) {
+                continue;
+            }
+            final Table table = tables.get(at++);
+            notes.addAll(table.notes());
+            int linked = 0;
+            for (final CompareAccounts.Found found : CompareAccounts.decide(table, logonIds, linesAt.get(i), kept)) {
+                final AccountLinking.Decision decision = found.decision();
+                final String name = source.source().name() + " (" + decision.account() + ")";
+                if (!decision.linked()) {
+                    notes.add(source.source().name() + ": " + decision.describe() + ".");
+                } else if (linked >= CompareAccounts.MAX_LINKED) {
+                    notes.add(source.source().name() + ": " + decision.describe() + "; not compared: at most "
+                              + CompareAccounts.MAX_LINKED + " linked accounts are compared a source.");
+                } else {
+                    linked++;
+                    final Planned copy = new Planned(source.doc(), source.source(), new Scope(source.scope().field(),
+                            List.of(Transform.applyAll(source.scope().transforms(), decision.account())),
+                            source.scope().transforms()), source.fields(), source.label() + "; linked account "
+                                                                           + decision.account(),
+                            source.hasEventIds(), null, source.categoryField(), source.accessField(),
+                            source.countryField(), source.pointField(), null, source.categories(), source.location(),
+                            List.of(), source.feedBy());
+                    linkedNames.put(copy, name);
+                    out.add(copy);
+                    notes.add(source.source().name() + ": " + decision.describe() + " (" + found.events()
+                              + " events); compared against its own baseline, its findings under '" + name + "'.");
+                }
+            }
+        }
+        return out;
     }
 
     // How what was done to the person is read in one index: its target field (the call's, the AGENTS doc's ## Fields

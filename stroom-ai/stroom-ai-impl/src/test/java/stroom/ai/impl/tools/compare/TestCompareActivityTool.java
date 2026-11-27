@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.FieldRule;
@@ -297,7 +298,42 @@ class TestCompareActivityTool {
         final String text = tool.execute(call(arguments), chat()).text();
 
         assertThat(text).contains("by logon id (user.name from the AGENTS doc's ## Fields (/Security))")
-                .contains(PersonScope.OTHER_ACCOUNTS);
+                .contains(PersonScope.OTHER_ACCOUNTS_LINKED);
+    }
+
+    @Test
+    void aLinkedAccountIsComparedAgainstItsOwnBaselineItsFindingsUnderThePersonNamingTheAccount() {
+        fields.removeIf(field -> field.getFldName().equals("user.id"));
+        // Their admin account: a little each workday, then far more from the step.
+        fixtures.workdays("p1_a", FROM, WINDOW_TO, 10, 12, date -> date.isBefore(STEP)
+                ? 1
+                : 30, date -> Map.of("host.name", "srv-1"));
+        // Someone else's admin account, of the shape, but of no one compared here.
+        fixtures.workdays("other1_a", FROM, WINDOW_TO, 10, 11, date -> 1, date -> Map.of("host.name", "srv-1"));
+        fixtures.aggregates().source(CompareFixtures.PROXY.getUuid()).forEach(event ->
+                event.put("user.name", event.get("user.id")));
+        Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse(
+                "- any domain: admin {user}_a\n", "the AGENTS doc in /Security"));
+        final Map<String, Object> arguments = arguments();
+        arguments.remove(CompareActivityTool.PERSON_ARG);
+        arguments.put(CompareActivityTool.LOGON_IDS_ARG, List.of("p1"));
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(sources(json)).extracting(source -> source.get("values")).containsExactly(List.of("p1"),
+                List.of("p1_a"));
+        assertThat(String.valueOf(sources(json).get(1).get("by"))).endsWith("; linked account p1_a");
+        assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("source", "Proxy (p1_a)").containsEntry("kind", "change"));
+        assertThat(String.valueOf(json.get("notes"))).contains("Proxy: p1_a: linked to p1 (admin), by the line '- "
+                                                               + "any domain: admin {user}_a' (the AGENTS doc in "
+                                                               + "/Security) (", " events); compared against its "
+                                                                                 + "own baseline, its findings "
+                                                                                 + "under 'Proxy (p1_a)'.")
+                .doesNotContain("other1_a");
+        // The accounts looked for were counted by one aggregate, filtered to the rule's shape of theirs.
+        assertThat(fixtures.aggregates().ran()).anySatisfy(query -> assertThat(query.filters())
+                .containsEntry("user.name", List.of("p1_a")));
     }
 
     @Test
