@@ -71,8 +71,12 @@ class TestPlannedValues {
 
     @Test
     void theOutcomeTransformAndStandInsAreAppliedAsTheXsltDoes() {
-        final FieldPlan plan = plan(new PlannedField("event.outcome", "keyword",
-                        "EventDetail/Authenticate/Outcome/Success", "", "outcome", false),
+        final FieldPlan plan = plan(PlannedField.builder()
+                .name("event.outcome")
+                .type("keyword")
+                .source("EventDetail/Authenticate/Outcome/Success")
+                .transform("outcome")
+                .build(),
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id"))
                 .withStandIns(Map.of("-", Discovery.LEAVE_OUT));
 
@@ -106,7 +110,12 @@ class TestPlannedValues {
         final String twoUsers = "<Events xmlns=\"" + NS + "\"><Event><EventSource><User><Id>a</Id></User>"
                                 + "<User><Id>b</Id></User></EventSource></Event></Events>";
         final PlannedValues values = PlannedValues.of(plan(
-                new PlannedField("related.user", "keyword", "EventSource/User/Id", "", null, true),
+                PlannedField.builder()
+                        .name("related.user")
+                        .type("keyword")
+                        .source("EventSource/User/Id")
+                        .multiple(true)
+                        .build(),
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id")), List.of(twoUsers));
 
         assertThat(values.written("related.user").perEvent()).containsExactly(List.of("a", "b"));

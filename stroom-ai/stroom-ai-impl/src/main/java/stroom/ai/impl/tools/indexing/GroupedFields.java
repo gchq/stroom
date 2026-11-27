@@ -226,14 +226,25 @@ public final class GroupedFields {
                                  final String items) {
         final String note = objectNote(items);
         final List<PlannedField> objectItems = picked.stream()
-                .map(p -> new PlannedField(p.field().name().substring(name.length() + 1), p.field().type(),
-                        p.member().relative(), described(p.field().description(), note), p.field().transform(),
-                        p.member().nested(), List.of(), null))
+                .map(p -> PlannedField.builder()
+                        .name(p.field().name().substring(name.length() + 1))
+                        .type(p.field().type())
+                        .source(p.member().relative())
+                        .description(described(p.field().description(), note))
+                        .transform(p.field().transform())
+                        .multiple(p.member().nested())
+                        .build())
                 .toList();
         final int at = fields.indexOf(picked.getFirst().field());
         picked.forEach(p -> fields.remove(p.field()));
-        fields.add(Math.min(at, fields.size()), new PlannedField(name, PlannedField.OBJECT, element, note, null, true,
-                objectItems, null));
+        fields.add(Math.min(at, fields.size()), PlannedField.builder()
+                .name(name)
+                .type(PlannedField.OBJECT)
+                .source(element)
+                .description(note)
+                .multiple(true)
+                .items(objectItems)
+                .build());
     }
 
     // The group's field of objects read from this element, if the plan has one.
@@ -255,12 +266,18 @@ public final class GroupedFields {
                                           && p.field().name().length() > prefix.length())) {
             final String note = objectNote(items);
             final List<PlannedField> objectItems = new ArrayList<>(object.items());
-            picked.forEach(p -> objectItems.add(new PlannedField(p.field().name().substring(prefix.length()),
-                    p.field().type(), p.member().relative(), described(p.field().description(), note),
-                    p.field().transform(), p.member().nested(), List.of(), null)));
+            picked.forEach(p -> objectItems.add(PlannedField.builder()
+                    .name(p.field().name().substring(prefix.length()))
+                    .type(p.field().type())
+                    .source(p.member().relative())
+                    .description(described(p.field().description(), note))
+                    .transform(p.field().transform())
+                    .multiple(p.member().nested())
+                    .build()));
             picked.forEach(p -> fields.remove(p.field()));
-            fields.set(fields.indexOf(object), new PlannedField(object.name(), object.type(), object.source(),
-                    object.description(), object.transform(), object.multiple(), objectItems, object.distinctBy()));
+            fields.set(fields.indexOf(object), object.copy()
+                    .items(objectItems)
+                    .build());
             return named(names(picked)) + ": items of `" + object.name() + "`, the object written for " + items
                    + " (mapped as object, not nested)";
         }
@@ -287,9 +304,10 @@ public final class GroupedFields {
             final PlannedField field = p.field();
             final List<String> others = new ArrayList<>(names.stream().filter(n -> !n.equals(field.name())).toList());
             others.addAll(besides);
-            final PlannedField noted = new PlannedField(field.name(), field.type(), field.source(),
-                    described(field.description(), valuesNote(items, others)), field.transform(), true,
-                    field.items(), field.distinctBy());
+            final PlannedField noted = field.copy()
+                    .description(described(field.description(), valuesNote(items, others)))
+                    .multiple(true)
+                    .build();
             changed |= !noted.equals(field);
             fields.set(fields.indexOf(field), noted);
         }

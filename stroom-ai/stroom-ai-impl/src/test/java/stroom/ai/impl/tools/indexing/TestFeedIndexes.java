@@ -229,8 +229,12 @@ class TestFeedIndexes {
 
         final List<Clash> byPath = FeedIndexes.clashes(plan(INDEX, field("UserId", "keyword",
                 "EventDetail/Send/Source/User/Id")), entry);
-        final List<Clash> byDescription = FeedIndexes.clashes(plan(INDEX, new PlannedField("UserId", "keyword",
-                "EventSource/User/Id", "The operator acting.", null, false)), FeedIndexes.indexOfGroup(described(),
+        final List<Clash> byDescription = FeedIndexes.clashes(plan(INDEX, PlannedField.builder()
+                .name("UserId")
+                .type("keyword")
+                .source("EventSource/User/Id")
+                .description("The operator acting.")
+                .build()), FeedIndexes.indexOfGroup(described(),
                 SECURITY));
 
         assertThat(byPath).singleElement().satisfies(clash -> {
@@ -247,8 +251,12 @@ class TestFeedIndexes {
     void theSameMeaningIsNoClashWhateverTheCaseOrAFullStop() {
         final Map<String, Object> entry = FeedIndexes.indexOfGroup(described(), SECURITY);
 
-        assertThat(FeedIndexes.clashes(plan(INDEX, new PlannedField("UserId", "keyword", "EventSource/User/Id",
-                "the user  logging on", null, false)), entry)).isEmpty();
+        assertThat(FeedIndexes.clashes(plan(INDEX, PlannedField.builder()
+                .name("UserId")
+                .type("keyword")
+                .source("EventSource/User/Id")
+                .description("the user  logging on")
+                .build()), entry)).isEmpty();
         // Reading more than the index's field (both groups' paths) is no clash.
         assertThat(FeedIndexes.clashes(plan(INDEX, field("UserId", "keyword",
                 "EventSource/User/Id | EventDetail/Send/Source/User/Id")), FeedIndexes.indexOfGroup(recorded(),
@@ -406,7 +414,12 @@ class TestFeedIndexes {
         final Map<String, Object> registry = registry();
         final List<PlannedField> fields = new ArrayList<>(firstPlan().fields());
         fields.replaceAll(field -> "UserId".equals(field.name())
-                ? new PlannedField("UserId", "keyword", "EventSource/User/Id", "The user logging on.", null, false)
+                ? PlannedField.builder()
+                        .name("UserId")
+                        .type("keyword")
+                        .source("EventSource/User/Id")
+                        .description("The user logging on.")
+                        .build()
                 : field);
         FeedIndexes.record(registry, SECURITY, FEED, firstPlan().withFields(fields), null, FIRST);
         return registry;

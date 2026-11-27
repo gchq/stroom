@@ -71,8 +71,7 @@ class TestCheckInstructionsTool {
                 "/Endpoint", Set.of("actor.login", "user.name", "host.name"))));
         Mockito.when(documentation.feedingPlans(INDEX)).thenReturn(new FeedingPlans(List.of(PIPELINE),
                 Map.of(PIPELINE, List.of(FieldPlan.of(FieldPlan.ELASTICSEARCH, "endpoint", "@timestamp", List.of(
-                        new PlannedField("user.name", "keyword", "EventSource/User/Id", "", null, false,
-                                List.of(), null)))))));
+                        PlannedField.of("user.name", "keyword", "EventSource/User/Id")))))));
         Mockito.when(timelineFields.conventions(Mockito.anyString())).thenReturn(Map.of());
         tool = new CheckInstructionsTool(new InstructionFacts(agentInstructions, indexFieldNames, () -> documentation,
                 () -> timelineFields), documentAccess);

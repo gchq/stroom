@@ -79,42 +79,14 @@ public record PlannedField(String name,
         }
     }
 
-    /// A field that is not a constant.
-    ///
-    /// @param name        Field name in the index.
-    /// @param type        Its logical type, or `object`.
-    /// @param source      XPath from the Event element.
-    /// @param description What it holds.
-    /// @param transform   Its transform, or null.
-    /// @param multiple    Whether the source can hold several values in one event.
-    /// @param items       The fields of each of its objects, or empty.
-    /// @param distinctBy  The key its objects are made distinct by, or null.
-    public PlannedField(final String name,
-                        final String type,
-                        final String source,
-                        final String description,
-                        final String transform,
-                        final boolean multiple,
-                        final List<PlannedField> items,
-                        final String distinctBy) {
-        this(name, type, source, description, transform, multiple, items, distinctBy, null);
+    /// @return A builder of a field, every part at its default (null, false or empty).
+    public static Builder builder() {
+        return new Builder();
     }
 
-    /// A field of values, not objects.
-    ///
-    /// @param name        Field name in the index.
-    /// @param type        Its logical type.
-    /// @param source      XPath from the Event element.
-    /// @param description What it holds.
-    /// @param transform   Its transform, or null.
-    /// @param multiple    Whether the source can hold several values in one event.
-    public PlannedField(final String name,
-                        final String type,
-                        final String source,
-                        final String description,
-                        final String transform,
-                        final boolean multiple) {
-        this(name, type, source, description, transform, multiple, List.of(), null, null);
+    /// @return A builder holding this field's parts, for one that differs from it in a few.
+    public Builder copy() {
+        return new Builder(this);
     }
 
     /// A field holding one value in every document, asked for by the user.
@@ -124,7 +96,13 @@ public record PlannedField(String name,
     /// @param description What it holds.
     /// @return The field, of type `constant` with no source.
     public static PlannedField constant(final String name, final String value, final String description) {
-        return new PlannedField(name, CONSTANT, "", description, null, false, List.of(), null, value);
+        return builder()
+                .name(name)
+                .type(CONSTANT)
+                .source("")
+                .description(description)
+                .constant(value)
+                .build();
     }
 
     /// @param name   Field name in the index.
@@ -132,7 +110,12 @@ public record PlannedField(String name,
     /// @param source XPath from the Event element.
     /// @return The field, with no description, transform or several values.
     public static PlannedField of(final String name, final String type, final String source) {
-        return new PlannedField(name, type, source, "", null, false);
+        return builder()
+                .name(name)
+                .type(type)
+                .source(source)
+                .description("")
+                .build();
     }
 
     /// @param json A planned field as JSON-like values.
@@ -276,9 +259,15 @@ public record PlannedField(String name,
         }
         final List<String> branches = FieldPlans.branches(source);
         return items.stream()
-                .map(item -> new PlannedField(name + "." + item.name(), item.type(), String.join(" | ",
-                        branches.stream().map(branch -> branch + "/" + item.source()).toList()),
-                        item.description(), item.transform(), true))
+                .map(item -> builder()
+                        .name(name + "." + item.name())
+                        .type(item.type())
+                        .source(String.join(" | ",
+                                branches.stream().map(branch -> branch + "/" + item.source()).toList()))
+                        .description(item.description())
+                        .transform(item.transform())
+                        .multiple(true)
+                        .build())
                 .toList();
     }
 
@@ -297,12 +286,113 @@ public record PlannedField(String name,
     /// @param multiple Whether the source can hold several values in one event.
     /// @return This field, marked so.
     public PlannedField withMultiple(final boolean multiple) {
-        return new PlannedField(name, type, source, description, transform, multiple, items, distinctBy, constant);
+        return copy()
+                .multiple(multiple)
+                .build();
     }
 
     /// @param name A new name.
     /// @return This field, under that name.
     public PlannedField withName(final String name) {
-        return new PlannedField(name, type, source, description, transform, multiple, items, distinctBy, constant);
+        return copy()
+                .name(name)
+                .build();
+    }
+
+    /// Builds a [PlannedField], each part at its default (null, false or empty) until given.
+    public static final class Builder {
+
+        private String name;
+        private String type;
+        private String source;
+        private String description;
+        private String transform;
+        private boolean multiple = false;
+        private List<PlannedField> items = List.of();
+        private String distinctBy;
+        private String constant;
+
+        private Builder() {
+        }
+
+        private Builder(final PlannedField field) {
+            this.name = field.name;
+            this.type = field.type;
+            this.source = field.source;
+            this.description = field.description;
+            this.transform = field.transform;
+            this.multiple = field.multiple;
+            this.items = field.items;
+            this.distinctBy = field.distinctBy;
+            this.constant = field.constant;
+        }
+
+        /// @param name Field name in the index.
+        /// @return This builder.
+        public Builder name(final String name) {
+            this.name = name;
+            return this;
+        }
+
+        /// @param type Its logical type, `object` or `constant`.
+        /// @return This builder.
+        public Builder type(final String type) {
+            this.type = type;
+            return this;
+        }
+
+        /// @param source XPath from the Event element.
+        /// @return This builder.
+        public Builder source(final String source) {
+            this.source = source;
+            return this;
+        }
+
+        /// @param description What it holds.
+        /// @return This builder.
+        public Builder description(final String description) {
+            this.description = description;
+            return this;
+        }
+
+        /// @param transform Its transform, or null.
+        /// @return This builder.
+        public Builder transform(final String transform) {
+            this.transform = transform;
+            return this;
+        }
+
+        /// @param multiple Whether the source can hold several values in one event.
+        /// @return This builder.
+        public Builder multiple(final boolean multiple) {
+            this.multiple = multiple;
+            return this;
+        }
+
+        /// @param items The fields of each of its objects, or empty.
+        /// @return This builder.
+        public Builder items(final List<PlannedField> items) {
+            this.items = items;
+            return this;
+        }
+
+        /// @param distinctBy The key its objects are made distinct by, or null.
+        /// @return This builder.
+        public Builder distinctBy(final String distinctBy) {
+            this.distinctBy = distinctBy;
+            return this;
+        }
+
+        /// @param constant The value every document holds, for a constant field; else null.
+        /// @return This builder.
+        public Builder constant(final String constant) {
+            this.constant = constant;
+            return this;
+        }
+
+        /// @return The field built, defaults filled in as the record's constructor fills them.
+        public PlannedField build() {
+            return new PlannedField(name, type, source, description, transform, multiple, items, distinctBy, constant);
+        }
     }
 }

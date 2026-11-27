@@ -72,11 +72,20 @@ class TestGroupedFields {
 
     private static List<PlannedField> recipientFields() {
         return List.of(
-                new PlannedField("destination.user.id", "keyword", "EventDetail/Send/Destination/User/Id",
-                        "The recipient's login.", null, true),
+                PlannedField.builder()
+                        .name("destination.user.id")
+                        .type("keyword")
+                        .source("EventDetail/Send/Destination/User/Id")
+                        .description("The recipient's login.")
+                        .multiple(true)
+                        .build(),
                 PlannedField.of("source.ip", "ip", "EventSource/Device/IPAddress"),
-                new PlannedField("destination.user.domain", "keyword", "EventDetail/Send/Destination/User/Domain",
-                        "", null, true));
+                PlannedField.builder()
+                        .name("destination.user.domain")
+                        .type("keyword")
+                        .source("EventDetail/Send/Destination/User/Domain")
+                        .multiple(true)
+                        .build());
     }
 
     @Test

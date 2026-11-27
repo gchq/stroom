@@ -99,9 +99,14 @@ class TestIndexFieldDocs {
                 {"product", "keyword", "EventSource/System/Name"},
                 {"agent", "keyword", "EventDetail/Authenticate/Data[@Name='agent']/@Value"},
                 {"outcome", "keyword", "EventDetail/Authenticate/Outcome/Success"}}) {
-            fields.add(new PlannedField(f[0], f[1], f[2], "outcome".equals(f[0])
-                    ? "Whether the logon succeeded."
-                    : "", null, false));
+            fields.add(PlannedField.builder()
+                    .name(f[0])
+                    .type(f[1])
+                    .source(f[2])
+                    .description("outcome".equals(f[0])
+                            ? "Whether the logon succeeded."
+                            : "")
+                    .build());
         }
         final FieldPlan plan = FieldPlan.of("elasticsearch", "people-v1", "@timestamp", fields);
         final List<Map<String, List<String>>> documents = json("""
@@ -325,8 +330,12 @@ class TestIndexFieldDocs {
         // the index.
         final Map<String, PlannedField> planned = new LinkedHashMap<>();
         planned.put("user.name", PlannedField.of("user.name", "keyword", "EventSource/User/Id"));
-        planned.put("user.role", new PlannedField("user.role", "keyword", "EventSource/User/Role",
-                "The role the user acted in.", null, false));
+        planned.put("user.role", PlannedField.builder()
+                .name("user.role")
+                .type("keyword")
+                .source("EventSource/User/Role")
+                .description("The role the user acted in.")
+                .build());
         final Map<String, Object> survey = survey(fedByPlan(), true);
         assertThat(IndexFieldDocs.notListed(survey, planned)).containsExactly("user.role");
         assertThat(IndexFieldDocs.existingIndexMarkdown(survey, planned, null, FieldDocs.BY_EVENT_TYPE, null))
@@ -511,8 +520,12 @@ class TestIndexFieldDocs {
         final FieldPlan plan = FieldPlan.of("elasticsearch", "mail-v1", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("email.subject", "keyword", "EventDetail/Send/Data[@Name='subject']/@Value"),
-                new PlannedField("host.name", "keyword", "EventSource/Device/HostName", "Mail relay.", null,
-                        false)));
+                PlannedField.builder()
+                        .name("host.name")
+                        .type("keyword")
+                        .source("EventSource/Device/HostName")
+                        .description("Mail relay.")
+                        .build()));
         final List<Map<String, List<String>>> documents = json("""
                 [{"StreamId": ["7"], "email.subject": ["Invoice 4411"]},
                  {"StreamId": ["7"], "email.subject": ["Re: lunch"]}]""");

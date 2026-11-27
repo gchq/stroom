@@ -78,7 +78,12 @@ class TestFieldPlan {
             PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
             PlannedField.of("http.request.method", "keyword", "EventDetail/*/Resource/HTTPMethod"),
             PlannedField.of("http.request.body.bytes", "long", "EventDetail/*/Resource/InboundSize"),
-            new PlannedField("event.outcome", "keyword", "EventDetail/*/Outcome/Success", "", "outcome", false));
+            PlannedField.builder()
+                    .name("event.outcome")
+                    .type("keyword")
+                    .source("EventDetail/*/Outcome/Success")
+                    .transform("outcome")
+                    .build());
     private static final String STYLED_EVENTS = """
             <Events xmlns="event-logging:3"><Event StreamId="7" EventId="1">
             <EventTime><TimeCreated>2026-10-11T09:00:00.000Z</TimeCreated></EventTime><EventSource><User><Id>alice\
@@ -545,8 +550,12 @@ class TestFieldPlan {
         // as the one authenticated was written "alice alice", and two users "alice bob".
         final List<PlannedField> fields = List.of(PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
-                new PlannedField("user.id", "keyword", "EventSource/User/Id | EventDetail/Authenticate/User/Id", "",
-                        null, true));
+                PlannedField.builder()
+                        .name("user.id")
+                        .type("keyword")
+                        .source("EventSource/User/Id | EventDetail/Authenticate/User/Id")
+                        .multiple(true)
+                        .build());
         final FieldPlan es = FieldPlan.of("elasticsearch", "x", "@timestamp", fields);
         final String same = IndexingFixtures.compact(IndexingFixtures.transform(es.xslt(), users("alice", "alice")));
         final String two = IndexingFixtures.compact(IndexingFixtures.transform(es.xslt(), users("alice", "bob")));
@@ -570,8 +579,12 @@ class TestFieldPlan {
     }
 
     private static PlannedField data(final String name, final String type) {
-        return new PlannedField("acme." + name, type, "EventDetail/Authenticate/Data[@Name='" + name + "']/@Value",
-                "", null, true);
+        return PlannedField.builder()
+                .name("acme." + name)
+                .type(type)
+                .source("EventDetail/Authenticate/Data[@Name='" + name + "']/@Value")
+                .multiple(true)
+                .build();
     }
 
     @Test

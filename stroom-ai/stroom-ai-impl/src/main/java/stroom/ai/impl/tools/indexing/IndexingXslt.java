@@ -173,14 +173,14 @@ final class IndexingXslt {
     // elements is still an object).
     private static PlannedField leavingOut(final PlannedField field) {
         if (field.isObjects()) {
-            return new PlannedField(field.name(), field.type(), field.source(), field.description(),
-                    field.transform(), field.multiple(), field.items().stream().map(IndexingXslt::leavingOut).toList(),
-                    field.distinctBy());
+            return field.copy()
+                    .items(field.items().stream().map(IndexingXslt::leavingOut).toList())
+                    .build();
         }
         return JsonValues.truthy(field.source())
-                ? new PlannedField(field.name(), field.type(), field.source() + "[not(normalize-space(.) = $"
-                                                              + LEFT_OUT + ")]", field.description(),
-                field.transform(), field.multiple())
+                ? field.copy()
+                        .source(field.source() + "[not(normalize-space(.) = $" + LEFT_OUT + ")]")
+                        .build()
                 : field;
     }
 

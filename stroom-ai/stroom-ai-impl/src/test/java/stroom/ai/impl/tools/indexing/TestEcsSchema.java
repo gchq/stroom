@@ -192,7 +192,12 @@ class TestEcsSchema {
                 PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("event.action", "keyword", "EventDetail/*/Action"),
-                new PlannedField("event.outcome", "keyword", "EventDetail/*/Outcome/Success", "", "outcome", false)))
+                PlannedField.builder()
+                        .name("event.outcome")
+                        .type("keyword")
+                        .source("EventDetail/*/Outcome/Success")
+                        .transform("outcome")
+                        .build()))
                 .withConvention("ecs", List.of());
         assertThat(plan.conventionProblems(ECS)).isEmpty();
         final List<String> outcomes = new ArrayList<>();

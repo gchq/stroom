@@ -324,11 +324,19 @@ public final class FeedIndexes {
             } else if (SAME_MEANING.equals(choice)) {
                 final Set<String> read = new LinkedHashSet<>(branches(clash.theirs().source()));
                 read.addAll(branches(field.source()));
-                fields.add(new PlannedField(field.name(), field.type(), String.join(" | ", read),
-                        clash.theirs().description().isBlank()
+                // Every part but a constant's value, which the field read from both doesn't keep.
+                fields.add(PlannedField.builder()
+                        .name(field.name())
+                        .type(field.type())
+                        .source(String.join(" | ", read))
+                        .description(clash.theirs().description().isBlank()
                                 ? field.description()
-                                : clash.theirs().description(), field.transform(), field.multiple(),
-                        field.items(), field.distinctBy()));
+                                : clash.theirs().description())
+                        .transform(field.transform())
+                        .multiple(field.multiple())
+                        .items(field.items())
+                        .distinctBy(field.distinctBy())
+                        .build());
             } else {
                 fields.add(field);
             }

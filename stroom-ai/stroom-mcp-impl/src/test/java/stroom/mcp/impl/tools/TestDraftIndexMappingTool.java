@@ -799,10 +799,18 @@ class TestDraftIndexMappingTool {
     private static List<PlannedField> recipientFields(final Map<String, Object> result) {
         return FieldPlan.fromJson((Map<String, Object>) result.get("plan")).fields().stream()
                 .filter(field -> field.source() != null && field.source().startsWith(RECIPIENT))
-                .map(field -> new PlannedField(field.name(), field.type(), field.source(), field.description(),
-                        field.transform(), field.multiple(), field.items().stream()
-                        .sorted(Comparator.comparing(PlannedField::name))
-                        .toList(), field.distinctBy()))
+                .map(field -> PlannedField.builder()
+                        .name(field.name())
+                        .type(field.type())
+                        .source(field.source())
+                        .description(field.description())
+                        .transform(field.transform())
+                        .multiple(field.multiple())
+                        .items(field.items().stream()
+                                .sorted(Comparator.comparing(PlannedField::name))
+                                .toList())
+                        .distinctBy(field.distinctBy())
+                        .build())
                 .sorted(Comparator.comparing(PlannedField::name))
                 .toList();
     }

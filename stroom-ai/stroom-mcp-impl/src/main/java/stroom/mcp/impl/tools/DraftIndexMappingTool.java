@@ -575,12 +575,16 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                     : String.valueOf(spec.get(FALLBACK));
             final boolean held = holds(path, populated) || (fallback != null && holds(fallback, populated));
             if (held && fields.stream().noneMatch(f -> f.name().equals(name))) {
-                fields.add(new PlannedField(name, String.valueOf(spec.get("type")), fallback == null
-                        ? path
-                        : FieldPlans.orElse(path, fallback), null,
-                        spec.get("transform") == null
+                fields.add(PlannedField.builder()
+                        .name(name)
+                        .type(String.valueOf(spec.get("type")))
+                        .source(fallback == null
+                                ? path
+                                : FieldPlans.orElse(path, fallback))
+                        .transform(spec.get("transform") == null
                                 ? null
-                                : String.valueOf(spec.get("transform")), false));
+                                : String.valueOf(spec.get("transform")))
+                        .build());
                 mapped.add(path);
             } else if (held) {
                 mapped.add(path);
