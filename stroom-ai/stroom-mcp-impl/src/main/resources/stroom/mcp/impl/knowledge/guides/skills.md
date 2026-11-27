@@ -68,7 +68,9 @@ A table in the chat, in time order.
   (`groupBy span`, `sum bytes_out`); check_skill checks the index has them.
 - A skill's `## Accounts`: the AGENTS doc's lines (`- domain <domain>: <label> <shape>`, `- any domain:`,
   `- never:`, `- not linked:`, `- linked: <account> to <account>`), applied with the docs' by activity_timeline and
-  compare_activity to tell a person's other accounts; check_skill checks each line can be read.
+  compare_activity to tell a person's other accounts; check_skill checks each line can be read. Its
+  `- identity:` line (an identity source, as the AGENTS doc's is written) overrides the doc's for the skill's runs;
+  check_skill resolves its index and checks its fields.
 
 ## The tools
 

@@ -2057,6 +2057,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 : identity.otherAccounts(logonIds);
         final List<AggregateQuery> asked = new ArrayList<>();
         final Map<Integer, List<AccountRules.Line>> linesAt = new LinkedHashMap<>();
+        final Set<String> looked = new LinkedHashSet<>(logonIds);
         for (int i = 0; i < planned.size(); i++) {
             final Planned source = planned.get(i);
             if (!source.usable() || !source.label().startsWith(PersonScope.By.LOGON.label())) {
@@ -2070,6 +2071,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             if (candidates.isEmpty()) {
                 continue;
             }
+            looked.addAll(candidates);
             final Set<String> fields = new LinkedHashSet<>();
             EsqlQueryTool.fields(queryServiceProvider.get(), source.doc()).forEach(field ->
                     fields.add(field.getFldName()));
@@ -2085,6 +2087,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         if (asked.isEmpty()) {
             return planned;
         }
+        // Read again with every account looked for, so one another person holds is known to be theirs.
+        final Identity reread = identity == null || identitySources == null
+                ? null
+                : identitySources.read(context, identity.line(), looked, to).identity();
+        final Identity deciding = reread == null
+                ? identity
+                : reread;
         context.progress().report("Looking for the person's other accounts in " + asked.size() + " source(s)");
         final List<Table> tables = runner.run(asked, runContext);
         queries[0] += tables.stream().mapToInt(Table::queries).sum();
@@ -2100,7 +2109,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             notes.addAll(table.notes());
             int linked = 0;
             for (final CompareAccounts.Found found : CompareAccounts.decide(table, logonIds, linesAt.get(i), kept,
-                    identity)) {
+                    deciding)) {
                 final AccountLinking.Decision decision = found.decision();
                 final String name = source.source().name() + " (" + decision.account() + ")";
                 if (!decision.linked()) {

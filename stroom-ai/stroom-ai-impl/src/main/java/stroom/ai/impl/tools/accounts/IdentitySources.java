@@ -163,6 +163,10 @@ public class IdentitySources {
             final Identity identity = reader.read(line, resolved.index(), accounts, before,
                     ToolDeadline.remaining().orElse(DEFAULT_LIMIT), context.stopped());
             notes.addAll(identity.notes());
+            if (accounts != null && identity.personOf(accounts).isEmpty()) {
+                notes.add(identity.describe() + " holds none of " + String.join(", ", accounts.stream().limit(5)
+                        .toList()) + " (as one person's): their other accounts are told by the other lines.");
+            }
             return new Found(identity, notes, resolved.offered());
         } catch (final TaskTerminatedException e) {
             throw e;
@@ -246,7 +250,23 @@ public class IdentitySources {
         if (!found.errors().isEmpty() && found.rows().isEmpty()) {
             throw new IllegalStateException(String.join("; ", found.errors()));
         }
+        LOGGER.debug(() -> LogUtil.message("Identity source {}: {} rows, complete {}, errors {}", index.getName(),
+                found.rows().size(), found.complete(), found.errors()));
         return found.rows();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Reads the identity source in force for some accounts: a person's own first, then theirs with the other
+    /// accounts found, so an account another person holds is known to be theirs.
+    @FunctionalInterface
+    public interface Lookup {
+
+        /// @param accounts The accounts whose people to read.
+        /// @return What was read.
+        Found read(Collection<String> accounts);
     }
 
 

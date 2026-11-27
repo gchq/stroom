@@ -38,6 +38,7 @@ import stroom.ai.impl.tools.accounts.AccountLinksKept.By;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.Entry;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
 import stroom.ai.impl.tools.accounts.Identity;
+import stroom.ai.impl.tools.accounts.IdentitySources;
 import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AccountRules.Kind;
 import stroom.ai.impl.tools.instructions.AccountRules.Line;
@@ -242,7 +243,9 @@ final class TimelineAccounts {
             candidates.add(new Candidate(account, domainOf.get(account), its));
         }
         Kept kept = AccountLinksKept.read(asked.workspace());
-        List<Decision> decisions = AccountLinking.decide(candidates, own, asked.lines(), kept, asked.identity());
+        final List<String> notes = new ArrayList<>(prepared.notes());
+        final Identity identity = deciding(asked, own, candidates, notes);
+        List<Decision> decisions = AccountLinking.decide(candidates, own, asked.lines(), kept, identity);
         // The name candidates nothing decided, put to the user in a chat's form; their answers kept for the chat.
         final List<Decision> askable = decisions.stream().filter(Decision::askable).limit(MAX_ASKED).toList();
         final Set<String> answeredNow = new LinkedHashSet<>(asked.given().keySet());
@@ -258,7 +261,7 @@ final class TimelineAccounts {
                 AccountLinksKept.keep(asked.workspace(), entries);
                 answeredNow.addAll(answers.keySet());
                 kept = AccountLinksKept.read(asked.workspace());
-                decisions = AccountLinking.decide(candidates, own, asked.lines(), kept, asked.identity());
+                decisions = AccountLinking.decide(candidates, own, asked.lines(), kept, identity);
             }
         }
         // The evidence's links kept for the chat's later calls (another period, compare_activity).
@@ -295,7 +298,7 @@ final class TimelineAccounts {
             sources.add(source.withValues(values));
         }
         final List<Decision> undecided = decisions.stream().filter(Decision::askable).toList();
-        return new Outcome(kept2, sources, decisions, offers, undecided, prepared.notes());
+        return new Outcome(kept2, sources, decisions, offers, undecided, notes);
     }
 
     /// @param decision A linked account's decision.
@@ -535,6 +538,25 @@ final class TimelineAccounts {
         return List.copyOf(out);
     }
 
+    // The identity source the decisions use: read again for the person's and the other accounts found (so one another
+    // person holds is known), its new notes added; as first read where it isn't read again.
+    private static Identity deciding(final Asked asked,
+                                     final List<String> own,
+                                     final List<Candidate> candidates,
+                                     final List<String> notes) {
+        if (asked.lookup() == null || asked.identity() == null || candidates.isEmpty()) {
+            return asked.identity();
+        }
+        final Set<String> accounts = new LinkedHashSet<>(own);
+        candidates.forEach(candidate -> accounts.add(candidate.account()));
+        final IdentitySources.Found found = asked.lookup().read(accounts);
+        found.notes().stream().filter(note -> !notes.contains(note) && !note.contains(" holds none of "))
+                .forEach(notes::add);
+        return found.identity() == null
+                ? asked.identity()
+                : found.identity();
+    }
+
     /// @param identity The identity source read, or null.
     /// @param own      The person's accounts.
     /// @return The other accounts it says the person holds ([Identity#otherAccounts]); none without a source.
@@ -585,6 +607,8 @@ final class TimelineAccounts {
     /// @param workspace    The chat's workspace, where links are kept; null for none.
     /// @param identity       The identity source read, or null for none.
     /// @param identityNotes  What to say of it (a stale name, why it couldn't be read).
+    /// @param lookup         Reads the identity source again for the person's and the other accounts found, so an
+    ///                       account another person holds is known; null for none.
     /// @param identityOffers The `- identity:` lines to offer: a line written in full, or an index found to hold a
     ///                       person id and accounts where no line names one.
     record Asked(List<String> own,
@@ -595,7 +619,8 @@ final class TimelineAccounts {
                  SessionWorkspace workspace,
                  Identity identity,
                  List<String> identityNotes,
-                 List<Offer> identityOffers) {
+                 List<Offer> identityOffers,
+                 IdentitySources.Lookup lookup) {
 
         /// Copies the collections.
         Asked {
@@ -622,7 +647,7 @@ final class TimelineAccounts {
               final Map<Integer, String> runAsFields,
               final Map<Integer, String> domainFields,
               final SessionWorkspace workspace) {
-            this(own, lines, given, runAsFields, domainFields, workspace, null, List.of(), List.of());
+            this(own, lines, given, runAsFields, domainFields, workspace, null, List.of(), List.of(), null);
         }
     }
 

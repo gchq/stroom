@@ -2956,7 +2956,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final IdentityRead identity = identity(request, context, who, sources, skill, end);
         return new TimelineAccounts.Asked(who.logons(), lines, accountLinks(request), runAs, domains,
-                sessionWorkspace(context), identity.found().identity(), identity.found().notes(), identity.offers());
+                sessionWorkspace(context), identity.found().identity(), identity.found().notes(), identity.offers(),
+                identity.lookup());
     }
 
     // The identity source where a source is read by logon id: the call's line, else the skill's, else the AGENTS
@@ -2973,7 +2974,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .map(Source::doc)
                 .toList();
         if (identitySources == null || logonSources.isEmpty() || who.logons().isEmpty()) {
-            return new IdentityRead(IdentitySources.Found.NONE, List.of());
+            return new IdentityRead(IdentitySources.Found.NONE, List.of(), null);
         }
         final String skillSection = skill == null || skill.listed() == null
                 ? null
@@ -2991,14 +2992,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                       + IdentitySources.IDENTITY_ARG
                                                                       + " for this call (it isn't used unasked)"))
                     .toList();
-            return new IdentityRead(IdentitySources.Found.NONE, offers);
+            return new IdentityRead(IdentitySources.Found.NONE, offers, null);
         }
         final IdentitySources.Found found = identitySources.read(context, line.get(), who.logons(), end);
         final List<AccountLinking.Offer> offers = found.offered() == null
                 ? List.of()
                 : List.of(new AccountLinking.Offer(found.offered(), "the line " + line.get().cited() + " written "
                                                                     + "in full (shown type, name, uuid)"));
-        return new IdentityRead(found, offers);
+        return new IdentityRead(found, offers, accounts -> identitySources.read(context, line.get(), accounts, end));
     }
 
     // The call's accountLinks: each account with true (the person's, as the user says) or false (not theirs).
@@ -4004,8 +4005,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // --------------------------------------------------------------------------------
 
 
-    // The identity source read, and the identity lines to offer.
-    private record IdentityRead(IdentitySources.Found found, List<AccountLinking.Offer> offers) {
+    // The identity source read, the identity lines to offer, and how to read it again for more accounts (null for
+    // none).
+    private record IdentityRead(IdentitySources.Found found,
+                                List<AccountLinking.Offer> offers,
+                                IdentitySources.Lookup lookup) {
 
     }
 }
