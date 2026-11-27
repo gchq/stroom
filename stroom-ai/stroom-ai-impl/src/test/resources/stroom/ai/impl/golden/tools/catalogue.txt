@@ -173,6 +173,12 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
 
 {
   "properties" : {
+    "accountLinks" : {
+      "description" : "Optional: the user's word on the person's other accounts, {<account>: true (theirs) or false (not theirs)}, kept for the chat; only as the user says.",
+      "properties" : { },
+      "required" : [ ],
+      "type" : "object"
+    },
     "characterise" : {
       "description" : "True to find what the user was working on: the activities the spans make up.",
       "type" : "boolean"

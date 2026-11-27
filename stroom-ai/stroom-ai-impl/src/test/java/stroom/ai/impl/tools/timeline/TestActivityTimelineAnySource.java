@@ -1403,7 +1403,7 @@ class TestActivityTimelineAnySource {
         assertThat(sources.getFirst()).containsEntry("accounts", Map.of("pat", 11L, "adm-pat", 1L));
         assertThat(sources.get(1)).doesNotContainKey("accounts");
         assertThat(result).containsEntry("entity", "P1")
-                .containsEntry("other_accounts", PersonScope.OTHER_ACCOUNTS);
+                .containsEntry("other_accounts", PersonScope.OTHER_ACCOUNTS_LINKED);
     }
 
     @Test

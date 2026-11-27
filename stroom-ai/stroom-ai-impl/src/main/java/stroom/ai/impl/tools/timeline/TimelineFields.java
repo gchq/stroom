@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.AgentKnowledge;
 import stroom.ai.impl.tools.instructions.InstructionRules;
@@ -85,7 +86,8 @@ public class TimelineFields {
                     "EventDetail/*/*/Path", "EventDetail/*/URL", "EventDetail/*/Path"),
             InstructionRules.TITLE_FIELD, List.of("EventDetail/*/*/Title"),
             InstructionRules.SESSION_FIELD, List.of("EventSource/SessionId"),
-            PROCESS_ID, List.of("EventDetail/Process/ProcessId"));
+            PROCESS_ID, List.of("EventDetail/Process/ProcessId"),
+            InstructionRules.RUN_AS_FIELD, List.of("EventSource/RunAs/Id"));
     private static final Pattern CONVENTION_LINE = Pattern.compile(
             "^\\s+([A-Za-z*/]+):\\s*\\{\\s*name:\\s*([^,}\\s]+)", Pattern.MULTILINE);
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_@.\\-]+");
@@ -128,6 +130,14 @@ public class TimelineFields {
     /// @return The `## Event types` lines of the AGENTS docs that apply where it is: each type's timeline role.
     public Map<String, InstructionRules.TypeRoleRule> eventTypes(final ToolSession session, final DocRef index) {
         return NullSafe.map(agentInstructions.eventTypesRuled(session, index));
+    }
+
+    /// @param session The session, for the AGENTS docs' audit.
+    /// @param index   The index.
+    /// @return The `## Accounts` lines of the AGENTS docs that apply where it is, most general first; empty if none
+    /// do.
+    public List<AccountRules.Line> accounts(final ToolSession session, final DocRef index) {
+        return NullSafe.list(agentInstructions.accountsRuled(session, index));
     }
 
     /// Finds the field holding one thing in an index.

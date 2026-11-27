@@ -37,11 +37,13 @@ import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.accounts.AccountLinking;
 import stroom.ai.impl.tools.catalogue.TimelinePeriod;
 import stroom.ai.impl.tools.catalogue.TimelineRole;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.compare.CompareActivityTool;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.TypeRoleRule;
@@ -148,6 +150,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -284,6 +287,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String CODES_FORM = "timeline-event-codes";
     /// The form's key for the noise to leave out.
     static final String NOISE_FORM = "timeline-noise";
+    /// The key of the form asking whose the name candidates nothing decided are.
+    static final String ACCOUNTS_FORM = "timeline-accounts";
     /// The noise form's field: the patterns to leave out.
     static final String EXCLUDE = "exclude";
     static final String USE_CODES = "Use it";
@@ -625,6 +630,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                         + "a source), as columns of events.csv: a "
                                                                         + "measure per span is then a table step "
                                                                         + "(groupBy span, sum bytes)."))
+                        .addProperty(TimelineAccounts.ACCOUNT_LINKS_ARG, ObjectSchema.builder()
+                                .description("Optional: the user's word on the person's other accounts, {<account>: "
+                                             + "true (theirs) or false (not theirs)}, kept for the chat; only as "
+                                             + "the user says.")
+                                .build())
                         .addBooleanProperty(CHARACTERISE_ARG, "True to find what the user was working on: the "
                                                               + "activities the spans make up.")
                         .addProperty(CORRECTIONS_ARG, ArraySchema.builder().items(ObjectSchema.builder()
@@ -672,7 +682,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The fields kept with the events (an AGENTS doc's or the skill's ## Fields to keep, the call's keepFields),
         // fetched in the one scan of each source.
         final TimelineKeptFields.Kept keptFields = keptFields(request, context, plan.sources(), skill);
-        final List<Source> sources = TimelineKeptFields.applied(plan.sources(), keptFields);
+        // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
+        final TimelineAccounts accounts = new TimelineAccounts(keyStreamsProvider.get());
+        final TimelineAccounts.Prepared accountsFound = accounts.prepare(accountsAsked(request, context, who,
+                        TimelineKeptFields.applied(plan.sources(), keptFields), skill),
+                TimelineKeptFields.applied(plan.sources(), keptFields), period.timeRange(), deadline,
+                context.stopped());
+        final List<Source> sources = accountsFound.sources();
         // A long period first counted: past the events cap, a day at a time by aggregation, for days to be picked.
         final ToolResult overview = overview(context, workspace, config, plan, period, zone, deadline, entity);
         if (overview != null) {
@@ -681,13 +697,17 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final JoinBudget budget = new JoinBudget(config.getTimelineMaxEvents(), Long.MAX_VALUE, deadline,
                 context.stopped());
         context.progress().report("Reading " + entity + "'s events from " + sources.size() + " source(s)");
-        final Read scanned;
+        final Read everyAccount;
         try {
-            scanned = TimelineReader.read(keyStreamsProvider.get(), sources, period.timeRange(), budget);
+            everyAccount = TimelineReader.read(keyStreamsProvider.get(), sources, period.timeRange(), budget);
         } catch (final PermissionException e) {
             throw new WorkspaceException("You can't use one of the sources' Elastic Indexes: " + e.getMessage());
         }
-        audit(context, sources, scanned, entity, period);
+        audit(context, sources, everyAccount, entity, period);
+        // Each other account decided: a linked one's events kept in lanes of their own, the rest left out.
+        final TimelineAccounts.Outcome accountsDecided = accounts.apply(accountsFound, everyAccount, zone.zone(),
+                askable -> askAccounts(request, context, entity, askable));
+        final Read scanned = accountsDecided.read();
         final TimelineTargets.Asked targets = booleanArg(request, INCLUDE_TARGETS_ARG, false)
                 ? targets(request, context, who, plan, period, deadline, config)
                 : null;
@@ -789,19 +809,19 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         ? createIn(context, sources)
                         : null, workspace, folder);
         final List<EventRange> ranges = read.events().isEmpty()
-                ? sources.stream().map(source -> range(context, source.name(), source.doc(), source.userField(),
-                source.values(), deadline)).toList()
+                ? accountsDecided.sources().stream().map(source -> range(context, source.name(), source.doc(),
+                source.userField(), source.values(), deadline)).toList()
                 : List.of();
         final String hostLanes = "source".equals(lanes)
                 ? null
                 : TimelineLaneTitles.hosts(sources, (source, field) -> fieldDescription(context, source.doc(),
                         field));
-        final TimelineRun run = new TimelineRun(entity, period, capMs, sources, plan.notes(), plan.chosen(), read,
-                classification, xml.summary(), timeline, built, byId, inferred.borderline(), characterised, view,
-                lanes, learned, zone, ranges, targets, hostLanes, reading, described, noise, levels, keptFields,
-                silences, skill == null
+        final TimelineRun run = new TimelineRun(entity, period, capMs, accountsDecided.sources(), plan.notes(),
+                plan.chosen(), read, classification, xml.summary(), timeline, built, byId, inferred.borderline(),
+                characterised, view, lanes, learned, zone, ranges, targets, hostLanes, reading, described, noise,
+                levels, keptFields, silences, skill == null
                         ? null
-                        : skill.name());
+                        : skill.name(), accountsDecided);
         final Files files = TimelineTables.write(workspace, folder, run);
         // So its tables can be written elsewhere later, as they are (propose_timeline_dashboard).
         TimelineSnapshot.of(run, now).write(workspace, folder);
@@ -2837,6 +2857,116 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             case CLOSE -> "close";
             default -> "action";
         };
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // A person's other accounts
+
+    // What the call, the docs and the chat give of the person's other accounts: the ## Accounts lines of each
+    // source's AGENTS docs and the skill's, the call's accountLinks, each source's run as and domain fields.
+    private TimelineAccounts.Asked accountsAsked(final ToolCall request,
+                                                 final ToolCallContext context,
+                                                 final Who who,
+                                                 final List<Source> sources,
+                                                 final SkillInUse skill) {
+        final List<AccountRules.Line> lines = new ArrayList<>();
+        final Map<Integer, String> runAs = new LinkedHashMap<>();
+        final Map<Integer, String> domains = new LinkedHashMap<>();
+        for (int i = 0; i < sources.size(); i++) {
+            final Source source = sources.get(i);
+            if (source.by() != PersonScope.By.LOGON) {
+                continue;
+            }
+            for (final AccountRules.Line line : NullSafe.list(agentInstructions.accountsRuled(context.session(),
+                    source.doc()))) {
+                if (lines.stream().noneMatch(one -> one.text().equals(line.text())
+                                                    && Objects.equals(one.from(), line.from()))) {
+                    lines.add(line);
+                }
+            }
+            final Set<String> fields = target(source.doc(), source.name()).fields().keySet();
+            final int at = i;
+            timelineFields.find(context.session(), source.doc(), InstructionRules.RUN_AS_FIELD, List.of(),
+                    fields::contains).ifPresent(found -> runAs.put(at, found.field()));
+            timelineFields.find(context.session(), source.doc(), InstructionRules.DOMAIN_FIELD, List.of(),
+                    fields::contains).ifPresent(found -> domains.put(at, found.field()));
+        }
+        if (skill != null && skill.listed() != null) {
+            lines.addAll(AccountRules.parse(skill.listed().skill().sections().get(
+                    InstructionRules.ACCOUNTS_SECTION.toLowerCase(Locale.ROOT)), "the skill '" + skill.name() + "'"));
+        }
+        return new TimelineAccounts.Asked(who.logons(), lines, accountLinks(request), runAs, domains,
+                sessionWorkspace(context));
+    }
+
+    // The call's accountLinks: each account with true (the person's, as the user says) or false (not theirs).
+    private static Map<String, Boolean> accountLinks(final ToolCall request) {
+        final Object given = argsMap(request).get(TimelineAccounts.ACCOUNT_LINKS_ARG);
+        if (given == null) {
+            return Map.of();
+        }
+        if (!(given instanceof final Map<?, ?> map)) {
+            throw new WorkspaceException(TimelineAccounts.ACCOUNT_LINKS_ARG + " is an object of accounts, each true "
+                                         + "(the person's, as the user says) or false (not theirs).");
+        }
+        final Map<String, Boolean> out = new LinkedHashMap<>();
+        map.forEach((account, linked) -> {
+            final String name = account == null
+                    ? ""
+                    : String.valueOf(account).strip();
+            if (name.isEmpty() || !(linked instanceof Boolean || "true".equals(String.valueOf(linked))
+                                    || "false".equals(String.valueOf(linked)))) {
+                throw new WorkspaceException(TimelineAccounts.ACCOUNT_LINKS_ARG + ": '" + account + "' needs true "
+                                             + "(the person's) or false (not theirs).");
+            }
+            out.put(name, Boolean.parseBoolean(String.valueOf(linked)));
+        });
+        return out;
+    }
+
+    // The name candidates nothing decided, put to the user in a chat's form (theirs, not theirs, or not sure); over
+    // MCP, or with no form, none are asked and the result lists them.
+    private Map<String, Boolean> askAccounts(final ToolCall request,
+                                             final ToolCallContext context,
+                                             final String entity,
+                                             final List<AccountLinking.Decision> askable) {
+        if (!context.session().isChat() || !context.userQuestions().canAsk()) {
+            return Map.of();
+        }
+        final Map<String, Object> properties = new LinkedHashMap<>();
+        final Map<String, String> byKey = new LinkedHashMap<>();
+        for (int i = 0; i < askable.size(); i++) {
+            final AccountLinking.Decision decision = askable.get(i);
+            final String key = "account_" + (i + 1);
+            byKey.put(key, decision.account());
+            properties.put(key, Map.of("type", "string", "title", decision.account() + " (like " + decision.to()
+                                                                + ", " + decision.evidence().events()
+                                                                + " events)", "enum",
+                    List.of(TimelineAccounts.NOT_SURE, TimelineAccounts.THEIRS, TimelineAccounts.NOT_THEIRS),
+                    "default", TimelineAccounts.NOT_SURE));
+        }
+        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+                ACCOUNTS_FORM), "These accounts hold " + entity + "'s name, but nothing shows they are theirs "
+                                + "(no ## Accounts rule, no elevation, not on the same host near in time on "
+                                + "repeated days). Are they " + entity + "'s own? Kept for this chat only.",
+                Map.of("type", "object", "properties", properties));
+        McpElicitations.unlessSentInstead(answer, "Whose accounts these are", NAME, "");
+        if (answer.action() != ElicitResult.Action.ACCEPT) {
+            return Map.of();
+        }
+        final Map<String, Object> content = NullSafe.map(answer.content());
+        final Map<String, Boolean> out = new LinkedHashMap<>();
+        byKey.forEach((key, account) -> {
+            final String given = content.get(key) == null
+                    ? null
+                    : String.valueOf(content.get(key));
+            if (TimelineAccounts.THEIRS.equals(given)) {
+                out.put(account, true);
+            } else if (TimelineAccounts.NOT_THEIRS.equals(given)) {
+                out.put(account, false);
+            }
+        });
+        return out;
     }
 
     // ------------------------------------------------------------------------------------------------

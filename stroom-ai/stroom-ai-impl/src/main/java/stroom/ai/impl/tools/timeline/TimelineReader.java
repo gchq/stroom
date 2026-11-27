@@ -86,6 +86,7 @@ final class TimelineReader {
         final List<Long> counts = new ArrayList<>();
         final List<Map<String, Long>> accounts = new ArrayList<>();
         final Map<String, Map<String, String>> extras = new LinkedHashMap<>();
+        final Map<String, String> accountOf = new LinkedHashMap<>();
         long cut = 0;
         int scans = 0;
         for (int s = 0; s < sources.size(); s++) {
@@ -106,6 +107,7 @@ final class TimelineReader {
                     KeyGroup group = refused(scan::next);
                     while (group != null) {
                         long taken = 0;
+                        final String account = account(group);
                         for (final Row row : group.rows()) {
                             // A document holding the user in two of the fields is read once.
                             if (!seen.add(row.index() + "/" + row.id())) {
@@ -117,6 +119,7 @@ final class TimelineReader {
                                 }
                                 final Event event = event(s, source, role, row);
                                 events.add(event);
+                                accountOf.put(event.id(), account);
                                 taken++;
                                 if (!source.extraFields().isEmpty()) {
                                     final Map<String, String> values = new LinkedHashMap<>();
@@ -129,7 +132,7 @@ final class TimelineReader {
                             }
                         }
                         count += taken;
-                        byAccount.merge(account(group), taken, Long::sum);
+                        byAccount.merge(account, taken, Long::sum);
                         if (budget.check()) {
                             break;
                         }
@@ -151,7 +154,7 @@ final class TimelineReader {
                 break;
             }
         }
-        return new Read(events, counts, budget.reached(), cut > 0, extras, accounts, scans);
+        return new Read(events, counts, budget.reached(), cut > 0, extras, accounts, scans, accountOf);
     }
 
     /// More fields of one source's events for the user, read again (a period's key the classification of their codes
@@ -402,6 +405,14 @@ final class TimelineReader {
                     alsoUserFields, varied);
         }
 
+        /// @param newValues The values its user field is filtered on, e.g. with the person's other accounts.
+        /// @return It filtered on them.
+        Source withValues(final List<String> newValues) {
+            return new Source(name, doc, userField, kind, transforms, hostField, processField, titleField,
+                    windowField, objectField, textField, hasStreamIds, roles, automatic, extraFields, newValues, by,
+                    alsoUserFields, varied);
+        }
+
         /// @param more Fields to fetch too (the fields kept with its events, [TimelineKeptFields]).
         /// @return It fetching them as well, each once; itself if there are none.
         Source withMoreFields(final List<String> more) {
@@ -538,19 +549,36 @@ final class TimelineReader {
     /// @param extras   The more fields' values of the automatic sources' events, by event id.
     /// @param accounts How many events each source gave of each value filtered on (e.g. each logon id).
     /// @param scans    The scans opened: one per source read.
+    /// @param accountOf Each event's account, by event id: the value its user (or person) field was matched on.
     record Read(List<Event> events,
                 List<Long> counts,
                 JoinBudget.Limit reached,
                 boolean cut,
                 Map<String, Map<String, String>> extras,
                 List<Map<String, Long>> accounts,
-                int scans) {
+                int scans,
+                Map<String, String> accountOf) {
+
+        /// Copies the map, in order.
+        Read {
+            accountOf = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(accountOf)));
+        }
 
         /// @param newEvents The events, e.g. each with its own pipeline's fields ([StreamFields]).
         /// @param newExtras Their more fields, by event id.
         /// @return It with those events.
         Read with(final List<Event> newEvents, final Map<String, Map<String, String>> newExtras) {
-            return new Read(newEvents, counts, reached, cut, newExtras, accounts, scans);
+            return new Read(newEvents, counts, reached, cut, newExtras, accounts, scans, accountOf);
+        }
+
+        /// @param newEvents   The events kept (e.g. the person's other accounts' in lanes of their own).
+        /// @param newCounts   How many events each source gave of them.
+        /// @param newAccounts How many each gave of each account kept.
+        /// @return It with those events.
+        Read withAccounts(final List<Event> newEvents,
+                          final List<Long> newCounts,
+                          final List<Map<String, Long>> newAccounts) {
+            return new Read(newEvents, newCounts, reached, cut, extras, newAccounts, scans, accountOf);
         }
 
     }

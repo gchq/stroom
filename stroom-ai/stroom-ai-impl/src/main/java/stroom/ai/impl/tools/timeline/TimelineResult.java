@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.tools.accounts.AccountLinking;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.sequence.KeyGroupSource;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Activity;
@@ -74,6 +75,13 @@ final class TimelineResult {
                                          + "with the same sources and they're asked which";
 
     // Why a source's events weren't deduplicated.
+    /// How a linked account's events are shown.
+    static final String ACCOUNT_LANES = "a linked account's events are in lanes of their own, its host and the "
+                                        + "account; the others' are left out";
+    /// How an `## Accounts` line is offered.
+    static final String OFFER_HOW = "offer it with propose_instructions in an AGENTS doc where the index is (a user "
+                                    + "with Edit on the doc accepts it); a link kept for the chat only is never "
+                                    + "written as a line of its own.";
     private static final String NOT_DEDUPLICATED = "its index has no StreamId and EventId, so an event read twice "
                                                    + "can't be told";
     // The most types listed for each origin of a source's roles.
@@ -149,7 +157,7 @@ final class TimelineResult {
         }
         map.put("sources", sources);
         if (byLogon(run)) {
-            map.put("other_accounts", PersonScope.OTHER_ACCOUNTS);
+            map.put("other_accounts", PersonScope.OTHER_ACCOUNTS_LINKED);
         }
         final List<String> suggested = suggestions(run.notes());
         if (!suggested.isEmpty()) {
@@ -164,6 +172,7 @@ final class TimelineResult {
         }
         map.put("events_read", run.read().events().size());
         NullSafe.consume(keptFields(run), found -> map.put("kept_fields", found));
+        NullSafe.consume(accounts(run), found -> map.put("other_accounts_found", found));
         NullSafe.consume(noise(run), found -> map.putAll(found));
         map.put("scans", run.read().scans());
         if (!NullSafe.list(run.ranges()).isEmpty()) {
@@ -841,7 +850,7 @@ final class TimelineResult {
                     .append(dedupeText(run, i)).append(fieldsByPipelineText(run, i)).append('\n');
         }
         if (byLogon(run)) {
-            sb.append(PersonScope.OTHER_ACCOUNTS).append('\n');
+            sb.append(PersonScope.OTHER_ACCOUNTS_LINKED).append('\n');
         }
         run.notes().stream().filter(note -> note.leftOut() == null && note.hint() != null)
                 .forEach(note -> sb.append("- ").append(note.name()).append(": nothing as given. ")
@@ -882,6 +891,7 @@ final class TimelineResult {
                     .append("): ").append(pair.get("spans")).append(" span(s)\n");
         }
         sb.append(keptFieldsText(run));
+        sb.append(accountsText(run));
         sb.append(noiseText(run));
         sb.append(periodsText(run, files));
         if (!run.borderline().isEmpty()) {
@@ -1045,6 +1055,74 @@ final class TimelineResult {
             NullSafe.consume(levels.note(), note -> map.put("note", note));
         }
         return map;
+    }
+
+    // The person's other accounts, each decided with the line or evidence that decided it, the lines to offer and
+    // the name candidates to put to the user, for the JSON result; null where none were looked for.
+    private static Map<String, Object> accounts(final TimelineRun run) {
+        final TimelineAccounts.Outcome accounts = run.accounts();
+        if (accounts == null || !accounts.any()) {
+            return null;
+        }
+        final Map<String, Object> map = new LinkedHashMap<>();
+        final List<Map<String, Object>> linked = new ArrayList<>();
+        final List<Map<String, Object>> notLinked = new ArrayList<>();
+        for (final AccountLinking.Decision decision : accounts.decisions()) {
+            final Map<String, Object> one = new LinkedHashMap<>();
+            one.put("account", decision.account());
+            one.put("to", decision.to());
+            NullSafe.consume(decision.label(), label -> one.put("label", label));
+            one.put("by", decision.by());
+            if (decision.linked()) {
+                one.put("lane", TimelineAccounts.lane(decision, "<host>"));
+                NullSafe.consume(decision.worthALook(), worth -> one.put("worth_a_look", worth));
+                linked.add(one);
+            } else {
+                notLinked.add(one);
+            }
+        }
+        if (!linked.isEmpty()) {
+            map.put("linked", linked);
+            map.put("shown", ACCOUNT_LANES);
+        }
+        if (!notLinked.isEmpty()) {
+            map.put("not_linked", notLinked);
+        }
+        if (!accounts.undecided().isEmpty()) {
+            map.put("to_ask", "Name matches alone, not linked: ask the user whose "
+                              + String.join(", ", accounts.undecided().stream().map(AccountLinking.Decision::account)
+                    .toList()) + (accounts.undecided().size() == 1
+                    ? " is"
+                    : " are") + ", and give their answer as " + TimelineAccounts.ACCOUNT_LINKS_ARG
+                              + " {account: true or false}.");
+        }
+        if (!accounts.offers().isEmpty()) {
+            map.put("accounts_lines_to_offer", Map.of("lines", accounts.offers().stream()
+                    .map(offer -> Map.of("line", offer.line(), "why", offer.why()))
+                    .toList(), "how", OFFER_HOW));
+        }
+        if (!accounts.notes().isEmpty()) {
+            map.put("notes", accounts.notes());
+        }
+        return map;
+    }
+
+    // The chat's lines of the person's other accounts; empty where none were looked for.
+    private static String accountsText(final TimelineRun run) {
+        final TimelineAccounts.Outcome accounts = run.accounts();
+        if (accounts == null || !accounts.any()) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder("\nOther accounts (" + ACCOUNT_LANES + "):\n");
+        accounts.decisions().forEach(decision -> sb.append("- ").append(decision.describe()).append('\n'));
+        if (!accounts.undecided().isEmpty()) {
+            sb.append("Name matches alone aren't linked: ask the user, and give their answer as ")
+                    .append(TimelineAccounts.ACCOUNT_LINKS_ARG).append(".\n");
+        }
+        accounts.offers().forEach(offer -> sb.append("Offer the ## Accounts line `").append(offer.line())
+                .append("` (").append(offer.why()).append("): ").append(OFFER_HOW).append('\n'));
+        accounts.notes().forEach(note -> sb.append("- ").append(note).append('\n'));
+        return sb.toString();
     }
 
     // The fields kept with the events, as columns of events.csv, and those asked and not kept, for the JSON result;

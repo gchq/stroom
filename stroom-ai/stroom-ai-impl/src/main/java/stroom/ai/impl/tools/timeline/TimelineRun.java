@@ -66,6 +66,7 @@ import java.util.Set;
 /// @param keptFields     The fields kept with the events, as columns of `events.csv` ([TimelineKeptFields]).
 /// @param silences       The sources' silences told apart ([TimelineSilences]): targeted, an outage, or unchecked.
 /// @param skill          The skill in use's name, or null.
+/// @param accounts       The person's other accounts, each decided ([TimelineAccounts]).
 record TimelineRun(String entity,
                    Period period,
                    long capMs,
@@ -93,7 +94,8 @@ record TimelineRun(String entity,
                    ThematicSpans.Levels levels,
                    TimelineKeptFields.Kept keptFields,
                    List<TimelineSilences.Checked> silences,
-                   String skill) {
+                   String skill,
+                   TimelineAccounts.Outcome accounts) {
 
     /// @param source A source, by its place.
     /// @return Its name.

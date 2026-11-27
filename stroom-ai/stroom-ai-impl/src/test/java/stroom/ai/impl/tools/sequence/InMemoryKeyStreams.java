@@ -82,7 +82,7 @@ public final class InMemoryKeyStreams implements ElasticKeyStreams {
     }
 
     /// @return The sides read as keys (a chunk each).
-    List<Side> keyed() {
+    public List<Side> keyed() {
         return keyed;
     }
 

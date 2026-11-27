@@ -52,6 +52,12 @@ public final class PersonScope {
     /// What a result by logon id says of the accounts it doesn't name.
     public static final String OTHER_ACCOUNTS = "By logon id: other accounts of the person (an admin or service "
                                                 + "account) aren't included unless named.";
+    /// What a result by logon id says of the accounts it doesn't name, where they are looked for (an
+    /// `## Accounts` rule, an elevation, behaviour confirming a name match, the user's word).
+    public static final String OTHER_ACCOUNTS_LINKED = "By logon id: the person's other accounts (an admin or "
+                                                       + "service account) are included only where an ## Accounts "
+                                                       + "rule, an elevation or their behaviour links them, or the "
+                                                       + "user says so (other_accounts_found).";
 
     private PersonScope() {
         // Static only.
