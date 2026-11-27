@@ -433,9 +433,9 @@ class TestElasticEsqlService {
                     assertThat(refusal.reason()).isEqualTo(Reason.UNKNOWN_FIELD);
                     assertThat(refusal.names()).containsExactly("usr");
                 })
-                .hasMessage("'usr' isn't a field Stroom lists for Elastic Index 'Proxy Logs', so ES|QL can't read it "
-                            + "here (a type Stroom doesn't support, or the index doc's fields need refreshing from "
-                            + "the index). Elasticsearch said: line 2:28: Unknown column [usr]");
+                .hasMessage("'usr' isn't a field Stroom lists for Elastic Index 'Proxy Logs' (e.g. a type Stroom "
+                            + "doesn't support), so ES|QL can't read it here. Elasticsearch said: line 2:28: Unknown "
+                            + "column [usr]");
     }
 
     @Test
@@ -451,14 +451,15 @@ class TestElasticEsqlService {
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> assertThat(((Refusal) e).names()).containsExactly("loc", "lab"))
                 .hasMessageStartingWith("'loc', 'lab' aren't fields Stroom lists for Elastic Index 'Proxy "
-                                        + "Logs', so ES|QL can't read them here");
+                                        + "Logs' (e.g. a type Stroom doesn't support), so ES|QL can't read them "
+                                        + "here");
         assertThat(onlyQueryBody().path("query").asString()).startsWith("FROM proxy-logs | KEEP `@timestamp`, ");
     }
 
     @Test
     void testAFieldTheDocListsButTheIndexDoesntHaveIsLeftOutAndTheQueryRunAgain() {
-        // The doc's fields not refreshed since title was dropped from the mapping: Elasticsearch names it on the
-        // first line, the KEEP's.
+        // A field the doc lists that ES|QL can't find in the index: Elasticsearch names it on the first line, the
+        // KEEP's.
         ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(QUERY_PATH))
                 .withRequestBody(WireMock.containing("`title`"))
                 .atPriority(1)
@@ -470,7 +471,7 @@ class TestElasticEsqlService {
         final Result result = service.query(request("| STATS total = SUM(bytes) BY user"));
 
         assertThat(result.rows()).hasSize(2);
-        // Named in the result, so the user can refresh the doc's fields (decided by the user 2026-11-28).
+        // Named in the result (decided by the user 2026-11-28).
         assertThat(result.missingFields()).containsExactly("title");
         final List<LoggedRequest> sent = ELASTIC.findAll(WireMock.postRequestedFor(
                 WireMock.urlPathEqualTo(QUERY_PATH)));
@@ -537,8 +538,8 @@ class TestElasticEsqlService {
         assertThatThrownBy(() -> service.query(request("| STATS c = COUNT(*)")))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> assertThat(((Refusal) e).reason()).isEqualTo(Reason.NOT_QUERYABLE))
-                .hasMessageStartingWith("Elastic Index 'Proxy Logs' lists no fields, so ES|QL has none to read: "
-                                        + "refresh its fields from the index");
+                .hasMessageStartingWith("Elastic Index 'Proxy Logs' lists no fields, so ES|QL has none to read "
+                                        + "(the index may not exist yet");
         assertThat(ELASTIC.findAll(WireMock.postRequestedFor(WireMock.urlPathEqualTo(QUERY_PATH)))).isEmpty();
     }
 

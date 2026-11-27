@@ -123,7 +123,7 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         assertThat(McpTestClient.text(client.call("esql_query", args("index", mail.getUuid(), "pipeline",
                 "| WHERE Subject == \"Lunch\" | KEEP SentFrom, Headers"))))
                 .contains("'SentFrom', 'Headers' aren't fields Stroom lists for Elastic Index '" + mail.getName()
-                          + "', so ES|QL can't read them here")
+                          + "' (e.g. a type Stroom doesn't support), so ES|QL can't read them here")
                 .contains("Not fields of the index: SentFrom");
 
         // The ordinary array: a.pdf (clean) and b.exe (infected) in one mail match a.pdf AND infected, warned.

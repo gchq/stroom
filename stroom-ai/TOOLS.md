@@ -1625,13 +1625,16 @@ written from the doc, so a query never names another index.
 * **Fields**: a query reads only the fields the Elastic Index doc lists, as a Stroom search does (decided by the user
   2026-11-28): `ElasticEsqlService` writes `| KEEP <those fields>` (backquoted, in name order) after `FROM` on the
   query's first line, so a stage naming any other field (e.g. one of a type Stroom doesn't support) is refused as
-  `UNKNOWN_FIELD`, saying it isn't a field Stroom lists for the index (a type Stroom doesn't support, or the doc's
-  fields need refreshing) with close matches only from the doc's fields, and a query without a `KEEP` of its own
+  `UNKNOWN_FIELD`, saying it isn't a field Stroom lists for the index (e.g. a type Stroom doesn't support), with close
+  matches only from the doc's fields, and a query without a `KEEP` of its own
   returns only those fields. Nested fields and the fields inside them are left out (ES|QL reads neither). A field
-  the doc lists that the index doesn't have (Elasticsearch names it on the first line) is left out and the query run
-  again, once; a doc listing no fields, or only nested ones, is refused as `NOT_QUERYABLE` before anything is sent.
-  The query the result gives, shown and audited, is the caller's without the `KEEP`; the result says "It read only
-  the fields Stroom lists for the index." Every caller of `ElasticEsql` gets the same.
+  the doc lists that ES|QL can't find (the doc's fields are read from the mapping each time, so this is rare;
+  Elasticsearch names it on the first line) is left out and the query run again, once, and named in the result
+  (`Result.missingFields`; esql_query: "Elastic Index 'X' lists fields ES|QL can't find in its index, left out: a,
+  b.", JSON `missing_fields` and `missing_fields_note`); a doc listing no fields, or only nested ones, is refused as
+  `NOT_QUERYABLE` before anything is sent. The query the result gives, shown and audited, is the caller's without the
+  `KEEP`; the tool's description, not each result, says only the fields Stroom lists can be read. Every caller of
+  `ElasticEsql` gets the same `KEEP`; only esql_query says which fields were left out.
 
 * **Commands**: `EsqlPipeline` reads the pipeline with a small lexer (strings, triple-quoted strings, backtick names,
   `//` and nested `/* */` comments, brackets) and splits it on top-level `|` only. Each stage's first word is its

@@ -2972,12 +2972,16 @@ Stroom lists no Elastic field whose Elasticsearch type `ElasticNativeTypes` does
 `where` take them): `describe_data_source` lists only Stroom's fields, and every ES|QL query reads only the fields the
 Elastic Index doc lists. `ElasticEsqlService` writes `| KEEP <the doc's fields>` after `FROM`, on the query's first
 line (the caller's stages on the lines after), with no mapping read: a stage naming another field is refused by
-Elasticsearch, told as `UNKNOWN_FIELD` (not a field Stroom lists for the index: a type Stroom doesn't support, or the
-doc's fields need refreshing), and a query with no `KEEP` of its own gives only those fields. Nested fields and their
-leaves are left out of the `KEEP` (ES|QL reads neither, and would refuse the query). A field the doc lists that the
-index lacks (Elasticsearch names it on line 1) is dropped and the query run once more; a doc with no fields, or only
+Elasticsearch, told as `UNKNOWN_FIELD` (not a field Stroom lists for the index, e.g. a type Stroom doesn't support;
+no advice the user can't act on, the user's choice), and a query with no `KEEP` of its own gives only those fields. Nested fields and their
+leaves are left out of the `KEEP` (ES|QL reads neither, and would refuse the query). The doc's fields are read from
+the index's mapping each time the doc is read (`ElasticIndexStoreImpl.readDocument`), so they can't fall behind it; a
+field the doc lists that ES|QL still can't find (Elasticsearch names it on line 1, rare) is dropped and the query run
+once more, the result naming it (`Result.missingFields`; esql_query: "Elastic Index 'X' lists fields ES|QL can't find
+in its index, left out: a, b.", decided by the user 2026-11-28); a doc with no fields, or only
 nested ones, is refused as `NOT_QUERYABLE` before anything runs. The result's query (shown to the model and audited)
-is the caller's, without the `KEEP`. Removed: `UnmappedFields`, `UnmappedConditions`,
+is the caller's, without the `KEEP`; esql_query adds no per-result line saying it reads only Stroom's fields (its
+description says so). Removed: `UnmappedFields`, `UnmappedConditions`,
 `ElasticDocumentPages.unmappedFields` and the get-mapping read. Tests: `TestElasticEsqlService`, `TestEsqlQueryTool`,
 `TestElasticEsql_EndToEnd` (a `geo_point` field), `TestE2eObjectArrays` (its `geo_point` and `flattened` fields
 absent from a bare query and refused by name).

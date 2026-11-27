@@ -102,10 +102,10 @@ import java.util.stream.Collectors;
 /// 2026-11-28): `| KEEP <those fields>` follows `FROM` on the query's first line, so a command naming any other
 /// field (e.g. one of a type Stroom doesn't support) is refused by Elasticsearch, as [Reason#UNKNOWN_FIELD] saying
 /// so, and the rows of a query with no `KEEP` of its own have only those fields. The `KEEP` isn't in the query the
-/// result gives ([Result#query()]), which is the query as the caller wrote it, after `FROM`. A field the document
-/// lists that the index doesn't have (the document's fields not refreshed since) is left out and the query run
-/// again, once, the result naming it ([Result#missingFields()]) so the user can refresh them; a document that lists
-/// no fields is refused before anything is run.
+/// result gives ([Result#query()]), which is the query as the caller wrote it, after `FROM`. The document's fields
+/// are read from the index's mapping as it is read; a field it lists that ES|QL can't find in the index is left out
+/// and the query run again, once, the result naming it ([Result#missingFields()]); a document that lists no fields
+/// is refused before anything is run.
 public class ElasticEsqlService implements ElasticEsql {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticEsqlService.class);
@@ -306,9 +306,8 @@ public class ElasticEsqlService implements ElasticEsql {
                 .toList();
         if (fields.isEmpty()) {
             throw new Refusal(Reason.NOT_QUERYABLE, "Elastic Index '" + indexDoc.getName() + "' lists no fields, "
-                                                    + "so ES|QL has none to read: refresh its fields from the "
-                                                    + "index (the index may not exist yet, or its mapping "
-                                                    + "couldn't be read)");
+                                                    + "so ES|QL has none to read (the index may not exist yet, or "
+                                                    + "its mapping couldn't be read)");
         }
         final List<String> nested = fields.stream()
                 .filter(field -> NESTED_TYPE.equals(field.getNativeType()))
@@ -328,7 +327,7 @@ public class ElasticEsqlService implements ElasticEsql {
         return readable;
     }
 
-    // Runs the query reading only the fields kept. A field the document lists that the index doesn't have
+    // Runs the query reading only the fields kept. A field the document lists that ES|QL can't find
     // (Elasticsearch says so of the first line, which holds the KEEP) is left out and the query run again, once. Any
     // other unknown column isn't one the document lists, and is refused saying so.
     private static Ran runKept(final ElasticsearchClient client,
@@ -355,13 +354,12 @@ public class ElasticEsqlService implements ElasticEsql {
                 if (missing.isEmpty() || attempt > 0) {
                     throw notListed(indexDoc, e);
                 }
-                LOGGER.debug(() -> LogUtil.message("Elastic Index '{}' lists fields its index doesn't have: {}",
+                LOGGER.debug(() -> LogUtil.message("Elastic Index '{}' lists fields ES|QL can't find: {}",
                         indexDoc.getName(), missing));
                 keep = keep.stream().filter(name -> !missing.contains(name)).toList();
                 if (keep.isEmpty()) {
-                    throw new Refusal(Reason.NOT_QUERYABLE, "None of the fields Elastic Index '"
-                                                            + indexDoc.getName() + "' lists are in its index: "
-                                                            + "refresh its fields from the index");
+                    throw new Refusal(Reason.NOT_QUERYABLE, "ES|QL can't find any of the fields Elastic Index '"
+                                                            + indexDoc.getName() + "' lists in its index");
                 }
             }
         }
@@ -400,9 +398,9 @@ public class ElasticEsqlService implements ElasticEsql {
                 ? "it"
                 : "them";
         return new Refusal(Reason.UNKNOWN_FIELD, quoted + isnt + " Stroom lists for Elastic Index '"
-                                                 + indexDoc.getName() + "', so ES|QL can't read " + it + " here "
-                                                 + "(a type Stroom doesn't support, or the index doc's fields "
-                                                 + "need refreshing from the index). Elasticsearch said: " + said,
+                                                 + indexDoc.getName() + "' (e.g. a type Stroom doesn't support), "
+                                                 + "so ES|QL can't read " + it + " here. Elasticsearch said: "
+                                                 + said,
                 names);
     }
 
@@ -851,7 +849,7 @@ public class ElasticEsqlService implements ElasticEsql {
     /// @param keep     The fields the query read.
     private record Ran(Response response, List<String> keep) {
 
-        // The fields listed that weren't kept: those the index doesn't have.
+        // The fields listed that weren't kept: those ES|QL couldn't find.
         private List<String> missing(final List<String> listed) {
             final Set<String> kept = Set.copyOf(keep);
             return listed.stream()

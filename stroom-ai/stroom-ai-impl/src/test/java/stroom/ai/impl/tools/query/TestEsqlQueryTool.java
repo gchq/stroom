@@ -494,12 +494,11 @@ class TestEsqlQueryTool {
                 .contains("Only the fields Stroom lists for the index can be read (describe_data_source gives "
                           + "them)");
         assertThat(EsqlQueryTool.refusal(new Refusal(Reason.UNKNOWN_FIELD, "'SentFrom' isn't a field Stroom lists "
-                                                                           + "for Elastic Index 'Mail', so ES|QL "
-                                                                           + "can't read it here (a type Stroom "
-                                                                           + "doesn't support, or the index doc's "
-                                                                           + "fields need refreshing from the "
-                                                                           + "index). Elasticsearch said: line 2:9: "
-                                                                           + "Unknown column [SentFrom]",
+                                                                           + "for Elastic Index 'Mail' (e.g. a type "
+                                                                           + "Stroom doesn't support), so ES|QL "
+                                                                           + "can't read it here. Elasticsearch "
+                                                                           + "said: line 2:9: Unknown column "
+                                                                           + "[SentFrom]",
                 List.of("SentFrom")), List.of(QueryField.createText("Sender"), QueryField.createText("Subject"))))
                 .startsWith("'SentFrom' isn't a field Stroom lists for Elastic Index 'Mail'")
                 .contains("Not fields of the index: SentFrom")
@@ -610,8 +609,8 @@ class TestEsqlQueryTool {
 
     @Test
     void fieldsTheDocListsThatTheIndexDoesntHaveAreNamed() {
-        // Left out by Stroom's Elasticsearch module and the query run again: the result names them, so the user can
-        // refresh the doc's fields (decided by the user 2026-11-28).
+        // Left out by Stroom's Elasticsearch module and the query run again: the result names them, with no advice
+        // the user can't act on (decided by the user 2026-11-28).
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(Result.builder()
                     .query("FROM test-events\n| LIMIT 2")
@@ -622,8 +621,8 @@ class TestEsqlQueryTool {
                     .version("9.5.3")
                     .missingFields(List.of("Gone", "Old.Name"))
                     .build());
-            final String said = "Elastic Index 'Test elastic index' lists fields its index doesn't have, left "
-                                + "out: Gone, Old.Name (refresh the doc's fields from the index).";
+            final String said = "Elastic Index 'Test elastic index' lists fields ES|QL can't find in its index, "
+                                + "left out: Gone, Old.Name.";
 
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| LIMIT 2")));

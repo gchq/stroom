@@ -71,7 +71,7 @@ public interface ElasticEsql {
         /// The Elastic Index document doesn't exist.
         NOT_FOUND,
         /// The document has no index name or cluster, its index name can't be written in `FROM`, or it lists no
-        /// fields (or none ES|QL reads), so its fields need refreshing from the index.
+        /// fields (or none ES|QL reads).
         NOT_QUERYABLE,
         /// A command that isn't allowed, or isn't known: e.g. `FROM` naming an index, `ENRICH` or `LOOKUP JOIN`.
         COMMAND_NOT_ALLOWED,
@@ -293,8 +293,8 @@ public interface ElasticEsql {
     ///                    none.
     /// @param timeZone    The time zone the query's own date work and the rows' dates were in, as the request
     ///                    gave it; null for UTC (none was asked for, or the cluster refused it).
-    /// @param missingFields The fields the document lists that its index doesn't have (its fields not refreshed
-    ///                    from the index since), left out of the query, in name order; empty for none.
+    /// @param missingFields The fields the document lists that ES|QL can't find in its index, left out of the
+    ///                    query, in name order; empty for none.
     record Result(String query,
                   String indexName,
                   List<Column> columns,
@@ -458,7 +458,7 @@ public interface ElasticEsql {
                 return this;
             }
 
-            /// @param missingFields The fields the document lists that its index doesn't have, left out of the
+            /// @param missingFields The fields the document lists that ES|QL can't find, left out of the
             ///                      query; null or empty for none.
             /// @return This builder.
             public Builder missingFields(final List<String> missingFields) {

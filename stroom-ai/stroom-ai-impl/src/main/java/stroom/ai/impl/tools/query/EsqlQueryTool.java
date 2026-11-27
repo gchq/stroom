@@ -681,16 +681,16 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         return sb.toString();
     }
 
-    /// What the result says of the fields the Elastic Index document lists that its index doesn't have: Stroom's
+    /// What the result says of the fields the Elastic Index document lists that ES|QL can't find in its index: Stroom's
     /// Elasticsearch module left them out and ran the query again (decided by the user 2026-11-28).
     ///
     /// @param index  The Elastic Index document.
     /// @param result What the query gave, with the fields left out.
-    /// @return The note, naming the fields and saying to refresh the document's fields.
+    /// @return The note, naming the fields.
     static String missingFieldsNote(final DocRef index, final Result result) {
         return "Elastic Index '" + NullSafe.nonBlankStringElse(index.getName(), index.getUuid())
-               + "' lists fields its index doesn't have, left out: " + String.join(", ", result.missingFields())
-               + " (refresh the doc's fields from the index).";
+               + "' lists fields ES|QL can't find in its index, left out: "
+               + String.join(", ", result.missingFields()) + ".";
     }
 
     /// @param zone The call's zone.
