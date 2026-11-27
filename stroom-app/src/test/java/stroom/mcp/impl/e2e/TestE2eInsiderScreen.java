@@ -140,8 +140,10 @@ class TestE2eInsiderScreen extends AbstractInsiderE2eTest {
                                                                  + ": chain usb.insert -> usb.copy within 1h) "
                                                                  + "counted a day for everyone screened")
                 .contains("ruled them out for all but 1 people");
-        final String departures = McpTestClient.text(client.call("read_file", Map.of("path",
-                "/outputs/compare/population/baseline-departures.csv", "startLine", 1, "lineCount", 5000)));
+        // The departures file is long: its chain rows found by grep, as an agent would.
+        final String departures = McpTestClient.text(client.call("grep", Map.of("path",
+                "/outputs/compare/population/baseline-departures.csv", "pattern", feature)));
+        dump("chain departures", Map.of("text", departures));
         assertThat(departures.lines().filter(line -> line.contains(feature)))
                 .isNotEmpty()
                 .allSatisfy(line -> assertThat(line).contains(InsiderDataset.LEAVER + ","));

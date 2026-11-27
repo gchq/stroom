@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestE2eRunSkill extends AbstractInsiderE2eTest {
 
     private static final String SKILL = "Person first events";
+    private static final String TIMELINE_SKILL = "Person timeline event";
     private static final String NOBODY = "P99999";
     private static final Pattern RUN_DIR = Pattern.compile("(/outputs/skill-runs/[^ ]+)/skill-findings\\.csv");
 
@@ -86,6 +87,72 @@ class TestE2eRunSkill extends AbstractInsiderE2eTest {
                 InsiderDataset.LEAVER + ",ran,2,first_event 2,2 call(s)",
                 InsiderDataset.ADMIN + ",ran,2,first_event 2,2 call(s)",
                 NOBODY + ",ran,0,,2 call(s)");
+    }
+
+    @Test
+    void aFindingCitingAnIncompleteTimelinesEventIsGatheredAtMostMedium() {
+        final Loaded loaded = load(Options.reduced());
+        documentationDoc(folder("System/E2E run skill timeline " + System.nanoTime()), "SKILLS",
+                timelineSkill());
+
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("name", TIMELINE_SKILL);
+        arguments.put("people", List.of(InsiderDataset.LEAVER));
+        arguments.put("arguments", Map.of("index", loaded.index(Source.ENDPOINT)));
+        arguments.put("runAnyway", true);
+        final String ran = replyText("run_skill", arguments);
+        show("run_skill", ran);
+        final Matcher dir = RUN_DIR.matcher(ran);
+        assertThat(dir.find()).as(ran).isTrue();
+
+        final String snapshot = read("/outputs/timelines/" + InsiderDataset.LEAVER + "/timeline.json");
+        show("timeline.json", snapshot);
+        // The person field is found by the field convention (no AGENTS doc confirms it): a guess, so incomplete.
+        assertThat(snapshot).contains("\"incomplete\"").contains("a guess no one has confirmed");
+        assertThat(ran).contains("1 of them citing events of an incomplete timeline, so at most medium confidence");
+        final String gathered = read(dir.group(1) + "/skill-findings.csv");
+        show("gathered", gathered);
+        assertThat(gathered.lines().skip(1)).singleElement().asString()
+                .startsWith("first_timeline_event," + InsiderDataset.LEAVER + ",")
+                .contains("one of their timeline events; the timeline is incomplete (")
+                .endsWith(",medium," + TIMELINE_SKILL);
+    }
+
+    // A skill of two explicit calls: the person's timeline over two days, then its first event as a finding (its
+    // time and source the timeline's own columns).
+    private static String timelineSkill() {
+        return """
+                # Person timeline event
+
+                Builds a person's endpoint timeline and writes its first event as a finding.
+
+                ## Parameters
+                - person (required): the person's id, given each person in turn by run_skill.
+                - index (required): the endpoint index.
+
+                ## Steps
+                1. Build the timeline:
+                   ```json
+                   {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": \
+                "2026-09-15T00:00:00Z", "timeTo": "2026-09-17T00:00:00Z", "timeZone": "UTC", "view": "detail", \
+                "sources": ["{index}"]}}
+                   ```
+                2. Write its first event as a finding:
+                   ```json
+                   {"tool": "table", "arguments": {"path": "/outputs/timelines/{person}/events.csv", \
+                "where": [{"column": "StreamId", "op": "not_empty"}], "limit": 1, "eval": [\
+                {"as": "indicator", "expression": "'first_timeline_event'"}, \
+                {"as": "person", "expression": "'{person}'"}, {"as": "end", "expression": "''"}, \
+                {"as": "evidence", "expression": "concat(${StreamId}, ':', ${EventId})"}, \
+                {"as": "why", "expression": "'one of their timeline events'"}, \
+                {"as": "confidence", "expression": "'high'"}, {"as": "skill", "expression": "''"}], \
+                "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", \
+                "skill"], "out": "/outputs/run/skill-findings.csv"}}
+                   ```
+
+                ## Output
+                skill-findings.csv, a row.
+                """;
     }
 
     // A skill of two explicit calls: the person's first two endpoint events, then those as findings.
