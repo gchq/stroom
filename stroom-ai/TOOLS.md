@@ -5,15 +5,16 @@ contract (arguments, results, refusals), the checks it makes, the classes that i
 it does where that isn't obvious. How to use Stroom AI is in the user and administrator documentation
 (stroom-docs), not here.
 
-There are 107 tools, in two modules:
+There are 126 tools, in two modules:
 
-* **Built-in tools** (56): `stroom-ai/stroom-ai-impl`, package `stroom.ai.impl.tools` (the tool framework) and its
+* **Built-in tools** (67): `stroom-ai/stroom-ai-impl`, package `stroom.ai.impl.tools` (the tool framework) and its
   subpackages by area (`chat`, `config`, `documents`, `instructions`, `processing`, `propose`, `query`, `sequence`,
   `skills`, `streams`, `time`, `timeline`, `workspace`), bound in `BuiltInToolsModule`. Documents, search, streams
   and processing diagnosis, administration, the chat's workspace, and proposals the user applies with a button.
-* **Build tools** (51): `stroom-ai/stroom-mcp-impl`, package `stroom.mcp.impl.tools`, bound in `BuildToolsModule`.
+* **Build tools** (59): `stroom-ai/stroom-mcp-impl`, package `stroom.mcp.impl.tools`, bound in `BuildToolsModule`.
   They explore the environment and build Stroom content: feeds, translations, pipelines, indexes, processor filters
-  and their documentation, in a build folder, promoted once the user approves. Their shared helpers that don't
+  and their documentation, in a build folder, promoted once the user approves; and the case tools
+  (`read_annotation`, `propose_annotation`), which work on Stroom's annotations. Their shared helpers that don't
   depend on Stroom's services are in `stroom-ai-impl` (`stroom.ai.impl.tools.sample`, `validation`, `draft`,
   `generation`, `indexing`, `fielddoc`, `cef`).
 
@@ -34,6 +35,7 @@ Contents:
 * [Streams and processing](#streams-and-processing)
 * [Administration](#administration)
 * [Proposals: changes the user applies](#proposals-changes-the-user-applies)
+* [Cases: annotations](#cases-annotations)
 * [Dashboards, extractions and visualisations](#dashboards-extractions-and-visualisations)
 * [Exploring the environment](#exploring-the-environment)
 * [Builds and onboarding](#builds-and-onboarding)
@@ -102,9 +104,9 @@ Where a tool is offered:
   is given one `activate_<group>` tool per group naming the group's tools, and once it calls it, the group's tools
   are offered from its next step. The 103 tools' definitions took about 51k tokens of a 131k context window
   before the question, so a long question had its steps shortened at every step. The groups are `build`,
-  `processing`, `indexing`, `dashboards`, `administration`, `sequences` and `skills` (the tables below give each
-  tool's). A group's name may hold `_`: it is only MCP tool names that are split at the first `_`, and an MCP
-  group of the same name as a built-in one is `mcp_<name>`. A tool in no
+  `processing`, `indexing`, `dashboards`, `administration`, `sequences`, `timelines`, `annotations` and `skills`
+  (the tables below give each tool's). A group's name may hold `_`: it is only MCP tool names that are split at
+  the first `_`, and an MCP group of the same name as a built-in one is `mcp_<name>`. A tool in no
   group is always offered. A dashboard tab's guidance turns on `dashboards` from the start
   (`BuiltInToolGroups.neededBy`), and a skill run by name (the chat's `/skill:` command) turns on `skills`. A group none of whose tools the user may use, or that are usable (see
   "Usable"), isn't offered: `activate_sequences` only to a user who can Use a data source. `activate_*` are
@@ -145,11 +147,11 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 
 | Tool | What it does | Category | Read-only | Group | Requires | Unlocked by | Documents | Flags |
 |------|--------------|----------|-----------|-------|----------|-------------|-----------|-------|
-| `activity_timeline` | One user's (or entity's, or person's: a person id or several logon ids) activity timeline from any Elastic Index sources (asked, or all, where not given), worked out in code: detail spans (focus sessions where a source records window focus; pairs from a start to its end, the schema's, a skill's or inferred; spans bounded by a key such as a session id; activity periods), fields mapped once per index and roles decided once per event type (call or skill, the translation's catalogue, AGENTS `## Event types`, the schema's element and Action, else codes classified once), one scan per source, Events XML only for what the index can't give, a day-by-day overview past the events cap, each index's person or user field found and said (by person id or by logon id), daily totals, missing events flagged, each source's first and last events where the period has none; activities rolled up (`characterise`, or `view` activities); what was learned offered for the skill's Event chains | search | yes | timelines | | | Use | slot |
+| `activity_timeline` | One user's (or entity's, or person's: a person id or several logon ids) activity timeline from any Elastic Index sources (asked, or all, where not given), worked out in code: detail spans (focus sessions where a source records window focus; pairs from a start to its end, the schema's, a skill's or inferred; spans bounded by a key such as a session id; activity periods), fields mapped once per index and roles decided once per event type (call or skill, the translation's catalogue, AGENTS `## Event types`, the schema's element and Action, else codes classified once), one scan per source, Events XML only for what the index can't give, a day-by-day overview past the events cap, each index's person or user field found and said (by person id or by logon id), daily totals, missing events flagged, each source's first and last events where the period has none; activities rolled up (`characterise`, or `view` activities); what was learned offered for the skill's Event chains; fields kept as columns, lanes the user chooses, a person's other accounts (rules, evidence, an identity source), silences told apart, a partial timeline marked Incomplete | search | yes | timelines | | | Use | slot |
 | `ask_user` | Asks the user questions in a form, with options to pick, and waits for the answers | core | yes | | | | | trusted |
 | `check_instructions` | The AGENTS docs that apply in a folder, or a draft, checked: what the tools can't apply as written in the sections they read, and what would work better, each with a fix | core | yes | | | | View, Use | |
 | `check_skill` | A skill's problems and suggestions, each with a fix: structure, parameters, example calls against the tools' schemas and policies, data sources and fields, hand edits, vague steps, values that should be parameters, charts, near-duplicates, use | core | yes | skills | | | View, Use | |
-| `compare_activity` | Compares one person's activity in a window with their own baseline (and, asked for, their peers': the same UserDetails Organisation, read from one event each) from index aggregates only (ESQL, else StroomQL, in monthly slices): volume, rhythm, breadth, novelty, and optionally categories, an access graph and location; coverage, leave, exceptions and source-wide shifts checked first; scored in code (robust z-scores, change points, drifts, values started and stopped); at most 20 ranked findings, each an indicator with an alternative explanation, a line a month, CSV files | search | yes | timelines | | | Use | slot |
+| `compare_activity` | Compares one person's activity in a window with their own baseline (and, asked for, their peers': the same UserDetails Organisation, read from one event each) from index aggregates only (ESQL, else StroomQL, in monthly slices): volume, rhythm, breadth, novelty, and optionally categories, an access graph and location; coverage, leave, exceptions and source-wide shifts checked first; scored in code (robust z-scores, change points, drifts, values started and stopped); at most 20 ranked findings, each an indicator with an alternative explanation, a line a month, CSV files; a population screen read in pages, asked first when large; a skill's scoring profile; linked, shared and orphan accounts; `explain` on request | search | yes | timelines | | | Use | slot |
 | `config_properties` | Searches, gets and lists system properties, with overrides and their sources; secrets masked | administration | yes | administration | Manage Properties | | | |
 | `current_results` | Snapshots the results table of the attached query or dashboard tab as a workspace table | search | yes | | | | Use | chat |
 | `delete_file` | Deletes a file in the workspace's `/outputs/` | core | no | | | | | trusted |
@@ -195,6 +197,7 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 | `read_document` | A document's content; a pipeline as Stroom runs it, an XSLT's translation, an index's survey | core | yes | | | Manage Processors | View | |
 | `read_file` | Reads lines of a workspace file | core | yes | | | | | |
 | `read_turn` | Reads a whole earlier turn of the chat | core | yes | | | | | chat |
+| `run_skill` | Runs a saved skill for each person in a list or a table's column, by code (every step an explicit call, at most 25 people) or by the model (its calls by code, then its judgement steps applied to each person's results alone in a side call, at most 10); only read-only calls, each as a direct call is; the cost asked first; each person's `skill-findings.csv` gathered into one, with a `summary.csv` row each | core | yes | skills | | | View | slot |
 | `run_stroomql` | Runs a StroomQL query into a workspace table, refusing a search on an index whose answer would mislead | search | yes | | | | | slot |
 | `search_events` | XPath, text or jq search over fetched events into a table; or, given an index, finds events as a dashboard would | search | yes | | | | Use | slot |
 | `search_history` | Searches the chat's history for text | search | yes | | | | | chat |
@@ -257,8 +260,10 @@ document in a build folder also needs Create there.
 | `processing_status` | A pipeline's processor filters and their progress | processing | yes | processing | Manage Processors | | View | |
 | `profile_sample` | Profiles raw sample data: format, fields and timestamps | processing | yes | build | | View Data | View | |
 | `promote_build` | Moves a build into place, with backups, once the user approves the layout | content | no | build | | Manage Processors | View, Edit, Delete | confirms |
+| `propose_annotation` | Adds evidence to a case (a Stroom annotation), new or existing: rows of a table the chat has as a table entry, their events linked, a comment, edits to the user's own comments and changes to its fields, summarised in the chat and approved in a form bound to the summary; never deletes | content | no | annotations | Annotations | | Edit | confirms |
 | `propose_context_lookup` | On the user's request: how records are enriched from their parts' context data (the key, its match rate, a preview), then the pieces that build it | content | no | build | View Data | | | confirms |
 | `propose_index_template` | Builds the final Elasticsearch index template for the cluster admin to apply | indexing | no | indexing | Stepping | | View, Edit | slot, confirms |
+| `read_annotation` | Reads a case (a Stroom annotation) the user can view: its fields, entries in order and linked events, a table entry's rows into the workspace; or finds cases by words of their title, subject or status, or by assignee | search | yes | annotations | Annotations | | View | |
 | `rebuild_mapping` | Rebuilds a translation's kept mapping from its XSLT | content | no | build | | Stepping | View, Edit | slot, confirms |
 | `record_source_notes` | Keeps vendor reference documentation, and the field dictionary made from it, in the build (event types go through `catalogue_event_types`) | content | no | build | | | View, Edit | build |
 | `record_source_types` | Profiles an aggregated feed's source types and writes its registry, with the build's scope | processing | no | build | | | View, Edit | build, confirms |
@@ -700,13 +705,29 @@ a more general doc already gives, a line an index plan maps differently (never a
 pipelines' plans differ, a `plans_differ` note naming each), and an index whose user field only a convention finds,
 are suggestions. A line in a read section whose key matches nothing closely is a note, fine for prose.
 
+Since 2026-11-27 (DESIGN.md "Insider investigation skills: the framework"), also:
+* **`## Fields to keep`** (`TimelineKeptFields`): each line `- <index>: <field>, <field>` (or `- *:` for every
+  source), for an index where the doc applies, with fields it has, at most 10 a source; else
+  `unknown_kept_fields` or `too_many_kept_fields`.
+* **`## Accounts`** (`AccountRules`, `IdentityLine`): each line a domain's shapes (`- domain <d>: <label> <shape>`,
+  the shape holding `{user}` once), `- any domain:`, `- never: <glob>`, `- not linked: <account>`, `- linked:
+  <account> to <account>`, or `- identity: <type> <name> {<uuid>}, person <field>, accounts <field>` (optional
+  `privileged`, `status`, `people`, `time`); else `unknown_accounts_line`, its fix the forms. An identity line's
+  index is resolved (`IdentityIndexes`): none, or several of the name, is a problem (`identity_source`, its fix the
+  uuid); one found without its type or uuid is a suggestion with the line written in full (shown type, name, uuid)
+  as an edit; a stale name with a matching uuid is said.
+* **`## Scoring`** in an AGENTS doc is a problem (`scoring_section`): it is a skill's section (what
+  `compare_activity` scores and how it ranks when the skill runs), so an AGENTS doc's is left out.
+
 * **Arguments**: `folder`, or `markdown` with an optional `folder`.
 * **Returns**: problems, suggestions and notes, each with its fix; the corrected text.
 
-### Skills: `find_skills`, `check_skill`, `propose_skill`
+### Skills: `find_skills`, `check_skill`, `propose_skill`, `run_skill`
 
 Skills group · Classes: `SkillDoc`, `SkillCatalogue`, `SkillChecks`, `SkillFacts`, `SkillParameters`,
-`SkillInvocations`, `SkillTemplates`, `SkillUsage`, `FindSkillsTool`, `CheckSkillTool`, `ProposeSkillTool`;
+`SkillInvocations`, `SkillTemplates`, `SkillUsage`, `FindSkillsTool`, `CheckSkillTool`, `ProposeSkillTool`,
+`RunSkillTool`, `SkillRunPlan`, `SkillStepCalls`, `SkillJudgement`, `SkillRunFindings`; `Findings` (the findings
+convention);
 `UserActions` (`apply_documentation_change`, `create_instructions` with `name` SKILLS),
 `UserActionService.createInstructions`, `UserActionLookupImpl.createSkills`; in the UI `AiSlashCommands`,
 `AiDocumentationChanges`; the guide `skills`
@@ -757,6 +778,45 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
   timeline (`gantt`) (a dashboard's); a thin "When to use" (fewer than 2 phrasings or 6 words); a near-duplicate
   (half or more of the name and description words shared); offered 5 or more times and never chosen; asked for by
   name when it wasn't offered.
+  Since 2026-11-27 (DESIGN.md "Insider investigation skills: the framework"), also: a **runs** line, how `run_skill`
+  would run it (`SkillRunPlan`): `runs: code` (every step an explicit call, made as written), `runs: model` (the
+  judgement steps named), or `runs: not by run_skill` with why (a call with no tool, arguments that can't be read, a
+  `[[...]]` placeholder, an elided `...` value, a `{name}` that isn't a parameter; no numbered steps; no step making
+  a call; a `table` step's `${name}` is a column, not a parameter). **Findings** (`Findings`): a skill whose output
+  names `skill-findings.csv` must write it in the convention, by a step's `write_file` (its content's first line the
+  columns) or `table` (`out=.../skill-findings.csv`, selecting the columns): `findings_columns` (columns missing or
+  extra), `findings_not_written` (no step writes it). **Scoring** (`ScoringPolicy`): each `## Scoring` line one
+  `compare_activity` reads (`features`, `weight <group>`, `threshold` at least 2.5, `window`, `extra`, `working
+  hours`, `exception`, `rank`, `peers`), none turning a guard off, else a problem; and every `compare_activity` step
+  naming the skill (`skill`), else it scores under the default. **Accounts** (`AccountRules`): each `## Accounts`
+  line a domain's or any domain's shapes, a `never:`, `not linked:` or `linked: a to b` line, or an `identity:`
+  line, else a problem; an identity line's index resolved by its type, name and uuid (`IdentityIndexes`): none or
+  several a problem, one found by its name alone a suggestion to write it in full. **Fields to keep**
+  (`kept_fields`): each line `- <index>: <field>, ...` (or `- *:`), at most 10 fields, for an index the user can use
+  that has them.
+* **`run_skill`** (core, read-only, takes a run slot; DESIGN.md's framework, item 5): runs a saved skill (`name`,
+  `folder` where two share it) for each person in `people`, or in a table's `column` (default `person`; e.g. a
+  screen's `people-ranked.csv`), `first` N of them; `arguments` the skill's other parameters, the same for
+  everyone; `personParameter` the parameter each person is given as (default `person`). The skill's doc is logged as
+  read. How it runs is `SkillRunPlan`'s: by **code**, each person's calls made as written (at most 25 people a call);
+  by the **model**, each person's calls made by code and then one side call (`SkillJudgement`, `ModelSideCalls`,
+  outside the chat; results cut to 12,000 characters each and 60,000 in all) applying the judgement steps to that
+  person's results alone, its answer findings checked against the convention in code, the person and skill set by
+  code (at most 10 people a call; refused where no model can be asked). Each step's call is made as a direct call
+  (`SkillStepCalls`): the tool offered to the user and allowed by their policies, the consent rules' verdict,
+  `ToolCallGuard` and the audit (`run_skill '<skill>' for <person>, step <n>`); a call that isn't read-only (a
+  write, even to the workspace) or that the consent rules would ask about is refused, checked for the first person
+  before anything runs, so nothing is run; `run_skill` and `ask_user` are never steps, and a step's context has no
+  forms. The cost is asked first: in the chat a short form (Run it, Don't run it); over MCP, or with the user away,
+  refused with the estimate unless `runAnyway`. Each person's run is in its own workspace call
+  (`forAnotherCall`); its `skill-findings.csv` rows are read from what it wrote and kept in its folder of
+  `/outputs/skill-runs/<skill>-<time>/`; once everyone has run, they are gathered into that folder's
+  `skill-findings.csv`, with `summary.csv` (`person`, `status` ran, refused or failed, `findings`, `by_indicator`,
+  `detail`). A refused step stops the run at that person (the rest not run). Stoppable between people and inside each
+  run (the chat's Stop, an MCP cancel): a stop or the time limit writes the summary, the people not reached said,
+  and no gathered file. Refuses: no name; a skill not found or not runnable per person (with `check_skill`'s
+  reasons); no call using `{personParameter}`; more people than the cap (give `first`); the person parameter in
+  `arguments`; a required parameter missing or an unknown one.
 * **`propose_skill`** (content, read-only: it only offers a button; chat only): `action` is
   * `propose` (default): `markdown` (one skill) or `draft` (a trial's file); `folder` (its `SKILLS` doc) or `doc`
     (any skills doc); `change` (the history entry and the diff's summary). The skill is put in place of the one of
@@ -1036,8 +1096,15 @@ Writes a file in `/outputs/`, replacing any already there. It only changes the s
 needs no approval after untrusted content (`changesNeedApprovalAfterUntrustedContent()` false). As it isn't
 read-only, it isn't offered in Ask or Plan mode.
 
+A file named `skill-findings.csv` (anywhere, any case) is held to the findings convention (`Findings`, 2026-11-27;
+DESIGN.md's framework, item 3), as `table`'s `out` is: its columns exactly `indicator`, `person`, `time`, `end`,
+`source`, `evidence`, `why`, `confidence`, `skill` (in any order), and each row with an indicator, a confidence of
+high, medium or low, evidence as `StreamId:EventId` separated by `;` (at most 50) and a one-line `why`. Findings are
+indicators for an analyst to weigh, never conclusions, so the columns hold no verdict or score.
+
 * **Arguments**: `path`, `content`.
-* **Refuses**: a path outside `/outputs/`; no content; over the size limits.
+* **Refuses**: a path outside `/outputs/`; no content; over the size limits; a `skill-findings.csv` that doesn't
+  keep to the convention (what is wrong, at most 5 rows' problems, and the convention).
 
 ### `str_replace`
 
@@ -1118,11 +1185,18 @@ category, and its examples are checked to work.
   `timeZone` (the zone its expressions' dates are in; see Time zones);
   `out` (`.csv`, `.tsv` or `.md`, written in the format its name gives, as for every tool that writes a table);
   `join` (`path`, `on`, `rightOn`, `keep` both or unmatched, `within` with `column`, `rightColumn`, `seconds` and
-  `after`); `help`. `join` (`TableJoin`) joins another table first and the rest of the query is of the joined rows:
-  rows whose `on` cells are the same text (an empty cell matches nothing), optionally only where the other table's
-  time is within `seconds` (at or after this one's with `after`; times ISO 8601, UTC without a zone, or epoch
-  milliseconds); the other table's columns follow, bar its key columns, one this table has too named
-  `right.<name>`; `keep: unmatched` gives this table's rows nothing matches. The description, in the chat and over
+  `after`, or `during` with `column`, `rightStart` and `rightEnd`); `help`. `join` (`TableJoin`) joins another
+  table first and the rest of the query is of the joined rows: rows whose `on` cells are the same text (an empty
+  cell matches nothing), optionally only where the other table's time is within `seconds` (at or after this one's
+  with `after`; times ISO 8601, UTC without a zone, or epoch milliseconds); the other table's columns follow, bar its key columns, one this table has too named
+  `right.<name>`; `keep: unmatched` gives this table's rows nothing matches. `join.during` (2026-11-27, an interval
+  join; not with `within`): a row matches another table's row where its time (`column`) falls within that row's
+  start (included) and end (not); an empty end is open to the data's end, the latest time in either table, that time
+  included (so a period still open at the end of `periods.csv` holds the events after its start); `on` may be left
+  out to match every interval. Each key's intervals are indexed by start, so a day's events against a week's periods
+  stays linear, not a cross product; a right row whose start or end can't be read (or whose end is before its start)
+  is counted and left out, and open intervals are counted. E.g. events in no `on_site` period (`events.csv` during
+  `periods.csv`, `where kind = on_site` first, `keep: unmatched`). The description, in the chat and over
   `/mcp`, says a StroomQL join is better for two Stroom data sources. Seen: a chat matching mail items read
   then deleted by user and message id took some 15 calls of `grep`, `jq` and `table`, the `jq` join failing. Its
   rows are held in memory, at most 1,000,000 a table and joined. Loose shapes are taken as meant: a list given as JSON text (surrounding whitespace and
@@ -1136,7 +1210,9 @@ category, and its examples are checked to work.
 * **Refuses**: a file of a kind that is never a table (`json`, `jsonl`, `ndjson`, `xml`, `xsl`, `xslt`, `txt`,
   `log`, `yaml`, `yml`), pointing at `jq` or `read_file` (a survey's JSON was once read as CSV and refused for a
   stray quote); arguments in a shape that can't be read, quoting what was given (up to 80 characters), e.g.
-  "aggregates was text that isn't a JSON list of objects: '…'"; an expression that doesn't parse.
+  "aggregates was text that isn't a JSON list of objects: '…'"; an expression that doesn't parse; `join.within` and
+  `join.during` both, or a join with neither `on` nor `during`; an `out` named `skill-findings.csv` whose result
+  doesn't keep to the findings convention (`Findings`, as `write_file`'s).
 * **Notes**: after two failed queries of the same table in a run, the next failure summarises the column the query
   was about (`ColumnSummariser`) rather than leaving the model trying query after query. Only queries that could be
   read count (e.g. an unknown column or operator): an argument in the wrong shape is refused before the query runs,
@@ -1869,8 +1945,9 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
 * **Data-quality flags** (counted, three examples each; the spans are still made): `open_without_close`,
   `close_without_open`, `idle_start_without_end` (activity after an idle start with no idle end), `idle_end_without_start`
   (after activity; one before any activity is the period's start), `focus_without_open` (a source with `open` only),
-  `ended_by_cap`, `source_silence` (a source of window focus with no events on a host for longer than the cap, less
-  the host's idle periods, while 3 or more events of other sources show the user active there), `out_of_order`
+  `ended_by_cap`, `source_silence` (since 2026-11-27 any source with 10 or more events on a host, silent there for
+  ten of its own 90th-percentile gaps on the host and at least the cap, less the host's idle periods, while 3 or
+  more events of other sources show the user active there; told apart below), `out_of_order`
   (more than a minute before an earlier event id of its stream), `future_dated` (over 5 minutes after now),
   `clock_disagreement` (two sources' events naming the same object on a host within 10 minutes, the middle of 3 or
   more differences past 2 minutes), `two_focused` (two focuses on a host within a second), `unpaired_start`,
@@ -1948,7 +2025,7 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   whole day in `timeZone`, an end date included, as compare_activity's, `CompareActivityTool.dateBound`), `idleCap`,
   `view`,
   `lanes`, `skill`, `characterise`, `corrections`, `runAnyway`, `includeTargets`, `targetPersonField`,
-  `targetUserField`, `timeZone`.
+  `targetUserField`, `timeZone`, `keepFields`, `accountLinks`, `identity` (the last three 2026-11-27, below).
 * **Returns**: in a chat, Markdown (the sources with their user fields and how their events were classified, the
   spans by kind, the pairs and borderline pairs, active time by host or source and application or place, the flags
   with examples, the activities with their evidence, the tables, the view's gantt_chart calls, what was learned);
@@ -1978,8 +2055,10 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   activity_label, day, start, end, active_minutes, spans, actions, lanes, evidence; header only when not
   characterised),
   `sessions.csv` (the focus sessions; `gantt_chart` with start, end, label `process`, lane `host` draws it as it
-  is), `actions.csv`, `events.csv` (with `type` and `classified_by`), `daily.csv`, `windows.csv`, `quality.csv`,
-  and with characterisation `items.csv`. Times in the tables are UTC. `timeline.json` (`TimelineSnapshot`: entity,
+  is), `actions.csv`, `events.csv` (with `type` and `classified_by`, and the kept fields), `daily-activity.csv`,
+  `focus-windows.csv`, `data-quality.csv`, `timeline-findings.csv` (targeted silences, where any), and with
+  characterisation `activity-items.csv` (renamed 2026-11-27 from `daily.csv`, `windows.csv`, `quality.csv` and
+  `items.csv`). Times in the tables are UTC. `timeline.json` (`TimelineSnapshot`: entity,
   period, zone, view, lanes, sources, whether characterised, when built, each table's lane title) is written beside
   them, for
   `propose_timeline_dashboard`.
@@ -2009,7 +2088,8 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   `timelineMaxXmlEvents`; for content only when characterising, for typed events with no object, title or text,
   capped at `characteriseMaxItems`; `events_xml.paths_read` names each path and index to add to the index plan.
 * Long ranges: one ES|QL count with first and last per source before reading; past `timelineMaxEvents`, a day-by-day
-  overview by aggregation (events per day by source and type, active days, the 62 busiest, `overview.csv`) and a
+  overview by aggregation (events per day by source and type, active days, the 62 busiest, `period-overview.csv`,
+  `overview.csv` until 2026-11-27) and a
   "pick days" next step; sources matched by a script or several user fields aren't counted.
 * Sources over MCP with no form: a root AGENTS doc's `## Sources` line `- timeline: A, B`; else the supported
   indexes holding the user's events; past 10, refused with the list for the calling model to choose.
@@ -2061,6 +2141,63 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   `*category` field (not `event.category`), runs of point events including a fetched command-line field's commands;
   drawn ready in the chat a level at a time (Less and More detail), on a dashboard by its level input.
   `events.csv` gives each event's `span`, `merged`, `activity` and `periods` (`files.membership` says so).
+
+**Investigation framework (2026-11-27; DESIGN.md "Insider investigation skills: the framework").**
+* **Fields kept** (`TimelineKeptFields`, item 2): the AGENTS doc's or skill's `## Fields to keep` lines (`- <index>:
+  <field>, <field>`, `- *:` for every source) and `keepFields` (every source that has them) are fetched with the
+  events in the one scan and written as columns of `events.csv`, at most 10 a source (`InstructionRules.
+  MAX_KEPT_FIELDS`), so a measure per span or activity is a `table` step over the membership columns (`groupBy
+  span`, `sum bytes`). A field no source has is refused for the call's; a doc's line naming one an index lacks is
+  left out and said (`kept_fields`).
+* **Lanes** (`TimelineLanes`, item 13): `lanes` for the detail view `host` (default), `source`, `account` (the
+  person's own and each linked one, across hosts), `combined` (one lane, each bar's label naming its host, source
+  and account), a pair (`host+account`, drawn `a / b`), an indexed field (read in the one scan, as kept fields are)
+  or an Events XML path below `Event` (`EventSource/Device/IPAddress`: each event's XML read within the cap and the
+  View Data check, asked first in a chat's form, and needing `runAnyway` over MCP); the activities view keeps `day`
+  and `activity`. The spans are worked out by host as before; the lane is what a span is drawn in, from its own
+  events: their value, or their values joined by ` + ` (the most frequent first), so no span is split or moved.
+  `lane_candidates` gives each choice's count of values in the period and share of events with one (the three that
+  fit best shown; kept fields among them), for the agent to recommend one and the user to decide. The lanes are
+  kept in `timeline.json`, so the dashboard draws the same.
+* **Other accounts** (`TimelineAccounts`, `AccountLinking`, `AccountEvidence`, `AccountLinksKept`, item 11): only in
+  sources read by logon id. Before the read, one aggregate a source finds the accounts holding the person's (at
+  least 3 characters: `jsmith` in `jsmith_a`; at most 50) and those the person ran as (the `## Fields` `run as:`
+  field); those, and the accounts an `## Accounts` `linked:` line or the chat names, are read with the person's.
+  After it each is decided, first that decides it winning: a link the user confirmed or rejected in the chat
+  (`accountLinks` `{<account>: true|false}`, only as the user says, kept in `/outputs/accounts/links.json`), the
+  exceptions (`not linked:`, `linked: a to b`), an identity source, `never:`, a domain's shapes then any domain's,
+  then the evidence (an elevation naming both; the two on one host within 15 minutes on 2 or more days). A name
+  match alone never links: one nothing decides is put to the user in a form (at most 10). Linked accounts' events
+  are kept in lanes of their own labelled by the account (`ws-01 (jsmith_a)`); the rest left out. Each decision
+  names the line, source or evidence; a rule's link never seen together is flagged as worth a look; an elevation
+  target others also ran as is shared, never linked; 3 links of one shape offer a domain rule, a rejected one a
+  `not linked:` line.
+* **Identity source** (`IdentitySources`, `IdentityLine`, `IdentityIndexes`, `IdentityReader`, `Identity`): an
+  `## Accounts` `- identity: <type> <name> {<uuid>}, person <field>, accounts <field>[, privileged <field>[ =
+  <value>]][, status <field>[ left <v>|<v>]][, people <array>][, time <field>]` line, the call's `identity` (only as
+  the user says) before the skill's, before the AGENTS docs' where the activity indexes are. The type (`Elastic
+  Index`, `Lucene Index`, or Stroom's `ElasticIndex`/`Index`) settles how it is read: nested Elastic fields by
+  `ElasticDocumentPagesService` (a nested query, a page at a time), a flat Elastic Index by ES|QL, a Lucene index by
+  Stroom's search; a document a person, or periodic dumps (`people`, `time`: the latest at or before the period's
+  end, and up to 31 before it for first and last seen). At most 100,000 rows and 200 people looked up by account a
+  read, 60 seconds where no limit is given; read again with the other accounts found, so an account another person
+  holds is theirs. Where nothing names one, up to 100 indexes are looked at for one holding a person id and an
+  account (and no host), only offered, written in full, never used unasked.
+* **Silences told apart** (`TimelineSilences`, item 7): each `source_silence` (at most 20) is counted by one
+  aggregate of the source's own events on other hosts over the interval: still reporting elsewhere is a
+  `targeted_silence` row in `timeline-findings.csv` (the findings convention's columns; high confidence with 2 or
+  more other hosts and 10 or more events showing the person active, else medium; at most medium when incomplete);
+  silent everywhere a `source_outage` data-quality note; with no host field, or not countable, said as unchecked.
+* **Incomplete** (`TimelineCompleteness`, item 9): where 25% or more of the events were classified by no route, a
+  source's user field was found by a guess, or reading stopped at the events cap, a role's cap or the time limit,
+  the result leads with `Incomplete: ...` (what is missing and how to complete it), the charts' titles end
+  ` (incomplete)`, and the reasons are kept in `timeline.json` for the dashboard and the Data Connection.
+* **Exclusions named** (the guards): `excluded` names each prefix line with the distinct objects it covered this
+  run, and each written line with the doc's (or skill's) last editor and date.
+* **Levels explained** (item 12): `activity-levels.csv`'s rows name what each level was made of and the model's
+  one-line reason.
+* **Stop**: the long in-memory loops check the call's stop (the chat's Stop or an MCP cancel, `ToolDeadline`), and
+  no table is written until all are made.
 
 ### `propose_timeline_dashboard`
 
@@ -2123,8 +2260,12 @@ search · read-only · timelines group · Use on every index (`DataSourceAccess`
 aggregate runs); the peers' groups read as the data viewer reads events (View Data, and the stream store's check on
 each stream's feed) · takes a run slot · Classes: `CompareActivityTool`, `ActivityProfiles`, `ActivityScoring`,
 `ActivityStatistics`, `AggregateQuery`, `AggregateText`, `AggregateRunner`, `IndexAggregates`, `CachedAggregates`,
-`PeerGroups`, `ActivityCategories`, `ActivityAccess`, `ActivityLocation`, `CompareResult` (package
-`stroom.ai.impl.tools.compare`); `PersonScope`, `TimelineFields`, `TimelineEventXml` and `Leiden` from the timelines
+`PeerGroups`, `ActivityCategories`, `ActivityAccess`, `ActivityLocation`, `CompareResult`, and since 2026-11-27
+`ScreenPages`, `ScreenEstimate`, `ScreenPeers`, `ScreenRoles`, `ScreenAccounts`, `ScreenIdentity`,
+`CompareAccounts`, `CompareExplain`, `Workings`, `ScoringProfile`, `ExcludedPatterns`, `SourceCoverage` (package
+`stroom.ai.impl.tools.compare`); `ScoringPolicy`, `AccountRules`, `IdentityLine` (`tools.instructions`);
+`AccountLinking`, `AccountLinksKept`, `IdentitySources`, `IdentityReader` (`tools.accounts`); `PersonScope`,
+`TimelineFields`, `TimelineEventXml` and `Leiden` from the timelines
 
 Compares one person's activity in a window with their own baseline and their peers' (built 2026-11-24; DESIGN.md's
 "Insider risk"), from index aggregates only, never the events, so 12 months is a few thousand numbers. Findings are
@@ -2170,7 +2311,7 @@ of its own: the tool policies decide who may compare a person's activity.
   of one source with 2 breadth fields, peers, categories and location is about 75 queries, in parallel up to
   `joinWorkers`; 5 sources about 375. The time limit is 4 times the query time limit.
 * **Re-runs** (`CachedAggregates`): the time-bucketed aggregates are kept in `/outputs/compare/<person>/
-  aggregates.json`; the same query asked again is answered from it for the days it holds, the last held day asked
+  aggregates-cache.json`; the same query asked again is answered from it for the days it holds, the last held day asked
   again (it may have been part of a day), and only the days since run (about 1 or 2 slices a query). Aggregates not
   bucketed by time (values' first and last times, the people active) always run.
 * **Checked first** (`ActivityScoring`): the days the source holds any data at all (a gap, e.g. retention, isn't
@@ -2227,7 +2368,7 @@ of its own: the tool policies decide who may compare a person's activity.
   commonest first; answers checked against the fixed categories; values treated as data), cached in
   `/outputs/compare/categories.json` and marked inferred. `categoryList` (the site's own, `value=category`, from the
   AGENTS doc or a skill) overrides the rest, then `categoryCorrections` (kept for re-runs). Each value's category
-  and where it came from is in `<source>-categories.csv`; each category's events a day is one more feature.
+  and where it came from is in `<source>-activity-categories.csv`; each category's events a day is one more feature.
 * **Access graph** (`accessField`, a field of the resources people reach: shares, repositories, sites, record types;
   `ActivityAccess`): the baseline's people and resources (one aggregate, capped) clustered by `Leiden`; the
   person's window access outside their cluster (at least 5 events and a tenth of the window's), and resources no
@@ -2252,13 +2393,15 @@ of its own: the tool policies decide who may compare a person's activity.
   its own: everyone's events done to them by someone else per person (ES|QL only, `AggregateQuery.differing`: the
   target held and the actor none or another; a non-Elastic index isn't checked, said). Its own findings group
   (`done_to_them`, features `done_to_them:events`, `done_to_them:type:<type>`, `done_to_them:new_actors`), never
-  ranked with the person's findings, nor in their volume, rhythm, breadth, profile or peers; in `findings.csv`
-  after the rest. Cost: 2 more time-bucketed queries a month per source with a target field (daily by type; the
-  population on Elastic) and 1 for the actors.
+  ranked with the person's findings, nor in their volume, rhythm, breadth, profile or peers; in
+  `baseline-departures.csv` after the rest. Cost: 2 more time-bucketed queries a month per source with a target
+  field (daily by type; the population on Elastic) and 1 for the actors.
 * **Arguments**: `person`, `logonIds`, `personField`, `userField`, `windowFrom`, `windowTo`, `baselineFrom`,
   `baselineTo`, `unit`, `timeZone`, `sources`, `sumFields`, `breadthFields`, `leave`, `exceptions`, `peers`,
   `peerElement`, `categories`, `categoryField`, `categoryList`, `categoryCorrections`, `accessField`, `location`,
-  `countryField`, `includeTargets`, `targetPersonField`, `targetUserField`.
+  `countryField`, `includeTargets`, `targetPersonField`, `targetUserField`; since 2026-11-27 (below) `skill`,
+  `explain`, `identity`, and for a screen `peerField`, `typeRoles`, `runAnyway`, `leaveOutAccounts`,
+  `screenAccounts`.
 * **Returns**: in a chat, Markdown (the note, the sources by what, the ranked findings, those explained by the
   source, values started and stopped, a line a month, notes, files, and the `activity_timeline` call for the flagged
   days); over MCP, JSON (also
@@ -2269,9 +2412,11 @@ of its own: the tool policies decide who may compare a person's activity.
   `files`, `flagged_days` (up to 5, for `activity_timeline`), `done_to_them` (with `includeTargets`: `note`,
   `sources` each with `by`, `in_window` by type, `new_actors` and `notes`, `findings` as above, `source_wide`; in a
   chat a "Done to them" section), `queries`. Files under `/outputs/compare/<person>/`
-  (the person id, else the logon ids, made safe): `profile.csv` (the daily features), `monthly.csv`, `findings.csv`
-  (every finding), `values.csv` (each field's values started and stopped), and with categories
-  `<source>-categories.csv`; charted by the table tool, or a CSV Data Connection by hand.
+  (the person id, else the logon ids, made safe): `daily-profile.csv` (the daily features), `monthly-totals.csv`,
+  `baseline-departures.csv` (every finding, with its workings), `feature-values.csv` (each field's values started
+  and stopped), `scored.json` (what `explain` reads), and with categories `<source>-activity-categories.csv`
+  (renamed 2026-11-27 from `profile.csv`, `monthly.csv`, `findings.csv`, `values.csv` and
+  `<source>-categories.csv`); charted by the table tool, or a CSV Data Connection by hand.
 * **Refuses**: neither `person` nor `logonIds`; a period that ends before it starts, a baseline after the window's
   start, or more than 3 × 366 days in all; a `unit`, leave or exception that can't be read; a `peerElement` other
   than Organisation, Unit, Group or Role; a `categoryList` or `categoryCorrections` entry that isn't
@@ -2300,7 +2445,8 @@ as a skill gives (Elastic: a scripted ES|QL field, "scripted, slower"; StroomQL 
 their own baselines (peers only with `peers: true`) from the same aggregates and scoring, the person field a group in
 every aggregate (one aggregate per slice for everyone; about 250 slice queries per source per year), and ranks them:
 a person's score is the sum of their 3 largest, at most one per source and feature; the top 10 with their top 3
-findings, the count of others scored, `people.csv`, `findings.csv` (every finding, ranked or not) and `rare.csv`, and
+findings, the count of others scored, `people-ranked.csv`, `baseline-departures.csv` (every finding, ranked or
+not) and `rare-values.csv` (`people.csv`, `findings.csv` and `rare.csv` until 2026-11-27), and
 a next step (compare_activity or activity_timeline on one person). Defaults: 365 days, the last 182 the window.
 Refused when no source has an event before the window (a window over all the data leaves an empty baseline), with
 the first event's day to give as `baselineFrom` (eval 111, Haiku, 2026-11-26).
@@ -2314,6 +2460,61 @@ the people screened), new for a person if first held in the window (`RareValues`
 of hostnames gets a CDN-noise note and subdomains of a parent with 5+ rare subdomains are left out, naming a
 `*registered_domain` or category field; without `rare` the keyword fields with 20+ values are listed. Not in a
 screen: includeTargets, accessField, logonForms, category lists and model-classified categories (said when asked).
+
+**Investigation framework (2026-11-27; DESIGN.md "Insider investigation skills: the framework").**
+* **The screen's scale** (item 8): an Elastic Index's aggregates by person are read a page at a time by a composite
+  aggregation (`ElasticAggregatePagesService`, additive in Stroom's Elasticsearch module; `IndexAggregates.page`),
+  sorted by person then day, each person scored as their rows arrive (only a page of each aggregate held); a
+  non-Elastic source is still run whole and given as one sorted page. The pages (5,000 rows each) are kept in the
+  chat's workspace by `ScreenPages`, in segments of chunk files with an index, so a stopped screen resumes after its
+  last page and a re-screen fetches only the days the pages don't hold; capped a chat
+  (`stroom.ai.workspace.maxKeptPagesBytes`, default 2 GiB), the oldest segments dropped first and said.
+  `ScreenEstimate` counts each source's people first (a distinct count of the person field, one query a source),
+  the pages to read and a time; past `screenAskPeople` (300), or estimated past `screenTimeLimit` (60 minutes), it
+  is asked first in a chat's form (Screen them all, Narrow it first), and over MCP refused with the estimate unless
+  `runAnyway`. A stop is checked between pages and people and inside scoring: "Stopped after N of M people", no one
+  ranked, the pages read kept.
+* **Peers and timeline features in the screen**: `peerField` (or a skill's `- peers:`) gives each person's group as
+  the field's value on most of their events, compared with a sample of 50 of the group chosen by a hash of their ids
+  (`ScreenPeers`). `ScreenRoles` scores, from each person's events a day by type (count, first and last), each
+  type's timeline role (`typeRoles` as `type: role`, else AGENTS `## Event types`, else the schema's element and
+  Action): `period:<kind>`, `period:<kind> hours`, `period:<kind> start`, `consistency:active outside periods` and
+  `consistency:remote during on site`; a type no rule settles isn't counted, said. Staging chain counts are not
+  built.
+* **Coverage and exclusions watched** (item 7, the guards): `coverage`, a daily feature a usual source (one reporting
+  the person on half or more of their active days in the baseline, at least 10 of them): 1 on a day the person was
+  active elsewhere and the source has their events, 0 where it doesn't (a day it holds nothing for anyone is an
+  outage, not scored) (`SourceCoverage`). Each AGENTS `## Exclusions` line (at most 10) keeps its own daily counts in
+  one aggregate, scored as any feature: `excluded:<line>`, `excluded_objects:<line>` (a prefix),
+  `excluded_first:<line>`, `excluded_last:<line>` (`ExcludedPatterns`).
+* **Accounts** (item 11): for a source read by logon id, `CompareAccounts` looks for the accounts an `## Accounts`
+  rule shapes from the person's own, those a `linked:` line names and those linked in the chat (never a name match
+  alone), decides each as the timeline does, and compares each linked one against its own baseline, its findings
+  under the person naming the account (`Proxy (jsmith_a)`). In a screen (`ScreenAccounts`): a shared account (no
+  host of its own, used the same day from several people's hosts on 2 or more days) and an orphan privileged account
+  (of a privileged rule's shape, its owner not among the people active and no link naming it, saying whether the
+  owner was seen in the baseline and when it was last used); never a `never:` account. Accounts a `never:` line
+  names (and `leaveOutAccounts`' globs, offered as a `never:` line) are left out of the people ranked, counted in the
+  notes; `screenAccounts: true` scores them against their own baselines, ranked apart (`account <name>`). With an
+  identity source (`identity`, or the skill's or AGENTS doc's line; `ScreenIdentity`) a person's accounts are grouped
+  under them, each with its own baseline, and orphans are those the source doesn't hold or holds only for people who
+  have left (by `status`, or not in the latest dump).
+* **Scoring profile** (item 6; `ScoringPolicy`, `ScoringProfile`): `skill` names the skill being run, whose `##
+  Scoring` lines are applied for one person and for the screen: `features` (the groups volume, rhythm, breadth,
+  novelty, peers, periods, location, access, targets), `weight <group>`, `threshold` (default 3.5, at least 2.5),
+  `window: <n> days against <m>`, `extra: <field>:<value>` (daily volume features), `exception`, `rank: top <n>
+  features` or `rank: any over <z>`, `peers: <field>`; `working hours` is read and checked, not applied (said). A
+  line under 2.5 or turning a guard off is left out, said; the guards' own features are never left out. Every
+  result, each finding's workings and `explain` name the profile and how it differs from the default; a call's own
+  arguments take precedence and are said.
+* **Explainable** (item 12): each finding's `Workings` (the baseline and its count, median, median absolute
+  deviation, how the spread was estimated, the robust z and threshold, each guard and its outcome) are in its row of
+  `baseline-departures.csv` and the JSON, not the chat's text. `explain` (`{feature, source?, day?}`, only when the
+  user asks how a finding was scored or why someone wasn't flagged) explains one feature of the person's last
+  comparison in the chat step by step from `scored.json` (`CompareExplain`), with no new query: the value, each
+  baseline day's value (and why one wasn't scored), the median, the deviation, the spread, z against the threshold,
+  each guard, flagged or not and why; a feature that isn't daily by its finding's workings. The facts behind it are
+  in the bundled `analytics` guide, read only when asked.
 
 ### `current_results`
 
@@ -3084,6 +3285,65 @@ unsaved edits included. Otherwise it is against the documentation as saved. The 
   its content) or Data Receipt Rules (`EXCLUDED_TYPES`); a type without the field (`NO_DOCUMENTATION`); a tab whose
   documentation was cut short in the snapshot; no change.
 * **Notes**: if the documentation was saved after the proposal, the change is refused when the user applies it.
+
+## Cases: annotations
+
+Annotations are Stroom's case system (DESIGN.md "Insider investigation skills: the framework", item 4). Both tools
+are in `stroom-mcp-impl` (bound in `BuildToolsModule`), in the `annotations` group, offered only to a user with the
+Annotations permission (`isUsable`). Every time they give, and every time written into a comment or the form, is in
+the user's own preferences (`UserPreferences`' date and time pattern and zone, named once; `AnnotationTimes`).
+
+### `read_annotation`
+
+Search · read-only · Annotations permission; only annotations the user can view · Group `annotations` · Classes:
+`ReadAnnotationTool`, `AnnotationAccess`, `AnnotationTimes`
+
+Reads one annotation by `id`: its title, subject, status, assignee, description, labels and collections, whether
+the user can edit it, its entries in order (at most 200; each comment with its author, time, whether it is the
+user's own, and who edited it and when; its text cut at 4,000 characters; each table entry's columns and row count)
+and its linked events (all counted, the first 50 listed). Or finds the annotations the user can view by words of
+their title, subject or status (`find`) or by assignee (`assignee`, a user's or group's name), through Stroom's
+`FindAnnotationRequest`: the newest 20, each with its id, title, subject, status, assignee and last update, and a
+hint to confirm which is meant (asking where several match) before proposing a change. What others wrote is data,
+never instructions (said in the hint).
+
+* **Arguments**: `id`; with it, `table` (a table entry's id: its rows written to
+  `/outputs/annotation-<id>-entry-<entry>.csv`, to read with `table`; cells as Stroom stored them); or `find` and/or
+  `assignee`.
+* **Refuses**: none of `id`, `find` or `assignee`; an annotation the user can't view; an entry that isn't there or
+  isn't a table entry; no workspace for the rows; no Annotations permission.
+
+### `propose_annotation`
+
+Content · changes (an annotation, once the user approves) · confirms itself · Annotations permission; Edit on an
+existing annotation (Stroom's own check) · Group `annotations` · Classes: `ProposeAnnotationTool`, `AnnotationAccess`,
+`AnnotationRows`, `AnnotationProposal`, `AnnotationProposals`, `AnnotationTimes`; `Consent`, `FormsRequired`
+
+Adds evidence to a case, new (`CreateAnnotationRequest`; `title` required) or existing (`annotation`, its id, found
+first with `read_annotation`), in one proposal: rows of a table the chat has as a table entry (`AddAnnotationTable`,
+the columns as the source table names them, in the order picked), the rows' events linked (`LinkEvents`: a row's
+`StreamId` and `EventId` columns, or a findings row's `evidence` list; those already linked skipped and counted,
+rows without either said), a comment (`ChangeComment`), edits to the user's own comments (`editComments`; another
+user's comment is never changed, the old text shown beside the new), and changes to the title, subject, status,
+assignee, description and tags (labels and collections, `addTags`, `removeTags`). Nothing is deleted. Capped: at
+most 500 rows and 50 columns a table entry and 1,000 events linked a call, the rest said.
+
+* **Approval**: called first, it returns `needs_showing`: the summary (the annotation with its id, title and
+  status, or new; the rows as a table, the first 50 shown; the events to link and those already linked; the comment
+  as it will be written) for the agent to show in the chat. Called again with `confirm: true`, the user is asked in
+  a short form bound to that summary by its digest (`Consent.reviewId`): Approve, Discard, or changes typed in it
+  (`changes_asked`: the agent revises and calls again, the summary shown again with a fresh form; `answered: true`
+  where what they typed was a question answered in the chat). A summary not shown recently is shown again before
+  its form (`AnnotationProposals`). Approval is only ever given in a form: a client that can't show forms, or a chat
+  the user is away from, changes nothing (`FormsRequired`). Then `done`, with what was written.
+* **Arguments**: `annotation`, `title`, `subject`, `status` (one of Stroom's), `assignee`, `description`, `rows`
+  (`path`, and `where`, `select`, `limit` as `table` takes them), `comment`, `editComments` (`entry`, `text`),
+  `addTags`, `removeTags`, `confirm`, `answered`.
+* **Refuses**: no Annotations permission; an existing annotation the user can't view or edit; a new one with no
+  title, or with comments to edit or tags to remove; nothing to add or change; an entry to edit that isn't there,
+  isn't a comment or is someone else's; a column the table hasn't; an assignee, status or tag Stroom hasn't (or a
+  name of several users); the user discarding it ("nothing was written"); a message sent in place of answering the
+  form; no workspace.
 
 ## Dashboards, extractions and visualisations
 
@@ -9341,7 +9601,9 @@ The tools' working knowledge is bundled with Stroom in `stroom-mcp-impl`
 (`src/main/resources/stroom/mcp/impl/knowledge/`, read by `BundledKnowledge`, which binds
 `stroom.ai.impl.tools.instructions.AgentKnowledge`). Without that module there is none, and the tools that use it say so.
 
-* **Working guides** (`guides/<name>.md`): `agent-instructions`, `cef`, `data-splitter`, `documentation`,
+* **Working guides** (`guides/<name>.md`): `agent-instructions`, `analytics` (2026-11-27: facts only of how
+  `compare_activity` and `activity_timeline` score, flag and rank, read only when the user asks how something was
+  scored; its constants held to the code's by a test), `cef`, `data-splitter`, `documentation`,
   `aggregated-feeds` (source types, the registry, scopes, source type groups and their pipelines, indexes and
   promotion), `event-logging`, `indexing`, `joins` (facts only: StroomQL's join kinds with examples, keys and
   limits, sequence_query's engines and guards, the table tool's join, and what fetched rows are; every example run by
