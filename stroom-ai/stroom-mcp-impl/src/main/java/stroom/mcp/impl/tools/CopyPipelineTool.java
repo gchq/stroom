@@ -716,7 +716,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
 
     // An Elastic Index doc in the build for the new version's index, beside each one outside it naming the old: the
     // original's settings and fields, its index name the new one.
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings({"unchecked", "deprecation"})
     private List<DocRef> copyIndexDocs(final String build, final NewVersion settled) {
         final List<DocRef> made = new ArrayList<>();
         for (final Map.Entry<String, String> entry : settled.indexDocs().entrySet()) {
@@ -742,6 +742,14 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                     .fields(original.getFields())
                     .timeField(original.getTimeField())
                     .defaultExtractionPipeline(original.getDefaultExtractionPipeline())
+                    // The site's vector search settings (each dense vector field's embedding model, kNN count and
+                    // rerank settings, and the older doc-level ones): set by hand, never by the tools.
+                    .fieldSettings(original.getFieldSettings())
+                    .vectorGenerationModelRef(original.getVectorGenerationModelRef())
+                    .rerankModelRef(original.getRerankModelRef())
+                    .rerankTextFieldSuffix(original.getRerankTextFieldSuffix())
+                    .rerankScoreFieldSuffix(original.getRerankScoreFieldSuffix())
+                    .rerankScoreMinimum(original.getRerankScoreMinimum())
                     .build());
             made.add(new DocRef(ElasticIndexDoc.TYPE, ref.getUuid(), saved instanceof final AbstractDoc doc
                     ? doc.getName()

@@ -26,7 +26,10 @@ import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.search.elastic.shared.ElasticIndexFieldSettings;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -527,6 +530,36 @@ class TestCopyPipelineTool {
         assertThat(((ElasticIndexDoc) pipelines.world.docs.get("es1")).getIndexName()).isEqualTo("acme-events-v1");
         // Looked up before anything was copied.
         assertThat(pipelines.lookedUp).containsExactly("acme-events-v2");
+    }
+
+    @Test
+    void aNewVersionsElasticIndexDocKeepsTheSitesVectorSearchSettings() {
+        elasticSource("acme-events-v1");
+        // A dense vector field the site set up by hand: its embedding model, kNN count and rerank settings.
+        final DenseVectorFieldConfig config = new DenseVectorFieldConfig(new DocRef("OpenAIModel", "m1", "Embed"),
+                null, null, null, 5, null, null, null, null);
+        final List<ElasticIndexFieldSettings> settings = List.of(ElasticIndexFieldSettings.builder("message")
+                .denseVector(new ElasticDenseVectorSettings(config, "message_text", "message_score"))
+                .build());
+        final DocRef rerankModel = new DocRef("OpenAIModel", "m2", "Rerank");
+        pipelines.world.docs.put("es1", ((ElasticIndexDoc) pipelines.world.docs.get("es1")).copy()
+                .fieldSettings(settings)
+                .rerankModelRef(rerankModel)
+                .rerankTextFieldSuffix("_text")
+                .rerankScoreFieldSuffix("_score")
+                .rerankScoreMinimum(0.5F)
+                .build());
+
+        call("{\"build\": \"" + BUILD + "\", \"source_uuid\": \"p1\", \"new_name\": \"" + ELASTIC_PIPELINE + "\"}",
+                BuildToolCalls.user(Map.of("value", true)).context());
+
+        final ElasticIndexDoc indexDoc = (ElasticIndexDoc) docNamed("Acme-Events-V1.1");
+        assertThat(indexDoc.getIndexName()).isEqualTo("acme-events-v2");
+        assertThat(indexDoc.getFieldSettings()).isEqualTo(settings);
+        assertThat(indexDoc.getRerankModelRef()).isEqualTo(rerankModel);
+        assertThat(indexDoc.getRerankTextFieldSuffix()).isEqualTo("_text");
+        assertThat(indexDoc.getRerankScoreFieldSuffix()).isEqualTo("_score");
+        assertThat(indexDoc.getRerankScoreMinimum()).isEqualTo(0.5F);
     }
 
     @ParameterizedTest
