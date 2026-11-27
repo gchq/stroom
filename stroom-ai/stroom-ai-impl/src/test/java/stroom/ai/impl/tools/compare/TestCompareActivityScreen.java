@@ -26,7 +26,9 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
@@ -61,8 +63,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// compare_activity's population screen (`scope: population`) over events held in memory: everyone scored from
 /// aggregates with the person a group of each, ranked; `where`, `rare` (the threshold, new values, CDN noise, the
@@ -402,6 +407,73 @@ class TestCompareActivityScreen {
 
         assertThat(notes).contains("includeTargets isn't read in a screen")
                 .contains("accessField isn't read in a screen");
+    }
+
+    @Test
+    void aStopFromTheChatWhileThePeopleAreScoredSaysHowFarItGotAndRanksNoOne() {
+        // The run's Stop, set part way through scoring the people (seen inside a person's scoring).
+        final AtomicInteger inScoring = new AtomicInteger();
+        final BooleanSupplier stop = () -> scoring() && inScoring.incrementAndGet() > 50;
+
+        assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(stop)))
+                .isInstanceOf(ToolStoppedException.class)
+                .hasMessageMatching("The population screen stopped after scoring \\d+ of 12 people in Proxy: "
+                                    + "nothing was ranked, as a ranking of some of the people isn't the screen's\\. "
+                                    + "The aggregates by time already read are kept \\(/outputs/compare/population/"
+                                    + "aggregates\\.json\\), so a re-run asks only for the days they don't hold\\.");
+        // It stopped inside the scoring, promptly: once seen, the stop isn't asked again.
+        assertThat(inScoring.get()).isEqualTo(51);
+        // Nothing ranked or written as the screen's; the aggregates kept for a re-run.
+        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+        assertThat(files.content("/outputs/compare/population/findings.csv")).isEmpty();
+        assertThat(files.content("/outputs/compare/population/aggregates.json")).isPresent();
+    }
+
+    @Test
+    void anMcpCancelWhileThePeopleAreScoredEndsTheScreenAsStoppedToo() {
+        // The serving thread interrupted part way through scoring, as an MCP client's cancel interrupts it.
+        final AtomicInteger inScoring = new AtomicInteger();
+        final BooleanSupplier interrupting = () -> {
+            if (scoring() && inScoring.incrementAndGet() == 50) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        };
+        try {
+            assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(interrupting)))
+                    .isInstanceOf(ToolStoppedException.class)
+                    .hasMessageContaining("The population screen stopped after scoring ")
+                    .hasMessageContaining(" of 12 people in Proxy: nothing was ranked");
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(inScoring.get()).isEqualTo(50);
+        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+    }
+
+    @Test
+    void aStopWhileTheAggregatesAreReadSaysNoOneWasScored() {
+        // Stopped before the first aggregate ran: the runner sees the call's stop.
+        assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(() -> true)))
+                .isInstanceOf(ToolStoppedException.class)
+                .hasMessageStartingWith("The population screen stopped ")
+                .hasMessageContaining("no one was scored or ranked");
+        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+    }
+
+    // True if the stop is asked while a person is scored.
+    private static boolean scoring() {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
+                frame.getClassName().equals(ActivityScoring.class.getName())));
+    }
+
+    private ToolCallContext chatStopping(final BooleanSupplier stopped) {
+        return ToolCallContext.builder(ToolSession.chat(CHAT))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(UserQuestions.NONE)
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .runContext(new ToolRunContext(null, null, stopped))
+                .build();
     }
 
     private static List<Map<String, Object>> ranked(final Map<String, Object> json) {

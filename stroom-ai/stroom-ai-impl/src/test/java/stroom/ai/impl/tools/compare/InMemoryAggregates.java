@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.compare;
 import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.tools.compare.AggregateQuery.Bucket;
 import stroom.ai.impl.tools.compare.AggregateQuery.Metric;
+import stroom.task.api.TaskTerminatedException;
 
 import java.time.Instant;
 import java.time.ZonedDateTime;
@@ -53,6 +54,10 @@ final class InMemoryAggregates implements AggregateRunner {
     public List<Table> run(final List<AggregateQuery> queries, final Context context) {
         final List<Table> tables = new ArrayList<>();
         for (final AggregateQuery query : queries) {
+            // As the runner does before each query: the call's stop ends it.
+            if (context.stopped() != null && context.stopped().getAsBoolean()) {
+                throw new TaskTerminatedException();
+            }
             final List<AggregateQuery> slices = query.bucket() == Bucket.NONE
                     ? List.of(query)
                     : IndexAggregates.months(query, context.zone());

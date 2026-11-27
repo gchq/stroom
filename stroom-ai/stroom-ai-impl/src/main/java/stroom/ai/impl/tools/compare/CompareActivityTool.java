@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Fields;
@@ -56,6 +57,7 @@ import stroom.ai.impl.tools.timeline.PersonScope;
 import stroom.ai.impl.tools.timeline.TimelineFields;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolCategory;
@@ -66,6 +68,7 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.security.shared.DocumentPermission;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -462,7 +465,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     @Override
     protected ToolResult run(final ToolCall request, final ToolCallContext context) {
         if (population(request)) {
-            return screen(request, context);
+            final ScreenStop stop = new ScreenStop();
+            try {
+                return screen(request, context, stop);
+            } catch (final TaskTerminatedException e) {
+                // Stopped part way: said as how far it got, never a ranking of some of the people as the screen's.
+                throw stop.stopped(e);
+            }
         }
         if (!NullSafe.isBlankString(stringArg(request, RARE_ARG)) || argsMap(request).get(WHERE_ARG) != null) {
             throw new WorkspaceException(WHERE_ARG + " and " + RARE_ARG + " are for " + SCOPE_ARG + ": " + POPULATION
@@ -768,7 +777,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
 
     // Every person in the sources scored against their own baseline from aggregates with the person field a group
     // (one aggregate a slice for everyone), ranked; the rare values of a field where asked.
-    private ToolResult screen(final ToolCall request, final ToolCallContext context) {
+    private ToolResult screen(final ToolCall request, final ToolCallContext context, final ScreenStop stop) {
         final SessionWorkspace workspace = sessionWorkspace(context);
         final AiWorkspaceConfig config = limits(context);
         final ToolTimeZone zone = timeZone(request, context);
@@ -823,6 +832,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         source.keywordFields(), from, to)));
             }
         }
+        stop.reading(folder + CACHE_FILE);
         final List<Table> ran = runner.run(batch.queries(), runContext);
         final Map<String, Table> tables = batch.read(ran);
 
@@ -852,6 +862,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     });
             screenAudit(context, source, tables, prefix);
             final Map<String, Table> daily = PopulationScreen.byPerson(tables.get(prefix + PopulationScreen.DAILY));
+            stop.scoring(name, i, usable.size(), daily.size());
             final Map<String, Table> hourly = PopulationScreen.byPerson(tables.get(prefix
                                                                                    + PopulationScreen.HOURLY));
             final Table populationTable = tables.get(prefix + PopulationScreen.POPULATION);
@@ -884,6 +895,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final Map<String, PopulationScreen.PersonScore> scores = new LinkedHashMap<>();
             final Map<String, List<ActivityScoring.Finding>> locations = new LinkedHashMap<>();
             for (final Map.Entry<String, Table> person : daily.entrySet()) {
+                ToolDeadline.checkStop();
                 final String who = person.getKey();
                 final Table hours = hourly.getOrDefault(who, empty);
                 final Map<String, List<ActivityProfiles.Seen>> values = new LinkedHashMap<>();
@@ -915,6 +927,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                             source.pointField() != null).findings());
                 }
                 firstEvent(person.getValue()).ifPresent(time -> first.put(who, time));
+                stop.scored();
             }
             firstActive.add(first);
             // Each finding against everyone else's in the source: a shift the population shares is listed apart.
@@ -944,6 +957,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             }
         }
         refuseEmptyBaseline(firstActive, windowStart, periods, zone.zone());
+        stop.ranking();
         int queriesRun = ran.stream().mapToInt(Table::queries).sum();
         // The rare values' holders, in a second round: one aggregate a source, filtered to its rare values.
         final List<AggregateQuery> holderQueries = new ArrayList<>();
@@ -1004,6 +1018,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final List<String> shared = new ArrayList<>();
         sourceWide.forEach((line, who) -> shared.add(line + ": " + who.size() + " people's own shift matched "
                                                      + "everyone else's (a change in the source, not theirs)"));
+        ToolDeadline.checkStop();
         final ScreenResult.Run run = new ScreenResult.Run(periods, units, zone,
                 conditions.stream().map(Condition::text).toList(), planned, people, findings.size(), ranked, unflagged,
                 sortedFindings(findings), rareFound, rareFields,
@@ -2396,5 +2411,91 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// @param empty Those of the defaults holding no documents in the period, each with why, to be left out.
     record Defaults(List<DocRef> docs, Map<DocRef, String> empty) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// How far a population screen has got, for what its result says if it is stopped part way: it never offers a
+    /// ranking of some of the people as the screen's.
+    private static final class ScreenStop {
+
+        private Phase phase = Phase.PLANNING;
+        private String cache;
+        private String source;
+        private int sourceAt;
+        private int sources;
+        private int people;
+        private int scored;
+        private int scoredBefore;
+
+        // The aggregates are being read; those bucketed by time are kept in the cache once all are read.
+        private void reading(final String cache) {
+            this.cache = cache;
+            phase = Phase.READING;
+        }
+
+        // A source's people are being scored.
+        private void scoring(final String source, final int sourceAt, final int sources, final int people) {
+            scoredBefore += scored;
+            this.source = source;
+            this.sourceAt = sourceAt;
+            this.sources = sources;
+            this.people = people;
+            this.scored = 0;
+            phase = Phase.SCORING;
+        }
+
+        // One more of the source's people scored.
+        private void scored() {
+            scored++;
+        }
+
+        // Everyone is scored; the rare values' holders are read and the people ranked.
+        private void ranking() {
+            scoredBefore += scored;
+            scored = 0;
+            phase = Phase.RANKING;
+        }
+
+        // The stop, said as how far the screen got.
+        private ToolStoppedException stopped(final TaskTerminatedException e) {
+            if (e instanceof final ToolStoppedException stopped) {
+                return stopped;
+            }
+            return new ToolStoppedException(detail());
+        }
+
+        private String detail() {
+            final String kept = "The aggregates by time already read are kept (" + cache + "), so a re-run asks "
+                                + "only for the days they don't hold.";
+            return switch (phase) {
+                case PLANNING -> "The population screen stopped before it read anything: no one was scored or "
+                                 + "ranked.";
+                case READING -> "The population screen stopped while its aggregates were read: no one was scored "
+                                + "or ranked, and none of the aggregates it read were kept.";
+                case SCORING -> "The population screen stopped after scoring " + scored + " of " + people
+                                + " people in " + source + (sources > 1
+                        ? " (source " + (sourceAt + 1) + " of " + sources + ")"
+                        : "") + ": nothing was ranked, as a ranking of some of the people isn't the screen's. "
+                                + kept;
+                case RANKING -> "The population screen stopped after scoring everyone (" + scoredBefore
+                                + " people in all), while it read the rare values' holders and ranked them: nothing "
+                                + "was ranked. " + kept;
+            };
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        // Where a screen has got to.
+        private enum Phase {
+            PLANNING,
+            READING,
+            SCORING,
+            RANKING
+        }
     }
 }
