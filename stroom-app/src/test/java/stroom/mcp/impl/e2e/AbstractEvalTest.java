@@ -36,6 +36,8 @@ import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiToolAccess;
 import stroom.ai.shared.AiUserActionResult;
+import stroom.annotation.impl.AnnotationService;
+import stroom.annotation.shared.CreateAnnotationRequest;
 import stroom.data.shared.StreamTypeNames;
 import stroom.dataconnection.impl.DataConnectionStore;
 import stroom.dataconnection.shared.CsvSettings;
@@ -246,6 +248,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private SkillCatalogue skillCatalogue;
     @Inject
     private ProcessorFilterService processorFilterService;
+    @Inject
+    private AnnotationService annotationService;
 
     // A filter made disabled (a reference pipeline's) is enabled, as the user would in Stroom.
     @Override
@@ -340,7 +344,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// (`empty_lucene_indexes`, their names), each document beside the standard templates; and the site's standing
     /// instructions for them (`agents`: Markdown, e.g. a `## Fields` section naming the person field), a
     /// Documentation doc named AGENTS in the same folder, as a site would keep one beside its indexes, removed once
-    /// the case is done.
+    /// the case is done; and the cases (Stroom annotations) already open (`annotations`, each its `title`, `subject`,
+    /// `status` and `comment`), made by the administrator and deleted once the case is done.
     ///
     /// @param evalCase The case.
     /// @return What to remove once the case is done.
@@ -381,7 +386,20 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         for (final String name : EvalCases.strings(evalCase.get("empty_lucene_indexes"))) {
             sources.add(create(LuceneIndexDoc.TYPE, name, templateFolder()).getDocRef());
         }
+        for (final Map<String, Object> spec : EvalCases.maps(evalCase.get("annotations"))) {
+            final DocRef annotation = annotation(spec);
+            removals.add(() -> asUser(admin, () -> annotationService.deleteAnnotation(annotation)));
+        }
         return new QuestionData(elastic, sources, removals);
+    }
+
+    // A case already open before the user asks (`annotations`, each its `title`, `subject`, `status` and `comment`),
+    // made by the administrator, as an analyst would have opened it in Stroom.
+    private DocRef annotation(final Map<String, Object> spec) {
+        final CreateAnnotationRequest request = new CreateAnnotationRequest(String.valueOf(spec.get("title")),
+                (String) spec.get("subject"), (String) spec.get("status"), null, (String) spec.get("comment"), null,
+                null, null);
+        return asUser(admin, () -> annotationService.createAnnotation(request)).asDocRef();
     }
 
     // Another Elastic Index of a question (`more_elastic_indexes`, each as an `elastic_index` is, its records in
@@ -840,6 +858,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         score.scoreSkill(evalCase, new EvalScore.SkillRun(calls, String.join("\n\n", EvalChat.replies(messages)),
                 proposals, EvalChat.errors(messages)));
+        // A skill's findings file, as the chat's workspace holds it.
+        score.scoreFindingsFile(evalCase, calls, path -> chatFile(setup, path));
         // A table call's Markdown table read as a question's is, so its rows are scored as an answer.
         final List<EvalScore.ToolUse> uses = calls.stream()
                 .map(call -> "table".equals(call.tool()) && !call.error()

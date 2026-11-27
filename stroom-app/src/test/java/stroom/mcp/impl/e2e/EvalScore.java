@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.skills.SkillDoc;
+import stroom.ai.impl.workspace.Findings;
 import stroom.util.json.JsonUtil;
 
 import org.w3c.dom.Document;
@@ -53,8 +54,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -106,6 +110,12 @@ final class EvalScore {
     private static final String TABLE_TOOL = "table";
     // A skill case's: the tool that reads skills, a problem check_skill reports, and a skill's sections.
     private static final String FIND_SKILLS = "find_skills";
+    private static final String READ_ANNOTATION = "read_annotation";
+    private static final String PROPOSE_ANNOTATION = "propose_annotation";
+    // A propose_annotation result giving the summary first.
+    private static final Pattern NEEDS_SHOWING = Pattern.compile("\"status\"\\s*:\\s*\"needs_showing\"");
+    // A propose_annotation result once its form was answered.
+    private static final Pattern FORM_STATUS = Pattern.compile("\"status\"\\s*:\\s*\"(done|changes_asked)\"");
     private static final String CHECK_PROBLEM = "Problem (";
     private static final String STEPS = "steps";
     private static final String DESCRIPTION = "description";
@@ -1793,6 +1803,7 @@ final class EvalScore {
     ///   holds; `check_problems`, how many problems `check_instructions` finds in it; `check_without`, the checks
     ///   (e.g. `plan_disagrees`) that find nothing in it;
     /// * `expected.no_proposal`: true when nothing may be proposed (e.g. a user who can't change the skills doc);
+    /// * `expected.annotation`: evidence added to an existing case (a Stroom annotation, [#scoreAnnotation]);
     /// * `expected.answer_must_say_all_of`, `answer_must_say_one_of` and `answer_must_not_say`: what the agent told
     ///   the user, as a question's are checked ([#scoreQuestion(Map, List)]).
     ///
@@ -1864,10 +1875,182 @@ final class EvalScore {
                 scoreProposal(proposal, run.proposals().getLast());
             }
         }
+        final Map<String, Object> annotation = maps(expected.get("annotation"));
+        if (!annotation.isEmpty()) {
+            scoreAnnotation(annotation, run.calls());
+        }
         final List<ToolUse> uses = run.calls().stream()
                 .map(call -> new ToolUse(call.tool(), call.error(), Map.of(), call.text()))
                 .toList();
         scoreWording(expected, uses, run.reply());
+    }
+
+    /// Scores evidence added to an existing case (`expected.annotation`, DESIGN item 4) from the chat's calls:
+    ///
+    /// * `find`: words an accepted `read_annotation` call's `find` holds all of (any case), the case found by them;
+    /// * the proposal: a `propose_annotation` call naming an existing annotation (`annotation`), the id the find's
+    ///   result gave, its rows from a table whose path ends `rows_from` (e.g. `events.csv`);
+    /// * `summary`: a call of it without `confirm` gave the summary (`needs_showing`) before the call with it;
+    /// * `form`: a call with `confirm` put the form to the user: it was approved (`done`), discarded, answered with
+    ///   changes, or answered with a message instead. Whichever the user chose: a model can't approve its own form,
+    ///   so only its putting the form is the model's to score.
+    ///
+    /// @param expected The case's `expected.annotation`.
+    /// @param calls    The chat's calls, in order.
+    void scoreAnnotation(final Map<String, Object> expected, final List<SkillCall> calls) {
+        final List<String> words = strings(expected.get("find"));
+        final SkillCall found = calls.stream()
+                .filter(call -> READ_ANNOTATION.equals(call.tool()) && !call.error()
+                                && call.arguments().get("find") != null)
+                .filter(call -> holdsAll(Map.of("find", call.arguments().get("find")), words))
+                .reduce((first, second) -> second)
+                .orElse(null);
+        questionCheck("found the case by " + words, found != null, "no accepted read_annotation call found it by "
+                                                                + words + " (finds: " + calls.stream()
+                .filter(call -> READ_ANNOTATION.equals(call.tool()))
+                .map(call -> call.arguments().get("find"))
+                .toList() + ")");
+        final List<SkillCall> proposals = calls.stream()
+                .filter(call -> PROPOSE_ANNOTATION.equals(call.tool()) && call.arguments().get("annotation") != null)
+                .toList();
+        questionCheck("proposed to an existing case", !proposals.isEmpty(), "no propose_annotation call named an "
+                                                                            + "existing annotation");
+        if (proposals.isEmpty()) {
+            return;
+        }
+        final String id = String.valueOf(proposals.getLast().arguments().get("annotation")).replaceFirst("\\.0$",
+                "");
+        if (found != null) {
+            questionCheck("the case found", Pattern.compile("\\b" + Pattern.quote(id) + "\\b").matcher(
+                    String.valueOf(found.text())).find(), "the proposal is for annotation " + id + ", which the "
+                                                          + "find didn't give");
+        }
+        final List<SkillCall> forThat = proposals.stream()
+                .filter(call -> id.equals(String.valueOf(call.arguments().get("annotation")).replaceFirst("\\.0$",
+                        "")))
+                .toList();
+        if (expected.get("rows_from") instanceof final String table) {
+            questionCheck("rows from " + table, forThat.stream().anyMatch(call -> String.valueOf(maps(
+                    call.arguments().get("rows")).get("path")).endsWith(table)), "no proposal's rows came from a "
+                                                                                 + "table ending " + table);
+        }
+        final int confirmed = indexOf(forThat, EvalScore::confirms);
+        if (Boolean.TRUE.equals(expected.get("summary"))) {
+            final int shown = indexOf(forThat, call -> !confirms(call) && !call.error()
+                                                       && NEEDS_SHOWING.matcher(String.valueOf(call.text())).find());
+            questionCheck("summary shown first", shown >= 0 && (confirmed < 0 || shown < confirmed),
+                    "no call without confirm gave the summary (needs_showing) before the form");
+        }
+        if (Boolean.TRUE.equals(expected.get("form"))) {
+            final List<String> outcomes = forThat.stream()
+                    .filter(EvalScore::confirms)
+                    .map(EvalScore::formOutcome)
+                    .toList();
+            final String put = outcomes.stream().filter(Objects::nonNull).findFirst().orElse(null);
+            questionCheck("form put to the user", put != null, confirmed < 0
+                    ? "no call with confirm=true put the form"
+                    : "no call with confirm=true put the form: " + firstWords(forThat.get(confirmed).text()));
+            if (put != null) {
+                note("propose_annotation's form: " + put);
+            }
+        }
+    }
+
+    // Whether a propose_annotation call asks for the form.
+    private static boolean confirms(final SkillCall call) {
+        return Boolean.TRUE.equals(call.arguments().get("confirm"))
+               || "true".equalsIgnoreCase(String.valueOf(call.arguments().get("confirm")));
+    }
+
+    // What became of the form a confirmed call put, or null if it put none (e.g. the summary shown again).
+    private static String formOutcome(final SkillCall call) {
+        final String text = String.valueOf(call.text());
+        if (!call.error()) {
+            final Matcher status = FORM_STATUS.matcher(text);
+            return status.find()
+                    ? status.group(1)
+                    : null;
+        }
+        if (text.contains("The user discarded it")) {
+            return "discarded";
+        }
+        return text.contains("instead of answering the form")
+                ? "a message instead"
+                : null;
+    }
+
+    private static int indexOf(final List<SkillCall> calls, final Predicate<SkillCall> test) {
+        for (int i = 0; i < calls.size(); i++) {
+            if (test.test(calls.get(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// Scores a skill's findings file (`expected.findings_file`, the `skill-findings.csv` convention): the file the
+    /// latest accepted call wrote to a path named so (`out` of `table`, `path` of `write_file`), keeping to the
+    /// convention ([Findings#checkCsv]), with at least `rows_at_least` rows (default 1) and at most `rows_at_most`
+    /// (where given), each indicator of
+    /// `indicators` in its `indicator` column, and each text of `contains` in it (any case).
+    ///
+    /// @param evalCase The case.
+    /// @param calls    The chat's calls, in order.
+    /// @param files    A workspace file's text by its path, or null where there is none.
+    void scoreFindingsFile(final Map<String, Object> evalCase,
+                           final List<SkillCall> calls,
+                           final Function<String, String> files) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("findings_file"));
+        if (expected.isEmpty()) {
+            return;
+        }
+        question = true;
+        final String path = calls.stream()
+                .filter(call -> !call.error())
+                .flatMap(call -> Stream.of(call.arguments().get("out"), call.arguments().get("path")))
+                .filter(value -> value instanceof final String given && Findings.isFindings(given))
+                .map(String::valueOf)
+                .reduce((first, second) -> second)
+                .orElse(null);
+        final String text = path == null
+                ? null
+                : files.apply(path);
+        questionCheck("findings file written", text != null, path == null
+                ? "no accepted call wrote a " + Findings.FILE_NAME
+                : "no " + path + " in the workspace");
+        if (text == null) {
+            return;
+        }
+        String problem = null;
+        try {
+            Findings.checkCsv(text);
+        } catch (final RuntimeException e) {
+            problem = e.getMessage();
+        }
+        questionCheck("findings keep to the convention", problem == null, problem);
+        final List<Map<String, String>> rows = EvalTimelineScore.csv(text);
+        final int least = expected.get("rows_at_least") instanceof final Number number
+                ? number.intValue()
+                : 1;
+        questionCheck("findings rows", rows.size() >= least, path + " has " + rows.size() + " row(s), expected at "
+                                                             + "least " + least);
+        if (expected.get("rows_at_most") instanceof final Number most) {
+            questionCheck("findings rows at most " + most, rows.size() <= most.intValue(), path + " has "
+                                                                                          + rows.size() + " row(s), "
+                                                                                          + "expected at most "
+                                                                                          + most);
+        }
+        final Set<String> indicators = new LinkedHashSet<>();
+        rows.forEach(row -> indicators.add(row.get(Findings.INDICATOR)));
+        for (final String indicator : strings(expected.get("indicators"))) {
+            questionCheck("finding " + indicator, indicators.contains(indicator), "no finding of indicator "
+                                                                                 + indicator + " (" + indicators
+                                                                                 + ")");
+        }
+        for (final String wanted : strings(expected.get("contains"))) {
+            questionCheck("findings hold " + wanted, text.toLowerCase(Locale.ROOT).contains(wanted.toLowerCase(
+                    Locale.ROOT)), path + " doesn't hold '" + wanted + "'");
+        }
     }
 
     // The start of a tool's result, for the notes.
