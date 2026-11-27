@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.accounts.AccountLinking;
 import stroom.ai.impl.tools.accounts.AccountLinking.Candidate;
 import stroom.ai.impl.tools.accounts.AccountLinking.Decision;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
+import stroom.ai.impl.tools.accounts.Identity;
 import stroom.ai.impl.tools.compare.AggregateQuery.Bucket;
 import stroom.ai.impl.tools.compare.AggregateQuery.Kind;
 import stroom.ai.impl.tools.compare.AggregateQuery.Metric;
@@ -119,6 +120,20 @@ final class CompareAccounts {
     /// @param kept  The links kept in the chat.
     /// @return Each account found with events, decided, with its events.
     static List<Found> decide(final Table table, final List<String> own, final List<Line> lines, final Kept kept) {
+        return decide(table, own, lines, kept, null);
+    }
+
+    /// @param table    The aggregate's rows ([#query]).
+    /// @param own      The person's accounts.
+    /// @param lines    The `## Accounts` lines that apply.
+    /// @param kept     The links kept in the chat.
+    /// @param identity The identity source read, or null for none.
+    /// @return Each account found with events, decided, with its events.
+    static List<Found> decide(final Table table,
+                              final List<String> own,
+                              final List<Line> lines,
+                              final Kept kept,
+                              final Identity identity) {
         final Map<String, Long> events = new LinkedHashMap<>();
         final Map<String, String> domains = new LinkedHashMap<>();
         for (final Map<String, String> row : table == null
@@ -133,7 +148,7 @@ final class CompareAccounts {
         }
         final List<Found> out = new ArrayList<>();
         events.forEach((account, count) -> out.add(new Found(AccountLinking.decide(new Candidate(account,
-                domains.get(account), null), own, lines, kept), count)));
+                domains.get(account), null), own, lines, kept, identity), count)));
         return out;
     }
 

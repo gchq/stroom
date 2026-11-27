@@ -110,7 +110,8 @@ class TestIdentityLine {
         assertThat(own.left("Terminated")).isFalse();
         assertThat(own.written(IdentityLine.ELASTIC, "X", UUID)).isEqualTo("- identity: Elastic Index X {" + UUID
                                                                           + "}, person P, accounts A, privileged "
-                                                                          + "Type = Admin, status S left Gone|Moved on");
+                                                                          + "Type = Admin, status S left "
+                                                                          + "Gone|Moved on");
     }
 
     @Test

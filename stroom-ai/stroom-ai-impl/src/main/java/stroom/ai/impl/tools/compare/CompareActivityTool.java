@@ -37,6 +37,8 @@ import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.accounts.AccountLinking;
 import stroom.ai.impl.tools.accounts.AccountLinksKept;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
+import stroom.ai.impl.tools.accounts.Identity;
+import stroom.ai.impl.tools.accounts.IdentitySources;
 import stroom.ai.impl.tools.catalogue.TimelinePeriod;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Fields;
@@ -51,6 +53,7 @@ import stroom.ai.impl.tools.compare.AggregateQuery.Source;
 import stroom.ai.impl.tools.compare.AggregateRunner.Context;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
 import stroom.ai.impl.tools.instructions.AccountRules;
+import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
@@ -223,6 +226,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private final Provider<? extends AggregateRunner> runnerProvider;
     private final TimelineFields timelineFields;
     private final PeerGroups peerGroups;
+    // Reads an identity source; unbound in a test's wiring (none read).
+    private IdentitySources identitySources;
     private final AiAuditLog auditLog;
     private final Provider<StreamProvenance> streamProvenanceProvider;
     private final IndexDataCheck indexDataCheck;
@@ -286,6 +291,12 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         this.timelineFields = timelineFields;
         this.peerGroups = peerGroups;
         this.auditLog = auditLog;
+    }
+
+    /// @param identitySources Reads the identity source a call uses, where one is named.
+    @com.google.inject.Inject(optional = true)
+    void setIdentitySources(final IdentitySources identitySources) {
+        this.identitySources = identitySources;
     }
 
     @Override
@@ -406,6 +417,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                              + "query.")
                                 .build())
                         .addStringProperty(PERSON_ARG, "The person id, as the indexes' person field holds it.")
+                        .addStringProperty(IdentitySources.IDENTITY_ARG, "Optional: an identity source for this "
+                                                                         + "call only, as an ## Accounts identity "
+                                                                         + "line is written: <type> <name> {<uuid>}, "
+                                                                         + "person <field>, accounts <field>; only "
+                                                                         + "when the user says.")
                         .addProperty(LOGON_IDS_ARG, stringArraySchema("Logon ids (accounts) to use where an index "
                                                                       + "has no person field, each kept visible; "
                                                                       + "other accounts aren't included; matched "
@@ -602,8 +618,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         // the chat's): each linked one compared against its own baseline, named by the account.
         final Map<Planned, String> linkedNames = new IdentityHashMap<>();
         final int[] accountQueries = new int[1];
-        final List<Planned> planned = withLinkedAccounts(context, logonIds, asPlanned, runner, runContext, from, to,
-                notes, linkedNames, accountQueries);
+        final List<Planned> planned = withLinkedAccounts(request, context, logonIds, asPlanned, runner, runContext,
+                from, to, notes, linkedNames, accountQueries);
 
         context.progress().report("Aggregating " + planned.size() + " source(s) for " + periods.describe());
         final List<AggregateQuery> queries = new ArrayList<>();
@@ -1190,14 +1206,47 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final String accountsWindow = periods.windowFrom() + " to " + periods.windowTo().minusDays(1);
         final Kept keptLinks = AccountLinksKept.read(workspace);
         final ScreenAccounts.Window window = new ScreenAccounts.Window(periods.windowFrom(), accountsWindow);
-        // A shared account a never: line names is ranked with the other accounts, apart from the people.
-        accountLines.forEach((i, lines) -> ScreenAccounts.find(usable.get(i).source().name(),
-                        tables.get(i + ":" + ScreenAccounts.TABLE), screened, lines, keptLinks, window,
-                        ScreenAccounts.Identity.NONE)
-                .forEach((who, finding) -> (neverAt.getOrDefault(i, List.of()).stream()
-                        .anyMatch(line -> line.never(who))
-                        ? accountFindings
-                        : findings).computeIfAbsent(who, k -> new ArrayList<>()).add(finding)));
+        // With an identity source, the person behind any account: their accounts grouped, and its orphans in place
+        // of the rule-shape ones.
+        final Identity identity = identity(request, context, accountLines.keySet().stream()
+                .map(i -> usable.get(i).doc())
+                .toList(), null, to, notes);
+        final Map<String, Instant> firstOfAll = new LinkedHashMap<>();
+        firstActive.forEach(first -> first.forEach((who, time) -> firstOfAll.merge(who, time,
+                (a, b) -> a.isBefore(b)
+                        ? a
+                        : b)));
+        accountLines.forEach((i, lines) -> {
+            final String sourceName = usable.get(i).source().name();
+            final Table accountsTable = tables.get(i + ":" + ScreenAccounts.TABLE);
+            final Map<String, ActivityScoring.Finding> found = new LinkedHashMap<>(ScreenAccounts.find(sourceName,
+                    accountsTable, screened, lines, keptLinks, window, ScreenAccounts.Identity.NONE));
+            if (identity != null) {
+                found.values().removeIf(finding -> ScreenAccounts.ORPHAN.equals(finding.feature()));
+                found.putAll(ScreenIdentity.orphans(sourceName, accountsTable, lines, identity, firstOfAll,
+                        windowStart, accountsWindow));
+            }
+            // A shared account a never: line names is ranked with the other accounts, apart from the people.
+            found.forEach((who, finding) -> (neverAt.getOrDefault(i, List.of()).stream()
+                    .anyMatch(line -> line.never(who))
+                    ? accountFindings
+                    : findings).computeIfAbsent(who, k -> new ArrayList<>()).add(finding));
+        });
+        if (identity != null) {
+            final ScreenIdentity.Grouped grouped = ScreenIdentity.group(findings, hoursOf, identity);
+            findings.clear();
+            findings.putAll(grouped.findings());
+            hoursOf.clear();
+            hoursOf.putAll(grouped.hours());
+            if (!grouped.grouped().isEmpty()) {
+                notes.add("Each person's accounts grouped by " + identity.describe() + ", each against its own "
+                          + "baseline, its findings naming the account: " + String.join("; ", grouped.grouped()
+                        .stream().limit(ScreenIdentity.LISTED).toList()) + (grouped.grouped().size()
+                                                                            > ScreenIdentity.LISTED
+                        ? "; ..."
+                        : "") + ".");
+            }
+        }
         stop.ranking();
         // The rare values' holders, in a second round: one aggregate a source, filtered to its rare values.
         final List<AggregateQuery> holderQueries = new ArrayList<>();
@@ -1982,7 +2031,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     // there (CompareAccounts: an ## Accounts rule's shape, a linked line, the chat's links), at most
     // CompareAccounts.MAX_LINKED a source: its own scope, so its own baseline, named by the account. Each account
     // found is said in the notes with the line or link that decided it.
-    private List<Planned> withLinkedAccounts(final ToolCallContext context,
+    private List<Planned> withLinkedAccounts(final ToolCall request,
+                                             final ToolCallContext context,
                                              final List<String> logonIds,
                                              final List<Planned> planned,
                                              final AggregateRunner runner,
@@ -1996,6 +2046,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             return planned;
         }
         final Kept kept = AccountLinksKept.read(sessionWorkspace(context));
+        // Every account an identity source says the person holds is looked for too (the call's line, else the
+        // AGENTS docs' where the sources are).
+        final Identity identity = identity(request, context, planned.stream()
+                .filter(source -> source.usable() && source.label().startsWith(PersonScope.By.LOGON.label()))
+                .map(Planned::doc)
+                .toList(), logonIds, to, notes);
+        final List<String> held = identity == null
+                ? List.of()
+                : identity.otherAccounts(logonIds);
         final List<AggregateQuery> asked = new ArrayList<>();
         final Map<Integer, List<AccountRules.Line>> linesAt = new LinkedHashMap<>();
         for (int i = 0; i < planned.size(); i++) {
@@ -2004,7 +2063,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 continue;
             }
             final List<AccountRules.Line> lines = timelineFields.accounts(context.session(), source.doc());
-            final List<String> candidates = CompareAccounts.candidates(logonIds, lines, kept);
+            final List<String> candidates = new ArrayList<>(CompareAccounts.candidates(logonIds, lines, kept));
+            held.stream()
+                    .filter(account -> candidates.stream().noneMatch(one -> AccountRules.sameAccount(one, account)))
+                    .forEach(candidates::add);
             if (candidates.isEmpty()) {
                 continue;
             }
@@ -2037,7 +2099,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final Table table = tables.get(at++);
             notes.addAll(table.notes());
             int linked = 0;
-            for (final CompareAccounts.Found found : CompareAccounts.decide(table, logonIds, linesAt.get(i), kept)) {
+            for (final CompareAccounts.Found found : CompareAccounts.decide(table, logonIds, linesAt.get(i), kept,
+                    identity)) {
                 final AccountLinking.Decision decision = found.decision();
                 final String name = source.source().name() + " (" + decision.account() + ")";
                 if (!decision.linked()) {
@@ -2062,6 +2125,42 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             }
         }
         return out;
+    }
+
+    // The identity source for the sources read by logon id: the call's line, else the AGENTS docs' where they are;
+    // read for the accounts given (null for everyone), as of the end; what was said of it in the notes. Where no line
+    // names one, an index found to hold a person id and accounts is only offered (in the notes). Null where none is
+    // read.
+    private Identity identity(final ToolCall request,
+                              final ToolCallContext context,
+                              final List<DocRef> sources,
+                              final List<String> accounts,
+                              final Instant end,
+                              final List<String> notes) {
+        if (identitySources == null || sources.isEmpty()) {
+            return null;
+        }
+        final Optional<IdentityLine> line = identitySources.line(context, stringArg(request,
+                IdentitySources.IDENTITY_ARG), null, null, sources);
+        if (line.isEmpty()) {
+            identitySources.offer(context, sources).forEach(offered -> notes.add("No ## Accounts identity line "
+                                                                                 + "names an identity source; one "
+                                                                                 + "found holds a person id and "
+                                                                                 + "accounts. Offer the line `"
+                                                                                 + offered + "` for the AGENTS "
+                                                                                 + "doc, or pass it as "
+                                                                                 + IdentitySources.IDENTITY_ARG
+                                                                                 + " for one call: it isn't used "
+                                                                                 + "unasked."));
+            return null;
+        }
+        final IdentitySources.Found found = identitySources.read(context, line.get(), accounts, end);
+        notes.addAll(found.notes());
+        NullSafe.consume(found.offered(), offered -> notes.add("Offer the ## Accounts line `" + offered + "` in "
+                                                               + "place of " + line.get().cited() + " (written in "
+                                                               + "full: shown type, name, uuid)."));
+        NullSafe.consume(found.identity(), read -> notes.add("Accounts tied to people by " + read.describe() + "."));
+        return found.identity();
     }
 
     // How what was done to the person is read in one index: its target field (the call's, the AGENTS doc's ## Fields

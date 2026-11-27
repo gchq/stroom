@@ -183,27 +183,20 @@ class TestSkillChecks {
 
                 - identity: Lucene Index Gone, person P, accounts A
                 """).skills().getFirst();
-        final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
-            @Override
-            public IdentityIndexes identityIndexes() {
-                return (type, nameOrUuid) -> "Contractors".equals(nameOrUuid)
-                        ? List.of(new IdentityIndexes.Candidate(IdentityLine.ELASTIC, "Contractors", "c-uuid",
-                        Set.of("Persona.Id", "Persona.Accounts.Name")))
-                        : List.of();
-            }
-        };
+        final SkillChecks.Facts facts = contractorsFacts();
 
-        assertThat(SkillChecks.check(skill, null, facts)).filteredOn(finding -> "identity_source".equals(
-                finding.rule())).singleElement().satisfies(finding -> {
-            assertThat(finding.kind()).isEqualTo(Kind.SUGGESTION);
-            assertThat(finding.fix()).isEqualTo("Write it as '- identity: Elastic Index Contractors {c-uuid}, person "
-                                                + "Persona.Id, accounts Persona.Accounts.Name'.");
-        });
-        assertThat(SkillChecks.check(gone, null, facts)).filteredOn(finding -> "identity_source".equals(
-                finding.rule())).singleElement().satisfies(finding -> {
-            assertThat(finding.kind()).isEqualTo(Kind.PROBLEM);
-            assertThat(finding.message()).contains("No Lucene Index named Gone can be used by you");
-        });
+        final List<Finding> offered = SkillChecks.check(skill, null, facts).stream()
+                .filter(finding -> "identity_source".equals(finding.rule()))
+                .toList();
+        final List<Finding> unresolved = SkillChecks.check(gone, null, facts).stream()
+                .filter(finding -> "identity_source".equals(finding.rule()))
+                .toList();
+
+        assertThat(offered).extracting(Finding::kind).containsExactly(Kind.SUGGESTION);
+        assertThat(offered.getFirst().fix()).isEqualTo("Write it as '- identity: Elastic Index Contractors {c-uuid}, "
+                                                       + "person Persona.Id, accounts Persona.Accounts.Name'.");
+        assertThat(unresolved).extracting(Finding::kind).containsExactly(Kind.PROBLEM);
+        assertThat(unresolved.getFirst().message()).contains("No Lucene Index named Gone can be used by you");
     }
 
     @Test
@@ -724,6 +717,19 @@ class TestSkillChecks {
 
     private List<Finding> check(final Skill skill) {
         return SkillChecks.check(skill, null, facts());
+    }
+
+    // Facts finding one identity index, Contractors.
+    private static SkillChecks.Facts contractorsFacts() {
+        return new DelegatingFacts(SkillTestFacts.permissive()) {
+            @Override
+            public IdentityIndexes identityIndexes() {
+                return (type, nameOrUuid) -> "Contractors".equals(nameOrUuid)
+                        ? List.of(new IdentityIndexes.Candidate(IdentityLine.ELASTIC, "Contractors", "c-uuid",
+                        Set.of("Persona.Id", "Persona.Accounts.Name")))
+                        : List.of();
+            }
+        };
     }
 
     private static List<String> rules(final List<Finding> findings, final Kind kind) {

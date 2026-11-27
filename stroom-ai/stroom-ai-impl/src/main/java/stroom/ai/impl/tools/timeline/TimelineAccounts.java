@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.accounts.AccountLinksKept;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.By;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.Entry;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
+import stroom.ai.impl.tools.accounts.Identity;
 import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AccountRules.Kind;
 import stroom.ai.impl.tools.instructions.AccountRules.Line;
@@ -121,8 +122,10 @@ final class TimelineAccounts {
                      final BooleanSupplier stopped) {
         final List<Source> out = new ArrayList<>();
         final Map<Integer, Found> found = new LinkedHashMap<>();
-        final List<String> notes = new ArrayList<>();
+        final List<String> notes = new ArrayList<>(asked.identityNotes());
         final List<String> own = asked.own();
+        // Every account the identity source says the person holds is read with theirs.
+        final List<String> held = identityAccounts(asked.identity(), own);
         // The user's answers given in the call, kept for the chat first: they come before every rule.
         final List<Entry> answered = new ArrayList<>();
         asked.given().forEach((account, linked) -> answered.add(new Entry(account, closestOwn(account, own), linked,
@@ -147,6 +150,7 @@ final class TimelineAccounts {
             extra.addAll(named.keySet());
             extra.addAll(elevated.keySet());
             extra.addAll(kept.linkedTo(own));
+            extra.addAll(held);
             asked.lines().stream()
                     .filter(line -> line.kind() == Kind.LINKED)
                     .flatMap(line -> line.links().stream())
@@ -187,7 +191,8 @@ final class TimelineAccounts {
     /// @return The events kept, and each account's decision.
     Outcome apply(final Prepared prepared, final Read read, final ZoneId zone, final Asker asker) {
         if (prepared.found().isEmpty()) {
-            return new Outcome(read, prepared.sources(), List.of(), List.of(), List.of(), prepared.notes());
+            return new Outcome(read, prepared.sources(), List.of(), prepared.asked().identityOffers(), List.of(),
+                    prepared.notes());
         }
         final Asked asked = prepared.asked();
         final List<String> own = ownForms(asked.own(), prepared.sources());
@@ -237,7 +242,7 @@ final class TimelineAccounts {
             candidates.add(new Candidate(account, domainOf.get(account), its));
         }
         Kept kept = AccountLinksKept.read(asked.workspace());
-        List<Decision> decisions = AccountLinking.decide(candidates, own, asked.lines(), kept);
+        List<Decision> decisions = AccountLinking.decide(candidates, own, asked.lines(), kept, asked.identity());
         // The name candidates nothing decided, put to the user in a chat's form; their answers kept for the chat.
         final List<Decision> askable = decisions.stream().filter(Decision::askable).limit(MAX_ASKED).toList();
         final Set<String> answeredNow = new LinkedHashSet<>(asked.given().keySet());
@@ -253,7 +258,7 @@ final class TimelineAccounts {
                 AccountLinksKept.keep(asked.workspace(), entries);
                 answeredNow.addAll(answers.keySet());
                 kept = AccountLinksKept.read(asked.workspace());
-                decisions = AccountLinking.decide(candidates, own, asked.lines(), kept);
+                decisions = AccountLinking.decide(candidates, own, asked.lines(), kept, asked.identity());
             }
         }
         // The evidence's links kept for the chat's later calls (another period, compare_activity).
@@ -265,10 +270,11 @@ final class TimelineAccounts {
                         decision.by())));
         AccountLinksKept.keep(asked.workspace(), evidenced);
         kept = AccountLinksKept.read(asked.workspace());
-        final List<Offer> offers = AccountLinking.offers(decisions.stream()
+        final List<Offer> offers = new ArrayList<>(AccountLinking.offers(decisions.stream()
                 .filter(decision -> decision.basis() != Basis.CHAT || answeredNow.stream()
                         .anyMatch(account -> AccountRules.sameAccount(account, decision.account())))
-                .toList(), kept, asked.lines());
+                .toList(), kept, asked.lines()));
+        offers.addAll(asked.identityOffers());
         final Read kept2 = keptEvents(read, prepared, decisions, own);
         final List<Source> sources = new ArrayList<>();
         for (int i = 0; i < prepared.sources().size(); i++) {
@@ -529,6 +535,15 @@ final class TimelineAccounts {
         return List.copyOf(out);
     }
 
+    /// @param identity The identity source read, or null.
+    /// @param own      The person's accounts.
+    /// @return The other accounts it says the person holds ([Identity#otherAccounts]); none without a source.
+    static List<String> identityAccounts(final Identity identity, final List<String> own) {
+        return identity == null
+                ? List.of()
+                : identity.otherAccounts(own);
+    }
+
     private static String closestOwn(final String account, final List<String> own) {
         return own.stream()
                 .filter(one -> AccountRules.Shape.of(AccountRules.bareOf(account), AccountRules.bareOf(one))
@@ -568,12 +583,19 @@ final class TimelineAccounts {
     /// @param runAsFields  Each source's run as field, by its place; absent for none.
     /// @param domainFields Each source's domain field, by its place; absent for none.
     /// @param workspace    The chat's workspace, where links are kept; null for none.
+    /// @param identity       The identity source read, or null for none.
+    /// @param identityNotes  What to say of it (a stale name, why it couldn't be read).
+    /// @param identityOffers The `- identity:` lines to offer: a line written in full, or an index found to hold a
+    ///                       person id and accounts where no line names one.
     record Asked(List<String> own,
                  List<Line> lines,
                  Map<String, Boolean> given,
                  Map<Integer, String> runAsFields,
                  Map<Integer, String> domainFields,
-                 SessionWorkspace workspace) {
+                 SessionWorkspace workspace,
+                 Identity identity,
+                 List<String> identityNotes,
+                 List<Offer> identityOffers) {
 
         /// Copies the collections.
         Asked {
@@ -582,6 +604,25 @@ final class TimelineAccounts {
             given = new LinkedHashMap<>(NullSafe.map(given));
             runAsFields = new LinkedHashMap<>(NullSafe.map(runAsFields));
             domainFields = new LinkedHashMap<>(NullSafe.map(domainFields));
+            identityNotes = List.copyOf(NullSafe.list(identityNotes));
+            identityOffers = List.copyOf(NullSafe.list(identityOffers));
+        }
+
+        /// Without an identity source.
+        ///
+        /// @param own          The person's accounts.
+        /// @param lines        The `## Accounts` lines that apply.
+        /// @param given        The call's `accountLinks`.
+        /// @param runAsFields  Each source's run as field, by its place.
+        /// @param domainFields Each source's domain field, by its place.
+        /// @param workspace    The chat's workspace; null for none.
+        Asked(final List<String> own,
+              final List<Line> lines,
+              final Map<String, Boolean> given,
+              final Map<Integer, String> runAsFields,
+              final Map<Integer, String> domainFields,
+              final SessionWorkspace workspace) {
+            this(own, lines, given, runAsFields, domainFields, workspace, null, List.of(), List.of());
         }
     }
 
@@ -664,7 +705,7 @@ final class TimelineAccounts {
 
         /// @return True if there is anything to say.
         boolean any() {
-            return !decisions.isEmpty() || !notes.isEmpty();
+            return !decisions.isEmpty() || !notes.isEmpty() || !offers.isEmpty();
         }
 
         /// @return The linked accounts' decisions.

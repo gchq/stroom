@@ -38,6 +38,7 @@ import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.accounts.AccountLinking;
+import stroom.ai.impl.tools.accounts.IdentitySources;
 import stroom.ai.impl.tools.catalogue.TimelinePeriod;
 import stroom.ai.impl.tools.catalogue.TimelineRole;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
@@ -45,6 +46,7 @@ import stroom.ai.impl.tools.compare.CompareActivityTool;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
+import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.TypeRoleRule;
 import stroom.ai.impl.tools.query.DataSourceAccess;
@@ -347,6 +349,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     private final Provider<DataSourceDocumentation> dataSourceDocumentationProvider;
     private final Provider<StreamProvenance> streamProvenanceProvider;
     private final Provider<IndexingTrace> indexingTraceProvider;
+    // Reads an identity source; unbound in a test's wiring (none read).
+    private IdentitySources identitySources;
 
     /// @param workspace              The chats' workspaces.
     /// @param keyStreamsProvider     Reads each source's events for the entity, in time order.
@@ -396,6 +400,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         this.skillCatalogueProvider = skillCatalogueProvider;
         this.documentAccess = documentAccess;
         this.agentInstructions = agentInstructions;
+    }
+
+    /// @param identitySources Reads the identity source a call uses, where one is named.
+    @com.google.inject.Inject(optional = true)
+    void setIdentitySources(final IdentitySources identitySources) {
+        this.identitySources = identitySources;
     }
 
     @Override
@@ -638,6 +648,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                              + "true (theirs) or false (not theirs)}, kept for the chat; only as "
                                              + "the user says.")
                                 .build())
+                        .addStringProperty(IdentitySources.IDENTITY_ARG, "Optional: an identity source for this "
+                                                                         + "call only, as an ## Accounts identity "
+                                                                         + "line is written: <type> <name> {<uuid>}, "
+                                                                         + "person <field>, accounts <field>; only "
+                                                                         + "when the user says (one offered isn't "
+                                                                         + "used unasked).")
                         .addBooleanProperty(CHARACTERISE_ARG, "True to find what the user was working on: the "
                                                               + "activities the spans make up.")
                         .addProperty(CORRECTIONS_ARG, ArraySchema.builder().items(ObjectSchema.builder()
@@ -712,7 +728,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
         final TimelineAccounts accounts = new TimelineAccounts(keyStreamsProvider.get());
         final TimelineAccounts.Prepared accountsFound = accounts.prepare(accountsAsked(request, context, who,
-                        withKept, skill), withKept, period.timeRange(), deadline, context.stopped());
+                        withKept, skill, Instant.ofEpochMilli(period.toMs())), withKept, period.timeRange(), deadline,
+                context.stopped());
         final List<Source> sources = accountsFound.sources();
         // A long period first counted: past the events cap, a day at a time by aggregation, for days to be picked.
         final ToolResult overview = overview(context, workspace, config, plan, period, zone, deadline, entity);
@@ -2909,7 +2926,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                  final ToolCallContext context,
                                                  final Who who,
                                                  final List<Source> sources,
-                                                 final SkillInUse skill) {
+                                                 final SkillInUse skill,
+                                                 final Instant end) {
         final List<AccountRules.Line> lines = new ArrayList<>();
         final Map<Integer, String> runAs = new LinkedHashMap<>();
         final Map<Integer, String> domains = new LinkedHashMap<>();
@@ -2936,8 +2954,51 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             lines.addAll(AccountRules.parse(skill.listed().skill().sections().get(
                     InstructionRules.ACCOUNTS_SECTION.toLowerCase(Locale.ROOT)), "the skill '" + skill.name() + "'"));
         }
+        final IdentityRead identity = identity(request, context, who, sources, skill, end);
         return new TimelineAccounts.Asked(who.logons(), lines, accountLinks(request), runAs, domains,
-                sessionWorkspace(context));
+                sessionWorkspace(context), identity.found().identity(), identity.found().notes(), identity.offers());
+    }
+
+    // The identity source where a source is read by logon id: the call's line, else the skill's, else the AGENTS
+    // docs' (read for the person's accounts, as of the period's end); where none names one, an index found to hold a
+    // person id and accounts is only offered.
+    private IdentityRead identity(final ToolCall request,
+                                  final ToolCallContext context,
+                                  final Who who,
+                                  final List<Source> sources,
+                                  final SkillInUse skill,
+                                  final Instant end) {
+        final List<DocRef> logonSources = sources.stream()
+                .filter(source -> source.by() == PersonScope.By.LOGON)
+                .map(Source::doc)
+                .toList();
+        if (identitySources == null || logonSources.isEmpty() || who.logons().isEmpty()) {
+            return new IdentityRead(IdentitySources.Found.NONE, List.of());
+        }
+        final String skillSection = skill == null || skill.listed() == null
+                ? null
+                : skill.listed().skill().sections().get(InstructionRules.ACCOUNTS_SECTION.toLowerCase(Locale.ROOT));
+        final Optional<IdentityLine> line = identitySources.line(context, stringArg(request,
+                IdentitySources.IDENTITY_ARG), skillSection, skill == null
+                ? null
+                : "the skill '" + skill.name() + "'", logonSources);
+        if (line.isEmpty()) {
+            final List<AccountLinking.Offer> offers = identitySources.offer(context, logonSources).stream()
+                    .map(offered -> new AccountLinking.Offer(offered, "no ## Accounts identity line names an "
+                                                                      + "identity source, and this index holds a "
+                                                                      + "person id and accounts: add the line to "
+                                                                      + "the AGENTS doc, or pass it as "
+                                                                      + IdentitySources.IDENTITY_ARG
+                                                                      + " for this call (it isn't used unasked)"))
+                    .toList();
+            return new IdentityRead(IdentitySources.Found.NONE, offers);
+        }
+        final IdentitySources.Found found = identitySources.read(context, line.get(), who.logons(), end);
+        final List<AccountLinking.Offer> offers = found.offered() == null
+                ? List.of()
+                : List.of(new AccountLinking.Offer(found.offered(), "the line " + line.get().cited() + " written "
+                                                                    + "in full (shown type, name, uuid)"));
+        return new IdentityRead(found, offers);
     }
 
     // The call's accountLinks: each account with true (the person's, as the user says) or false (not theirs).
@@ -3937,5 +3998,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         private String leftOut() {
             return LEFT_OUT + reason;
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The identity source read, and the identity lines to offer.
+    private record IdentityRead(IdentitySources.Found found, List<AccountLinking.Offer> offers) {
+
     }
 }

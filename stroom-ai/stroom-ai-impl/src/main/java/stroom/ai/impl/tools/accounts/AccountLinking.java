@@ -41,15 +41,18 @@ import java.util.Set;
 ///
 /// 1. a link the user confirmed (or rejected) in the chat ([AccountLinksKept]);
 /// 2. the `## Accounts` exceptions (`not linked:`, then `linked: a to b`);
-/// 3. a `never:` line (a shape never a person's own);
-/// 4. a domain's shapes (the domain read from the account, or a domain field), then the shapes of any domain;
-/// 5. the evidence: an elevation naming both, or behaviour confirming a name candidate (the person's account held
+/// 3. an identity source ([Identity]), where one is named and holds the account: linked where the person holds it,
+///    not linked where another does; where a `never:` line or a naming rule would decide it otherwise, the identity
+///    source decides and the disagreement is worth a look;
+/// 4. a `never:` line (a shape never a person's own);
+/// 5. a domain's shapes (the domain read from the account, or a domain field), then the shapes of any domain;
+/// 6. the evidence: an elevation naming both, or behaviour confirming a name candidate (the person's account held
 ///    in the other, the two on the same host near in time on repeated days); a link the evidence made earlier in the
 ///    chat.
 ///
-/// A name match alone never links. Every decision names the line or evidence that made it; a rule's link the events
-/// never show together (no host shared, never near in time) is flagged as worth a look, as the rule is applied as
-/// written. No identity table or directory is read.
+/// A name match alone never links. Every decision names the line, source or evidence that made it; a rule's link the
+/// events never show together (no host shared, never near in time) is flagged as worth a look, as the rule is
+/// applied as written.
 public final class AccountLinking {
 
     /// The fewest links of one shape (confirmed by the user or the evidence) that offer it as a rule.
@@ -68,9 +71,23 @@ public final class AccountLinking {
                                         final Collection<String> own,
                                         final List<Line> lines,
                                         final Kept kept) {
+        return decide(candidates, own, lines, kept, null);
+    }
+
+    /// @param candidates The other accounts found.
+    /// @param own        The person's own accounts.
+    /// @param lines      The `## Accounts` lines that apply (the AGENTS docs', the skill's).
+    /// @param kept       The links kept in the chat.
+    /// @param identity   The identity source read, or null for none.
+    /// @return Each candidate's decision, in order.
+    public static List<Decision> decide(final Collection<Candidate> candidates,
+                                        final Collection<String> own,
+                                        final List<Line> lines,
+                                        final Kept kept,
+                                        final Identity identity) {
         final List<Decision> out = new ArrayList<>();
         for (final Candidate candidate : NullSafe.collection(candidates)) {
-            out.add(decide(candidate, own, lines, kept));
+            out.add(decide(candidate, own, lines, kept, identity));
         }
         return out;
     }
@@ -84,9 +101,23 @@ public final class AccountLinking {
                                   final Collection<String> own,
                                   final List<Line> lines,
                                   final Kept kept) {
+        return decide(candidate, own, lines, kept, null);
+    }
+
+    /// @param candidate Another account found.
+    /// @param own       The person's own accounts.
+    /// @param lines     The `## Accounts` lines that apply.
+    /// @param kept      The links kept in the chat.
+    /// @param identity  The identity source read, or null for none.
+    /// @return Its decision.
+    public static Decision decide(final Candidate candidate,
+                                  final Collection<String> own,
+                                  final List<Line> lines,
+                                  final Kept kept,
+                                  final Identity identity) {
         final Decision ruled = withoutTheUser(candidate, own, NullSafe.list(lines), kept == null
                 ? Kept.NONE
-                : kept);
+                : kept, identity);
         final Optional<Entry> answered = (kept == null
                 ? Kept.NONE
                 : kept).answered(candidate.account(), own);
@@ -165,11 +196,13 @@ public final class AccountLinking {
         return out;
     }
 
-    // The decision without the user's answer in the chat: the exceptions, never, the shapes, then the evidence.
+    // The decision without the user's answer in the chat: the exceptions, the identity source, never, the shapes,
+    // then the evidence.
     private static Decision withoutTheUser(final Candidate candidate,
                                            final Collection<String> own,
                                            final List<Line> lines,
-                                           final Kept kept) {
+                                           final Kept kept,
+                                           final Identity identity) {
         final String account = candidate.account();
         final Evidence evidence = candidate.evidence() == null
                 ? Evidence.NONE
@@ -197,6 +230,93 @@ public final class AccountLinking {
                 }
             }
         }
+        if (identity != null) {
+            final Optional<Decision> byIdentity = byIdentity(candidate, own, lines, identity, closest);
+            if (byIdentity.isPresent()) {
+                return byIdentity.get();
+            }
+        }
+        final Decision ruled = byRule(candidate, own, lines, closest);
+        if (ruled != null) {
+            return ruled;
+        }
+        if (evidence.elevations() > 0) {
+            return decision(candidate, closest, Status.LINKED, Basis.ELEVATION, null, null);
+        }
+        final boolean byName = byName(account, own);
+        if (byName && evidence.behaviour()) {
+            return decision(candidate, closest, Status.LINKED, Basis.BEHAVIOUR, null, null);
+        }
+        final Optional<Entry> earlier = kept.evidenced(account, own);
+        if (earlier.isPresent()) {
+            return new Decision(account, earlier.get().to(), Status.LINKED, Basis.EARLIER, NullSafe.nonBlankStringElse(
+                    earlier.get().why(), "the evidence") + ", earlier in this chat", null, null, evidence, null,
+                    true);
+        }
+        return decision(candidate, closest, Status.NOT_LINKED, byName
+                ? Basis.NAME_ONLY
+                : Basis.NONE, null, null);
+    }
+
+    // The identity source's decision, where it holds the account: linked where the person holds it, not linked where
+    // another does; a never line's or a naming rule's other decision said as worth a look. Empty where it doesn't hold
+    // the account (the rules and the evidence decide it).
+    private static Optional<Decision> byIdentity(final Candidate candidate,
+                                                 final Collection<String> own,
+                                                 final List<Line> lines,
+                                                 final Identity identity,
+                                                 final String closest) {
+        final String account = candidate.account();
+        final List<Identity.Holding> holders = identity.holders(account);
+        if (holders.isEmpty()) {
+            return Optional.empty();
+        }
+        final Evidence evidence = candidate.evidence() == null
+                ? Evidence.NONE
+                : candidate.evidence();
+        final Optional<Identity.Person> person = identity.personOf(own);
+        final Decision ruled = byRule(candidate, own, lines, closest);
+        final Optional<Identity.Holding> theirs = person.flatMap(one -> holders.stream()
+                .filter(holding -> holding.person().id().equalsIgnoreCase(one.id()))
+                .findFirst());
+        if (theirs.isPresent()) {
+            final Identity.Held held = theirs.get().held();
+            final String to = NullSafe.collection(own).stream()
+                    .filter(one -> theirs.get().person().held(one).isPresent())
+                    .findFirst()
+                    .orElse(closest);
+            final String label = held.privileged()
+                    ? "privileged"
+                    : ruled != null && ruled.linked()
+                            ? ruled.label()
+                            : null;
+            final String worth = ruled != null && !ruled.linked()
+                    ? "the identity source holds it as " + theirs.get().person().id() + "'s, but the line "
+                      + ruled.line().cited() + " says it isn't a person's own: worth a look"
+                    : null;
+            return Optional.of(new Decision(account, to, Status.LINKED, Basis.IDENTITY, identity.describe()
+                                                                                       + ": held by person "
+                                                                                       + theirs.get().person().id(),
+                    label, worth, evidence, null, true));
+        }
+        final Identity.Person holder = holders.getFirst().person();
+        final String worth = ruled != null && ruled.linked()
+                ? "the line " + ruled.line().cited() + " would link it to " + ruled.to() + ", but the identity source "
+                  + "holds it as " + holder.id() + "'s: worth a look"
+                : null;
+        final String by = identity.describe() + ": held by person " + holder.id() + person.map(one -> ", not "
+                                                                                                     + one.id())
+                .orElse("");
+        return Optional.of(new Decision(account, closest, Status.NOT_LINKED, Basis.IDENTITY, by, null, worth,
+                evidence, null, false));
+    }
+
+    // The decision of a never line or a naming rule (a domain's shapes, then any domain's), or null if none decides.
+    private static Decision byRule(final Candidate candidate,
+                                   final Collection<String> own,
+                                   final List<Line> lines,
+                                   final String closest) {
+        final String account = candidate.account();
         for (final Line line : lines) {
             if (line.never(account)) {
                 return decision(candidate, closest, Status.NOT_LINKED, Basis.NEVER, line, null);
@@ -225,22 +345,7 @@ public final class AccountLinking {
                 }
             }
         }
-        if (evidence.elevations() > 0) {
-            return decision(candidate, closest, Status.LINKED, Basis.ELEVATION, null, null);
-        }
-        final boolean byName = byName(account, own);
-        if (byName && evidence.behaviour()) {
-            return decision(candidate, closest, Status.LINKED, Basis.BEHAVIOUR, null, null);
-        }
-        final Optional<Entry> earlier = kept.evidenced(account, own);
-        if (earlier.isPresent()) {
-            return new Decision(account, earlier.get().to(), Status.LINKED, Basis.EARLIER, NullSafe.nonBlankStringElse(
-                    earlier.get().why(), "the evidence") + ", earlier in this chat", null, null, evidence, null,
-                    true);
-        }
-        return decision(candidate, closest, Status.NOT_LINKED, byName
-                ? Basis.NAME_ONLY
-                : Basis.NONE, null, null);
+        return null;
     }
 
     private static Decision decision(final Candidate candidate,
@@ -265,7 +370,7 @@ public final class AccountLinking {
                     ? ""
                     : " (on " + evidence.days().size() + ")");
             case NONE -> "nothing links it";
-            case CHAT, EARLIER -> "";
+            case CHAT, EARLIER, IDENTITY -> "";
         };
         // A rule's link the events never show together is worth a look: the rule is applied as written.
         final String worth = status == Status.LINKED && basis.rule() && candidate.evidence() != null
@@ -323,6 +428,8 @@ public final class AccountLinking {
         CHAT,
         /// A `not linked:` or `linked:` line.
         EXCEPTION,
+        /// An identity source: the person holds it, or another does.
+        IDENTITY,
         /// A `never:` line.
         NEVER,
         /// A domain's shapes.
