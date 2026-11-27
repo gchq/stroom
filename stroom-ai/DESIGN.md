@@ -2527,6 +2527,29 @@ removes one. Every result names the scoring profile used (the skill's, or the de
 default (e.g. "threshold 4.5, not 3.5; rhythm not scored"), so a weakened screen is visible in every result, not
 only in a doc. A call's own arguments, where given, take precedence over the skill's and are said too.
 
+**7. A silenced sensor** (decided by the user 2026-11-27). Of three kinds of gap (quiet: the person away; an
+outage: a source down everywhere; a targeted silence: a source down on one host while the person is active there),
+only the third is an indicator:
+* **Any source on a host.** The timeline's `source_silence` from any source that usually reports from a host (its
+  expected cadence its own on that host: the median gap of its events there), not only one recording focus: silent
+  past that, less the host's idle periods, while another source shows the person active there.
+* **Tampering or outage.** One aggregate count a silence: the same source still reporting from other hosts over the
+  interval makes it silent on this host only (a finding in `findings.csv`'s columns); silent everywhere, an outage (a
+  data-quality note, as now).
+* **Population coverage.** In `compare_activity`: the share of the person's active days on which their usual sources
+  report, a daily feature scored as any other; a drop while the source reports for others is a finding.
+* **Tamper events.** An agent stopped, a log cleared, a service removed: product and site specific, so named in a
+  skill (`## Event types`, or the catalogue's roles) and reported by the skill; no list in the tool.
+
+**8. Timeline features in the population screen** (open, 2026-11-27). Proposed: periods by kind and hour, and
+consistency proxies, from per-day counts by role (cheap); staging chain counts by an EQL sequence over the index
+(opt-in); themes and runs never in the screen, only in a deep dive (`run_skill` over the screen's top N). First, the
+screen's scale: it reads each aggregate through ES|QL's 10,000 rows, which holds a few hundred people, so at 100,000 a
+slice is cut short and the ranking reads as complete while it isn't. Proposed: paged composite aggregations sorted by
+person, each person scored as their rows arrive with a running top N kept (memory flat whatever the population), the
+screen a background task with progress, each day's per-person aggregates kept so a re-screen fetches only the new
+day, and peers only from an indexed group field. Not yet decided.
+
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
   distinct objects under a prefix) in `compare_activity`'s aggregates; an excluded pattern whose volume, hour of day or
