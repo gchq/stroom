@@ -2626,7 +2626,11 @@ person decoration): where the person id is indexed, every account carrying it is
   accounts (e.g. `Persona.Id` with `Persona.Accounts.Name`) is read by a nested query, a new additive method in
   Stroom's Elasticsearch module beside the composite aggregation one (ES|QL can't read nested fields); a flat Elastic
   Index (one document an account, with its person id) by ES|QL; a Stroom Lucene index (flat, one document an
-  account) by Stroom's own search. It gives every account of a person (each linked, as above, in lanes and baselines
+  account) by Stroom's own search. Two forms (the user, 2026-11-27): a document a person (the person's fields at the
+  top), or a periodic dump (a document a day or period, its people in an array, e.g. `Persona[]`, each with its id and
+  accounts), the line then naming the array (`people Persona`) and the dump's time field; a dump is read as of the
+  latest at or before the period's end, and earlier dumps say when a person or an account first and last appeared
+  (so a leaver is one in an earlier dump and not the latest). It gives every account of a person (each linked, as above, in lanes and baselines
   of its own) and the person behind any account (so a screen groups a person's accounts, one person with a baseline
   an account). Precedence: links the user confirmed in the chat, the exceptions, the identity source, `never:`, then
   the naming rules; where the identity source and a naming rule disagree, the identity source decides and the
