@@ -112,10 +112,10 @@ class TestAskStroomAiGanttChart extends AbstractAiIntegrationTest {
                 .contains("title Window focus of alice (times in Australia/Canberra)",
                         "section ws-01",
                         "Outlook :2026-11-23 09:00:00, 2026-11-23 09:40:00",
-                        "USB copy :milestone, 2026-11-23 09:45:00, 0d",
+                        "USB copy :active, 2026-11-23 09:45:00, 2026-11-23 10:30:00",
                         "section ws-02",
                         "Chrome :2026-11-23 10:00:00, 2026-11-23 10:30:00",
-                        "2 bar(s) and 1 marker(s) in 2 section(s), from 4 row(s) of " + TABLE,
+                        "3 bar(s) and 0 marker(s) in 2 section(s), from 4 row(s) of " + TABLE,
                         "- Merged 1 bar(s) into the bar before of the same label in the same lane")
                 .endsWith("never a chat chart that approximates it.");
         // The block reads under the parser the chat draws it with.
