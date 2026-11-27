@@ -269,7 +269,7 @@ class StroomQlSequence {
 
     // A step, checked against its data source's fields.
     private Step step(final GivenStep given, final String what, final DocRef doc, final int position) {
-        final List<QueryField> fields = EsqlQueryTool.fields(queryServiceProvider.get(), doc);
+        final List<QueryField> fields = EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc);
         if (fields.isEmpty()) {
             throw new WorkspaceException("The fields of " + DataSourceAccess.describe(doc) + " can't be read, so "
                                          + "the steps' fields can't be checked. " + FIELDS_HINT + ".");
@@ -308,7 +308,7 @@ class StroomQlSequence {
 
     private boolean hasIds(final DocRef doc) {
         final Set<String> names = new LinkedHashSet<>();
-        EsqlQueryTool.fields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
+        EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
         return names.contains(EqlSequenceResults.STREAM_ID) && names.contains(EqlSequenceResults.EVENT_ID);
     }
 

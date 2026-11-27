@@ -537,7 +537,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         final DocRef doc = dataSource(step.index());
         final PersonScope.Target target = targets.computeIfAbsent(doc.getName(), name -> {
             final Set<String> names = new LinkedHashSet<>();
-            EsqlQueryTool.fields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
             final Scope actor = scopes.containsKey(name)
                     ? scopes.get(name)
                     : PersonScope.resolve(timelineFields, context.session(), doc, person, logonIds,
@@ -585,7 +585,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         final DocRef doc = dataSource(step.index());
         final Scope scope = scopes.computeIfAbsent(doc.getName(), name -> {
             final Set<String> names = new LinkedHashSet<>();
-            EsqlQueryTool.fields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
             final Scope found = PersonScope.resolve(timelineFields, context.session(), doc, person, logonIds,
                     stringListArg(request, PERSON_FIELD_ARG), stringListArg(request, USER_FIELD_ARG),
                     names::contains);
@@ -778,7 +778,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         }
         final Map<DocRef, List<QueryField>> fieldsByDoc = new LinkedHashMap<>();
         for (final DocRef doc : docs) {
-            final List<QueryField> fields = EsqlQueryTool.fields(queryServiceProvider.get(), doc);
+            final List<QueryField> fields = EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc);
             if (fields.isEmpty()) {
                 throw new WorkspaceException("The fields of Elastic Index '" + doc.getName() + "' can't be read, so "
                                              + "the steps' fields can't be checked. " + FIELDS_HINT + ".");

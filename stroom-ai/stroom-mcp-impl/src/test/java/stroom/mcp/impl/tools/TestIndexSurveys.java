@@ -182,6 +182,26 @@ class TestIndexSurveys {
     }
 
     @Test
+    void anIndexsDenseVectorFieldIsNeitherSampledNorProfiled() {
+        // A site's vector field holds embeddings (numbers) its own XSLT writes: no values to sample or profile.
+        elastic("web", "web", "@timestamp");
+        Mockito.when(indexFields.indexFields(any())).thenReturn(List.of(
+                new LinkedHashMap<>(Map.of("name", "StreamId", "type", "id")),
+                new LinkedHashMap<>(Map.of("name", "EventId", "type", "id")),
+                new LinkedHashMap<>(Map.of("name", "@timestamp", "type", "date")),
+                new LinkedHashMap<>(Map.of("name", "user", "type", "keyword")),
+                new LinkedHashMap<>(Map.of("name", "message", "type", "dense_vector"))));
+        answer(probe -> new Found(List.of(), List.of(), true));
+
+        final Map<String, Object> survey = surveys.surveyIndex(BuildToolCalls.context(), WIDE, 10, true);
+
+        assertThat(searched).isNotEmpty().allSatisfy(probe -> assertThat(probe.columns()).extracting(Column::getName)
+                .doesNotContain("message"));
+        assertThat(survey.get("surveyed_fields")).asString().doesNotContain("message").contains("user");
+        assertThat(survey.get("vector_fields")).asString().startsWith("not sampled (embeddings").endsWith(": message");
+    }
+
+    @Test
     void aCountCutShortSaysSo() {
         answer(probe -> new Found(List.of(Map.of("documents", "1200")), List.of(), false));
 

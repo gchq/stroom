@@ -166,7 +166,13 @@ class IndexSurveys {
         if (timeField != null && names.contains(timeField) && !ids.contains(timeField)) {
             base.add(timeField);
         }
-        final List<String> readable = names.stream().filter(name -> !base.contains(name))
+        // Dense vector fields hold embeddings (numbers), not values to sample or profile: the site's own code writes
+        // them, and a condition on one is Stroom's semantic search.
+        final List<String> vectors = fields.stream()
+                .filter(field -> "dense_vector".equals(field.get("type")))
+                .map(field -> String.valueOf(field.get("name")))
+                .toList();
+        final List<String> readable = names.stream().filter(name -> !base.contains(name) && !vectors.contains(name))
                 .limit(Math.max(0, SURVEY_FIELDS - base.size()))
                 .toList();
         final int width = Math.max(1, SURVEY_COLUMNS - base.size());
@@ -211,7 +217,9 @@ class IndexSurveys {
         Map<String, Object> totals = Map.of();
         if (total > 0 && profile) {
             try {
-                totals = indexProfile(context, ref, timeField, names, 20, label);
+                totals = indexProfile(context, ref, timeField, names.stream()
+                        .filter(name -> !vectors.contains(name))
+                        .toList(), 20, label);
             } catch (final ToolRefusal e) {
                 totals = Map.of("error", e.getMessage());
             }
@@ -236,6 +244,10 @@ class IndexSurveys {
         survey.put("time_field", timeField);
         survey.put("fields", fields);
         survey.put("surveyed_fields", surveyed);
+        if (!vectors.isEmpty()) {
+            survey.put("vector_fields", "not sampled (embeddings; a condition on one is a semantic search, see "
+                                        + "describe_data_source): " + String.join(", ", vectors));
+        }
         survey.put("documents_sampled", total);
         if (total > 0) {
             survey.put("sampled_from", sample.recent()

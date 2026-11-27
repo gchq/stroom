@@ -28,10 +28,12 @@ import stroom.ai.impl.tools.workspace.ColumnSummariser;
 import stroom.ai.impl.tools.workspace.TableTool;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.TableEngine;
+import stroom.docref.DocRef;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.impl.QueryService;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResultPage;
@@ -223,6 +225,21 @@ class TestEsqlQueryTool {
                     .contains("use run_stroomql or search_events with index");
             Mockito.verifyNoInteractions(world.elasticEsql());
         }
+    }
+
+    @Test
+    void anAnalysisOfActivityNeverTakesADenseVectorField() {
+        // Timelines, compare_activity and sequences count, group and join on values: a vector field's are
+        // embeddings, so it is not one of their fields.
+        final QueryService queryService = Mockito.mock(QueryService.class);
+        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.createKeyword("user"), QueryField.createText("message_text"),
+                QueryField.builder().fldName("message").fldType(FieldType.DENSE_VECTOR).build())));
+        final DocRef index = new DocRef("ElasticIndex", "e", "web");
+
+        assertThat(EsqlQueryTool.analysedFields(queryService, index)).extracting(QueryField::getFldName)
+                .containsExactly("user", "message_text");
+        assertThat(EsqlQueryTool.fields(queryService, index)).hasSize(3);
     }
 
     @Test

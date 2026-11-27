@@ -389,6 +389,19 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         }
     }
 
+    /// The fields an analysis of the index's activity may count, group, compare or join on: those Stroom lists, less
+    /// its dense vector fields, whose values are embeddings (a condition on one is a semantic search, not a value),
+    /// so no timeline, comparison or sequence takes one for a user, host or text field.
+    ///
+    /// @param queryService Lists a data source's fields.
+    /// @param index        The index.
+    /// @return The fields, as [#fields(QueryService, DocRef)] gives them, without dense vector fields.
+    public static List<QueryField> analysedFields(final QueryService queryService, final DocRef index) {
+        return fields(queryService, index).stream()
+                .filter(field -> field.getFldType() != FieldType.DENSE_VECTOR)
+                .toList();
+    }
+
     // The where conditions, checked as search_events checks them: on fields the index has, and refused where the
     // answer through Stroom's query builder would mislead (IS_NULL on Elasticsearch matches every document). A
     // condition's time on a date field is put in the call's zone, as timeFrom's is (Stroom's query builder reads

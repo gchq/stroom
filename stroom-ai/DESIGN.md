@@ -3444,6 +3444,46 @@ Stage 2 is the same flow on Lucene and Elasticsearch; only these differ:
 | Reindexing | The build's own index: shards deleted on approval | The admin drops the index first |
 | Verification | Dashboard on the index doc | Same |
 
+### Dense vector fields (decided 2026-11-27, built 2026-11-27)
+
+Dense vector fields (Elasticsearch `dense_vector`, Stroom Lucene `DENSE_VECTOR` fields) are built by hand-edited
+indexing pipelines for now (the user, 2026-11-27): on Elasticsearch the indexing XSLT calls `stroom:http-call()` to
+an embeddings API and writes the field as an `<array>` of numbers; on Lucene the pipeline writes text and Stroom
+embeds it at index time with the field's embedding model. The build tools never generate a vector field. They treat
+an existing one, and the hand-written code that writes it, as the site's:
+
+* **Saves never drop the site's calls.** New code saved over an XSLT that calls a Stroom function reaching outside
+  Stroom (`stroom:http-call()`, `stroom:fetch-json()`, `stroom:ask-ai()`) is refused when it no longer calls it,
+  whether or not the tools saved that XSLT before (`XsltSafety.outsideCallsDropped`, checked in
+  `TranslationDocs.updateXslt` ahead of the hand-edit gate): the tools never write such a call, so once gone it
+  could not be saved again. The agent merges its change into the site's code (`save_xslt code=`, which may keep the
+  call, as the XSLT already makes it), or the user says to drop it (`discard_hand_edit=true`). `check_xslt` takes
+  `replaces` (the saved XSLT's uuid): what that XSLT already calls is a warning, not an error, and the code is still
+  compiled.
+* **Templates keep the mapping.** `propose_index_template` keeps an example's (an existing index's) `dense_vector`
+  fields as mapped (dims, similarity, index options), though the plan doesn't write them, and never names a planned
+  field after one (`FromExample.keepVectors`, `ExampleNames`); a plan field of the same name keeps the vector mapping
+  and is noted to need another name. An example read from an Elastic Index doc's field list keeps the dims,
+  similarity and index options from the field's mapping parameters (`IndexExamples`). `TemplateCheck` checks a
+  vector field as an array of numbers (text written into one blocks, as Elasticsearch would refuse it), and one the
+  stepped documents don't write is a note to keep it, not a change to drop it.
+* **Copies keep the search settings.** `copy_pipeline`'s new Elastic Index doc keeps the original's field settings
+  (each vector field's embedding model, kNN count and rerank settings) and its older doc-level rerank settings.
+* **Surveys skip it.** An index survey (`read_document`, documenting an index) neither samples nor profiles a vector
+  field (its values are embeddings) and names it apart.
+
+Searching (`VectorFields`): a condition on a vector field is Stroom's semantic search, not a filter. Stroom embeds the
+text with the field's embedding model and finds the nearest documents (kNN; `k` is the field's nearest-neighbour
+count), ranked by similarity. `describe_data_source` (and `field=`) gives each vector field's dims (Elasticsearch,
+from the mapping), similarity, embedding model and nearest-neighbour count, and its rerank score field where a rerank
+model is set (Stroom gives no other similarity score). `run_stroomql` and `search_events` pass the condition to
+Stroom as given, and refuse what it can't run: a vector field with no embedding model, a condition other than EQUALS
+(IS_NOT_NULL is not turned into EQUALS `*` on one), or a wildcard for the text; their results say it was a semantic
+search. `search_events` leaves the hits in the order Stroom found them (not newest first) and doesn't show the
+vector's numbers. `esql_query` refuses a condition on a vector field (ES|QL's filter can't take the embedded text)
+before any embedding is asked for. Timelines, `compare_activity` and `sequence_query` take their fields from
+`EsqlQueryTool.analysedFields`, which leaves vector fields out, so none is taken for a user, host or text field.
+
 
 ## Security and consent
 

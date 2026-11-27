@@ -1400,7 +1400,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final Map<String, ElasticEql.Field> mapping = target.fields();
         final Map<String, FieldType> types = new LinkedHashMap<>();
-        for (final QueryField field : EsqlQueryTool.fields(queryServiceProvider.get(), doc)) {
+        for (final QueryField field : EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc)) {
             types.put(field.getFldName(), field.getFldType());
         }
         final List<String> givenUser = new ArrayList<>();
@@ -3359,7 +3359,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final Map<String, ElasticEql.Field> mapping = target.fields();
         final Map<String, FieldType> types = new LinkedHashMap<>();
-        for (final QueryField field : EsqlQueryTool.fields(queryServiceProvider.get(), doc)) {
+        for (final QueryField field : EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc)) {
             types.put(field.getFldName(), field.getFldType());
         }
         String user = text(map.get(USER_KEY));

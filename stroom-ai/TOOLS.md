@@ -1438,6 +1438,12 @@ silent guess. None gives the closest few by name.
 **Several feeding pipelines (2026-11-25).** Plans are read from every feeding pipeline's effective
 (inherited) indexing-stage XSLT; a field whose source differs by pipeline says "source: varies by pipeline: ...".
 
+**Dense vector fields (2026-11-27).** A vector field's line (and its `field=` description) adds its dims (Elasticsearch,
+from the mapping), similarity, embedding model and nearest-neighbour count, and says a condition on it is a semantic
+search, not a filter: the documents nearest the text by the model's embeddings, ranked by similarity; with its rerank
+score field where a rerank model is set, else that Stroom gives no score. One with no embedding model is said not to be
+searchable (`VectorFields`; see DESIGN.md, "Dense vector fields").
+
 ### `validate_stroomql`
 
 search · read-only · checks Use on the query's data sources · Classes: `ValidateStroomQlTool`, `DataSourceAccess`,
@@ -1552,6 +1558,11 @@ for every row the cap allows, with each row's stream and event ids. `StreamId` a
   up to 2,000 fields), the TEXT fields only. If they can't be read, the check goes on without them. Found reviewing
   the tools: none were passed, so a CONTAINS on a keyword field ran and found nothing.
 
+**Dense vector fields (2026-11-27).** A condition on a vector field goes to Stroom as given (its kNN search), and the
+result ends with a "Semantic search:" line saying what it found. Refused, before Stroom asks the model for an embedding:
+a vector field with no embedding model, a condition other than `=`, or a wildcard for the text (`VectorFields`; see
+DESIGN.md, "Dense vector fields").
+
 ### `esql_query`
 
 search · read-only · Use on the Elastic Index doc (`DataSourceAccess`, and again by `ElasticEsqlService`) · takes a
@@ -1617,6 +1628,9 @@ written from the doc, so a query never names another index.
   recent, first seen, COUNT_DISTINCT for spraying or scans, a cold-start guard). The description no longer says
   what the refusals and warnings say (a Lucene index or a cluster older than 8.14; a comparison on a multi-valued
   field giving null).
+
+**Dense vector fields (2026-11-27).** A `where` condition on a vector field is refused (ES|QL's filter can't take the
+text embedded by the field's model): use `run_stroomql` or `search_events`.
 
 ### `sequence_query`
 
@@ -2774,6 +2788,11 @@ neither is given.
 * **Notes**: with `index` the time limit is the query time limit; otherwise it is the tool time limit. As for
   `run_stroomql`, a Lucene index's text fields' analyzers come from `LuceneTextFields`, so a CONTAINS on a keyword
   field and a range on a text field are refused too.
+
+**Dense vector fields (2026-11-27).** As `run_stroomql`: a condition on a vector field is checked (EQUALS with text, an
+embedding model set; IS_NOT_NULL is not turned into EQUALS `*` on one), the hits are left in the order Stroom found them
+(no newest-first sort), the vector's numbers are not a column, and `semantic_search` says what was found
+(`VectorFields`; see DESIGN.md, "Dense vector fields").
 
 ## Streams and processing
 
@@ -6200,6 +6219,10 @@ fragments from records are still checked; there is no opt-out.
 **Stages (2026-11-25, evening).** The last XSLT writing no Events is classified by what its output goes to: an
 indexing filter makes it indexing, a producer, writer or appender output (`XsltStages.writtenTo`).
 
+**`replaces` (2026-11-27).** The uuid of the saved XSLT the code is to replace: what that XSLT already calls of what the
+tools refuse (the site's own code, e.g. `stroom:http-call()` for a dense vector field's embeddings) is a warning, not an
+error, as saving allows it, and the code is still compiled.
+
 ### `check_events`
 
 Content · read-only (records Events that pass as validated in the build record) · unlocked by View Data (for
@@ -6513,6 +6536,9 @@ nothing it matches is offered for deletion.
 place, or with `-V<n>` appended (`VersionNames.namesNewerVersion`); any other name is refused with the expected one.
 The pipeline an in-place build describes (or any running its XSLT) is never copied. The result says the template
 inherited (`inheritance`); inherited properties stay inherited.
+
+**Vector search settings (2026-11-27).** A new version's Elastic Index doc keeps the original's field settings (each
+dense vector field's embedding model, kNN count and rerank settings) and its doc-level rerank settings.
 
 ### `update_pipeline`
 
@@ -7485,6 +7511,12 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
   * An indexing XSLT from a plan gets the imports standing instructions require of indexing XSLTs added, and fields
     that can hold several values in an event marked from the schema (`IndexingHelpers.withCardinality`; a plan kept
     before they were marked).
+
+**Hand-written calls outside Stroom (2026-11-27).** New code that no longer calls a Stroom function the XSLT being
+replaced calls to reach outside Stroom (`stroom:http-call()`, `stroom:fetch-json()`, `stroom:ask-ai()`) is refused,
+whether or not the tools saved that XSLT (`XsltSafety.outsideCallsDropped`): the tools never write one, so it could not
+be put back. Merge the change into the site's code with `code=`, or `discard_hand_edit=true` when the user says to drop
+it.
 
 ### `build_data_splitter`
 
@@ -8610,6 +8642,10 @@ for its current index and code.
 (`FeedingPlanMerges`, a union of fields; `merged_plans` in the result); a type conflict between plans is refused
 naming the field and both pipelines. `check_index_template` warns of another pipeline's agreement under the same
 template name.
+
+**Dense vector fields (2026-11-27).** The example's `dense_vector` fields are kept as mapped (dims, similarity, index
+options), though the plan doesn't write them, and no planned field is named after one; `self_check` checks one as an
+array of numbers and never says to drop one the stepped documents don't write.
 
 ### `check_index_template`
 

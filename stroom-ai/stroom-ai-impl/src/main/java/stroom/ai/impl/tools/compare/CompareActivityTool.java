@@ -738,7 +738,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             // The scoring profile's extra features: the events a day holding each value, one aggregate a field.
             if (!policy.extras().isEmpty()) {
                 final Set<String> indexFields = new LinkedHashSet<>();
-                EsqlQueryTool.fields(queryServiceProvider.get(), source.doc()).forEach(field -> indexFields.add(
+                EsqlQueryTool.analysedFields(queryServiceProvider.get(), source.doc()).forEach(field -> indexFields.add(
                         field.getFldName()));
                 profile.extrasMissing(source.source().name(), indexFields).ifPresent(notes::add);
                 profile.extrasIn(indexFields).forEach((field, values) -> {
@@ -1932,7 +1932,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final Optional<QueryField> time = dataSourceAccess.timeField(doc);
             final boolean elastic = ElasticIndexDoc.TYPE.equals(doc.getType());
             final Map<String, QueryField> fields = new LinkedHashMap<>();
-            EsqlQueryTool.fields(queryServiceProvider.get(), doc).forEach(field -> fields.put(field.getFldName(),
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> fields.put(field.getFldName(),
                     field));
             if (time.isEmpty()) {
                 planned.add(Planned.leftOut(doc, "it has no time field"));
@@ -2246,7 +2246,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final Optional<QueryField> time = dataSourceAccess.timeField(doc);
             final boolean elastic = ElasticIndexDoc.TYPE.equals(doc.getType());
             final Map<String, QueryField> fields = new LinkedHashMap<>();
-            EsqlQueryTool.fields(queryServiceProvider.get(), doc).forEach(field -> fields.put(field.getFldName(),
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> fields.put(field.getFldName(),
                     field));
             if (time.isEmpty()) {
                 planned.add(Planned.leftOut(doc, "it has no time field"));
@@ -2365,7 +2365,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             }
             looked.addAll(candidates);
             final Set<String> fields = new LinkedHashSet<>();
-            EsqlQueryTool.fields(queryServiceProvider.get(), source.doc()).forEach(field ->
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), source.doc()).forEach(field ->
                     fields.add(field.getFldName()));
             final String domainField = timelineFields.find(context.session(), source.doc(),
                     InstructionRules.DOMAIN_FIELD, List.of(), fields::contains).map(TimelineFields.Found::field)
@@ -2733,7 +2733,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             String objectField = null;
             if (!lines.isEmpty()) {
                 final Map<String, QueryField> fields = new LinkedHashMap<>();
-                EsqlQueryTool.fields(queryServiceProvider.get(), source.doc()).forEach(field -> fields.put(
+                EsqlQueryTool.analysedFields(queryServiceProvider.get(), source.doc()).forEach(field -> fields.put(
                         field.getFldName(), field));
                 for (final String what : List.of(InstructionRules.EVENT_TYPE_FIELD, InstructionRules.ELEMENT_FIELD,
                         InstructionRules.ACTION_FIELD)) {
