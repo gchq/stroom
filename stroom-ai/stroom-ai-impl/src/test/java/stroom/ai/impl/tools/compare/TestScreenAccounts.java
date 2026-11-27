@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.accounts.AccountLinksKept.Entry;
 import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
 import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
+import stroom.ai.impl.tools.compare.ScreenAccounts.Identity;
 import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AccountRules.Line;
 import stroom.docref.DocRef;
@@ -28,10 +29,12 @@ import stroom.docref.DocRef;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,7 +42,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// hosts, an orphan privileged account with no person and no link, and the accounts that are neither.
 class TestScreenAccounts {
 
-    private static final String WINDOW = "2026-11-01 to 2026-11-30";
+    private static final ScreenAccounts.Window WINDOW = new ScreenAccounts.Window(LocalDate.of(2026, 11, 1),
+            "2026-11-01 to 2026-11-30");
+    // Active in the window.
+    private static final LocalDate ACTIVE = LocalDate.of(2026, 11, 20);
+    // Seen only in the baseline.
+    private static final LocalDate BASELINE = LocalDate.of(2026, 9, 14);
     private static final List<Line> LINES = AccountRules.parse("""
             - any domain: admin {user}_a
             - never: svc_*
@@ -68,7 +76,7 @@ class TestScreenAccounts {
         rows.add(row("2026-11-04", "adoe", "ws-02"));
 
         final Map<String, Finding> found = ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(),
-                null), Set.of("adoe", "bkim", "cli", "duty", "temp"), LINES, Kept.NONE, WINDOW);
+                null), active("adoe", "bkim", "cli", "duty", "temp"), LINES, Kept.NONE, WINDOW, Identity.NONE);
 
         assertThat(found).containsOnlyKeys("duty");
         final Finding duty = found.get("duty");
@@ -82,42 +90,60 @@ class TestScreenAccounts {
     }
 
     @Test
-    void aPrivilegedAccountWithNoPersonAndNoLinkIsAnOrphan() {
+    void aPrivilegedRulesAccountWhoseOwnerIsntActiveAndThatNoLinkNamesIsAnOrphan() {
         final List<Map<String, String>> rows = List.of(
                 row("2026-11-02", "jsmith_a", "srv-01"),
                 row("2026-11-02", "gone_a", "srv-01"),
                 row("2026-11-03", "gone_a", "srv-02"),
+                row("2026-11-02", "left_a", "srv-01"),
                 row("2026-11-02", "svc_backup", "srv-01"),
                 row("2026-11-02", "ops7_a", "srv-01"),
                 row("2026-11-02", "alice", "ws-09"));
+        final Map<String, LocalDate> screened = new LinkedHashMap<>(active("jsmith", "adoe", "alice"));
+        // Seen in the baseline only: a leaver whose admin account is still in use.
+        screened.put("left", BASELINE);
 
         final Map<String, Finding> found = ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(),
-                null), Set.of("jsmith", "jsmith_a", "gone_a", "svc_backup", "ops7_a", "adoe", "alice"), LINES,
-                Kept.NONE, WINDOW);
+                null), screened, LINES, Kept.NONE, WINDOW, Identity.NONE);
 
-        // jsmith_a has its person; ops7_a a link; alice no privileged shape.
-        assertThat(found).containsOnlyKeys("gone_a", "svc_backup");
+        // jsmith_a's owner is active; ops7_a has a link; alice no privileged shape; svc_backup is a never line's,
+        // a service's account: never an orphan.
+        assertThat(found).containsOnlyKeys("gone_a", "left_a");
         assertThat(found.get("gone_a").feature()).isEqualTo(ScreenAccounts.ORPHAN);
         assertThat(found.get("gone_a").evidence()).isEqualTo("A privileged account by the line '- any domain: admin "
                                                              + "{user}_a' (the AGENTS doc in /Indexes), active on 2 "
-                                                             + "days in the window from srv-01, srv-02, with no "
-                                                             + "person (no account gone in the screen) and no "
-                                                             + "link.");
-        assertThat(found.get("svc_backup").evidence()).contains("by the line '- never: svc_*'",
-                "with no person (a shape never a person's own)");
+                                                             + "days in the window from srv-01, srv-02, last used on "
+                                                             + "2026-11-03, with no person active (its owner gone "
+                                                             + "wasn't seen in the screen's period) and no link.");
+        assertThat(found.get("left_a").evidence()).contains("last used on 2026-11-02", "(its owner left was seen "
+                                                            + "in the baseline, last on 2026-09-14, not in the "
+                                                            + "window)");
         assertThat(ActivityScoring.label(ScreenAccounts.ORPHAN)).isEqualTo("A privileged account with no person");
         // A link kept in the chat is a link: the account isn't an orphan.
-        assertThat(ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(), null), Set.of("jsmith",
-                "jsmith_a", "gone_a", "svc_backup", "ops7_a", "adoe", "alice"), LINES, new Kept(List.of(
-                    new Entry("gone_a", "gdoe", true, By.USER, null))), WINDOW))
-                .containsOnlyKeys("svc_backup");
+        assertThat(ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(), null), screened, LINES,
+                new Kept(List.of(new Entry("gone_a", "gdoe", true, By.USER, null))), WINDOW, Identity.NONE))
+                .containsOnlyKeys("left_a");
+    }
+
+    @Test
+    void anIdentitySourcesHolderIsAnAccountsOwnerWhereItNamesOne() {
+        final List<Map<String, String>> rows = List.of(row("2026-11-02", "gone_a", "srv-01"),
+                row("2026-11-02", "left_a", "srv-01"));
+        final Identity identity = account -> "gone_a".equals(account)
+                ? Optional.of("CORP\\adoe")
+                : Optional.empty();
+
+        // gone_a is held by adoe, who is active; left_a's holder isn't known, nor its owner seen.
+        assertThat(ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(), null), active("adoe"),
+                LINES, Kept.NONE, WINDOW, identity)).containsOnlyKeys("left_a");
     }
 
     @Test
     void withNoRowsOrNoLinesNothingIsFound() {
-        assertThat(ScreenAccounts.find("Endpoint", null, Set.of(), LINES, Kept.NONE, WINDOW)).isEmpty();
+        assertThat(ScreenAccounts.find("Endpoint", null, Map.of(), LINES, Kept.NONE, WINDOW, Identity.NONE))
+                .isEmpty();
         assertThat(ScreenAccounts.find("Endpoint", new Table(List.of(row("2026-11-02", "gone_a", "srv-01"),
-                Map.of("g0", "x")), false, 1, List.of(), null), Set.of(), List.of(), null, WINDOW)).isEmpty();
+                Map.of("g0", "x")), false, 1, List.of(), null), Map.of(), List.of(), null, WINDOW, null)).isEmpty();
     }
 
     @Test
@@ -130,6 +156,15 @@ class TestScreenAccounts {
         assertThat(query.bucket()).isEqualTo(AggregateQuery.Bucket.DAY);
         assertThat(query.groups()).containsExactly("user.name", "host.name");
         assertThat(query.filters()).containsOnlyKeys("org");
+    }
+
+    // Each account active in the window.
+    private static Map<String, LocalDate> active(final String... accounts) {
+        final Map<String, LocalDate> out = new LinkedHashMap<>();
+        for (final String account : accounts) {
+            out.put(account, ACTIVE);
+        }
+        return out;
     }
 
     private static Map<String, String> row(final String day, final String account, final String host) {

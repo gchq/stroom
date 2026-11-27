@@ -189,14 +189,7 @@ class TestCompareActivityScreen {
 
     @Test
     void byLogonIdASharedAccountAndAnOrphanPrivilegedAccountAreFindingsOfTheirOwn() {
-        // The index holds no person id: everyone by their logon id, the site's ## Accounts naming the shapes.
-        fields.removeIf(field -> field.getFldName().equals("user.id"));
-        fields.add(QueryField.createKeyword("user.name"));
-        Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.any())).thenReturn(Map.of(
-                InstructionRules.USER_FIELD, new FieldRule(List.of("user.name"), "/Security"),
-                InstructionRules.HOST_FIELD, new FieldRule(List.of("host.name"), "/Security")));
-        Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse(
-                "- any domain: admin {user}_a\n- never: svc_*\n", "the AGENTS doc in /Security"));
+        byLogonId();
         fixtures.workdays("alpha", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "ws-a"));
         fixtures.workdays("beta", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "ws-b"));
         // A duty account used from both their hosts the same days in the window.
@@ -216,10 +209,84 @@ class TestCompareActivityScreen {
                 .asString().startsWith("duty,").contains("Used on the same day from the hosts of 2 people (alpha, "
                                                          + "beta)");
         assertThat(findings.lines().filter(line -> line.contains(ScreenAccounts.ORPHAN)).toList()).singleElement()
-                .asString().startsWith("gone_a,").contains("no account gone in the screen");
+                .asString().startsWith("gone_a,").contains("its owner gone wasn't seen in the screen's period")
+                .contains("last used on 2026-05-29");
         // The accounts were read by one aggregate of the window, by host and day.
         assertThat(fixtures.aggregates().ran()).anySatisfy(query -> assertThat(query.groups())
                 .containsExactly("user.name", "host.name"));
+    }
+
+    @Test
+    void anAccountANeverLineNamesIsLeftOutOfThePeopleRankedCountedAndStillFoundShared() {
+        byLogonId();
+        fixtures.workdays("alpha", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "ws-a"));
+        fixtures.workdays("beta", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "ws-b"));
+        // A sync service's account on both their hosts the same days, its volume rising in the window; a web
+        // service's on a server of its own: never a person, so neither ranked, nor an orphan.
+        fixtures.workdays("svc_sync", FROM, WINDOW_TO, 12, 13, date -> date.isBefore(STEP)
+                ? 2
+                : 20, date -> Map.of("host.name", "ws-a"));
+        fixtures.workdays("svc_sync", WINDOW_FROM, WINDOW_TO, 14, 15, date -> 1, date -> Map.of("host.name",
+                "ws-b"));
+        fixtures.workdays("svc_web", FROM, WINDOW_TO, 0, 23, date -> 3, date -> Map.of("host.name", "srv-7"));
+        fixtures.aggregates().source(CompareFixtures.PROXY.getUuid()).forEach(event ->
+                event.put("user.name", event.get("user.id")));
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        assertThat(people(json)).doesNotContain("svc_sync", "svc_web").contains("riser");
+        assertThat(json).containsEntry("population", 14);
+        // Its shared use is a finding of its own, ranked with the other accounts, apart from the people.
+        assertThat((List<Map<String, Object>>) json.get("accounts_ranked")).singleElement()
+                .satisfies(account -> assertThat(account).containsEntry("account", "svc_sync"));
+        assertThat(String.valueOf(json.get("notes"))).contains("Proxy: 2 account(s) a never: line names (a "
+                                                               + "service's, shared, scanner or machine account) "
+                                                               + "left out of the people ranked: svc_sync, svc_web. "
+                                                               + "Still checked for shared use; screenAccounts: "
+                                                               + "true screens them");
+        final String findings = files.content("/outputs/compare/population/" + CompareActivityTool.FINDINGS_FILE)
+                .orElseThrow();
+        assertThat(findings.lines().filter(line -> line.contains(ScreenAccounts.SHARED)).toList()).singleElement()
+                .asString().startsWith("svc_sync,");
+        assertThat(findings).doesNotContain(ScreenAccounts.ORPHAN).doesNotContain("svc_web");
+        assertThat(files.content("/outputs/compare/population/" + ScreenResult.PEOPLE_FILE).orElseThrow())
+                .doesNotContain("svc_");
+    }
+
+    @Test
+    void accountsAskedForAreScreenedAgainstTheirOwnBaselinesRankedApartAndMoreShapesOfferANeverLine() {
+        byLogonId();
+        // A build bot whose volume rises in the window as the riser's does.
+        fixtures.workdays("bot-7", FROM, WINDOW_TO, 0, 23, date -> date.isBefore(STEP)
+                ? 5
+                : 20, date -> Map.of("host.name", "build-1"));
+        fixtures.workdays("svc_web", FROM, WINDOW_TO, 0, 23, date -> 3, date -> Map.of("host.name", "srv-7"));
+        fixtures.aggregates().source(CompareFixtures.PROXY.getUuid()).forEach(event ->
+                event.put("user.name", event.get("user.id")));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.LEAVE_OUT_ACCOUNTS_ARG, List.of("bot-*"));
+        arguments.put(CompareActivityTool.SCREEN_ACCOUNTS_ARG, true);
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        // Ranked apart: never among the people, whose population they aren't.
+        assertThat(people(json)).doesNotContain("bot-7", "svc_web").contains("riser");
+        assertThat(json).containsEntry("population", 12)
+                .containsEntry("account_lines_to_offer", List.of("- never: bot-*"));
+        assertThat((List<Map<String, Object>>) json.get("accounts_ranked")).singleElement().satisfies(account -> {
+            assertThat(account).containsEntry("rank", 1).containsEntry("account", "bot-7");
+            assertThat((List<?>) account.get("findings")).isNotEmpty();
+        });
+        assertThat(String.valueOf(json.get("notes"))).contains("Proxy: 2 account(s) a never: line names screened "
+                                                               + "apart from the people, each against its own "
+                                                               + "baseline (screenAccounts).");
+        assertThat(files.content("/outputs/compare/population/" + CompareActivityTool.FINDINGS_FILE).orElseThrow()
+                .lines().filter(line -> line.startsWith("bot-7,")).toList()).isNotEmpty()
+                .allSatisfy(line -> assertThat(line).startsWith("bot-7," + ScreenResult.ACCOUNT_RANK + "1,"));
+        final String markdown = tool.execute(call(arguments), chat()).text();
+        assertThat(markdown).contains("**Service and machine accounts** (a never: line's, ranked apart from the "
+                                      + "people: 1 of 2 with any finding)")
+                .contains("1. bot-7 (score ").contains("- `- never: bot-*`");
     }
 
     @Test
@@ -803,6 +870,17 @@ class TestCompareActivityScreen {
 
     private static List<Object> people(final Map<String, Object> json) {
         return ranked(json).stream().map(person -> person.get("person")).toList();
+    }
+
+    // The index holds no person id: everyone by their logon id, the site's ## Accounts naming the shapes.
+    private void byLogonId() {
+        fields.removeIf(field -> field.getFldName().equals("user.id"));
+        fields.add(QueryField.createKeyword("user.name"));
+        Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.any())).thenReturn(Map.of(
+                InstructionRules.USER_FIELD, new FieldRule(List.of("user.name"), "/Security"),
+                InstructionRules.HOST_FIELD, new FieldRule(List.of("host.name"), "/Security")));
+        Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse(
+                "- any domain: admin {user}_a\n- never: svc_*\n", "the AGENTS doc in /Security"));
     }
 
     private Map<String, Object> arguments() {

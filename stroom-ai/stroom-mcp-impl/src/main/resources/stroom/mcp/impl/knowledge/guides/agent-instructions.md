@@ -92,8 +92,13 @@ alone never links; `compare_activity`, from aggregates only, takes the evidence 
 Each result names the line or evidence that linked or blocked an account; a rule's link never
 seen together is said to be worth a look. A link the user confirms is kept for the chat only, never written as a
 line; the tools offer a `not linked:` line for a link the user rejects and a domain's rule for a shape several
-confirmed links follow. The population screen finds shared accounts and privileged accounts (a shape, or a `never`
-line) with no person and no link.
+confirmed links follow. In the population screen an account a `never` line names (a service, shared, scanner or
+machine account) is left out of the people ranked, counted in its notes (`leaveOutAccounts` adds shapes for the call,
+offered as a `never` line; `screenAccounts` screens them, each against its own baseline, ranked apart); it still finds
+shared accounts, and orphan privileged accounts: a domain's or any domain's shape whose owner isn't among the people
+active in the window and that no link names (never a `never` line's account), saying whether the owner was seen in
+the baseline and when the account was last used. An elevation target others also ran as in the period is shared,
+never linked to one person.
 
 ## What the tools read exactly
 

@@ -30,12 +30,15 @@ import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -47,9 +50,14 @@ import java.util.TreeSet;
 /// - a **shared account**: one owning no host of its own, used on the same day from the hosts of several people (a
 ///   host's person the account with most of its days, at least [#MIN_OWNER_DAYS] and [#OWNER_SHARE] of them), on
 ///   [#MIN_SHARED_DAYS] or more days: flagged, never linked to one person;
-/// - an **orphan privileged account**: of a privileged shape (an `## Accounts` domain's shape, or a `never:` line)
-///   with no person (no account it is the shape of in the screen) and no link (no `linked:` line naming it, nor a
-///   link kept in the chat).
+/// - an **orphan privileged account**: of a privileged rule's shape (an `## Accounts` domain's or any domain's shape;
+///   never an account of a `never:` line, a service's or a machine's) whose owner (the account it is the shape of)
+///   is not among the people active in the window, and that no link names (no `linked:` line naming it, nor a link
+///   kept in the chat): the finding says whether the owner was seen in the baseline, and when the account was last
+///   used.
+///
+/// Where a site names an identity source, an account's owner comes from it instead ([Identity], the identity-source
+/// lane's hook: [Identity#NONE] until then).
 ///
 /// Each is a finding of the account's, an indicator for an analyst to weigh, never a conclusion.
 final class ScreenAccounts {
@@ -94,17 +102,20 @@ final class ScreenAccounts {
 
     /// @param source   The source's name.
     /// @param table    The aggregate's rows ([#query]).
-    /// @param screened Every account screened (in any source), for whether a shaped account has a person.
+    /// @param screened Every account screened (in any source) with the last day it was active in the screen's
+    ///                 period, for whether a shaped account's owner is among the people active in the window.
     /// @param lines    The `## Accounts` lines that apply.
     /// @param kept     The links kept in the chat (the user's word, a timeline's evidence): a link as a line's is.
-    /// @param window   The window, as a finding names it.
+    /// @param window   The window: its first day, and as a finding names it.
+    /// @param identity Who holds an account, by an identity source ([Identity#NONE] without one).
     /// @return Each shared or orphan account's finding, by the account.
     static Map<String, Finding> find(final String source,
                                      final Table table,
-                                     final Collection<String> screened,
+                                     final Map<String, LocalDate> screened,
                                      final List<Line> lines,
                                      final Kept kept,
-                                     final String window) {
+                                     final Window window,
+                                     final Identity identity) {
         // Each account's days on each host.
         final Map<String, Map<String, Set<String>>> used = new TreeMap<>();
         for (final Map<String, String> row : table == null
@@ -124,24 +135,27 @@ final class ScreenAccounts {
         for (final Map.Entry<String, Map<String, Set<String>>> entry : used.entrySet()) {
             ToolDeadline.checkStop();
             final String account = entry.getKey();
-            shared(source, account, entry.getValue(), owners, window).ifPresent(finding -> out.put(account, finding));
+            shared(source, account, entry.getValue(), owners, window.text()).ifPresent(finding ->
+                    out.put(account, finding));
         }
         for (final String account : used.keySet()) {
             if (!out.containsKey(account)) {
-                orphan(source, account, used.get(account), screened, lines, kept, window).ifPresent(finding ->
-                        out.put(account, finding));
+                orphan(source, account, used.get(account), NullSafe.map(screened), lines, kept, window,
+                        identity == null
+                                ? Identity.NONE
+                                : identity).ifPresent(finding -> out.put(account, finding));
             }
         }
         return out;
     }
 
-    // Each host's person: the ordinary account (no privileged shape) with most of its days, at least MIN_OWNER_DAYS
-    // and OWNER_SHARE of them; a host with none (a server many use) has no person.
+    // Each host's person: the ordinary account (no privileged shape, no never line) with most of its days, at least
+    // MIN_OWNER_DAYS and OWNER_SHARE of them; a host with none (a server many use) has no person.
     private static Map<String, String> owners(final Map<String, Map<String, Set<String>>> used,
                                               final List<Line> lines) {
         final Map<String, Map<String, Integer>> byHost = new TreeMap<>();
         used.forEach((account, hosts) -> {
-            if (privileged(account, lines).isEmpty()) {
+            if (privileged(account, lines).isEmpty() && !isNever(account, lines)) {
                 hosts.forEach((host, days) -> byHost.computeIfAbsent(host, k -> new TreeMap<>())
                         .put(account, days.size()));
             }
@@ -193,10 +207,15 @@ final class ScreenAccounts {
     private static Optional<Finding> orphan(final String source,
                                             final String account,
                                             final Map<String, Set<String>> hosts,
-                                            final Collection<String> screened,
+                                            final Map<String, LocalDate> screened,
                                             final List<Line> lines,
                                             final Kept kept,
-                                            final String window) {
+                                            final Window window,
+                                            final Identity identity) {
+        // A service's or a machine's account is never an orphan: only a privileged rule's shape of a person's.
+        if (isNever(account, lines)) {
+            return Optional.empty();
+        }
         final Optional<Privileged> shaped = privileged(account, lines);
         if (shaped.isEmpty()) {
             return Optional.empty();
@@ -205,30 +224,46 @@ final class ScreenAccounts {
                 .filter(line -> line.kind() == AccountRules.Kind.LINKED)
                 .flatMap(line -> line.links().stream())
                 .anyMatch(link -> AccountRules.sameAccount(link.account(), account)
-                                  && NullSafe.collection(screened).stream()
+                                  && screened.keySet().stream()
                                           .anyMatch(one -> AccountRules.sameAccount(one, link.to())))
                                || (kept != null && kept.entries().stream()
                 .anyMatch(entry -> entry.linked() && AccountRules.sameAccount(entry.account(), account)));
-        final String base = shaped.get().base();
-        final boolean person = base != null && NullSafe.collection(screened).stream()
-                .anyMatch(one -> !AccountRules.sameAccount(one, account)
-                                 && AccountRules.bareOf(one).equalsIgnoreCase(base));
-        if (linked || person) {
+        if (linked) {
+            return Optional.empty();
+        }
+        // Its owner: the identity source's holder where there is one, else the account it is the shape of.
+        final String owner = identity.holder(account).orElse(shaped.get().base());
+        final Optional<LocalDate> ownerLast = screened.entrySet().stream()
+                .filter(one -> !AccountRules.sameAccount(one.getKey(), account)
+                               && AccountRules.bareOf(one.getKey()).equalsIgnoreCase(AccountRules.bareOf(owner)))
+                .map(Map.Entry::getValue)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder());
+        if (ownerLast.isPresent() && !ownerLast.get().isBefore(window.from())) {
             return Optional.empty();
         }
         final Set<String> days = new TreeSet<>();
         hosts.values().forEach(days::addAll);
-        return Optional.of(new Finding(source, ORPHAN, window, 0, days.size(), ActivityScoring.Z_THRESHOLD,
+        final String lastUsed = days.stream().max(Comparator.naturalOrder()).orElse("");
+        final String seen = ownerLast
+                .map(last -> "its owner " + owner + " was seen in the baseline, last on " + last + ", not in the "
+                             + "window")
+                .orElse("its owner " + owner + " wasn't seen in the screen's period");
+        return Optional.of(new Finding(source, ORPHAN, window.text(), 0, days.size(), ActivityScoring.Z_THRESHOLD,
                 "A privileged account by the line " + shaped.get().line().cited() + ", active on " + days.size()
-                + " days in the window from " + listed(hosts.keySet()) + ", with no person (" + (base == null
-                        ? "a shape never a person's own"
-                        : "no account " + base + " in the screen") + ") and no link.",
-                "A service's account (its owner a team, not a person), or the account of someone who has left or "
-                + "is named otherwise: an ## Accounts linked: line says whose it is.", ActivityScoring.Kind.ACCOUNT));
+                + " days in the window from " + listed(hosts.keySet()) + ", last used on " + lastUsed
+                + ", with no person active (" + seen + ") and no link.",
+                "The account of someone who has left, moved or is away (a leaver's account still in use is worth "
+                + "a look), or one held otherwise: an ## Accounts linked: line says whose it is.",
+                ActivityScoring.Kind.ACCOUNT));
     }
 
-    // The privileged shape an account is of: a domain's (or any domain's) shape, with the person's account it shapes,
-    // else a never line, with none.
+    // True if a never line matches the account: a service's, shared, scanner or machine account.
+    private static boolean isNever(final String account, final List<Line> lines) {
+        return NullSafe.list(lines).stream().anyMatch(line -> line.never(account));
+    }
+
+    // The privileged shape an account is of: a domain's (or any domain's) shape, with the person's account it shapes.
     private static Optional<Privileged> privileged(final String account, final List<Line> lines) {
         final String domain = AccountRules.domainOf(account);
         final String bare = AccountRules.bareOf(account);
@@ -246,10 +281,7 @@ final class ScreenAccounts {
                 }
             }
         }
-        return NullSafe.list(lines).stream()
-                .filter(line -> line.never(account))
-                .findFirst()
-                .map(line -> new Privileged(line, null));
+        return Optional.empty();
     }
 
     private static String listed(final Collection<String> values) {
@@ -263,8 +295,37 @@ final class ScreenAccounts {
     // --------------------------------------------------------------------------------
 
 
-    // The line an account is privileged by, and the person's account it shapes (null for a never line).
+    // The line an account is privileged by, and the person's account it shapes.
     private record Privileged(Line line, String base) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A screen's window: its first day, and in words as a finding names it.
+    ///
+    /// @param from Its first day.
+    /// @param text It in words, e.g. `2026-11-01 to 2026-11-30`.
+    record Window(LocalDate from, String text) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Who holds an account by a site's identity source (item 11's identity source, another lane's: the hook an
+    /// orphan's owner is read through). Without one, [#NONE]: an account's owner is the account it is the shape of.
+    @FunctionalInterface
+    interface Identity {
+
+        /// No identity source: no holder known.
+        Identity NONE = account -> Optional.empty();
+
+        /// @param account An account, as the source holds it.
+        /// @return The person's account holding it, by the identity source; empty if it doesn't say.
+        Optional<String> holder(String account);
     }
 }

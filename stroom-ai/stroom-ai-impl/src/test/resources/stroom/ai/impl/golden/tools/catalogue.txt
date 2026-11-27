@@ -999,6 +999,13 @@ Compares one person's activity in a window with their own baseline, from index a
       },
       "type" : "array"
     },
+    "leaveOutAccounts" : {
+      "description" : "scope population only: more account shapes (globs, svc_*) left out of the people ranked, as ## Accounts never: lines are; offered as one.",
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
+    },
     "location" : {
       "description" : "Look for new countries, impossible travel and activity abroad on leave, from the index's country field (countryField, AGENTS 'country:', *.geo.country_iso_code or Country): on by default where it has one; false: off.",
       "type" : "boolean"
@@ -1051,6 +1058,10 @@ Compares one person's activity in a window with their own baseline, from index a
       "description" : "person (default): one person's comparison. population: a screen of everyone in the sources (no person or logonIds), each against their own baseline, ranked; the window by default the last 182 days of 365; leave and exceptions may start with a person id (P10001 2026-05-11..2026-05-15: reason).",
       "enum" : [ "person", "population" ],
       "type" : "string"
+    },
+    "screenAccounts" : {
+      "description" : "scope population only: true to screen the accounts never: lines name too, each against its own baseline, ranked apart from people.",
+      "type" : "boolean"
     },
     "sources" : {
       "description" : "The indexes by name or uuid (default: every Elastic and Lucene index you can use with a person or user field).",

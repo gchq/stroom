@@ -49,6 +49,8 @@ final class ScreenResult {
     static final String RARE_FILE = "rare-values.csv";
     /// The findings shown a person.
     static final int SHOWN_FINDINGS = 3;
+    /// What a screened account's rank is written with in the findings file, before its place in its own group.
+    static final String ACCOUNT_RANK = "account ";
 
     private ScreenResult() {
         // Static only.
@@ -87,6 +89,23 @@ final class ScreenResult {
                                 finding.baseline()), ActivityScoring.shown(finding.feature(), finding.value()),
                         ActivityScoring.round(finding.score()), String.valueOf(counted), String.valueOf(
                                 finding.sourceWide()), finding.evidence(), finding.alternative()));
+            }
+        }
+        // The accounts a never: line names, screened on request: ranked apart, their rank written "account <n>".
+        for (final Map.Entry<String, List<Finding>> account : run.accountsAll().entrySet()) {
+            final int at = run.accountsRanked().stream().map(Ranked::person).toList().indexOf(account.getKey());
+            final Ranked ranked = at < 0
+                    ? null
+                    : run.accountsRanked().get(at);
+            for (final Finding finding : account.getValue()) {
+                findings.add(List.of(account.getKey(), at < 0
+                                ? ""
+                                : ACCOUNT_RANK + (at + 1), finding.source(), finding.kind().name().toLowerCase(),
+                        finding.feature(), finding.window(), ActivityScoring.shown(finding.feature(),
+                                finding.baseline()), ActivityScoring.shown(finding.feature(), finding.value()),
+                        ActivityScoring.round(finding.score()), String.valueOf(ranked != null
+                                                                               && ranked.findings().contains(finding)),
+                        String.valueOf(finding.sourceWide()), finding.evidence(), finding.alternative()));
             }
         }
         final WorkspacePath peoplePath = WorkspacePath.parse(run.folder() + PEOPLE_FILE);
@@ -152,6 +171,12 @@ final class ScreenResult {
         }
         result.put("ranked", ranked);
         result.put("others_scored", run.population() - ranked.size());
+        if (!run.accountsAll().isEmpty()) {
+            result.put("accounts_ranked", accountsRanked(run));
+        }
+        if (!run.linesToOffer().isEmpty()) {
+            result.put("account_lines_to_offer", run.linesToOffer());
+        }
         if (!run.rare().isEmpty()) {
             result.put("rare", run.rare().stream().map(ScreenResult::rare).toList());
         }
@@ -218,6 +243,23 @@ final class ScreenResult {
         }
         sb.append('\n').append(run.population() - Math.min(PopulationScreen.TOP, run.ranked().size()))
                 .append(" others scored.\n");
+        if (!run.accountsAll().isEmpty()) {
+            sb.append("\n**Service and machine accounts** (a never: line's, ranked apart from the people: ")
+                    .append(run.accountsRanked().size()).append(" of ").append(run.accountsAll().size())
+                    .append(" with any finding)\n");
+            if (run.accountsRanked().isEmpty()) {
+                sb.append("None departs from its own baseline past the thresholds.\n");
+            }
+            for (int i = 0; i < Math.min(PopulationScreen.TOP, run.accountsRanked().size()); i++) {
+                final Ranked one = run.accountsRanked().get(i);
+                sb.append(i + 1).append(". ").append(one.person()).append(" (score ")
+                        .append(ActivityScoring.round(one.score())).append(")\n");
+                for (final Finding finding : one.findings().stream().limit(SHOWN_FINDINGS).toList()) {
+                    sb.append("   - [").append(finding.source()).append("] ").append(finding.evidence())
+                            .append(". Alternatively: ").append(finding.alternative()).append('\n');
+                }
+            }
+        }
         for (final Rare rare : run.rare()) {
             sb.append("\n**Rare values** (").append(rare.source()).append(", ").append(rare.picked().field())
                     .append(": held by at most ").append(rare.picked().threshold()).append(" of ")
@@ -245,6 +287,10 @@ final class ScreenResult {
             sb.append("\n**Explained by the source** (everyone else's activity moved as far)\n");
             run.sourceWide().forEach(line -> sb.append("- ").append(line).append('\n'));
         }
+        if (!run.linesToOffer().isEmpty()) {
+            sb.append("\n**Lines to offer** (for the AGENTS doc's ## Accounts, to leave these out of every screen)\n");
+            run.linesToOffer().forEach(line -> sb.append("- `").append(line).append("`\n"));
+        }
         if (!run.notes().isEmpty()) {
             sb.append("\n**Notes**\n");
             run.notes().forEach(note -> sb.append("- ").append(note).append('\n'));
@@ -263,6 +309,24 @@ final class ScreenResult {
         final String first = run.ranked().getFirst().person();
         return "Next: compare_activity with person " + first + " (and the window of their findings) for their "
                + "full comparison, or activity_timeline on their flagged days; one person at a time.";
+    }
+
+    // The screened accounts with any finding, ranked apart from the people.
+    private static List<Map<String, Object>> accountsRanked(final Run run) {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (int i = 0; i < Math.min(PopulationScreen.TOP, run.accountsRanked().size()); i++) {
+            final Ranked one = run.accountsRanked().get(i);
+            final Map<String, Object> account = new LinkedHashMap<>();
+            account.put("rank", i + 1);
+            account.put("account", one.person());
+            account.put("score", Math.round(one.score() * 100) / 100.0);
+            account.put("sources", one.sources());
+            account.put("findings_total", one.findings().size());
+            account.put("findings", one.findings().stream().limit(SHOWN_FINDINGS).map(ScreenResult::finding)
+                    .toList());
+            out.add(account);
+        }
+        return out;
     }
 
     private static List<Map<String, Object>> sources(final Run run) {
@@ -356,8 +420,12 @@ final class ScreenResult {
     /// @param rareFields Each source's fields to offer for `rare`, where it wasn't.
     /// @param sourceWide The shifts everyone shared, in words, once each.
     /// @param notes      What the result should say.
-    /// @param queries    The aggregate queries run.
-    /// @param folder     The workspace folder of the files.
+    /// @param queries        The aggregate queries run.
+    /// @param folder         The workspace folder of the files.
+    /// @param accountsRanked The accounts a never: line names, screened on request: those with any finding, highest
+    ///                       first, ranked apart from the people.
+    /// @param accountsAll    Every screened account's findings, largest first.
+    /// @param linesToOffer   The `## Accounts` lines to offer (the call's leaveOutAccounts as a never: line).
     record Run(Periods periods,
                List<Unit> units,
                ToolTimeZone zone,
@@ -373,7 +441,10 @@ final class ScreenResult {
                List<String> sourceWide,
                List<String> notes,
                int queries,
-               String folder) {
+               String folder,
+               List<Ranked> accountsRanked,
+               Map<String, List<Finding>> accountsAll,
+               List<String> linesToOffer) {
 
         /// Copies the collections.
         Run {
@@ -388,6 +459,58 @@ final class ScreenResult {
             rareFields = new LinkedHashMap<>(rareFields);
             sourceWide = List.copyOf(sourceWide);
             notes = List.copyOf(notes);
+            accountsRanked = List.copyOf(NullSafe.list(accountsRanked));
+            accountsAll = new LinkedHashMap<>(NullSafe.map(accountsAll));
+            linesToOffer = List.copyOf(NullSafe.list(linesToOffer));
+        }
+
+        /// What was screened, with no accounts screened apart and no lines to offer.
+        ///
+        /// @param periods    The baseline and window.
+        /// @param units      The units windows are compared in.
+        /// @param zone       The zone.
+        /// @param where      The call's conditions, in words.
+        /// @param planned    The sources, those left out with why.
+        /// @param people     Each source's people scored, by its name.
+        /// @param population The people scored across the sources.
+        /// @param ranked     The people with any finding, highest first.
+        /// @param unflagged  The people scored with no finding.
+        /// @param all        Every person's findings, largest first.
+        /// @param rare       Each source's rare values.
+        /// @param rareFields Each source's fields to offer for `rare`.
+        /// @param sourceWide The shifts everyone shared, in words.
+        /// @param notes      What the result should say.
+        /// @param queries    The aggregate queries run.
+        /// @param folder     The workspace folder of the files.
+        Run(final Periods periods,
+            final List<Unit> units,
+            final ToolTimeZone zone,
+            final List<String> where,
+            final List<Planned> planned,
+            final Map<String, Integer> people,
+            final int population,
+            final List<Ranked> ranked,
+            final List<String> unflagged,
+            final Map<String, List<Finding>> all,
+            final List<Rare> rare,
+            final Map<String, List<FieldValues>> rareFields,
+            final List<String> sourceWide,
+            final List<String> notes,
+            final int queries,
+            final String folder) {
+            this(periods, units, zone, where, planned, people, population, ranked, unflagged, all, rare, rareFields,
+                    sourceWide, notes, queries, folder, List.of(), Map.of(), List.of());
+        }
+
+        /// @param accounts      The screened accounts with any finding, ranked apart.
+        /// @param accountsFound Every screened account's findings.
+        /// @param lines         The `## Accounts` lines to offer.
+        /// @return It with those.
+        Run withAccounts(final List<Ranked> accounts,
+                         final Map<String, List<Finding>> accountsFound,
+                         final List<String> lines) {
+            return new Run(periods, units, zone, where, planned, people, population, ranked, unflagged, all, rare,
+                    rareFields, sourceWide, notes, queries, folder, accounts, accountsFound, lines);
         }
     }
 }

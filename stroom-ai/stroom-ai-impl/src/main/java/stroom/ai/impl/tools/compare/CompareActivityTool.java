@@ -105,6 +105,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -170,6 +171,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     static final String PEER_FIELD_ARG = "peerField";
     static final String TYPE_ROLES_ARG = "typeRoles";
     static final String RUN_ANYWAY_ARG = "runAnyway";
+    static final String LEAVE_OUT_ACCOUNTS_ARG = "leaveOutAccounts";
+    static final String SCREEN_ACCOUNTS_ARG = "screenAccounts";
     /// The folder a population screen's pages are kept in, under its own.
     static final String PAGES_FOLDER = ScreenPages.PAGES_DIR + "/";
     static final String EQUALS = "EQUALS";
@@ -386,6 +389,14 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                                                        + "element and Action fields."))
                         .addBooleanProperty(RUN_ANYWAY_ARG, "scope population only: true once the user agreed to "
                                                             + "a large screen whose estimate was returned.")
+                        .addProperty(LEAVE_OUT_ACCOUNTS_ARG, stringArraySchema("scope population only: more "
+                                                                               + "account shapes (globs, svc_*) "
+                                                                               + "left out of the people ranked, "
+                                                                               + "as ## Accounts never: lines "
+                                                                               + "are; offered as one."))
+                        .addBooleanProperty(SCREEN_ACCOUNTS_ARG, "scope population only: true to screen the "
+                                                                 + "accounts never: lines name too, each against "
+                                                                 + "its own baseline, ranked apart from people.")
                         .addStringProperty(PERSON_ARG, "The person id, as the indexes' person field holds it.")
                         .addProperty(LOGON_IDS_ARG, stringArraySchema("Logon ids (accounts) to use where an index "
                                                                       + "has no person field, each kept visible; "
@@ -971,7 +982,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final Set<String> rebaselined = new LinkedHashSet<>();
         final Map<String, Map<String, PopulationScreen.Hours>> hoursOf = new LinkedHashMap<>();
         // Everyone scored, in any source: an account none of them is, and no link names, has no person.
-        final Set<String> screened = new LinkedHashSet<>();
+        final Map<String, LocalDate> screened = new LinkedHashMap<>();
+        // The accounts a never: line names (a service's, shared, scanner or machine account) are left out of the
+        // people ranked, counted, unless asked for: then each is scored against its own baseline, ranked apart.
+        final AccountRules.Line leaveOut = leaveOutLine(request);
+        final boolean screenAccounts = booleanArg(request, SCREEN_ACCOUNTS_ARG, false);
+        final Map<String, List<ActivityScoring.Finding>> accountFindings = new LinkedHashMap<>();
+        final Map<Integer, List<AccountRules.Line>> neverAt = new LinkedHashMap<>();
         int queriesRun = ran.stream().mapToInt(Table::queries).sum();
         for (int i = 0; i < usable.size(); i++) {
             final Planned source = usable.get(i);
@@ -1015,6 +1032,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final Map<String, Instant> first = new LinkedHashMap<>();
             final PopulationScreen.Everyone everyone = new PopulationScreen.Everyone();
             final Map<String, PopulationScreen.PersonScore> scores = new LinkedHashMap<>();
+            final Map<String, PopulationScreen.PersonScore> accountScores = new LinkedHashMap<>();
+            final List<AccountRules.Line> never = neverLines(context, source, leaveOut);
+            neverAt.put(i, never);
+            final Set<String> leftOut = new TreeSet<>();
             final Map<String, List<ActivityScoring.Finding>> locations = new LinkedHashMap<>();
             final Set<String> valuesCutShort = new LinkedHashSet<>();
             try {
@@ -1026,6 +1047,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     final Table daily = table(rows.get(PopulationScreen.DAILY));
                     next = persons.next();
                     if (daily.rows().isEmpty()) {
+                        continue;
+                    }
+                    final boolean account = never.stream().anyMatch(line -> line.never(who));
+                    if (account && !screenAccounts) {
+                        leftOut.add(who);
                         continue;
                     }
                     final Table hours = table(rows.get(PopulationScreen.HOURLY));
@@ -1055,16 +1081,23 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     // normal.
                     final PopulationScreen.PersonScore score = PopulationScreen.person(given, data, units);
                     NullSafe.consume(score.rebased(), day -> rebaselined.add(who + " from " + day));
-                    everyone.add(score.features());
-                    NullSafe.consume(PopulationScreen.hours(score.features(), periods.windowFrom()), own ->
-                            hoursOf.computeIfAbsent(who, k -> new LinkedHashMap<>()).put(name, own));
+                    if (!account) {
+                        everyone.add(score.features());
+                        NullSafe.consume(PopulationScreen.hours(score.features(), periods.windowFrom()), own ->
+                                hoursOf.computeIfAbsent(who, k -> new LinkedHashMap<>()).put(name, own));
+                        lastDay(daily, zone.zone()).ifPresent(day -> screened.merge(who, day, (a, b) -> a.isAfter(b)
+                                ? a
+                                : b));
+                    }
                     if (rows.containsKey(PopulationScreen.LOCATION)) {
                         locations.put(who, ActivityLocation.locate(name, score.spec(),
                                 table(rows.get(PopulationScreen.LOCATION)), source.pointField() != null)
                                 .findings());
                     }
                     // Only what the checks after everyone is scored read is kept: the findings and their features.
-                    scores.put(who, score.kept());
+                    (account
+                            ? accountScores
+                            : scores).put(who, score.kept());
                     firstEvent(daily).ifPresent(time -> first.put(who, time));
                     stop.scored();
                     progress.nowAndThen(screening(name, stop.scoredSoFar(), counted, pages));
@@ -1092,7 +1125,16 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         : "") + ".");
             }
             people.put(name, scores.size());
-            screened.addAll(scores.keySet());
+            notes.addAll(neverNotes(name, leftOut, accountScores.keySet()));
+            // A screened account's findings, against everyone's in the source as a person's are, ranked apart.
+            accountScores.forEach((who, score) -> {
+                ToolDeadline.checkStop();
+                final List<ActivityScoring.Finding> own = new ArrayList<>();
+                score.findings().forEach(finding -> own.add(everyone.checked(finding, score.features(),
+                        score.spec())));
+                own.addAll(locations.getOrDefault(who, List.of()));
+                accountFindings.computeIfAbsent(who, k -> new ArrayList<>()).addAll(own);
+            });
             firstActive.add(first);
             // Each finding against everyone else's in the source: a shift the population shares is listed apart.
             scores.forEach((who, score) -> {
@@ -1125,9 +1167,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         refuseEmptyBaseline(firstActive, windowStart, periods, zone.zone());
         final String accountsWindow = periods.windowFrom() + " to " + periods.windowTo().minusDays(1);
         final Kept keptLinks = AccountLinksKept.read(workspace);
+        final ScreenAccounts.Window window = new ScreenAccounts.Window(periods.windowFrom(), accountsWindow);
+        // A shared account a never: line names is ranked with the other accounts, apart from the people.
         accountLines.forEach((i, lines) -> ScreenAccounts.find(usable.get(i).source().name(),
-                        tables.get(i + ":" + ScreenAccounts.TABLE), screened, lines, keptLinks, accountsWindow)
-                .forEach((who, finding) -> findings.computeIfAbsent(who, k -> new ArrayList<>()).add(finding)));
+                        tables.get(i + ":" + ScreenAccounts.TABLE), screened, lines, keptLinks, window,
+                        ScreenAccounts.Identity.NONE)
+                .forEach((who, finding) -> (neverAt.getOrDefault(i, List.of()).stream()
+                        .anyMatch(line -> line.never(who))
+                        ? accountFindings
+                        : findings).computeIfAbsent(who, k -> new ArrayList<>()).add(finding)));
         stop.ranking();
         // The rare values' holders, in a second round: one aggregate a source, filtered to its rare values.
         final List<AggregateQuery> holderQueries = new ArrayList<>();
@@ -1173,6 +1221,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             notes.add("No source has the field " + rare + " (rare): no rare values.");
         }
         final PopulationScreen.Ranking ranking = PopulationScreen.ranked(findings, periods.windowFrom(), hoursOf);
+        final List<PopulationScreen.Ranked> accountsRanked = PopulationScreen.ranked(accountFindings,
+                periods.windowFrom(), Map.of()).ranked();
         final List<PopulationScreen.Ranked> ranked = ranking.ranked();
         notes.addAll(rankingNotes(ranking, rebaselined));
         final Set<String> rankedPeople = new LinkedHashSet<>();
@@ -1195,7 +1245,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 conditions.stream().map(Condition::text).toList(), planned, people, findings.size(), ranked, unflagged,
                 sortedFindings(findings), rareFound, rareFields,
                 shared.stream().limit(CompareResult.SOURCE_WIDE_SHOWN).toList(), notes,
-                queriesRun, folder);
+                queriesRun, folder).withAccounts(accountsRanked, sortedFindings(accountFindings),
+                leaveOut == null
+                        ? List.of()
+                        : List.of(leaveOut.text()));
         final List<WorkspacePath> files = ScreenResult.write(workspace, run);
         final Map<String, Object> structured = ScreenResult.structured(run, files);
         return context.session().isChat()
@@ -1310,6 +1363,65 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             notes.add(CATEGORY_LIST_ARG + " and " + CATEGORY_CORRECTIONS_ARG + " aren't applied in a screen: its "
                       + "categories are the index's category field's.");
         }
+    }
+
+    // The call's leaveOutAccounts as a never line ("- never: svc_*, *$"), or null where it gives none.
+    private static AccountRules.Line leaveOutLine(final ToolCall request) {
+        final List<String> globs = NullSafe.list(stringListArg(request, LEAVE_OUT_ACCOUNTS_ARG)).stream()
+                .filter(NullSafe::isNonBlankString)
+                .map(String::strip)
+                .filter(glob -> !glob.contains(AccountRules.USER) && !glob.contains(","))
+                .distinct()
+                .toList();
+        return globs.isEmpty()
+                ? null
+                : AccountRules.parse("- " + AccountRules.NEVER + ": " + String.join(", ", globs),
+                        "the call's " + LEAVE_OUT_ACCOUNTS_ARG).stream().findFirst().orElse(null);
+    }
+
+    // The never lines that apply to a source read by logon id (its AGENTS doc's or skill's, and the call's); none for
+    // a source read by person id, whose people aren't accounts.
+    private List<AccountRules.Line> neverLines(final ToolCallContext context,
+                                               final Planned source,
+                                               final AccountRules.Line leaveOut) {
+        if (!source.label().startsWith(PersonScope.By.LOGON.label())) {
+            return List.of();
+        }
+        final List<AccountRules.Line> out = new ArrayList<>(timelineFields.accounts(context.session(), source.doc())
+                .stream()
+                .filter(line -> line.kind() == AccountRules.Kind.NEVER)
+                .toList());
+        NullSafe.consume(leaveOut, out::add);
+        return out;
+    }
+
+    // What a source's never-line accounts came to: left out (counted, named), or screened apart.
+    private static List<String> neverNotes(final String source,
+                                           final Set<String> leftOut,
+                                           final Set<String> screenedApart) {
+        final List<String> notes = new ArrayList<>();
+        if (!leftOut.isEmpty()) {
+            notes.add(source + ": " + leftOut.size() + " account(s) a never: line names (a service's, shared, "
+                      + "scanner or machine account) left out of the people ranked: " + String.join(", ",
+                    leftOut.stream().limit(RareValues.LISTED).toList()) + (leftOut.size() > RareValues.LISTED
+                    ? ", ..."
+                    : "") + ". Still checked for shared use; " + SCREEN_ACCOUNTS_ARG + ": true screens them, each "
+                      + "against its own baseline, ranked apart.");
+        }
+        if (!screenedApart.isEmpty()) {
+            notes.add(source + ": " + screenedApart.size() + " account(s) a never: line names screened apart from "
+                      + "the people, each against its own baseline (" + SCREEN_ACCOUNTS_ARG + ").");
+        }
+        return notes;
+    }
+
+    // The latest day of a person's daily rows with events, in the zone.
+    private static Optional<LocalDate> lastDay(final Table daily, final ZoneId zone) {
+        return daily.rows().stream()
+                .map(row -> ActivityProfiles.instant(row.get(ActivityProfiles.LAST)))
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .map(time -> time.atZone(zone).toLocalDate());
     }
 
     // The earliest first time in a person's daily rows.

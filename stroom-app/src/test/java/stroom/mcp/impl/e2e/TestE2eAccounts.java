@@ -135,7 +135,8 @@ class TestE2eAccounts extends AbstractE2eTest {
         assertThat(list(compare, "findings")).anySatisfy(finding -> assertThat(finding)
                 .containsEntry("source", named));
 
-        // The screen: the duty account shared by two people's desks, the admin account of no one an orphan.
+        // The screen: the duty account shared by two people's desks, the admin account of no one an orphan, the
+        // service account (a never: line's) left out of the people ranked and never an orphan.
         final CallToolResult screened = client.call("compare_activity", args("scope", "population", "sources",
                 List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
                 "baselineFrom", FROM.toString(), "timeZone", ZONE.getId()));
@@ -145,7 +146,10 @@ class TestE2eAccounts extends AbstractE2eTest {
         assertThat(findings).filteredOn(line -> line.contains("account:shared")).singleElement().asString()
                 .startsWith("duty,").contains("the hosts of 2 people (adoe, bkim)");
         assertThat(findings).filteredOn(line -> line.contains("account:orphan")).extracting(line ->
-                line.substring(0, line.indexOf(','))).containsExactlyInAnyOrder("gone_a", "svc_backup");
+                line.substring(0, line.indexOf(','))).containsExactly("gone_a");
+        assertThat(McpTestClient.text(screened)).contains("1 account(s) a never: line names (a service's, shared, "
+                                                          + "scanner or machine account) left out of the people "
+                                                          + "ranked: svc_backup.");
     }
 
     // A few months of working days in an index by logon id alone, in its own folder: jsmith at their desk, their
