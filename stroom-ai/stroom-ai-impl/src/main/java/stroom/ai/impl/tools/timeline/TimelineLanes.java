@@ -1,0 +1,478 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.impl.tools.timeline;
+
+import stroom.ai.impl.tools.accounts.AccountLinking.Decision;
+import stroom.ai.impl.tools.instructions.AccountRules;
+import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
+import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+import stroom.ai.impl.workspace.WorkspaceException;
+import stroom.util.shared.NullSafe;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.IntFunction;
+
+/// The lanes of a timeline's detail view, as the user chooses them (decided by the user 2026-11-27): by `host` (the
+/// default) or `source` as before; by `account` (the person's own and each linked one, across hosts); `combined`
+/// (one lane, each bar's label naming its host, source and account); a pair of those or of fields (e.g.
+/// `host+account`); or any field: an indexed field (fetched in the one scan, as kept fields are) or an Events XML
+/// value by its path below `Event` (e.g. `EventSource/Device/IPAddress`, read from each event's XML within the cap,
+/// and only once the user agrees). The activities view keeps `day` and `activity` only.
+///
+/// The spans are worked out as before (by host); the lanes are what each span is drawn in, from its own events: one
+/// value where its events share it, else its values joined (` + `, the most frequent first), so a span is never
+/// split or moved. The candidates ([#candidates]) are what a recommendation is made from: each choice's count of
+/// values in the period and the share of events that have one.
+final class TimelineLanes {
+
+    /// The activities view's lanes by day (its default).
+    static final String DAY = "day";
+    /// The activities view's lanes by activity.
+    static final String ACTIVITY = "activity";
+    /// The detail view's lanes by host (its default).
+    static final String HOST = "host";
+    /// The detail view's lanes by source.
+    static final String SOURCE = "source";
+    /// The detail view's lanes by account.
+    static final String ACCOUNT = "account";
+    /// The detail view in one lane.
+    static final String COMBINED = "combined";
+    /// What joins a pair's two parts in a call.
+    static final String PAIR = "+";
+    /// What joins a pair's two values in a lane.
+    static final String PAIR_JOIN = " / ";
+    /// What joins a span's several values of one part in a lane.
+    static final String MIXED = " + ";
+    /// What separates a combined bar's label from its host, source and account.
+    static final String SEPARATOR = " · ";
+    /// The most values a choice has and still fits one chart (as `gantt_chart` draws at most).
+    static final int MAX_FITTING_VALUES = TimelineResult.MAX_LANES;
+    /// The candidates a chat's result names.
+    static final int CANDIDATES_SHOWN = 3;
+    /// What the call's lanes argument may be, as its description and errors say.
+    static final String CHOICES = "day or activity (the activities view); host (default), source, account, "
+                                  + "combined, a pair such as host+account, an indexed field, or an Events XML "
+                                  + "path below Event such as EventSource/Device/IPAddress (the detail view)";
+
+    private TimelineLanes() {
+        // Static only.
+    }
+
+    /// Reads the call's lanes.
+    ///
+    /// @param given The call's lanes argument, or null.
+    /// @return The choice, or null for the views' defaults.
+    /// @throws WorkspaceException If it isn't one ([#CHOICES]).
+    static Choice parse(final String given) {
+        if (NullSafe.isBlankString(given)) {
+            return null;
+        }
+        final String text = given.strip();
+        final String word = text.toLowerCase(Locale.ROOT);
+        if (DAY.equals(word) || ACTIVITY.equals(word) || COMBINED.equals(word)) {
+            return new Choice(word, List.of(), COMBINED.equals(word));
+        }
+        if (text.contains(PAIR)) {
+            final String[] halves = text.split("\\+", -1);
+            if (halves.length != 2 || halves[0].isBlank() || halves[1].isBlank()) {
+                throw new WorkspaceException(ActivityTimelineTool.LANES_ARG + " '" + text + "' isn't a pair: give "
+                                             + "two parts, e.g. host+account.");
+            }
+            final Part first = part(halves[0]);
+            final Part second = part(halves[1]);
+            if (first.equals(second)) {
+                throw new WorkspaceException(ActivityTimelineTool.LANES_ARG + " '" + text + "' names "
+                                             + first.name() + " twice: give two different parts.");
+            }
+            return new Choice(first.name() + PAIR + second.name(), List.of(first, second), false);
+        }
+        final Part part = part(text);
+        return new Choice(part.name(), List.of(part), false);
+    }
+
+    // One part of a choice: host, source, account, an Events XML path (holding a /), else an indexed field.
+    private static Part part(final String given) {
+        final String text = given.strip();
+        final String word = text.toLowerCase(Locale.ROOT);
+        switch (word) {
+            case HOST -> {
+                return new Part(Kind.HOST, HOST);
+            }
+            case SOURCE -> {
+                return new Part(Kind.SOURCE, SOURCE);
+            }
+            case ACCOUNT -> {
+                return new Part(Kind.ACCOUNT, ACCOUNT);
+            }
+            case DAY, ACTIVITY, COMBINED -> throw new WorkspaceException(ActivityTimelineTool.LANES_ARG + ": " + word
+                                                                         + " can't be part of a pair.");
+            default -> {
+                // Nothing to do.
+            }
+        }
+        if (text.contains("/")) {
+            final String path = text.startsWith("Event/")
+                    ? text.substring("Event/".length())
+                    : text;
+            if (path.isBlank() || path.startsWith("/") || path.endsWith("/") || path.contains("//")) {
+                throw new WorkspaceException(ActivityTimelineTool.LANES_ARG + " '" + text + "' isn't an Events XML "
+                                             + "path: give one below Event, e.g. EventSource/Device/IPAddress.");
+            }
+            return new Part(Kind.XML, path);
+        }
+        if (text.chars().anyMatch(Character::isWhitespace)) {
+            throw new WorkspaceException(ActivityTimelineTool.LANES_ARG + " '" + text + "' isn't one of " + CHOICES
+                                         + ".");
+        }
+        return new Part(Kind.FIELD, text);
+    }
+
+    /// Each event's values of the choice's parts.
+    ///
+    /// @param entity    Whom the timeline is of: an event read by their own account with none recorded is theirs.
+    /// @param events    The timeline's events.
+    /// @param accountOf Each event's account, by event id: the value its user (or person) field was matched on.
+    /// @param linked    The linked accounts' decisions: their events' lanes name the account and its label.
+    /// @param extras    Each event's more fields, by event id (the fields kept, a field lane's among them).
+    /// @param xml       Each event's values of the choice's Events XML paths, by path then event id.
+    /// @return The values.
+    static Values values(final String entity,
+                         final List<Event> events,
+                         final Map<String, String> accountOf,
+                         final List<Decision> linked,
+                         final Map<String, Map<String, String>> extras,
+                         final Map<String, Map<String, String>> xml) {
+        final Map<String, String> accounts = new LinkedHashMap<>();
+        final Map<String, String> hosts = new LinkedHashMap<>();
+        for (final Event event : events) {
+            final String account = NullSafe.map(accountOf).get(event.id());
+            final Decision decision = account == null
+                    ? null
+                    : NullSafe.list(linked).stream()
+                            .filter(one -> AccountRules.sameAccount(one.account(), account))
+                            .findFirst()
+                            .orElse(null);
+            if (decision == null) {
+                accounts.put(event.id(), NullSafe.nonBlankStringElse(account, entity));
+                NullSafe.consume(event.host(), host -> hosts.put(event.id(), host));
+            } else {
+                // A linked account's events have its host with the account as their host (TimelineAccounts#lane).
+                final String label = TimelineAccounts.accountLabel(decision);
+                accounts.put(event.id(), label);
+                final String host = NullSafe.string(event.host());
+                final String suffix = " (" + label + ")";
+                if (host.endsWith(suffix)) {
+                    hosts.put(event.id(), host.substring(0, host.length() - suffix.length()));
+                } else if (!host.isEmpty() && !host.equals(label)) {
+                    hosts.put(event.id(), host);
+                }
+            }
+        }
+        return new Values(entity, accounts, hosts, NullSafe.map(extras), NullSafe.map(xml));
+    }
+
+    /// @param choice     The lanes chosen, or null for by host.
+    /// @param span       A span of the person's own activity (not a period's or a target's).
+    /// @param byId       Every event of the timeline, by id.
+    /// @param values     The events' values.
+    /// @param sourceName Gives a source's name by its place.
+    /// @return The lane the span is drawn in.
+    static String lane(final Choice choice,
+                       final Span span,
+                       final Map<String, Event> byId,
+                       final Values values,
+                       final IntFunction<String> sourceName) {
+        if (choice == null || choice.isDefault() || values == null) {
+            return span.lane();
+        }
+        if (choice.combined()) {
+            return values.entity();
+        }
+        if (choice.parts().size() == 1 && choice.parts().getFirst().kind() == Kind.SOURCE) {
+            return span.sources();
+        }
+        final List<Event> events = events(span, byId);
+        if (events.isEmpty()) {
+            return span.lane();
+        }
+        final List<String> parts = new ArrayList<>();
+        for (final Part part : choice.parts()) {
+            parts.add(joined(part, events, values, sourceName));
+        }
+        return String.join(PAIR_JOIN, parts);
+    }
+
+    /// @param choice     The lanes chosen, or null.
+    /// @param span       A span of the person's own activity.
+    /// @param byId       Every event of the timeline, by id.
+    /// @param values     The events' values.
+    /// @param sourceName Gives a source's name by its place.
+    /// @return The span's label as drawn: combined, its label with its host, source and account (all in one lane, so
+    /// the label says where it was); else its label as shown.
+    static String label(final Choice choice,
+                        final Span span,
+                        final Map<String, Event> byId,
+                        final Values values,
+                        final IntFunction<String> sourceName) {
+        if (choice == null || !choice.combined() || values == null) {
+            return span.shownLabel();
+        }
+        final List<Event> events = events(span, byId);
+        if (events.isEmpty()) {
+            return span.shownLabel() + SEPARATOR + span.lane();
+        }
+        return span.shownLabel() + SEPARATOR + joined(new Part(Kind.HOST, HOST), events, values, sourceName)
+               + SEPARATOR + span.sources() + SEPARATOR + joined(new Part(Kind.ACCOUNT, ACCOUNT), events, values,
+                sourceName);
+    }
+
+    /// @param span The span.
+    /// @param byId Every event, by id.
+    /// @param values The events' values.
+    /// @return The span's accounts (the most frequent first, joined), or empty where it has no event.
+    static String account(final Span span, final Map<String, Event> byId, final Values values) {
+        final List<Event> events = events(span, byId);
+        return events.isEmpty() || values == null
+                ? ""
+                : joined(new Part(Kind.ACCOUNT, ACCOUNT), events, values, source -> "");
+    }
+
+    private static List<Event> events(final Span span, final Map<String, Event> byId) {
+        return span.eventIds().stream().map(byId::get).filter(event -> event != null).toList();
+    }
+
+    // A part's values over a span's events: one where they share it, else each (the most frequent first) joined;
+    // "(no <part>)" where none has one.
+    private static String joined(final Part part,
+                                 final List<Event> events,
+                                 final Values values,
+                                 final IntFunction<String> sourceName) {
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        for (final Event event : events) {
+            final String value = values.of(part, event, sourceName);
+            if (!NullSafe.isBlankString(value)) {
+                counts.merge(value, 1, Integer::sum);
+            }
+        }
+        if (counts.isEmpty()) {
+            return none(part);
+        }
+        return String.join(MIXED, counts.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey)
+                .toList());
+    }
+
+    /// @param part A part.
+    /// @return The lane of events with no value of it, e.g. `(no user.domain)`.
+    static String none(final Part part) {
+        return "(no " + part.name() + ")";
+    }
+
+    /// The choices a recommendation is made from: host, source and account, and each field kept with the events
+    /// (the call's keepFields, a `## Fields to keep` line's), each with its count of values over the person's events
+    /// and the share of their events that have one. Ordered as recommended: those that fit one chart (more than
+    /// one value, at most [#MAX_FITTING_VALUES]) first, the most events covered first, then the fewest values.
+    ///
+    /// @param events     The person's events.
+    /// @param values     Their values.
+    /// @param fields     The fields kept with them (`events.csv`'s columns for them).
+    /// @param sourceName Gives a source's name by its place.
+    /// @return The candidates, in the order recommended.
+    static List<Candidate> candidates(final List<Event> events,
+                                      final Values values,
+                                      final List<String> fields,
+                                      final IntFunction<String> sourceName) {
+        final List<Part> parts = new ArrayList<>(List.of(new Part(Kind.HOST, HOST), new Part(Kind.SOURCE, SOURCE),
+                new Part(Kind.ACCOUNT, ACCOUNT)));
+        NullSafe.list(fields).forEach(field -> parts.add(new Part(Kind.FIELD, field)));
+        values.xml().keySet().forEach(path -> parts.add(new Part(Kind.XML, path)));
+        final List<Candidate> out = new ArrayList<>();
+        for (final Part part : parts) {
+            final Set<String> seen = new LinkedHashSet<>();
+            int covered = 0;
+            for (final Event event : events) {
+                final String value = values.of(part, event, sourceName);
+                if (!NullSafe.isBlankString(value)) {
+                    seen.add(value);
+                    covered++;
+                }
+            }
+            if (events.isEmpty()) {
+                continue;
+            }
+            out.add(new Candidate(part.name(), seen.size(), (double) covered / events.size()));
+        }
+        out.sort(Comparator.comparing((Candidate candidate) -> !candidate.fits())
+                .thenComparing(Comparator.comparingDouble(Candidate::coverage).reversed())
+                .thenComparingInt(Candidate::values));
+        return out;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a part of a choice is by.
+    enum Kind {
+        /// The host (a linked account's without the account).
+        HOST,
+        /// The source's name.
+        SOURCE,
+        /// The account: the person's own, or a linked one with its label.
+        ACCOUNT,
+        /// An indexed field, fetched in the one scan.
+        FIELD,
+        /// An Events XML value, by its path below `Event`.
+        XML
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// One part of a choice.
+    ///
+    /// @param kind What it is by.
+    /// @param name Its name: `host`, `source`, `account`, the field's or the path's.
+    record Part(Kind kind, String name) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The lanes chosen.
+    ///
+    /// @param text     As a call and the result give it, e.g. `host+account`.
+    /// @param parts    The detail view's parts (one, or a pair); none for combined, day or activity.
+    /// @param combined True for one lane.
+    record Choice(String text, List<Part> parts, boolean combined) {
+
+        /// Copies the parts.
+        Choice {
+            parts = List.copyOf(parts);
+        }
+
+        /// @return True for by host, the detail view's default (or a choice of the activities view alone).
+        boolean isDefault() {
+            return !combined && (parts.isEmpty() || (parts.size() == 1 && parts.getFirst().kind() == Kind.HOST));
+        }
+
+        /// @return The indexed fields it needs fetched.
+        List<String> fields() {
+            return parts.stream().filter(part -> part.kind() == Kind.FIELD).map(Part::name).toList();
+        }
+
+        /// @return The Events XML paths it needs read.
+        List<String> xmlPaths() {
+            return parts.stream().filter(part -> part.kind() == Kind.XML).map(Part::name).toList();
+        }
+
+        /// @return True if it needs each event's Events XML read.
+        boolean readsXml() {
+            return !xmlPaths().isEmpty();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Each event's values of the parts.
+    ///
+    /// @param entity   Whom the timeline is of.
+    /// @param accounts Each event's account, by event id.
+    /// @param hosts    Each event's host (a linked account's without the account), by event id.
+    /// @param extras   Each event's more fields, by event id.
+    /// @param xml      Each event's Events XML values, by path then event id.
+    record Values(String entity,
+                  Map<String, String> accounts,
+                  Map<String, String> hosts,
+                  Map<String, Map<String, String>> extras,
+                  Map<String, Map<String, String>> xml) {
+
+        /// @param part       A part.
+        /// @param event      An event.
+        /// @param sourceName Gives a source's name by its place.
+        /// @return The event's value of the part, or null if it has none.
+        String of(final Part part, final Event event, final IntFunction<String> sourceName) {
+            return switch (part.kind()) {
+                case HOST -> hosts.get(event.id());
+                case SOURCE -> sourceName.apply(event.source());
+                case ACCOUNT -> accounts.get(event.id());
+                case FIELD -> extras.getOrDefault(event.id(), Map.of()).get(part.name());
+                case XML -> xml.getOrDefault(part.name(), Map.of()).get(event.id());
+            };
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The lanes a run drew.
+    ///
+    /// @param choice     The lanes chosen, or null for the views' defaults.
+    /// @param values     Each event's values of the parts.
+    /// @param candidates The choices a recommendation is made from ([#candidates]).
+    /// @param notes      What the result says of them (an Events XML value not read, a choice declined).
+    record Applied(Choice choice, Values values, List<Candidate> candidates, List<String> notes) {
+
+        /// None: the defaults, nothing counted.
+        static final Applied NONE = new Applied(null, null, List.of(), List.of());
+
+        /// Copies the lists.
+        Applied {
+            candidates = List.copyOf(NullSafe.list(candidates));
+            notes = List.copyOf(NullSafe.list(notes));
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A choice a recommendation is made from.
+    ///
+    /// @param lanes    The choice, as the call gives it.
+    /// @param values   Its count of values over the person's events in the period.
+    /// @param coverage The share of their events that have one (0 to 1).
+    record Candidate(String lanes, int values, double coverage) {
+
+        /// @return True if it makes more than one lane and no more than one chart draws.
+        boolean fits() {
+            return values > 1 && values <= MAX_FITTING_VALUES;
+        }
+
+        /// @return It as a result says it, e.g. `account (2 values, 100% of events)`.
+        String said() {
+            return lanes + " (" + values + " value" + (values == 1
+                    ? ""
+                    : "s") + ", " + Math.round(coverage * 100) + "% of events)";
+        }
+    }
+}

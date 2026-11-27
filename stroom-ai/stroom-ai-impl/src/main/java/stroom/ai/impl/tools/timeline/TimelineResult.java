@@ -75,6 +75,10 @@ final class TimelineResult {
                                          + "with the same sources and they're asked which";
 
     // Why a source's events weren't deduplicated.
+    /// How the detail view's lanes are chosen.
+    static final String LANES_CHOOSE = "Other lanes (lanes: account, combined, a pair, any field) are the user's "
+                                       + "choice: recommend one fitting their question, few values and most events "
+                                       + "covered; keepFields counts more fields.";
     /// How a linked account's events are shown.
     static final String ACCOUNT_LANES = "a linked account's events are in lanes of their own, its host and the "
                                         + "account; the others' are left out";
@@ -543,6 +547,9 @@ final class TimelineResult {
             }
         }
         map.put("gantt_charts", charts);
+        if (run.view() != View.ACTIVITIES) {
+            map.put("lanes", lanes(run));
+        }
         if (!dense.isEmpty()) {
             map.put("too_dense", dense);
         }
@@ -554,6 +561,52 @@ final class TimelineResult {
                              + " (table activities) as a CSV Data Connection with its timeline chart, in a "
                              + "folder the user chooses, then a dashboard of them.");
         return map;
+    }
+
+    // The detail view's lanes: as chosen, what they're titled, what was said of them, and the choices a
+    // recommendation is made from, each with its count of values and share of events covered.
+    private static Map<String, Object> lanes(final TimelineRun run) {
+        final TimelineLanes.Choice choice = run.laneChoice().choice();
+        final Map<String, Object> map = new LinkedHashMap<>();
+        map.put("by", choice == null || choice.isDefault()
+                ? TimelineLanes.HOST
+                : choice.text());
+        map.put("title", run.spanLaneTitle());
+        if (!run.laneChoice().notes().isEmpty()) {
+            map.put("notes", run.laneChoice().notes());
+        }
+        map.put("lane_candidates", run.laneChoice().candidates().stream()
+                .map(candidate -> {
+                    final Map<String, Object> one = new LinkedHashMap<>();
+                    one.put("lanes", candidate.lanes());
+                    one.put("values", candidate.values());
+                    one.put("events_covered_percent", Math.round(candidate.coverage() * 100));
+                    one.put("fits_one_chart", candidate.fits());
+                    return one;
+                })
+                .toList());
+        map.put("choose", LANES_CHOOSE);
+        return map;
+    }
+
+    // The detail view's lanes in the chat: as chosen, what was said of them, and the best candidates, in a line.
+    private static String lanesText(final TimelineRun run) {
+        final TimelineLanes.Choice choice = run.laneChoice().choice();
+        final StringBuilder sb = new StringBuilder("Lanes by ").append(choice == null || choice.isDefault()
+                ? TimelineLanes.HOST
+                : choice.text());
+        final List<String> others = run.laneChoice().candidates().stream()
+                .filter(TimelineLanes.Candidate::fits)
+                .filter(candidate -> choice == null || !candidate.lanes().equals(choice.text()))
+                .limit(TimelineLanes.CANDIDATES_SHOWN)
+                .map(TimelineLanes.Candidate::said)
+                .toList();
+        if (!others.isEmpty()) {
+            sb.append("; also possible: ").append(String.join(", ", others));
+        }
+        sb.append(". ").append(LANES_CHOOSE).append('\n');
+        run.laneChoice().notes().forEach(note -> sb.append("- ").append(note).append('\n'));
+        return sb.toString();
     }
 
     /// The chart a chat's result draws ready for the reply: the view's (the activities first, for both) that has
@@ -586,12 +639,15 @@ final class TimelineResult {
                 : "day"), TimelineCompleteness.reasons(run)));
     }
 
+    // The spans' chart: its lanes the lane column, as chosen (by host unless the call chose otherwise).
     private static Map<String, Object> spansChart(final TimelineRun run, final Files files) {
-        return chart(files.spans().toString(), "label", "source".equals(run.lanes())
-                ? "source"
-                : "lane", TimelineCompleteness.title(run.entity() + ": spans by " + ("source".equals(run.lanes())
-                ? "source"
-                : "host"), TimelineCompleteness.reasons(run)));
+        final TimelineLanes.Choice choice = run.laneChoice().choice();
+        return chart(files.spans().toString(), "label", "lane", TimelineCompleteness.title(run.entity()
+                + (choice != null && choice.combined()
+                ? ": spans"
+                : ": spans by " + (choice == null || choice.isDefault()
+                        ? TimelineLanes.HOST
+                        : choice.text())), TimelineCompleteness.reasons(run)));
     }
 
     private static boolean isDense(final TimelineRun run, final Files files, final boolean activities) {
@@ -607,9 +663,7 @@ final class TimelineResult {
     }
 
     private static int spanLanes(final TimelineRun run, final Files files) {
-        return "source".equals(run.lanes())
-                ? files.sourceLanes()
-                : files.hostLanes();
+        return files.hostLanes();
     }
 
     // A gantt_chart call: its title says what the lanes (the chart's sections) are, as a gantt has no lane axis, in a
@@ -983,6 +1037,9 @@ final class TimelineResult {
                 .append(" (entity, table spans or activities).\n");
         if (views.get("too_dense") instanceof final List<?> dense) {
             dense.forEach(line -> sb.append("Too dense for one chart: ").append(line).append(".\n"));
+        }
+        if (run.view() != View.ACTIVITIES) {
+            sb.append(lanesText(run));
         }
         if (run.learned() != null && run.learned().offer() != null) {
             sb.append("\nLearned for the skill:");

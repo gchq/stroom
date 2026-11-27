@@ -29,6 +29,7 @@ import stroom.query.api.TimeRange;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /// Everything one run of `activity_timeline` worked out, for its tables ([TimelineTables]) and its result
@@ -67,6 +68,8 @@ import java.util.Set;
 /// @param silences       The sources' silences told apart ([TimelineSilences]): targeted, an outage, or unchecked.
 /// @param skill          The skill in use's name, or null.
 /// @param accounts       The person's other accounts, each decided ([TimelineAccounts]).
+/// @param laneChoice     The detail view's lanes as chosen, each event's values of them and the choices a
+///                       recommendation is made from ([TimelineLanes]).
 record TimelineRun(String entity,
                    Period period,
                    long capMs,
@@ -95,7 +98,13 @@ record TimelineRun(String entity,
                    TimelineKeptFields.Kept keptFields,
                    List<TimelineSilences.Checked> silences,
                    String skill,
-                   TimelineAccounts.Outcome accounts) {
+                   TimelineAccounts.Outcome accounts,
+                   TimelineLanes.Applied laneChoice) {
+
+    /// Without a lane choice: none.
+    TimelineRun {
+        laneChoice = Objects.requireNonNullElse(laneChoice, TimelineLanes.Applied.NONE);
+    }
 
     /// @param source A source, by its place.
     /// @return Its name.
@@ -103,6 +112,24 @@ record TimelineRun(String entity,
         return source >= 0 && source < sources.size()
                 ? sources.get(source).name()
                 : "source " + (source + 1);
+    }
+
+    /// @param span A span of the person's own activity.
+    /// @return The lane it is drawn in ([TimelineLanes#lane]).
+    String laneOf(final TimelineSpans.Span span) {
+        return TimelineLanes.lane(laneChoice.choice(), span, byId, laneChoice.values(), this::sourceName);
+    }
+
+    /// @param span A span of the person's own activity.
+    /// @return Its label as drawn ([TimelineLanes#label]).
+    String labelOf(final TimelineSpans.Span span) {
+        return TimelineLanes.label(laneChoice.choice(), span, byId, laneChoice.values(), this::sourceName);
+    }
+
+    /// @param span A span of the person's own activity.
+    /// @return Its accounts ([TimelineLanes#account]).
+    String accountOf(final TimelineSpans.Span span) {
+        return TimelineLanes.account(span, byId, laneChoice.values());
     }
 
     /// @return The title of the spans' lanes ([TimelineLaneTitles#spans]).

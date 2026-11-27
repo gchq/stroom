@@ -207,6 +207,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String PERSON_FIELD_ARG = "personField";
     static final String VIEW_ARG = "view";
     static final String LANES_ARG = "lanes";
+    /// The form asking before lanes by an Events XML value read each event's XML.
+    static final String XML_LANES_FORM = "timeline-xml-lanes";
+    /// Its answers.
+    static final String XML_LANES_READ = "Read each event's XML";
+    static final String XML_LANES_HOST = "Lanes by host instead";
     /// Which events' Events XML is read: as needed (the default) or every event's.
     static final String EVENTS_XML_ARG = "eventsXml";
     /// Only what the index doesn't map (the default).
@@ -601,16 +606,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       + "on, did or discussed: runs of messages and commands; "
                                                       + "turns characterise on), detail (the spans), or both "
                                                       + "(default detail).")
-                        .addEnumProperty(LANES_ARG, List.of("day", "activity", "host", "source"), "Optional: "
-                                                                                                  + "the lanes: "
-                                                                                                  + "activities "
-                                                                                                  + "by day "
-                                                                                                  + "(default) or "
-                                                                                                  + "activity; "
-                                                                                                  + "detail by "
-                                                                                                  + "host "
-                                                                                                  + "(default) or "
-                                                                                                  + "source.")
+                        .addStringProperty(LANES_ARG, "Optional: the lanes: activities by day (default) or "
+                                                      + "activity; detail by host (default), source, account, "
+                                                      + "combined (one lane), a pair (host+account), an indexed "
+                                                      + "field (read in the one scan) or an Events XML path below "
+                                                      + "Event (each event's XML read, the user asked first). The "
+                                                      + "result's lane_candidates count each choice's values and "
+                                                      + "events covered (keepFields adds fields to them): "
+                                                      + "recommend one, the user decides.")
                         .addBooleanProperty(INCLUDE_TARGETS_ARG, "True to also list what was done to the person "
                                                                  + "(their target fields: a group granted, a "
                                                                  + "password reset, MFA changed, failed logons "
@@ -674,20 +677,36 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Period period = period(request, zone, now);
         final long capMs = idleCap(request, config);
         final View view = view(request);
-        final String lanes = lanes(request);
+        final TimelineLanes.Choice asked = lanes(request);
         final EventsXml eventsXml = eventsXml(request);
         final Instant deadline = Instant.now().plus(timeLimit(context));
         final SkillInUse skill = skillInUse(request, context);
         final Plan plan = plan(request, context, who, period, deadline, skill);
+        // Lanes by an Events XML value: said first to mean reading each event's XML, and read only once the user
+        // agrees (a form in the chat, runAnyway where none can be shown).
+        final List<String> laneNotes = new ArrayList<>();
+        final Boolean xmlAgreed = asked == null || !asked.readsXml()
+                ? Boolean.TRUE
+                : agreeToXmlLanes(request, context, config, asked);
+        if (xmlAgreed == null) {
+            return ToolResult.text(xmlLanesQuestion(asked, config) + " If the user agrees, call again with "
+                                   + RUN_ANYWAY_ARG + ": true; else choose other " + LANES_ARG + ".");
+        }
+        if (!xmlAgreed) {
+            laneNotes.add("Lanes by " + asked.text() + " need each event's Events XML read, which the user "
+                          + "declined: lanes by host instead.");
+        }
+        final TimelineLanes.Choice lanes = xmlAgreed
+                ? asked
+                : null;
         // The fields kept with the events (an AGENTS doc's or the skill's ## Fields to keep, the call's keepFields),
-        // fetched in the one scan of each source.
+        // fetched in the one scan of each source, with a field the lanes are by.
         final TimelineKeptFields.Kept keptFields = keptFields(request, context, plan.sources(), skill);
+        final List<Source> withKept = laneFields(lanes, TimelineKeptFields.applied(plan.sources(), keptFields));
         // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
         final TimelineAccounts accounts = new TimelineAccounts(keyStreamsProvider.get());
         final TimelineAccounts.Prepared accountsFound = accounts.prepare(accountsAsked(request, context, who,
-                        TimelineKeptFields.applied(plan.sources(), keptFields), skill),
-                TimelineKeptFields.applied(plan.sources(), keptFields), period.timeRange(), deadline,
-                context.stopped());
+                        withKept, skill), withKept, period.timeRange(), deadline, context.stopped());
         final List<Source> sources = accountsFound.sources();
         // A long period first counted: past the events cap, a day at a time by aggregation, for days to be picked.
         final ToolResult overview = overview(context, workspace, config, plan, period, zone, deadline, entity);
@@ -812,16 +831,32 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? accountsDecided.sources().stream().map(source -> range(context, source.name(), source.doc(),
                 source.userField(), source.values(), deadline)).toList()
                 : List.of();
-        final String hostLanes = "source".equals(lanes)
+        final String hostLanes = TimelineLaneTitles.hosts(sources, (source, field) -> fieldDescription(context,
+                source.doc(), field));
+        // Each event's values of the lanes' parts (and of the choices a recommendation is made from).
+        final Map<String, Map<String, String>> xmlLanes = lanes == null || !lanes.readsXml()
+                ? Map.of()
+                : xmlLaneValues(context, config, lanes, kept, xml.xml(), fieldXml, laneNotes);
+        final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, read.accountOf(),
+                accountsDecided.linked(), read.extras(), xmlLanes);
+        final List<String> candidateFields = new ArrayList<>(keptFields.columns());
+        NullSafe.list(lanes == null
                 ? null
-                : TimelineLaneTitles.hosts(sources, (source, field) -> fieldDescription(context, source.doc(),
-                        field));
+                : lanes.fields()).stream().filter(field -> !candidateFields.contains(field))
+                .forEach(candidateFields::add);
+        final TimelineLanes.Applied laneChoice = new TimelineLanes.Applied(lanes, laneValues,
+                TimelineLanes.candidates(kept.stream().filter(event -> !event.role().isPeriod()).toList(),
+                        laneValues, candidateFields, i -> i >= 0 && i < names.size()
+                                ? names.get(i)
+                                : ""), laneNotes);
         final TimelineRun run = new TimelineRun(entity, period, capMs, accountsDecided.sources(), plan.notes(),
                 plan.chosen(), read, classification, xml.summary(), timeline, built, byId, inferred.borderline(),
-                characterised, view, lanes, learned, zone, ranges, targets, hostLanes, reading, described, noise,
+                characterised, view, lanes == null
+                        ? null
+                        : lanes.text(), learned, zone, ranges, targets, hostLanes, reading, described, noise,
                 levels, keptFields, silences, skill == null
                         ? null
-                        : skill.name(), accountsDecided);
+                        : skill.name(), accountsDecided, laneChoice);
         final Files files = TimelineTables.write(workspace, folder, run);
         // So its tables can be written elsewhere later, as they are (propose_timeline_dashboard).
         TimelineSnapshot.of(run, now).write(workspace, folder);
@@ -3021,17 +3056,145 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                      + EVENTS_XML_EACH + " (every event's Events XML, within the cap).");
     }
 
-    private static String lanes(final ToolCall request) {
+    private static TimelineLanes.Choice lanes(final ToolCall request) {
         final Object given = argsMap(request).get(LANES_ARG);
-        if (given == null || String.valueOf(given).isBlank()) {
-            return null;
+        return given == null
+                ? null
+                : TimelineLanes.parse(String.valueOf(given));
+    }
+
+    // Each source with the fields the lanes are by that its index has, fetched in its one scan; a field no source
+    // has refused before anything is read.
+    private List<Source> laneFields(final TimelineLanes.Choice lanes, final List<Source> sources) {
+        if (lanes == null || lanes.fields().isEmpty()) {
+            return sources;
         }
-        final String lanes = String.valueOf(given).strip().toLowerCase(Locale.ROOT);
-        if (!List.of("day", "activity", "host", "source").contains(lanes)) {
-            throw new WorkspaceException(LANES_ARG + " is one of day or activity (the activities view), host or "
-                                         + "source (the detail view).");
+        final List<Source> out = new ArrayList<>();
+        final Set<String> found = new LinkedHashSet<>();
+        for (final Source source : sources) {
+            final Set<String> fields = target(source.doc(), source.name()).fields().keySet();
+            final List<String> held = lanes.fields().stream().filter(fields::contains).toList();
+            found.addAll(held);
+            out.add(source.withMoreFields(held));
         }
-        return lanes;
+        final List<String> missing = lanes.fields().stream().filter(field -> !found.contains(field)).toList();
+        if (!missing.isEmpty()) {
+            throw new WorkspaceException(LANES_ARG + " names " + String.join(", ", missing) + ", which no source "
+                                         + "has: give a field the sources' indexes have (describe_data_source), "
+                                         + "or an Events XML path below Event.");
+        }
+        return out;
+    }
+
+    // What lanes by an Events XML value mean, as the user is asked it.
+    private static String xmlLanesQuestion(final TimelineLanes.Choice lanes, final AiWorkspaceConfig config) {
+        return "Lanes by " + String.join(" and ", lanes.xmlPaths()) + " mean reading each event's Events XML "
+               + "(at most " + Math.max(0, config.getTimelineMaxXmlEvents()) + " events, the cap; the rest in a lane "
+               + "of their own), which is slower and is audited as data viewed.";
+    }
+
+    // True if the user agrees to lanes by an Events XML value, false if they decline; null where they can't be
+    // asked and the call has no runAnyway. Refused where the user may not view data, as the XML can't be read.
+    private Boolean agreeToXmlLanes(final ToolCall request,
+                                    final ToolCallContext context,
+                                    final AiWorkspaceConfig config,
+                                    final TimelineLanes.Choice lanes) {
+        if (!eventXml.canViewData()) {
+            throw new WorkspaceException(LANES_ARG + " " + lanes.text() + " needs each event's Events XML, and you "
+                                         + "may not view data: choose other " + LANES_ARG + " (an indexed field).");
+        }
+        if (!context.session().isChat() || !context.userQuestions().canAsk()) {
+            return booleanArg(request, RUN_ANYWAY_ARG, false)
+                    ? Boolean.TRUE
+                    : null;
+        }
+        final Map<String, Object> field = Map.of("type", "string", "title", "Read each event's Events XML?",
+                "enum", List.of(XML_LANES_READ, XML_LANES_HOST), "default", XML_LANES_READ);
+        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+                XML_LANES_FORM), xmlLanesQuestion(lanes, config) + " Read it?", Map.of("type", "object",
+                "properties", Map.of(XML_LANES_FORM, field), "required", List.of(XML_LANES_FORM)));
+        McpElicitations.unlessSentInstead(answer, "Read each event's Events XML for the lanes?", NAME, "");
+        return answer.action() == ElicitResult.Action.ACCEPT
+               && XML_LANES_READ.equals(String.valueOf(NullSafe.map(answer.content()).get(XML_LANES_FORM)));
+    }
+
+    // Each event's values at the lanes' Events XML paths, by path then event id: its XML read (the XML read already
+    // reused) in time order within the cap; what wasn't read said.
+    private Map<String, Map<String, String>> xmlLaneValues(final ToolCallContext context,
+                                                           final AiWorkspaceConfig config,
+                                                           final TimelineLanes.Choice lanes,
+                                                           final List<Event> events,
+                                                           final Map<String, String> classifiedXml,
+                                                           final Map<String, String> fieldXml,
+                                                           final List<String> notes) {
+        final int cap = Math.max(0, config.getTimelineMaxXmlEvents());
+        final Map<String, String> already = new LinkedHashMap<>(NullSafe.map(fieldXml));
+        already.putAll(NullSafe.map(classifiedXml));
+        final List<Event> withIds = events.stream()
+                .filter(event -> !event.role().isPeriod() && number(event.streamId()) != null
+                                 && number(event.eventId()) != null)
+                .sorted(Comparator.comparingLong(Event::time))
+                .toList();
+        final Set<String> wanted = new LinkedHashSet<>();
+        withIds.forEach(event -> wanted.add(event.streamId() + ":" + event.eventId()));
+        final Map<Long, List<Long>> unread = new TreeMap<>();
+        int taken = 0;
+        for (final String key : wanted) {
+            if (taken >= cap) {
+                break;
+            }
+            taken++;
+            if (!already.containsKey(key)) {
+                final String[] ids = key.split(":", 2);
+                unread.computeIfAbsent(Long.parseLong(ids[0]), k -> new ArrayList<>()).add(Long.parseLong(ids[1]));
+            }
+        }
+        final int toRead = unread.values().stream().mapToInt(List::size).sum();
+        context.progress().report("Reading the Events XML of " + toRead + " event(s) for the lanes");
+        final TimelineEventXml.Read xml = unread.isEmpty()
+                ? new TimelineEventXml.Read(Map.of(), 0, 0, 0, true)
+                : eventXml.read(context.session(), unread, config.getMaxEventBytes(), context.stopped(),
+                        count -> context.progress().report("Read the Events XML of " + count + " of " + toRead
+                                                           + " event(s) for the lanes"),
+                        "for an activity timeline's lanes (activity_timeline)");
+        final Map<String, String> texts = new LinkedHashMap<>(already);
+        texts.putAll(xml.xml());
+        final Map<String, Map<String, String>> out = new LinkedHashMap<>();
+        int read = 0;
+        for (final String path : lanes.xmlPaths()) {
+            final Map<String, String> values = new LinkedHashMap<>();
+            for (final Event event : withIds) {
+                final String text = texts.get(event.streamId() + ":" + event.eventId());
+                if (text != null) {
+                    EventXmlPaths.value(text, List.of(path)).ifPresent(value -> values.put(event.id(), value));
+                }
+            }
+            out.put(path, values);
+        }
+        for (final String key : wanted) {
+            if (texts.containsKey(key)) {
+                read++;
+            }
+        }
+        final int pastCap = Math.max(0, wanted.size() - cap);
+        final int noIds = (int) events.stream().filter(event -> !event.role().isPeriod()).count() - withIds.size();
+        final List<String> unreadParts = new ArrayList<>();
+        if (pastCap > 0) {
+            unreadParts.add(pastCap + " past the cap of " + cap);
+        }
+        if (xml.missing() + xml.unreadable() > 0) {
+            unreadParts.add((xml.missing() + xml.unreadable()) + " whose XML is gone or too large");
+        }
+        if (noIds > 0) {
+            unreadParts.add(noIds + " with no StreamId and EventId");
+        }
+        notes.add("Lanes by " + String.join(" and ", lanes.xmlPaths()) + ": the Events XML of " + read + " of "
+                  + wanted.size() + " event(s) read" + (unreadParts.isEmpty()
+                ? ""
+                : "; not read: " + String.join(", ", unreadParts) + ", in the lane "
+                  + TimelineLanes.none(new TimelineLanes.Part(TimelineLanes.Kind.XML, lanes.xmlPaths().getFirst()))
+                  + " unless another of their span's events has a value") + ".");
+        return out;
     }
 
     // ------------------------------------------------------------------------------------------------

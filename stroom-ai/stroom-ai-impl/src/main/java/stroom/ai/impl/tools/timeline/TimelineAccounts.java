@@ -297,13 +297,19 @@ final class TimelineAccounts {
     /// @return The lane the account's event is drawn in: its host with the account (after its label, e.g.
     /// `ws-01 (admin jsmith_a)`), or the account alone.
     static String lane(final Decision decision, final String host) {
-        // No comma, so the lane is one plain value of a CSV.
-        final String account = decision.label() == null
-                ? decision.account()
-                : decision.label() + " " + decision.account();
+        final String account = accountLabel(decision);
         return NullSafe.isBlankString(host)
                 ? account
                 : host + " (" + account + ")";
+    }
+
+    /// @param decision A linked account's decision.
+    /// @return The account as its lanes name it: after its label (e.g. `admin jsmith_a`), else alone.
+    static String accountLabel(final Decision decision) {
+        // No comma, so the lane is one plain value of a CSV.
+        return decision.label() == null
+                ? decision.account()
+                : decision.label() + " " + decision.account();
     }
 
     // The events kept: the person's own as they are, their linked accounts' in lanes of their own, the rest left out;

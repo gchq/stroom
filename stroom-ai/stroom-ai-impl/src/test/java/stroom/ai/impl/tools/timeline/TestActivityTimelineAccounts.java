@@ -299,6 +299,34 @@ class TestActivityTimelineAccounts {
 
     // ------------------------------------------------------------------------------------------------
 
+    @Test
+    void lanesByAccountShowEachLinkedAccountAcrossHostsAndAPairItsHostWithoutTheAccount() {
+        json(mcp(), arguments(Map.of("lanes", "account")));
+        assertThat(spanColumn("lane")).containsExactlyInAnyOrder("jsmith", "jsmith_a", "ops7");
+        assertThat(spanColumn("account")).containsExactlyInAnyOrder("jsmith", "jsmith_a", "ops7");
+
+        json(mcp(), arguments(Map.of("lanes", "host+account")));
+        assertThat(spanColumn("lane")).containsExactlyInAnyOrder("ws-01 / jsmith", "ws-01 / jsmith_a",
+                "srv-01 / ops7");
+
+        // By host, as before: a linked account's host with the account.
+        json(mcp(), arguments(Map.of()));
+        assertThat(spanColumn("lane")).containsExactlyInAnyOrder("ws-01", "ws-01 (jsmith_a)", "srv-01 (ops7)");
+    }
+
+    // The distinct values of a column of the person's own focus spans in spans.csv.
+    private List<String> spanColumn(final String column) {
+        final List<String> lines = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow().lines()
+                .toList();
+        final List<String> header = List.of(lines.getFirst().split(",", -1));
+        return lines.subList(1, lines.size()).stream()
+                .map(line -> List.of(line.split(",", -1)))
+                .filter(cells -> "focus".equals(cells.get(header.indexOf("kind"))))
+                .map(cells -> cells.get(header.indexOf(column)))
+                .distinct()
+                .toList();
+    }
+
     private SessionWorkspace workspace() {
         return new SessionWorkspace(files.workspace(), CHAT);
     }

@@ -33,6 +33,10 @@ final class TimelineLaneTitles {
 
     /// The title of lanes by source.
     static final String SOURCE = "Source";
+    /// The title of lanes by account.
+    static final String ACCOUNT = "Account";
+    /// The title of the one lane of combined lanes.
+    static final String COMBINED = "All (each label names its host, source and account)";
     /// The title of the activities' lanes by activity.
     static final String ACTIVITY = "Activity";
     /// The title of lanes by host where no source names the field holding it (the host from the events' XML).
@@ -89,13 +93,26 @@ final class TimelineLaneTitles {
         return cut + " (" + field + ")";
     }
 
-    /// @param lanes     The lanes asked for (`source`), or null for by host.
+    /// @param lanes     The lanes asked for ([TimelineLanes]), or null for by host.
     /// @param hostTitle The title of lanes by host ([#hosts]).
-    /// @return The title of the spans' lanes.
+    /// @return The title of the spans' lanes: each part's (a pair's joined by `/`), a field's or path's its name.
     static String spans(final String lanes, final String hostTitle) {
-        return "source".equals(lanes)
-                ? SOURCE
-                : NullSafe.nonBlankStringElse(hostTitle, HOST);
+        final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
+        if (choice == null || choice.parts().isEmpty()) {
+            return choice != null && choice.combined()
+                    ? COMBINED
+                    : NullSafe.nonBlankStringElse(hostTitle, HOST);
+        }
+        final List<String> parts = new ArrayList<>();
+        for (final TimelineLanes.Part part : choice.parts()) {
+            parts.add(switch (part.kind()) {
+                case HOST -> NullSafe.nonBlankStringElse(hostTitle, HOST);
+                case SOURCE -> SOURCE;
+                case ACCOUNT -> ACCOUNT;
+                case FIELD, XML -> part.name();
+            });
+        }
+        return String.join(" / ", parts);
     }
 
     /// @param lanes The lanes asked for (`activity`), or null for by day.

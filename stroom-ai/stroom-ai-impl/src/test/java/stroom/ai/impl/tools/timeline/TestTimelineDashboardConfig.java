@@ -64,8 +64,9 @@ class TestTimelineDashboardConfig {
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, null, true))
                 .isEqualTo(Map.of("start", "start", "end", "end", "label", "label", "lane", "lane",
                         "colour", "activity_label"));
+        // The lane column holds each span's lane as the run chose it (by source here).
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, "source", false))
-                .containsEntry("lane", "source").containsEntry("colour", "kind");
+                .containsEntry("lane", "lane").containsEntry("colour", "kind");
     }
 
     @Test

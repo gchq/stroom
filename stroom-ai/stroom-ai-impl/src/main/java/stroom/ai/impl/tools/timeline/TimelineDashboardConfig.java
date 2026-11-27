@@ -96,9 +96,9 @@ public final class TimelineDashboardConfig {
     }
 
     /// The column the timeline chart draws for each of its roles: start and end; for the spans, each span's label,
-    /// a lane per host (or per source, if the run's lanes were by source), coloured by its activity where the run
-    /// found activities, else by its kind; for the activities, each activity, a lane per day (or per activity),
-    /// coloured by activity.
+    /// a lane as the run's lanes were chosen (by host unless the call chose otherwise), coloured by its activity
+    /// where the run found activities, else by its kind; for the activities, each activity, a lane per day (or per
+    /// activity), coloured by activity.
     ///
     /// @param table         [TimelineDataConnection#SPANS] or [TimelineDataConnection#ACTIVITIES].
     /// @param lanes         The run's lanes, or null for the view's default.
@@ -110,9 +110,8 @@ public final class TimelineDashboardConfig {
         mappings.put("end", "end");
         if (TimelineDataConnection.SPANS.equals(table)) {
             mappings.put("label", "label");
-            mappings.put("lane", "source".equals(lanes)
-                    ? "source"
-                    : "lane");
+            // The lane column holds each span's lane as the run chose it.
+            mappings.put("lane", "lane");
             mappings.put("colour", characterised
                     ? "activity_label"
                     : "kind");

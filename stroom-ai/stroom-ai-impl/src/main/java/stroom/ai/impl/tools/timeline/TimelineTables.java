@@ -64,7 +64,7 @@ final class TimelineTables {
     /// The columns of `spans.csv`.
     static final List<String> SPAN_COLUMNS = List.of("span", "start", "end", "label", "action", "lane", "kind",
             "activity", "activity_label", "host", "source", "events", "how", "uncertain", "role", "start_event",
-            "end_event");
+            "end_event", "account");
     /// The columns of `periods.csv`.
     static final List<String> PERIOD_COLUMNS = List.of("period", "kind", "key", "start", "end", "start_seen",
             "end_seen", "label", "description", "lane", "host", "source", "events", "start_event", "end_event");
@@ -243,18 +243,19 @@ final class TimelineTables {
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
             final String activity = activityOf(characterised, span);
-            spanRows.add(List.of(span.id(), iso(span.start()), iso(span.end()), span.shownLabel(), span.action(),
-                    span.lane(), span.kind().key(), activity, activity.isEmpty()
+            // Drawn in the lane chosen (by host unless the call chose otherwise), with the account it was by.
+            spanRows.add(List.of(span.id(), iso(span.start()), iso(span.end()), run.labelOf(span), span.action(),
+                    run.laneOf(span), span.kind().key(), activity, activity.isEmpty()
                             ? ""
                             : labels.getOrDefault(activity, activity), NullSafe.string(span.host()), span.sources(),
                     String.valueOf(span.eventIds().size()), span.how(), span.mark(), TimelineTargets.ACTOR,
-                    NullSafe.string(span.startEvent()), NullSafe.string(span.endEvent())));
+                    NullSafe.string(span.startEvent()), NullSafe.string(span.endEvent()), run.accountOf(span)));
         }
         for (int i = 0; i < done.size(); i++) {
             final TimelineTargets.Done event = done.get(i);
             spanRows.add(List.of("t" + (i + 1), iso(event.time()), iso(event.time()), event.label(), event.label(),
                     event.lane(), TimelineTargets.TARGET, "", "", NullSafe.string(event.host()), event.lane(), "1",
-                    TimelineTargets.LANE, "", TimelineTargets.TARGET, "", ""));
+                    TimelineTargets.LANE, "", TimelineTargets.TARGET, "", "", ""));
         }
         // Each period a span of its own, on its kind's lane (e.g. `remote session`), labelled by its description.
         for (final TimelinePeriods.Period period : NullSafe.list(run.periods())) {
@@ -262,7 +263,7 @@ final class TimelineTables {
                     periodAction(period), period.words(), PERIOD_KIND, "", "", String.join("; ", period.hosts()),
                     String.join("; ", period.sources()), String.valueOf(period.eventIds().size()), periodHow(period),
                     periodMark(period), TimelineTargets.ACTOR, NullSafe.string(period.startEvent()),
-                    NullSafe.string(period.endEvent())));
+                    NullSafe.string(period.endEvent()), ""));
         }
         final WorkspacePath spansPath = path(folder, ActivityTimelineTool.SPANS_FILE);
         writes.add(() -> ToolTables.write(workspace, spansPath, SPAN_COLUMNS, spanRows, sourceDoc));
@@ -770,7 +771,7 @@ final class TimelineTables {
     /// @param levelRows      Its rows.
     /// @param spanRows       The detail spans' rows.
     /// @param activityRows   The activities' rows.
-    /// @param hostLanes      The detail spans' lanes (hosts, else sources).
+    /// @param hostLanes      The detail spans' lanes, as drawn (by host unless the call chose otherwise).
     /// @param activityLanes  The activities' days.
     /// @param activityNames  The activities.
     /// @param sourceLanes    The detail spans' sources.

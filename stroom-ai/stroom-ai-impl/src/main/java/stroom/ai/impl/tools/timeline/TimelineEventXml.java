@@ -150,8 +150,9 @@ public class TimelineEventXml {
         return new Read(xml, missing, unreadable, 0, true);
     }
 
-    // True if the user may view data, as the Data screen needs; false if they may not, or if checking fails.
-    private boolean canViewData() {
+    /// @return True if the user may view data, as the Data screen needs; false if they may not, or if checking
+    /// fails.
+    public boolean canViewData() {
         try {
             return securityContextProvider.get().hasAppPermission(AppPermission.VIEW_DATA_PERMISSION);
         } catch (final RuntimeException e) {

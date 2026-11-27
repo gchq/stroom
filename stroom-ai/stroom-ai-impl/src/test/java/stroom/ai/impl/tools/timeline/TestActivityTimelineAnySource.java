@@ -87,6 +87,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /// `activity_timeline` from any source (part 2c): sources with no roles have their events classified from their
 /// Events XML (the user and time always the index's), else the index's element field, else their own event codes
@@ -135,6 +136,8 @@ class TestActivityTimelineAnySource {
     private List<Map<String, Object>> codes;
     private List<Map<String, Object>> flat;
     private int eventId;
+    // More fields every event added holds in the index (e.g. a field the lanes are by).
+    private final Map<String, Object> docExtras = new LinkedHashMap<>();
     // True to index each event's element and Action besides its XML (the index then holds its type, so its XML isn't
     // read to classify it).
     private boolean elementInIndex;
@@ -841,6 +844,130 @@ class TestActivityTimelineAnySource {
                 .isEqualTo(TimelineResult.MEMBERSHIP);
     }
 
+    @Test
+    void theDetailViewsLanesAreAsChosenAndTheCandidatesCounted() {
+        docExtras.put("url", "zone-a");
+        week();
+        docExtras.put("url", "zone-b");
+        event("11:00", "View", null, null, Map.of("Resource/URL", "https://b.example.org/"),
+                "https://b.example.org/");
+        event("11:05", "View", null, null, Map.of("Resource/URL", "https://b.example.org/x"),
+                "https://b.example.org/x");
+
+        // By an indexed field, fetched in the one scan.
+        final Map<String, Object> byField = json(mcp(), arguments(Map.of("lanes", "url")));
+        final Map<String, Object> view = (Map<String, Object>) byField.get("view");
+        assertThat((List<Map<String, Object>>) view.get("gantt_charts")).singleElement().satisfies(chart ->
+                assertThat(chart).containsEntry("lane", "lane").containsEntry("title", "pat: spans by url"));
+        final Map<String, Object> lanes = (Map<String, Object>) view.get("lanes");
+        assertThat(lanes).containsEntry("by", "url").containsEntry("title", "url");
+        assertThat((List<Map<String, Object>>) lanes.get("lane_candidates")).extracting(one -> one.get("lanes"),
+                        one -> one.get("values"), one -> one.get("events_covered_percent"))
+                .contains(tuple("url", 2L, 100L), tuple("host", 1L, 100L), tuple("account", 1L, 100L));
+        final List<Map<String, String>> spans = csv(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)
+                .orElseThrow()).stream().filter(row -> "actor".equals(row.get("role"))
+                                                       && !"period".equals(row.get("kind"))).toList();
+        assertThat(spans).isNotEmpty().allSatisfy(row -> {
+            assertThat(row.get("lane")).isIn("zone-a", "zone-b", "zone-a + zone-b", "zone-b + zone-a");
+            assertThat(row.get("account")).isEqualTo("pat");
+        });
+        assertThat(spans).extracting(row -> row.get("lane")).contains("zone-b");
+
+        // By account, a pair and combined.
+        json(mcp(), arguments(Map.of("lanes", "account")));
+        assertThat(actorLanes()).containsOnly("pat");
+        json(mcp(), arguments(Map.of("lanes", "host+account")));
+        assertThat(actorLanes()).containsOnly("ws-09 / pat");
+        final Map<String, Object> combined = json(mcp(), arguments(Map.of("lanes", "combined")));
+        assertThat(actorLanes()).containsOnly("pat");
+        assertThat(csv(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow()))
+                .filteredOn(row -> "actor".equals(row.get("role")) && !"period".equals(row.get("kind")))
+                .allSatisfy(row -> assertThat(row.get("label")).endsWith(" · ws-09 · Events · pat"));
+        assertThat((Map<String, Object>) ((Map<String, Object>) combined.get("view")).get("lanes"))
+                .containsEntry("by", "combined").containsEntry("title", TimelineLaneTitles.COMBINED);
+    }
+
+    @Test
+    void lanesByAFieldNoSourceHasAreRefusedBeforeAnythingIsRead() {
+        week();
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("lanes", "no.such.field")), false)), mcp()).text();
+
+        assertThat(text).startsWith("Error: lanes names no.such.field, which no source has");
+        // No timeline built, no XML read.
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)).isEmpty();
+        Mockito.verify(eventXml, Mockito.never()).read(Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                Mockito.any(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void lanesByAnEventsXmlValueAreAskedFirstOverMcpAndReadWithRunAnyway() {
+        Mockito.when(eventXml.canViewData()).thenReturn(true);
+        week();
+        final Map<String, Object> lanes = Map.of("lanes", "Event/EventSource/Device/HostName");
+
+        final String asked = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(lanes), false)), mcp()).text();
+        assertThat(asked).startsWith("Lanes by EventSource/Device/HostName mean reading each event's Events XML")
+                .contains("call again with runAnyway: true");
+        // No timeline built, no XML read.
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)).isEmpty();
+        Mockito.verify(eventXml, Mockito.never()).read(Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                Mockito.any(), Mockito.any(), Mockito.any());
+
+        final Map<String, Object> agreed = new LinkedHashMap<>(lanes);
+        agreed.put("runAnyway", true);
+        final Map<String, Object> result = json(mcp(), arguments(agreed));
+        assertThat(actorLanes()).containsOnly("WS-09.CORP");
+        assertThat((List<String>) ((Map<String, Object>) ((Map<String, Object>) result.get("view")).get("lanes"))
+                .get("notes")).singleElement().asString()
+                .startsWith("Lanes by EventSource/Device/HostName: the Events XML of 11 of 11 event(s) read");
+    }
+
+    @Test
+    void lanesByAnEventsXmlValueTheUserDeclinesInTheChatAreByHost() {
+        Mockito.when(eventXml.canViewData()).thenReturn(true);
+        week();
+        final Questions questions = new Questions(Map.of(ActivityTimelineTool.XML_LANES_FORM,
+                ActivityTimelineTool.XML_LANES_HOST));
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("lanes", "EventSource/Device/HostName")), false)), chat(questions,
+                ModelSideCalls.NONE)).text();
+
+        assertThat(questions.intros).anySatisfy(intro -> assertThat(intro).startsWith(
+                "Lanes by EventSource/Device/HostName mean reading each event's Events XML"));
+        assertThat(text).contains("need each event's Events XML read, which the user declined: lanes by host "
+                                  + "instead.");
+        assertThat(actorLanes()).containsOnly("ws-09");
+    }
+
+    @Test
+    void lanesByAnEventsXmlValueAreRefusedToAUserWhoMayNotViewData() {
+        week();
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("lanes", "EventSource/Device/HostName", "runAnyway", true)), false)), mcp())
+                .text();
+
+        assertThat(text).startsWith("Error: lanes EventSource/Device/HostName needs each event's Events XML, and "
+                                    + "you may not view data");
+        // No timeline built, no XML read.
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)).isEmpty();
+        Mockito.verify(eventXml, Mockito.never()).read(Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                Mockito.any(), Mockito.any(), Mockito.any());
+    }
+
+    // The lanes of the person's own spans in spans.csv (not the periods' or targets').
+    private List<String> actorLanes() {
+        return csv(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow()).stream()
+                .filter(row -> "actor".equals(row.get("role")) && !"period".equals(row.get("kind")))
+                .map(row -> row.get("lane"))
+                .distinct()
+                .toList();
+    }
+
     // A CSV table's rows by its header's names (no quoted commas in these tables' tested columns).
     private static List<Map<String, String>> csv(final String text) {
         final List<String> lines = text.lines().toList();
@@ -1254,7 +1381,8 @@ class TestActivityTimelineAnySource {
         // The detail view alone: the activities table is still written, empty, and the spans have no activity.
         final Map<String, Object> detail = json(mcp(), arguments(Map.of("lanes", "source")));
         assertThat((List<Map<String, Object>>) ((Map<String, Object>) detail.get("view")).get("gantt_charts"))
-                .singleElement().satisfies(chart -> assertThat(chart).containsEntry("lane", "source"));
+                .singleElement().satisfies(chart -> assertThat(chart).containsEntry("lane", "lane")
+                        .containsEntry("title", "pat: spans by source"));
         assertThat(detail).doesNotContainKey("characterisation");
         assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIVITIES_FILE).orElseThrow().lines()).hasSize(1);
     }
@@ -2015,6 +2143,7 @@ class TestActivityTimelineAnySource {
         }
         doc.put("StreamId", STREAM);
         doc.put("EventId", id);
+        doc.putAll(docExtras);
         events.add(doc);
         final StringBuilder sb = new StringBuilder("<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<Events "
                                                    + "xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>"
