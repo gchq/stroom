@@ -64,7 +64,7 @@ class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
     private static final String TABLE = "/outputs/skill-findings.csv";
     private static final String FINDINGS = """
             indicator,person,time,end,source,evidence,why,confidence,skill
-            staging_chain,jsmith,2026-11-20T22:00:00Z,2026-11-20T22:05:30Z,edr,,archive then upload,high,dm
+            staging_chain,jsmith,2026-11-20T22:00:00Z,2026-11-20T22:05:30Z,edr,12:3,archive then upload,high,dm
             """;
 
     @Inject
@@ -113,8 +113,9 @@ class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
         ask(chat, modelRef, "Add these findings to a new case for jsmith");
 
-        assertThat(forms).singleElement().asString().startsWith("Create a new annotation '" + title + "' with 1 "
-                                                                + "row and 1 comment, as shown in the chat?");
+        assertThat(forms).singleElement().asString().startsWith("Create a new annotation '" + title
+                                                                + "' with 1 row, 1 event linked and 1 comment, "
+                                                                + "as shown in the chat?");
         final List<ToolResultRecord> results = results(chat.getId(), "propose_annotation");
         assertThat(results).hasSizeGreaterThanOrEqualTo(2);
         assertThat(results.getFirst().text()).contains("\"needs_showing\"", "## New annotation: '" + title + "'",
