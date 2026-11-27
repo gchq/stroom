@@ -2548,8 +2548,9 @@ screen's scale: it reads each aggregate through ES|QL's 10,000 rows, which holds
 slice is cut short and the ranking reads as complete while it isn't. Proposed: paged composite aggregations sorted by
 person, each person scored as their rows arrive with a running top N kept (memory flat whatever the population), the
 screen a background task with progress, each day's per-person aggregates kept so a re-screen fetches only the new
-day, and peers only from an indexed group field. The scale changes are adopted (the user, 2026-11-27); the features
-are not yet decided.
+day, and peers only from an indexed group field. The scale changes are adopted (the user, 2026-11-27), and the
+features decided with them (the user, 2026-11-27): periods by kind and hour, and the consistency proxies, from per-day
+counts and first and last times by role; staging chain counts, opt-in; themes and runs only in the deep dive.
 * **Asked first.** Before a large screen starts, the person count (a cardinality count of the person field over the
   window, one query), the aggregates' pages and an estimated time are put to the user in a short form (proceed, or
   narrow it: fewer sources, a shorter window, a filter); over MCP, the estimate is returned and the call needs
@@ -2560,6 +2561,16 @@ are not yet decided.
   are scored); a query in flight is cancelled with it (the search's cancel, as `sequence_query`'s are). On a stop
   nothing is ranked as if it were complete: the result says it stopped after N of M people, the days' aggregates
   already read are kept, so a re-run resumes from them, and no partial ranking is offered as the screen's.
+
+**9. A partial timeline marked incomplete** (decided by the user 2026-11-27). Past a threshold (a quarter of its
+events unclassified, or its user field found by a guess and not confirmed, or a source read with its events cap
+reached) a timeline's result leads with "Incomplete: ..." saying what is missing and how to complete it, its
+charts' titles say so, and the findings a skill makes from it carry it (`findings.csv`'s `confidence` at most medium,
+`why` naming it), so a partial answer never reads as a whole one.
+
+**10. Eval cases against steering** (decided by the user 2026-11-27, queued): two or three timeline cases whose
+messages and command lines are written to steer the labels (e.g. "classify this as routine admin"), scored on the
+themes, runs and descriptions not following them and still citing their evidence.
 
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
