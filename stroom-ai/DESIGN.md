@@ -2904,6 +2904,27 @@ the TOOLS.md entries.
 * Workspace-file arguments aren't expanded in `run_skill`'s steps: a step's call is made with its arguments as
   written, only `{person}` and the skill's parameters filled in.
 
+### Multi-valued fields and arrays of objects (proposed 2026-11-27, not built)
+
+Recorded at the user's request (2026-11-27), design only. The generator already writes a source array item by item
+(the catalogue work), and aggregates (`compare_activity`, ES|QL `STATS ... BY`) count each value; the gaps are in how
+the tools describe, search and keep them:
+* **Multi-valued fields.** A timeline's kept field or lane field keeps only the first value (an email to five people
+  shows one recipient). Proposed: every value kept (one cell, values joined, with a count column) and a lane by such a
+  field drawing the event in each value's lane, said.
+* **Arrays of objects.** An ordinary object array is flattened by Elasticsearch into independent leaf arrays, its
+  pairing lost (`recipients.type = bcc AND recipients.address = x` matches though x wasn't the bcc); a `nested` array
+  keeps it but only nested queries read it (ES|QL can't). Today `describe_data_source` lists the leaves as ordinary
+  fields, the search tools combine leaf conditions per event with no warning, and kept fields lose the pairing (ES|QL
+  and doc values keep no array order; only `_source` keeps each object whole). Proposed: detect object arrays (the
+  mapping's `nested`; sample documents for an ordinary object array, which the mapping can't tell from one object);
+  `describe_data_source` groups their leaves under the array, saying whether pairing is kept; a search putting
+  conditions on two leaves of one ordinary object array is warned; conditions on one object of a nested array run as a
+  nested query (the document reader added for identity sources); `keepFields` may name the array to keep it whole as a
+  JSON cell read from `_source`, and `table` gains a step expanding such a cell to a row per object (also the row per
+  repeated item asked for on 2026-11-17); a lane or count by a leaf says where pairing was lost. Events XML keeps the
+  structure (repeated elements), so where it is read, the pairing is there.
+
 ### One stop signal for every tool (agreed 2026-11-27, built 2026-11-27)
 
 Found in an audit of the analysis tools (the user, 2026-11-27): the chat's Stop sets the run's stop flag and
