@@ -2799,7 +2799,10 @@ decision by the source (`Identity.seen`) as a fact; with a source an orphan priv
 privileged shape it doesn't hold. A line still giving `status` is a problem (`IdentityLine.problem`: "the option was
 removed"), raised by `check_instructions` and `check_skill`, and isn't read, so an old line is fixed rather than
 read without it. Where nothing names a source, up to 100 indexes are looked at for one to offer, written in
-full, never used unasked.
+full, never used unasked: only when the user asks (decided by the user 2026-11-27, no longer on every call), by the
+call's `identity` given as `find` (`IdentitySources.FIND`, any case, the smallest form; the tools' descriptions say
+to pass it only when the user asks for one); otherwise no index is looked at. Asked and none found,
+`compare_activity` says so.
 
 **12. Explainable on request** (decided by the user 2026-11-27). Asked how an account was flagged (or why one
 wasn't), the agent explains the method and the arithmetic from what the tools give, never from a guess; none of it is
@@ -2858,7 +2861,6 @@ the TOOLS.md entries.
 **Open questions for the user** (parked or left open in the build, 2026-11-27):
 * A dropped early range (the oldest segment, past the cap) makes a re-screen fetch from there to the end, not only
   the dropped days.
-* The unnamed identity offer looks at up to 100 indexes a call to find one holding a person id and accounts.
 * `run_skill`'s code runs refuse every step that isn't read-only, `write_file` (to the workspace) among them, so a
   skill writes its `skill-findings.csv` with `table`'s `out`; allow workspace-only writes?
 * `run_skill`'s summary is a separate `summary.csv`, not summary rows in the gathered `skill-findings.csv`.

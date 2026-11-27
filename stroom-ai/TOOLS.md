@@ -2188,7 +2188,8 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   `status` option was removed (the user, 2026-11-27): a line still giving it is a problem
   (`unknown_accounts_line` in `check_instructions`, `accounts` in `check_skill`) and isn't read. At most 100,000 rows and 200 people looked up by account a
   read, 60 seconds where no limit is given; read again with the other accounts found, so an account another person
-  holds is theirs. Where nothing names one, up to 100 indexes are looked at for one holding a person id and an
+  holds is theirs. Where nothing names one, and only when the user asks (the call's `identity: "find"`; never on
+  other calls, decided by the user 2026-11-27), up to 100 indexes are looked at for one holding a person id and an
   account (and no host), only offered, written in full, never used unasked.
 * **Silences told apart** (`TimelineSilences`, item 7): each `source_silence` (at most 20) is counted by one
   aggregate of the source's own events on other hosts over the interval: still reporting elsewhere is a

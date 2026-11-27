@@ -218,6 +218,18 @@ class TestE2eIdentitySource extends AbstractE2eTest {
             assertThat(list(found, "not_linked")).as(line).anySatisfy(one -> assertThat(one)
                     .containsEntry("account", "jsmith_a"));
         }
+
+        // With no line, the indexes are looked at for one to offer only when the user asks ("find").
+        final Map<String, Object> unasked = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
+                List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
+                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers", false));
+        assertThat(String.valueOf(unasked.get("notes"))).doesNotContain("No ## Accounts identity line");
+        final Map<String, Object> asked = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
+                List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
+                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers", false, "identity", "find"));
+        LOGGER.info(() -> "compare_activity identity find: " + asked.get("notes"));
+        assertThat(String.valueOf(asked.get("notes"))).contains("No ## Accounts identity line names an identity "
+                                                                + "source");
     }
 
     // A few months of working days in an index by logon id alone: jsmith at their desk, ops-js (theirs by the

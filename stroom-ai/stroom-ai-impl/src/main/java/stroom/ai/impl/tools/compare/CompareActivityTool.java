@@ -461,7 +461,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                                                          + "call only, as an ## Accounts identity "
                                                                          + "line is written: <type> <name> {<uuid>}, "
                                                                          + "person <field>, accounts <field>; only "
-                                                                         + "when the user says.")
+                                                                         + "when the user says. Or \"find\", "
+                                                                         + "only when the user asks for one, to "
+                                                                         + "look for an index holding a person id "
+                                                                         + "and accounts to offer (none is looked "
+                                                                         + "for otherwise).")
                         .addProperty(LOGON_IDS_ARG, stringArraySchema("Logon ids (accounts) to use where an index "
                                                                       + "has no person field, each kept visible; "
                                                                       + "other accounts aren't included; matched "
@@ -2358,10 +2362,20 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         if (identitySources == null || sources.isEmpty()) {
             return null;
         }
-        final Optional<IdentityLine> line = identitySources.line(context, stringArg(request,
-                IdentitySources.IDENTITY_ARG), null, null, sources);
+        final String given = stringArg(request, IdentitySources.IDENTITY_ARG);
+        final Optional<IdentityLine> line = identitySources.line(context, given, null, null, sources);
         if (line.isEmpty()) {
-            identitySources.offer(context, sources).forEach(offered -> notes.add("No ## Accounts identity line "
+            if (!IdentitySources.finding(given)) {
+                // Indexes are looked at for one to offer only when the user asks.
+                return null;
+            }
+            final List<String> offers = identitySources.offer(context, sources);
+            if (offers.isEmpty()) {
+                notes.add("No ## Accounts identity line names an identity source, and none of the indexes you "
+                          + "can use (at most " + IdentitySources.MAX_SCANNED + " looked at) holds a person id "
+                          + "and accounts without a host field.");
+            }
+            offers.forEach(offered -> notes.add("No ## Accounts identity line "
                                                                                  + "names an identity source; one "
                                                                                  + "found holds a person id and "
                                                                                  + "accounts. Offer the line `"

@@ -329,7 +329,7 @@ class TestActivityTimelineAccounts {
     }
 
     @Test
-    void withoutAnIdentityLineAnIndexHoldingAPersonIdAndAccountsIsOnlyOffered() {
+    void withoutAnIdentityLineIndexesAreLookedAtOnlyWhenAskedAndOneFoundIsOnlyOffered() {
         final DocRef people = new DocRef(ElasticIndexDoc.TYPE, "people-uuid", "People");
         Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(ENDPOINT, people));
         final IndexFieldNames indexFieldNames = Mockito.mock(IndexFieldNames.class);
@@ -348,7 +348,15 @@ class TestActivityTimelineAccounts {
                 () -> documents, () -> Mockito.mock(ElasticEsql.class), Mockito.mock(IndexSearches.class),
                 () -> fields));
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+        // Not asked: no index is looked at for one to offer (decided by the user 2026-11-27).
+        final Map<String, Object> unasked = json(mcp(), arguments(Map.of()));
+        assertThat(String.valueOf(unasked.get("other_accounts_found"))).doesNotContain("- identity:");
+        Mockito.verify(indexFieldNames, Mockito.never()).fields(people);
+        Mockito.verify(fields, Mockito.never()).find(Mockito.any(), Mockito.eq(people), Mockito.any(), Mockito.any(),
+                Mockito.any());
+
+        // Asked ("find"): the indexes looked at, and the one found offered.
+        final Map<String, Object> result = json(mcp(), arguments(Map.of(IdentitySources.IDENTITY_ARG, "Find")));
 
         final Map<String, Object> found = (Map<String, Object>) result.get("other_accounts_found");
         final Map<String, Object> offered = (Map<String, Object>) found.get("accounts_lines_to_offer");

@@ -55,13 +55,17 @@ import java.util.Set;
 /// call), else the skill's (for its runs), else the AGENTS docs' where the activity indexes are (a fact of the site,
 /// used unasked); resolved to its index and read ([IdentityReader]). Where no line names one, an index found to hold
 /// a person id and an account (by the `## Fields` lines or the field conventions that apply to it, and no host: not
-/// an activity index) is only offered, written in full, never used unasked ([#offer]).
+/// an activity index) is only offered, written in full, never used unasked ([#offer]), and only looked for when the
+/// user asks (the call's `identity` given as [#FIND]; decided by the user 2026-11-27): no call scans the indexes
+/// otherwise.
 public class IdentitySources {
 
     /// The argument giving a call's own identity line, its text after `- identity:`.
     public static final String IDENTITY_ARG = "identity";
+    /// The call's `identity` asking for an index to be looked for, to offer as the identity source.
+    public static final String FIND = "find";
     /// The most indexes looked at for one to offer.
-    static final int MAX_SCANNED = 100;
+    public static final int MAX_SCANNED = 100;
     /// The longest a read may take where the call gives no limit.
     static final Duration DEFAULT_LIMIT = Duration.ofSeconds(60);
 
@@ -113,7 +117,7 @@ public class IdentitySources {
                                        final String skill,
                                        final String skillAs,
                                        final List<DocRef> sources) {
-        if (NullSafe.isNonBlankString(given)) {
+        if (NullSafe.isNonBlankString(given) && !finding(given)) {
             final String text = given.strip().startsWith("-")
                     ? given.strip()
                     : "- " + IdentityLine.KEY + ": " + given.strip();
@@ -184,7 +188,14 @@ public class IdentitySources {
         }
     }
 
-    /// An index to offer as the identity source where no line names one: not one of the activity indexes, holding a
+    /// @param given The call's `identity`, or null.
+    /// @return True if it asks for an index to be looked for to offer ([#FIND], any case), not a line.
+    public static boolean finding(final String given) {
+        return FIND.equalsIgnoreCase(NullSafe.trim(given));
+    }
+
+    /// An index to offer as the identity source where no line names one, looked for only when the user asks
+    /// ([#finding]): not one of the activity indexes, holding a
     /// person field and a user field (by the `## Fields` lines or the field conventions that apply to it) and no
     /// host field (not an activity index). Only offered: never read unasked.
     ///

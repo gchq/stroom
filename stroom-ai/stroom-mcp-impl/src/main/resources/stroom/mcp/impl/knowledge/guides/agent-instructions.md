@@ -112,8 +112,9 @@ the last dump they were in, and the results say which dumps a person was in (a f
 for its runs, and a call's `identity` for that call. It comes after the user's word and the exceptions and before
 `never` and the shapes; where it and a rule disagree it decides, and that is said to be worth a look. With it the
 population screen groups a person's accounts under them (a baseline an account), and an orphan privileged account
-is only one of a privileged shape it doesn't hold. Where no line names one, an
-index holding a person id and accounts (and no host field) is only offered, never used unasked.
+is only one of a privileged shape it doesn't hold. Where no line names one, the
+indexes are looked at for one only when the user asks (the call's `identity: "find"`): an index holding a person id
+and accounts (and no host field) is then only offered, never used unasked.
 
 ## What the tools read exactly
 

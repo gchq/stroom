@@ -653,7 +653,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                          + "line is written: <type> <name> {<uuid>}, "
                                                                          + "person <field>, accounts <field>; only "
                                                                          + "when the user says (one offered isn't "
-                                                                         + "used unasked).")
+                                                                         + "used unasked). Or \"find\", only when "
+                                                                         + "the user asks for one, to look for an "
+                                                                         + "index holding a person id and accounts "
+                                                                         + "to offer (none is looked for "
+                                                                         + "otherwise).")
                         .addBooleanProperty(CHARACTERISE_ARG, "True to find what the user was working on: the "
                                                               + "activities the spans make up.")
                         .addProperty(CORRECTIONS_ARG, ArraySchema.builder().items(ObjectSchema.builder()
@@ -2979,11 +2983,15 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final String skillSection = skill == null || skill.listed() == null
                 ? null
                 : skill.listed().skill().sections().get(InstructionRules.ACCOUNTS_SECTION.toLowerCase(Locale.ROOT));
-        final Optional<IdentityLine> line = identitySources.line(context, stringArg(request,
-                IdentitySources.IDENTITY_ARG), skillSection, skill == null
+        final String given = stringArg(request, IdentitySources.IDENTITY_ARG);
+        final Optional<IdentityLine> line = identitySources.line(context, given, skillSection, skill == null
                 ? null
                 : "the skill '" + skill.name() + "'", logonSources);
         if (line.isEmpty()) {
+            if (!IdentitySources.finding(given)) {
+                // Indexes are looked at for one to offer only when the user asks.
+                return new IdentityRead(IdentitySources.Found.NONE, List.of(), null);
+            }
             final List<AccountLinking.Offer> offers = identitySources.offer(context, logonSources).stream()
                     .map(offered -> new AccountLinking.Offer(offered, "no ## Accounts identity line names an "
                                                                       + "identity source, and this index holds a "
