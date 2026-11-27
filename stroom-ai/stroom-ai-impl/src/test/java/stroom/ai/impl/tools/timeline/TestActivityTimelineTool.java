@@ -21,6 +21,7 @@ import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.FakeTabWorkspace;
+import stroom.ai.impl.ReleaseInlineMocks;
 import stroom.ai.impl.TabSnapshots;
 import stroom.ai.impl.tools.FormAnswers;
 import stroom.ai.impl.tools.ModelSideCalls;
@@ -57,6 +58,7 @@ import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
@@ -78,6 +80,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /// domain), the sessions, attachments and flags in the result and the tables, the sessions table drawn by
 /// gantt_chart as it is, characterisation over MCP with no sampling and in a chat with a stubbed model, the
 /// analyst's corrections kept for a re-run, and the refusals.
+@ExtendWith(ReleaseInlineMocks.class)
 @SuppressWarnings("unchecked")
 class TestActivityTimelineTool {
 

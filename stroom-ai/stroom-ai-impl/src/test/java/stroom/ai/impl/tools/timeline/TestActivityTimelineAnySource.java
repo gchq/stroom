@@ -21,6 +21,7 @@ import stroom.ai.api.ElasticKeyStreams;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.FakeTabWorkspace;
+import stroom.ai.impl.ReleaseInlineMocks;
 import stroom.ai.impl.TabSnapshots;
 import stroom.ai.impl.tools.FormAnswers;
 import stroom.ai.impl.tools.ModelSideCalls;
@@ -69,6 +70,7 @@ import stroom.util.shared.ResultPage;
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -89,6 +91,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// classified once; pairs from the schema and inferred from the user's own events; the views and both tables; the
 /// sources asked in a form; the user field found by the AGENTS doc's `## Fields`; and what was learned offered for
 /// the skill only to a user who may change it.
+@ExtendWith(ReleaseInlineMocks.class)
 @SuppressWarnings("unchecked")
 class TestActivityTimelineAnySource {
 

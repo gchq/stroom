@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.compare;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.FakeTabWorkspace;
+import stroom.ai.impl.ReleaseInlineMocks;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -46,6 +47,7 @@ import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
@@ -64,6 +66,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// `compare_activity` with `includeTargets`: what was done to the person scored as its own findings group (by
 /// type, and accounts acting on them for the first time), never in their own findings, volume or profile; the
 /// source-wide check applied to it apart; off by default.
+@ExtendWith(ReleaseInlineMocks.class)
 @SuppressWarnings("unchecked")
 class TestCompareActivityTargets {
 

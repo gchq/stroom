@@ -22,6 +22,7 @@ import stroom.ai.api.ElasticKeyStreams.Side;
 import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.ReleaseInlineMocks;
 import stroom.ai.impl.tools.FormAnswers;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCall;
@@ -52,6 +53,7 @@ import stroom.util.time.StroomDuration;
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
@@ -77,6 +79,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// a join past EQL's 10,000, workers giving the same result as one, a small side pushed down, the caps and the
 /// estimate, the diagnosis of mismatched values and the transform that bridges them, keys that began and never
 /// ended, a team filter, and the engine chosen by itself where EQL can't run the sequence.
+@ExtendWith(ReleaseInlineMocks.class)
 @SuppressWarnings("unchecked")
 class TestKeyStreamSequence {
 

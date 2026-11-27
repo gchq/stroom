@@ -20,6 +20,7 @@ import stroom.ai.api.ElasticEsql;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.FakeTabWorkspace;
+import stroom.ai.impl.ReleaseInlineMocks;
 import stroom.ai.impl.TabSnapshots;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -49,6 +50,7 @@ import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
@@ -65,6 +67,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// `activity_timeline` with `includeTargets`: what was done to the person (their target fields, by person id, their
 /// own acts on themselves left out) in a lane of its own per source, listed with a role column, and never in their
 /// activity; off by default.
+@ExtendWith(ReleaseInlineMocks.class)
 @SuppressWarnings("unchecked")
 class TestActivityTimelineTargets {
 

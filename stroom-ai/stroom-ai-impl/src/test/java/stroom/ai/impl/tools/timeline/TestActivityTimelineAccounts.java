@@ -21,6 +21,7 @@ import stroom.ai.api.ElasticKeyStreams.Side;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.FakeTabWorkspace;
+import stroom.ai.impl.ReleaseInlineMocks;
 import stroom.ai.impl.TabSnapshots;
 import stroom.ai.impl.tools.FormAnswers;
 import stroom.ai.impl.tools.ModelSideCalls;
@@ -56,6 +57,7 @@ import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
@@ -75,6 +77,7 @@ import static org.assertj.core.api.Assertions.tuple;
 /// the elevation, a name match alone left out and put to the user, an `## Accounts` rule's link never seen together
 /// worth a look, a never line blocking, the user's word kept for the chat, and the lines offered. A linked account's
 /// events are in lanes of their own, labelled by the account.
+@ExtendWith(ReleaseInlineMocks.class)
 @SuppressWarnings("unchecked")
 class TestActivityTimelineAccounts {
 
