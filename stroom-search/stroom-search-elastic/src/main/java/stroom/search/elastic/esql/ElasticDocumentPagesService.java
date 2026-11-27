@@ -24,27 +24,15 @@ import stroom.search.elastic.ElasticClientCache;
 import stroom.search.elastic.ElasticClusterStore;
 import stroom.search.elastic.ElasticIndexStore;
 import stroom.search.elastic.shared.ElasticIndexDoc;
-import stroom.search.elastic.shared.ElasticNativeTypes;
-import stroom.search.elastic.shared.UnsupportedTypeException;
 import stroom.security.api.SecurityContext;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
-import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import co.elastic.clients.elasticsearch._types.ElasticsearchException;
-import co.elastic.clients.json.JsonData;
-import co.elastic.clients.transport.endpoints.BinaryEndpoint;
-import co.elastic.clients.transport.endpoints.BinaryResponse;
 import jakarta.inject.Inject;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,12 +41,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 
 /// Reads the documents of an Elastic Index document a page at a time ([ElasticDocumentPages]), as the user: Use on
 /// the document is checked on every call, as for a search, and each call runs with the cluster's connection.
-/// Additive: nothing else in Stroom uses it. It also gives the fields of an index's mapping whose type Stroom
-/// doesn't map, read with the get-mapping API.
+/// Additive: nothing else in Stroom uses it.
 ///
 /// A page is a search with no scoring: its matches as filters (a match inside a nested field a `nested` query on the
 /// innermost nested path holding it, each value a case-insensitive `term`), its range a `range` filter, its ids an
@@ -68,12 +54,7 @@ import java.util.TreeMap;
 public class ElasticDocumentPagesService implements ElasticDocumentPages {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticDocumentPagesService.class);
     private static final String NESTED_TYPE = "nested";
-    private static final String OBJECT_TYPE = "object";
-    private static final String ALIAS_TYPE = "alias";
-    // Fields holding other fields, which are given in their place.
-    private static final Set<String> CONTAINER_TYPES = Set.of(OBJECT_TYPE, NESTED_TYPE, "passthrough");
     // One document: one cluster; a time field only where a read needs it, checked here.
     private static final ElasticDocs.Rules RULES = new ElasticDocs.Rules(null,
             "documents are read from one cluster", null);
@@ -139,110 +120,6 @@ public class ElasticDocumentPagesService implements ElasticDocumentPages {
                 .filter(field -> NESTED_TYPE.equals(field.nativeType()))
                 .forEach(field -> out.add(field.name()));
         return out;
-    }
-
-    @Override
-    public Map<String, String> unmappedFields(final DocRef index) {
-        if (index == null) {
-            throw new Refusal(Reason.INVALID, "No Elastic Index was given");
-        }
-        final ElasticDocs.Checked docs = ElasticDocs.check(securityContext, elasticIndexStore, elasticClusterStore,
-                List.of(index), RULES, (problem, message, names) -> new Refusal(reason(problem), message, names));
-        final String path = ElasticKeyStreamsService.indexPath(docs.indexNames().getFirst()) + "/_mapping";
-        return securityContext.useAsReadResult(() -> elasticClientCache.contextResult(
-                docs.cluster().getConnection(), client -> unmappedOf(getMapping(client, path))));
-    }
-
-    // Reads an index's mapping with the get-mapping API, which only reads.
-    private static JsonNode getMapping(final ElasticsearchClient client, final String path) {
-        LOGGER.debug("Mapping request GET {}", path);
-        final BinaryEndpoint<JsonData> endpoint = new BinaryEndpoint<>(
-                "es/stroom.unmapped_fields",
-                r -> "GET",
-                r -> path,
-                r -> Map.of(),
-                r -> Map.of("expand_wildcards", "open"),
-                r -> Map.of(),
-                false,
-                null);
-        try (final BinaryResponse response = client._transport().performRequest(
-                // A request without a body still passes an object, which the endpoint doesn't send.
-                JsonData.fromJson("{}"), endpoint,
-                client._transportOptions());
-                final InputStream content = response.content()) {
-            final JsonNode answer = MAPPER.readTree(content);
-            if (answer.has("error") && answer.has("status")) {
-                throw new Refusal(Reason.REFUSED, "Elasticsearch refused to give the mapping: " + answer.path(
-                        "error").path("reason").asString(answer.path("error").toString()));
-            }
-            return answer;
-        } catch (final Refusal e) {
-            throw e;
-        } catch (final ElasticsearchException e) {
-            throw new Refusal(Reason.REFUSED, "Elasticsearch refused to give the mapping: " + e.getMessage());
-        } catch (final IOException | RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Unable to read the mapping at {}: {}", path, e.getMessage()), e);
-            throw new Refusal(Reason.CLUSTER_ERROR, "The mapping couldn't be read: " + e.getMessage());
-        }
-    }
-
-    /// The fields of a get-mapping answer whose type Stroom doesn't map ([ElasticNativeTypes]), as
-    /// [ElasticDocumentPages#unmappedFields(DocRef)] gives them.
-    ///
-    /// @param response The answer: each concrete index's `mappings`, keyed by its name.
-    /// @return Each such field's full name with its Elasticsearch type, in name order; empty for none, or for an
-    /// answer that isn't a mapping.
-    static Map<String, String> unmappedOf(final JsonNode response) {
-        final Map<String, MappedField> all = new LinkedHashMap<>();
-        if (response != null && response.isObject()) {
-            response.properties().forEach(entry ->
-                    collect("", entry.getValue().path("mappings").path("properties"), all));
-        }
-        final Map<String, String> out = new TreeMap<>();
-        all.forEach((name, field) -> {
-            final String type = ALIAS_TYPE.equals(field.type())
-                    ? NullSafe.get(all.get(field.aliasPath()), MappedField::type)
-                    : field.type();
-            if (type != null && !CONTAINER_TYPES.contains(type) && !ALIAS_TYPE.equals(type) && !mapped(type)) {
-                out.put(name, type);
-            }
-        });
-        return out;
-    }
-
-    // Each field under the properties (or multi-fields) given, by its full name, the first definition kept; a field
-    // holding properties with no type is an object.
-    private static void collect(final String prefix,
-                                final JsonNode properties,
-                                final Map<String, MappedField> out) {
-        if (properties == null || !properties.isObject()) {
-            return;
-        }
-        properties.properties().forEach(entry -> {
-            final String name = prefix + entry.getKey();
-            final JsonNode property = entry.getValue();
-            final JsonNode type = property.path("type");
-            final JsonNode aliasPath = property.path("path");
-            out.putIfAbsent(name, new MappedField(type.isString()
-                    ? type.stringValue()
-                    : property.has("properties")
-                            ? OBJECT_TYPE
-                            : null, aliasPath.isString()
-                    ? aliasPath.stringValue()
-                    : null));
-            collect(name + ".", property.path("properties"), out);
-            collect(name + ".", property.path("fields"), out);
-        });
-    }
-
-    // True if Stroom maps the Elasticsearch type to a field type.
-    private static boolean mapped(final String type) {
-        try {
-            ElasticNativeTypes.fromNativeType(type, type);
-            return true;
-        } catch (final UnsupportedTypeException e) {
-            return false;
-        }
     }
 
     /// The body of a page: no scoring, the matches and range as filters, the source limited to the fields, sorted,
@@ -520,14 +397,5 @@ public class ElasticDocumentPagesService implements ElasticDocumentPages {
             default -> Reason.INVALID;
         };
         return new Refusal(reason, refusal.getMessage(), refusal.names());
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    // A field of a mapping: its type (null where it has none), and for an alias the field it refers to.
-    private record MappedField(String type, String aliasPath) {
-
     }
 }

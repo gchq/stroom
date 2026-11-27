@@ -110,64 +110,6 @@ class TestEsqlQueryTool {
     }
 
     @Test
-    void aConditionOnAFieldStroomDoesntMapIsAnEsqlWhereFirstInThePipeline() {
-        // Before, refused as not a field of the index, though the pipeline reads it.
-        try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            Mockito.when(world.elasticDocumentPages().unmappedFields(BuiltInToolWorld.ELASTIC_INDEX))
-                    .thenReturn(Map.of("Location", "geo_point", "summary", "semantic_text", "words", "token_count",
-                            "Blob", "binary"));
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", GROUPED,
-                    "where", List.of(Map.of("field", "UserId", "value", "alice*"),
-                            Map.of("field", "Location", "condition", "IS_NOT_NULL"),
-                            Map.of("field", "summary", "condition", "CONTAINS", "value", "door \"opened\""),
-                            Map.of("field", "words", "condition", "BETWEEN", "value", "3,10")))));
-
-            final Request request = request(world);
-            assertThat(request.pipeline()).isEqualTo("| WHERE Location IS NOT NULL AND summary LIKE "
-                                                     + "\"*door \\\"opened\\\"*\" AND words >= 3 AND words <= 10\n"
-                                                     + GROUPED);
-            // The listed field's condition is still the filter.
-            assertThat(request.filter().getChildren()).singleElement()
-                    .isInstanceOfSatisfying(ExpressionTerm.class, term -> assertThat(term.getField())
-                            .isEqualTo("UserId"));
-        }
-    }
-
-    @Test
-    void aConditionOnlyOnFieldsStroomDoesntMapHasNoFilter() {
-        try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            Mockito.when(world.elasticDocumentPages().unmappedFields(BuiltInToolWorld.ELASTIC_INDEX))
-                    .thenReturn(Map.of("Labels", "flattened"));
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", GROUPED,
-                    "where", List.of(Map.of("field", "Labels", "condition", "IS_NULL")))));
-
-            final Request request = request(world);
-            assertThat(request.pipeline()).isEqualTo("| WHERE Labels IS NULL\n" + GROUPED);
-            assertThat(request.filter()).isNull();
-        }
-    }
-
-    @Test
-    void aConditionEsqlCantMakeOnAFieldStroomDoesntMapIsRefusedSayingWhy() {
-        try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            Mockito.when(world.elasticDocumentPages().unmappedFields(BuiltInToolWorld.ELASTIC_INDEX))
-                    .thenReturn(Map.of("Location", "geo_point", "Blob", "binary"));
-            assertThat(world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", GROUPED,
-                    "where", List.of(Map.of("field", "Location", "value", "x"))))))
-                    .contains("Location (geo_point, a type Stroom doesn't map): where can't take EQUALS on it")
-                    .contains("ST_ functions");
-            assertThat(world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", GROUPED,
-                    "where", List.of(Map.of("field", "Blob", "condition", "IS_NULL"))))))
-                    .contains("Blob (binary, a type Stroom doesn't map): not readable by ES|QL");
-            Mockito.verify(world.elasticEsql(), Mockito.never()).query(Mockito.any());
-        }
-    }
-
-    @Test
     void anIso8601DurationIsThatLongBeforeNow() {
         // Seen in chat 190: timeFrom P30D, which Elasticsearch refused.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
@@ -257,7 +199,7 @@ class TestEsqlQueryTool {
                     "index", "elastic-index-uuid", "pipeline", GROUPED, "timeZone", "Mars")));
 
             assertThat(output).isEqualTo("Error: " + UserTimeZones.unknown("Mars"));
-            Mockito.verify(world.elasticEsql(), Mockito.never()).query(Mockito.any());
+            Mockito.verifyNoInteractions(world.elasticEsql());
         }
     }
 
@@ -270,7 +212,7 @@ class TestEsqlQueryTool {
 
             assertThat(output).contains("Not fields of index").contains("UserID (like UserId)")
                     .contains("describe_data_source");
-            Mockito.verify(world.elasticEsql(), Mockito.never()).query(Mockito.any());
+            Mockito.verifyNoInteractions(world.elasticEsql());
         }
     }
 
@@ -288,7 +230,7 @@ class TestEsqlQueryTool {
 
             assertThat(output).contains("message: a dense vector field, which esql_query can't search")
                     .contains("use run_stroomql or search_events with index");
-            Mockito.verify(world.elasticEsql(), Mockito.never()).query(Mockito.any());
+            Mockito.verifyNoInteractions(world.elasticEsql());
         }
     }
 
@@ -314,7 +256,7 @@ class TestEsqlQueryTool {
                     "index", "index-uuid", "pipeline", GROUPED)));
 
             assertThat(output).contains("isn't an Elastic Index").contains("Use run_stroomql for a Lucene index");
-            Mockito.verify(world.elasticEsql(), Mockito.never()).query(Mockito.any());
+            Mockito.verifyNoInteractions(world.elasticEsql());
         }
     }
 
@@ -327,7 +269,7 @@ class TestEsqlQueryTool {
 
             assertThat(output).contains("No Elastic Index doc with uuid or name 'elastic-index-uuid' that you "
                                         + "can use");
-            Mockito.verify(world.elasticEsql(), Mockito.never()).query(Mockito.any());
+            Mockito.verifyNoInteractions(world.elasticEsql());
         }
     }
 

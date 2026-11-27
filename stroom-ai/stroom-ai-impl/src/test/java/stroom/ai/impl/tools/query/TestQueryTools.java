@@ -17,7 +17,6 @@
 package stroom.ai.impl.tools.query;
 
 import stroom.ai.api.ElasticDocumentPages;
-import stroom.ai.api.ElasticEsql;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.UserActions;
@@ -66,7 +65,6 @@ import org.mockito.Mockito;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -238,81 +236,6 @@ class TestQueryTools {
         // Not an Elastic Index: nothing read, nothing said.
         Mockito.clearInvocations(documents);
         assertThat(run(tool, "{\"data_source\":\"linux-uuid\"}")).doesNotContain("Arrays of objects");
-        Mockito.verifyNoInteractions(documents);
-    }
-
-    @Test
-    void describeDataSourceListsAnElasticIndexsFieldsOfATypeStroomDoesntMapApart() {
-        // Asked for by the user (2026-11-27): Stroom lists no field of a type it doesn't map, so the model never
-        // knew of them, though esql_query reads many.
-        usable.add(MAIL.getUuid());
-        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
-                QueryField.createKeyword("Subject"))));
-        final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
-        final Map<String, String> unmapped = new LinkedHashMap<>();
-        unmapped.put("Blob", "binary");
-        unmapped.put("Labels", "flattened");
-        unmapped.put("Location", "geo_point");
-        // Listed by Stroom under this name in another of the indexes: not listed again.
-        unmapped.put("subject", "geo_shape");
-        Mockito.when(documents.unmappedFields(MAIL)).thenReturn(unmapped);
-        final ElasticEsql esql = Mockito.mock(ElasticEsql.class);
-        Mockito.when(esql.esqlVersion(MAIL)).thenReturn(Optional.of("9.5.3"));
-        final DescribeDataSourceTool tool = describeTool();
-        tool.setUnmappedFields(new UnmappedFields(() -> documents));
-        tool.setElasticEsql(() -> esql);
-
-        assertThat(run(tool, "{\"data_source\":\"mail-uuid\"}"))
-                .contains("- Subject (KEYWORD)")
-                .contains("\nNot searchable by StroomQL (search_events, run_stroomql, dashboards), as Stroom doesn't "
-                          + "map their Elasticsearch type (3):\n"
-                          + "- Blob (binary): not readable by ES|QL either\n"
-                          + "- Labels (flattened): esql_query's pipeline reads it whole, as one object (not its "
-                          + "keys as columns)\n"
-                          + "- Location (geo_point): esql_query's pipeline reads it\n")
-                .doesNotContain("geo_shape");
-
-        // field=: the unmapped field, by its name or loosely.
-        assertThat(run(tool, "{\"data_source\":\"mail-uuid\",\"field\":\"location\"}"))
-                .contains("Field: Location (Elasticsearch type geo_point)\n"
-                          + "- queryable: no: not searchable by StroomQL (search_events, run_stroomql, "
-                          + "dashboards), as Stroom doesn't map its Elasticsearch type (geo_point)\n"
-                          + "- esql_query's pipeline reads it")
-                .doesNotContain("Subject");
-        assertThat(run(tool, "{\"data_source\":\"mail-uuid\",\"field\":\"Blob\"}"))
-                .contains("Field: Blob (Elasticsearch type binary)")
-                .contains("- not readable by ES|QL either");
-
-        // A cluster that doesn't take ES|QL: esql_query isn't named.
-        Mockito.when(esql.esqlVersion(MAIL)).thenReturn(Optional.empty());
-        assertThat(run(tool, "{\"data_source\":\"mail-uuid\"}"))
-                .contains("- Labels (flattened)\n- Location (geo_point)")
-                .contains("- Blob (binary): not readable by ES|QL either\n")
-                .doesNotContain("esql_query");
-
-        // Only fields Stroom doesn't map: still listed.
-        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of()));
-        assertThat(run(tool, "{\"data_source\":\"mail-uuid\"}"))
-                .contains("It has no fields Stroom can search.")
-                .contains("- Location (geo_point)");
-
-        // All mapped: nothing said.
-        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
-                QueryField.createKeyword("Subject"))));
-        Mockito.when(documents.unmappedFields(MAIL)).thenReturn(Map.of());
-        assertThat(run(tool, "{\"data_source\":\"mail-uuid\"}")).doesNotContain("Not searchable by StroomQL");
-
-        // The mapping can't be read: nothing said, the rest given.
-        Mockito.when(documents.unmappedFields(MAIL)).thenThrow(new ElasticDocumentPages.Refusal(
-                ElasticDocumentPages.Reason.CLUSTER_ERROR, "unreachable"));
-        assertThat(run(tool, "{\"data_source\":\"mail-uuid\"}"))
-                .contains("- Subject (KEYWORD)")
-                .doesNotContain("Not searchable by StroomQL")
-                .doesNotContain("unreachable");
-
-        // Not an Elastic Index: nothing read.
-        Mockito.clearInvocations(documents);
-        assertThat(run(tool, "{\"data_source\":\"linux-uuid\"}")).doesNotContain("Not searchable by StroomQL");
         Mockito.verifyNoInteractions(documents);
     }
 
