@@ -20,6 +20,7 @@ import jakarta.inject.Singleton;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -32,21 +33,22 @@ public class IndexRunRegistry {
     private final Set<TaskIndexRunTracker> runs = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<>()));
 
-    /// Adds a run that has started, unless the same run of the task is already here, which happens only when a
-    /// pipeline has more than one indexing filter. Two trackers of one run would share its rows, and either
-    /// could remove a row the other relies on.
+    /// Adds a run that has started, unless the same run of the task is already here, as it is when a pipeline
+    /// has more than one indexing filter, e.g. to index into two indexes. The filters then share the one
+    /// tracker, as they share the run's rows, which are kept for each shard whichever filter writes to it.
     ///
     /// @param run The run.
-    /// @return False if the same run of the task was already here, so the run was not added.
-    boolean add(final TaskIndexRunTracker run) {
+    /// @return The tracker the run is to use: the one already here, or else the one given.
+    TaskIndexRunTracker addIfAbsent(final TaskIndexRunTracker run) {
         synchronized (runs) {
-            final boolean present = runs.stream()
-                    .anyMatch(other -> other.getTaskId() == run.getTaskId() && other.getRun() == run.getRun());
-            if (present) {
-                return false;
+            final Optional<TaskIndexRunTracker> existing = runs.stream()
+                    .filter(other -> other.getTaskId() == run.getTaskId() && other.getRun() == run.getRun())
+                    .findFirst();
+            if (existing.isPresent()) {
+                return existing.get();
             }
             runs.add(run);
-            return true;
+            return run;
         }
     }
 

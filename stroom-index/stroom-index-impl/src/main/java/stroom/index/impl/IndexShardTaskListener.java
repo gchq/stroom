@@ -35,7 +35,6 @@ class IndexShardTaskListener implements ProcessorTaskListener {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexShardTaskListener.class);
 
-    // Tries at marking a held run's rows as written before leaving it to the one-minute job.
     private final IndexShardTaskDao taskDao;
     private final IndexShardTaskCompletion completion;
     private final IndexRunRegistry runRegistry;

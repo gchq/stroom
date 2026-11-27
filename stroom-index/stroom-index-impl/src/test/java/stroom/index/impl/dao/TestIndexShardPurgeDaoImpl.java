@@ -161,22 +161,29 @@ class TestIndexShardPurgeDaoImpl {
         final long corrupt = shards.createCommittedShard(tempDir);
         purgeDao.request(corrupt, TASK, STREAM);
         shards.setStatus(corrupt, IndexShardStatus.CORRUPT);
-        final long neverCommitted = shards.createCommittedShard(tempDir);
-        purgeDao.request(neverCommitted, TASK, STREAM);
-        shards.clearCommitTime(neverCommitted);
-        // Never committed, but open, so it may hold documents of the stream that the purge must remove.
-        final long neverCommittedButOpen = shards.createCommittedShard(tempDir);
-        purgeDao.request(neverCommittedButOpen, TASK, STREAM);
-        shards.clearCommitTime(neverCommittedButOpen);
-        shards.setWriter(neverCommittedButOpen, WRITER_A);
+        final long neverOpened = shards.createCommittedShard(tempDir);
+        purgeDao.request(neverOpened, TASK, STREAM);
+        shards.clearCommitTime(neverOpened);
+        shards.setStatus(neverOpened, IndexShardStatus.NEW);
+        // No commit recorded, but its node may have died after committing and before recording it, so it may
+        // hold documents that the purge must remove.
+        final long noCommitRecorded = shards.createCommittedShard(tempDir);
+        purgeDao.request(noCommitRecorded, TASK, STREAM);
+        shards.clearCommitTime(noCommitRecorded);
+        // And one that is open, whatever it has committed.
+        final long open = shards.createCommittedShard(tempDir);
+        purgeDao.request(open, TASK, STREAM);
+        shards.clearCommitTime(open);
+        shards.setWriter(open, WRITER_A);
 
         assertThat(purgeDao.deleteForUnusableShards()).isGreaterThanOrEqualTo(3);
 
         assertThat(purgeDao.findByShard(kept)).hasSize(1);
-        assertThat(purgeDao.findByShard(neverCommittedButOpen)).hasSize(1);
+        assertThat(purgeDao.findByShard(noCommitRecorded)).hasSize(1);
+        assertThat(purgeDao.findByShard(open)).hasSize(1);
         assertThat(purgeDao.findByShard(deleted)).isEmpty();
         assertThat(purgeDao.findByShard(corrupt)).isEmpty();
-        assertThat(purgeDao.findByShard(neverCommitted)).isEmpty();
+        assertThat(purgeDao.findByShard(neverOpened)).isEmpty();
     }
 
     @Test

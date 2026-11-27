@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestIndexRunRegistry {
 
@@ -34,24 +33,27 @@ class TestIndexRunRegistry {
     private final IndexRunRegistry registry = new IndexRunRegistry();
 
     @Test
-    void testAdd_sameRunOfATaskTwice_isRefused() {
+    void testAddIfAbsent_sameRunOfATaskTwice_sharesTheFirst() {
         final TaskIndexRunTracker first = run(10, 1);
 
-        assertThat(registry.add(first)).isTrue();
-        // As when a pipeline has two indexing filters, which would share the run's rows.
-        assertThat(registry.add(run(10, 1))).isFalse();
-        // Another run of the task, or a run of another task, is fine.
-        assertThat(registry.add(run(10, 2))).isTrue();
-        assertThat(registry.add(run(11, 1))).isTrue();
+        assertThat(registry.addIfAbsent(first)).isSameAs(first);
+        // As when a pipeline has two indexing filters, which share the run's rows.
+        assertThat(registry.addIfAbsent(run(10, 1))).isSameAs(first);
+        // Another run of the task, or a run of another task, is a run of its own.
+        final TaskIndexRunTracker nextRun = run(10, 2);
+        assertThat(registry.addIfAbsent(nextRun)).isSameAs(nextRun);
+        final TaskIndexRunTracker otherTask = run(11, 1);
+        assertThat(registry.addIfAbsent(otherTask)).isSameAs(otherTask);
     }
 
     @Test
-    void testAdd_afterTheRunIsTakenOut_isAllowed() {
-        assertThat(registry.add(run(10, 1))).isTrue();
+    void testAddIfAbsent_afterTheRunIsTakenOut_addsTheNewOne() {
+        registry.addIfAbsent(run(10, 1));
 
         registry.remove(10, 1);
 
-        assertThat(registry.add(run(10, 1))).isTrue();
+        final TaskIndexRunTracker again = run(10, 1);
+        assertThat(registry.addIfAbsent(again)).isSameAs(again);
     }
 
     @Test
@@ -61,15 +63,15 @@ class TestIndexRunRegistry {
         final TaskIndexRunTracker didNotWrite = run(10, 2);
         final TaskIndexRunTracker otherTask = run(11, 1);
         Mockito.when(otherTask.hasWrittenTo(SHARD)).thenReturn(true);
-        registry.add(wrote);
-        registry.add(didNotWrite);
-        registry.add(otherTask);
+        registry.addIfAbsent(wrote);
+        registry.addIfAbsent(didNotWrite);
+        registry.addIfAbsent(otherTask);
 
         assertThat(registry.findWriting(SHARD, 10)).containsExactly(wrote);
     }
 
     @Test
-    void testFactory_secondIndexingFilterOfARun_isAnIllegalState() {
+    void testFactory_secondIndexingFilterOfARun_sharesTheTracker() {
         final IndexRunTrackerFactoryImpl factory = new IndexRunTrackerFactoryImpl(
                 Mockito.mock(IndexShardTaskDao.class),
                 Mockito.mock(HeldProcessorTaskService.class),
@@ -78,11 +80,13 @@ class TestIndexRunRegistry {
                 registry);
         final ProcessorTask task = ProcessorTask.builder().id(10).metaId(100L).runCount(1).build();
 
-        factory.create(task, new RunIndexing());
+        final RunIndexing runIndexing = new RunIndexing();
 
-        assertThatThrownBy(() -> factory.create(task, new RunIndexing()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("more than one indexing filter");
+        // E.g. a pipeline that indexes the same events into two indexes.
+        final IndexRunTracker first = factory.create(task, runIndexing);
+        final IndexRunTracker second = factory.create(task, runIndexing);
+
+        assertThat(second).isSameAs(first);
     }
 
     private static TaskIndexRunTracker run(final long taskId, final int run) {

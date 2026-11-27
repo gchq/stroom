@@ -129,13 +129,7 @@ class IndexingFilter extends AbstractXMLFilter {
     @Override
     public void startProcessing() {
         try {
-            try {
-                indexRun = IndexRun.start(streamProcessorHolder, indexRunTrackerFactory);
-            } catch (final IllegalStateException e) {
-                // A second indexing filter in the pipeline, which would share the run's rows with the first.
-                log(Severity.FATAL_ERROR, e.getMessage(), e);
-                throw LoggedException.wrap(e);
-            }
+            indexRun = IndexRun.start(streamProcessorHolder, indexRunTrackerFactory);
             if (indexRef == null) {
                 log(Severity.FATAL_ERROR, "Index has not been set", null);
                 throw LoggedException.create("Index has not been set");

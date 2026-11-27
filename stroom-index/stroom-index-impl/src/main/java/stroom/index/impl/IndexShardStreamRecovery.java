@@ -251,14 +251,29 @@ public class IndexShardStreamRecovery {
             try {
                 final Optional<IndexShard> indexShard = indexShardDao.fetch(indexShardId);
                 if (indexShard.isPresent() && isResponsible.test(indexShard.get())) {
-                    indexShardWriterCache.getOrOpenWriter(indexShardId);
-                    // Its commit purges everything waiting first.
-                    indexShardWriterCache.flush(indexShardId);
+                    sweep(indexShardId);
                 }
             } catch (final RuntimeException e) {
                 // Tried again next time, e.g. as another node has the shard open, which purges it itself.
                 LOGGER.debug(() -> LogUtil.message("Unable to sweep the purges of index shard {}: {}",
                         indexShardId, LogUtil.exceptionMessage(e)), e);
+            }
+        }
+    }
+
+    // Opens the shard and commits, which purges everything waiting in it first. A writer opened only for this
+    // is closed again, which gives up its lease. Left open, the flush job's use would keep it in the cache, and
+    // the lease with it, so no other node could write to the shard.
+    private void sweep(final long indexShardId) {
+        final boolean alreadyOpen = indexShardWriterCache.getIfPresent(indexShardId).isPresent();
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(indexShardId);
+        if (alreadyOpen) {
+            indexShardWriterCache.flush(indexShardId);
+        } else {
+            try {
+                indexShardWriterCache.flush(indexShardId);
+            } finally {
+                indexShardWriterCache.close(writer);
             }
         }
     }

@@ -55,11 +55,7 @@ class IndexRunTrackerFactoryImpl implements IndexRunTrackerFactory {
     public IndexRunTracker create(final ProcessorTask task, final RunIndexing runIndexing) {
         final TaskIndexRunTracker tracker = new TaskIndexRunTracker(
                 taskDao, heldProcessorTaskService, securityContext, task, runIndexing, purger);
-        if (!runRegistry.add(tracker)) {
-            throw new IllegalStateException("Pipeline has more than one indexing filter, so run "
-                                            + task.getRunCount() + " of processor task " + task.getId()
-                                            + " can not be indexed");
-        }
-        return tracker;
+        // A pipeline with more than one indexing filter shares the run's tracker between them.
+        return runRegistry.addIfAbsent(tracker);
     }
 }

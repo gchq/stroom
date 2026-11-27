@@ -67,8 +67,7 @@ public interface IndexShardPurgeDao {
     List<Long> findShardsToSweep(int limit);
 
     /// Removes the purges that can never be done or need not be: those of shards that are deleted or
-    /// corrupt, and those of shards that nobody has open and that have never been committed to, as they hold
-    /// nothing.
+    /// corrupt, and those of shards that have never been opened, as they hold nothing.
     ///
     /// @return The number of purges removed.
     int deleteForUnusableShards();

@@ -184,7 +184,7 @@ class TestIndexShardPurger {
         Mockito.when(tracker.getRun()).thenReturn(run);
         Mockito.when(tracker.hasWrittenTo(SHARD)).thenReturn(true);
         Mockito.when(tracker.stop()).thenReturn(stops);
-        runRegistry.add(tracker);
+        runRegistry.addIfAbsent(tracker);
         return tracker;
     }
 

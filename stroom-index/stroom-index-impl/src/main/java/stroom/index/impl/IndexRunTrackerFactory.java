@@ -26,8 +26,6 @@ public interface IndexRunTrackerFactory {
     ///
     /// @param task        The task, as the run knows it, with the run's run count.
     /// @param runIndexing What is to be told of how the run went.
-    /// @return The record keeping.
-    /// @throws IllegalStateException If the run already has its record keeping, as the pipeline has more than
-    ///                               one indexing filter.
+    /// @return The record keeping, which is the same for every indexing filter of the run's pipeline.
     IndexRunTracker create(ProcessorTask task, RunIndexing runIndexing);
 }

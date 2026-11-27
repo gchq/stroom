@@ -161,10 +161,13 @@ class IndexShardPurgeDaoImpl implements IndexShardPurgeDao {
                 .where(INDEX_SHARD_PURGE.INDEX_SHARD_ID.in(context
                         .select(INDEX_SHARD.ID)
                         .from(INDEX_SHARD)
+                        // A shard that has never been opened holds nothing. Whether one that has been
+                        // opened ever committed can't be told from commit_ms, which is recorded after the
+                        // commit, so may be missing if the node died in between.
                         .where(INDEX_SHARD.STATUS.in(
-                                        IndexShardStatus.DELETED.getPrimitiveValue(),
-                                        IndexShardStatus.CORRUPT.getPrimitiveValue())
-                                .or(INDEX_SHARD.WRITER_ID.isNull().and(INDEX_SHARD.COMMIT_MS.isNull())))))
+                                IndexShardStatus.DELETED.getPrimitiveValue(),
+                                IndexShardStatus.CORRUPT.getPrimitiveValue(),
+                                IndexShardStatus.NEW.getPrimitiveValue()))))
                 .execute());
     }
 

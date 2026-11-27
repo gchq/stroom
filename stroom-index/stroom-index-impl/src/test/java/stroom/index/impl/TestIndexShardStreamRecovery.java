@@ -185,12 +185,33 @@ class TestIndexShardStreamRecovery {
         Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(
                 IndexShard.builder().id(invocation.getArgument(0)).build()));
 
+        final IndexShardWriter writer = Mockito.mock(IndexShardWriter.class);
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(1L)).thenReturn(writer);
+
         recovery.sweepPurges();
 
         final InOrder inOrder = Mockito.inOrder(indexShardWriterCache);
         inOrder.verify(indexShardWriterCache).getOrOpenWriter(1L);
         inOrder.verify(indexShardWriterCache).flush(1L);
+        // Opened only to be purged, so closed again, which gives up its lease for other nodes to write to it.
+        inOrder.verify(indexShardWriterCache).close(writer);
         Mockito.verify(indexShardWriterCache, Mockito.never()).getOrOpenWriter(2L);
+    }
+
+    @Test
+    void testSweepPurges_shardAlreadyOpenHere_isLeftOpen() {
+        Mockito.when(purgeDao.findShardsToSweep(anyInt())).thenReturn(List.of(1L));
+        Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(
+                IndexShard.builder().id(invocation.getArgument(0)).build()));
+        final IndexShardWriter writer = Mockito.mock(IndexShardWriter.class);
+        // A run opened it after it was found.
+        Mockito.when(indexShardWriterCache.getIfPresent(1L)).thenReturn(Optional.of(writer));
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(1L)).thenReturn(writer);
+
+        recovery.sweepPurges();
+
+        Mockito.verify(indexShardWriterCache).flush(1L);
+        Mockito.verify(indexShardWriterCache, Mockito.never()).close(any());
     }
 
     @Test
