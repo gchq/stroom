@@ -384,7 +384,11 @@ class TestCompareActivityTool {
                 .contains("**Findings**")
                 .contains("Alternatively: ")
                 .contains("**By month**")
-                .contains("To see what happened on the flagged days: activity_timeline on ");
+                .contains("To see what happened on the flagged days: activity_timeline on ")
+                // Where a follow-up asking how a finding was scored finds it, reading the turn again (case 128).
+                .containsPattern("\nIf the user asks how a finding was scored: explain \\{\"feature\": \"[^\"]+\"} "
+                                 + "\\(each finding's feature is in /outputs/compare/p1/[^)]+\\.csv\\), with no new "
+                                 + "query\\.$");
     }
 
     @Test
