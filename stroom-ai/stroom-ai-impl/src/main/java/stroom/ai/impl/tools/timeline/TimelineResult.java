@@ -1204,6 +1204,13 @@ final class TimelineResult {
             }
         }
         map.put("by_source", bySource);
+        if (!kept.wholeFields().isEmpty()) {
+            map.put("whole", Map.of("fields", kept.wholeFields(), "file", TimelineWholeFields.FILE));
+        }
+        final List<String> multiValued = multiValued(run);
+        if (!multiValued.isEmpty()) {
+            map.put("multi_valued", multiValued);
+        }
         if (!kept.notes().isEmpty()) {
             map.put("not_kept", kept.notes());
         }
@@ -1226,8 +1233,22 @@ final class TimelineResult {
         sb.append(parts.isEmpty()
                 ? "none"
                 : String.join("; ", parts)).append(".\n");
+        multiValued(run).forEach(note -> sb.append("- ").append(note).append('\n'));
         kept.notes().forEach(note -> sb.append("- ").append(note).append('\n'));
         return sb.toString();
+    }
+
+    // Each kept field some event holds several values of: how its cell holds them, and the column counting them.
+    private static List<String> multiValued(final TimelineRun run) {
+        final List<String> out = new ArrayList<>();
+        for (final String column : run.keptFields().columns()) {
+            if (run.read().multiValued().contains(column)) {
+                out.add(column + " is multi-valued: an event's values are joined with '"
+                        + TimelineKeptFields.VALUE_JOIN.strip() + "' in its cell, counted in "
+                        + column + TimelineKeptFields.COUNT_SUFFIX + " (unordered, as the index holds them).");
+            }
+        }
+        return out;
     }
 
     // What the noise left out and what it proposes, for the JSON result; null for neither.

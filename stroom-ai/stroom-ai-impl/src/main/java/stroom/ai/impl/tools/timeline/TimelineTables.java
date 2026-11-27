@@ -163,6 +163,9 @@ final class TimelineTables {
         final TimelineKeptFields.Kept keptFields = Objects.requireNonNullElse(run.keptFields(),
                 TimelineKeptFields.Kept.NONE);
         final List<String> keptColumns = keptFields.columns();
+        // A kept field an event holds several values of: its values joined in its cell, and counted in a column of
+        // its own.
+        final List<String> multiValued = keptColumns.stream().filter(run.read().multiValued()::contains).toList();
         final List<List<String>> eventRows = new ArrayList<>();
         for (final Event event : run.byId().values().stream()
                 .sorted(Comparator.comparingLong(Event::time))
@@ -183,8 +186,15 @@ final class TimelineTables {
                 final List<String> kept = keptFields.of(event.source());
                 final Map<String, String> values = run.read().extras().getOrDefault(event.id(), Map.of());
                 for (final String column : keptColumns) {
+                    eventRow.add(!kept.contains(column)
+                            ? ""
+                            : multiValued.contains(column)
+                                    ? String.join(TimelineKeptFields.VALUE_JOIN, run.read().values(event.id(), column))
+                                    : NullSafe.string(values.get(column)));
+                }
+                for (final String column : multiValued) {
                     eventRow.add(kept.contains(column)
-                            ? NullSafe.string(values.get(column))
+                            ? String.valueOf(run.read().values(event.id(), column).size())
                             : "");
                 }
             }
@@ -193,6 +203,7 @@ final class TimelineTables {
         final WorkspacePath eventsPath = path(folder, ActivityTimelineTool.EVENTS_FILE);
         final List<String> eventColumns = new ArrayList<>(EVENT_COLUMNS);
         eventColumns.addAll(keptColumns);
+        multiValued.forEach(column -> eventColumns.add(column + TimelineKeptFields.COUNT_SUFFIX));
         writes.add(() -> ToolTables.write(workspace, eventsPath, eventColumns, eventRows, sourceDoc));
 
         final List<List<String>> dailyRows = new ArrayList<>();
@@ -246,13 +257,17 @@ final class TimelineTables {
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
             final String activity = activityOf(characterised, span);
-            // Drawn in the lane chosen (by host unless the call chose otherwise), with the account it was by.
-            spanRows.add(List.of(span.id(), iso(span.start()), iso(span.end()), run.labelOf(span), span.action(),
-                    run.laneOf(span), span.kind().key(), activity, activity.isEmpty()
-                            ? ""
-                            : labels.getOrDefault(activity, activity), NullSafe.string(span.host()), span.sources(),
-                    String.valueOf(span.eventIds().size()), span.how(), span.mark(), TimelineTargets.ACTOR,
-                    NullSafe.string(span.startEvent()), NullSafe.string(span.endEvent()), run.accountOf(span)));
+            // Drawn in the lane chosen (by host unless the call chose otherwise), with the account it was by; by a
+            // multi-valued field, in each of its values' lanes.
+            for (final String lane : run.lanesOf(span)) {
+                spanRows.add(List.of(span.id(), iso(span.start()), iso(span.end()), run.labelOf(span),
+                        span.action(), lane, span.kind().key(), activity, activity.isEmpty()
+                                ? ""
+                                : labels.getOrDefault(activity, activity), NullSafe.string(span.host()),
+                        span.sources(), String.valueOf(span.eventIds().size()), span.how(), span.mark(),
+                        TimelineTargets.ACTOR, NullSafe.string(span.startEvent()), NullSafe.string(span.endEvent()),
+                        run.accountOf(span)));
+            }
         }
         for (int i = 0; i < done.size(); i++) {
             final TimelineTargets.Done event = done.get(i);

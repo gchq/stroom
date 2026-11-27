@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.timeline.TimelineKeptFields.SourceFields;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -74,6 +75,34 @@ class TestTimelineKeptFields {
         assertThat(kept.of(0)).hasSize(InstructionRules.MAX_KEPT_FIELDS).startsWith("f1").endsWith("f10");
         assertThat(kept.notes()).containsExactly("Proxy: at most 10 fields are kept of a source, so f11, f12 "
                                                  + "aren't.");
+    }
+
+    @Test
+    void anObjectOrArrayOfObjectsNamedIsKeptWholeAndCountsTowardsTheCap() {
+        final Asked asked = new Asked(new KeepFieldsRule(InstructionRules.ANY_SOURCE, List.of("Recipients",
+                "Recipients.Name", "Subject"), null), TimelineKeptFields.FROM_CALL);
+        final Kept kept = TimelineKeptFields.choose(List.of(new SourceFields("Mail", "mail-uuid",
+                Set.of("Recipients.Name", "Subject"), List.of(asked), Set.of("Recipients"))),
+                TimelineTables.EVENT_COLUMNS);
+
+        assertThat(kept.of(0)).containsExactly("Recipients.Name", "Subject");
+        assertThat(kept.wholeOf(0)).containsExactly("Recipients");
+        assertThat(kept.wholeFields()).containsExactly("Recipients");
+        // Not a column of events.csv.
+        assertThat(kept.columns()).containsExactly("Recipients.Name", "Subject");
+        assertThat(kept.notes()).isEmpty();
+        // A call's object no source has is unknown; one a source has isn't.
+        assertThat(TimelineKeptFields.unknownOfCall(List.of("Recipients", "Nope"), List.of(new SourceFields("Mail",
+                "mail-uuid", Set.of("Recipients.Name"), List.of(), Set.of("Recipients"))))).containsExactly("Nope");
+
+        final List<String> many = IntStream.rangeClosed(1, 10).mapToObj(i -> "f" + i).toList();
+        final List<String> asks = new ArrayList<>(many);
+        asks.add("Recipients");
+        final Kept full = TimelineKeptFields.choose(List.of(new SourceFields("Mail", "mail-uuid", Set.copyOf(many),
+                List.of(new Asked(new KeepFieldsRule(InstructionRules.ANY_SOURCE, asks, null),
+                        TimelineKeptFields.FROM_CALL)), Set.of("Recipients"))), TimelineTables.EVENT_COLUMNS);
+        assertThat(full.wholeOf(0)).isEmpty();
+        assertThat(full.notes()).singleElement().asString().contains("so Recipients aren't");
     }
 
     @Test

@@ -42,7 +42,8 @@ import java.util.function.IntFunction;
 ///
 /// The spans are worked out as before (by host); the lanes are what each span is drawn in, from its own events: one
 /// value where its events share it, else its values joined (` + `, the most frequent first), so a span is never
-/// split or moved. The candidates ([#candidates]) are what a recommendation is made from: each choice's count of
+/// split or moved; by a field some event holds several values of, the span is drawn in each value's lane
+/// ([#lanes]). The candidates ([#candidates]) are what a recommendation is made from: each choice's count of
 /// values in the period and the share of events that have one.
 final class TimelineLanes {
 
@@ -192,6 +193,90 @@ final class TimelineLanes {
         return new Values(entity, accounts, hosts, NullSafe.map(extras), NullSafe.map(xml));
     }
 
+    /// Each event's values of the choice's parts, a field's several values kept where an event holds several.
+    ///
+    /// @param entity    Whom the timeline is of.
+    /// @param events    The timeline's events.
+    /// @param accountOf Each event's account, by event id.
+    /// @param linked    The linked accounts' decisions.
+    /// @param extras    Each event's more fields, by event id (the first value of a multi-valued one).
+    /// @param xml       Each event's values of the choice's Events XML paths, by path then event id.
+    /// @param multi     Each event's more fields it holds several values of, by event id.
+    /// @return The values.
+    static Values values(final String entity,
+                         final List<Event> events,
+                         final Map<String, String> accountOf,
+                         final List<Decision> linked,
+                         final Map<String, Map<String, String>> extras,
+                         final Map<String, Map<String, String>> xml,
+                         final Map<String, Map<String, List<String>>> multi) {
+        final Values values = values(entity, events, accountOf, linked, extras, xml);
+        return new Values(values.entity(), values.accounts(), values.hosts(), values.extras(), values.xml(),
+                NullSafe.map(multi));
+    }
+
+    /// The lanes a span is drawn in: its one lane ([#lane]); or, where the lanes are by a field some event holds
+    /// several values of (decided by the user 2026-11-27), one lane per value its events hold (the most frequent
+    /// first), so an email to two recipients is drawn in each recipient's lane.
+    ///
+    /// @param choice     The lanes chosen, or null for by host.
+    /// @param span       A span of the person's own activity.
+    /// @param byId       Every event of the timeline, by id.
+    /// @param values     The events' values.
+    /// @param sourceName Gives a source's name by its place.
+    /// @return The lanes, at least one.
+    static List<String> lanes(final Choice choice,
+                              final Span span,
+                              final Map<String, Event> byId,
+                              final Values values,
+                              final IntFunction<String> sourceName) {
+        final String one = lane(choice, span, byId, values, sourceName);
+        if (choice == null || choice.isDefault() || choice.combined() || values == null
+            || choice.parts().stream().noneMatch(part -> values.multiValued(part))) {
+            return List.of(one);
+        }
+        final List<Event> events = events(span, byId);
+        if (events.isEmpty()) {
+            return List.of(one);
+        }
+        List<String> lanes = List.of("");
+        for (final Part part : choice.parts()) {
+            final List<String> alternatives = values.multiValued(part)
+                    ? each(part, events, values, sourceName)
+                    : List.of(joined(part, events, values, sourceName));
+            final List<String> crossed = new ArrayList<>();
+            for (final String before : lanes) {
+                for (final String alternative : alternatives) {
+                    crossed.add(before.isEmpty()
+                            ? alternative
+                            : before + PAIR_JOIN + alternative);
+                }
+            }
+            lanes = crossed;
+        }
+        return List.copyOf(lanes);
+    }
+
+    // A multi-valued part's distinct values over a span's events, the most frequent first; "(no <part>)" where none
+    // has one.
+    private static List<String> each(final Part part,
+                                     final List<Event> events,
+                                     final Values values,
+                                     final IntFunction<String> sourceName) {
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        for (final Event event : events) {
+            values.all(part, event, sourceName).forEach(value -> counts.merge(value, 1, Integer::sum));
+        }
+        if (counts.isEmpty()) {
+            return List.of(none(part));
+        }
+        return counts.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
     /// @param choice     The lanes chosen, or null for by host.
     /// @param span       A span of the person's own activity (not a period's or a target's).
     /// @param byId       Every event of the timeline, by id.
@@ -314,9 +399,9 @@ final class TimelineLanes {
             final Set<String> seen = new LinkedHashSet<>();
             int covered = 0;
             for (final Event event : events) {
-                final String value = values.of(part, event, sourceName);
-                if (!NullSafe.isBlankString(value)) {
-                    seen.add(value);
+                final List<String> all = values.all(part, event, sourceName);
+                if (!all.isEmpty()) {
+                    seen.addAll(all);
                     covered++;
                 }
             }
@@ -409,11 +494,57 @@ final class TimelineLanes {
     /// @param hosts    Each event's host (a linked account's without the account), by event id.
     /// @param extras   Each event's more fields, by event id.
     /// @param xml      Each event's Events XML values, by path then event id.
+    /// @param multi    Each event's more fields it holds several values of, by event id.
     record Values(String entity,
                   Map<String, String> accounts,
                   Map<String, String> hosts,
                   Map<String, Map<String, String>> extras,
-                  Map<String, Map<String, String>> xml) {
+                  Map<String, Map<String, String>> xml,
+                  Map<String, Map<String, List<String>>> multi) {
+
+        /// Copies the multi-valued fields.
+        Values {
+            multi = Map.copyOf(NullSafe.map(multi));
+        }
+
+        /// Values with no field holding several.
+        ///
+        /// @param entity   Whom the timeline is of.
+        /// @param accounts Each event's account, by event id.
+        /// @param hosts    Each event's host, by event id.
+        /// @param extras   Each event's more fields, by event id.
+        /// @param xml      Each event's Events XML values, by path then event id.
+        Values(final String entity,
+               final Map<String, String> accounts,
+               final Map<String, String> hosts,
+               final Map<String, Map<String, String>> extras,
+               final Map<String, Map<String, String>> xml) {
+            this(entity, accounts, hosts, extras, xml, Map.of());
+        }
+
+        /// @param part A part.
+        /// @return True if it is by a field some event holds several values of.
+        boolean multiValued(final Part part) {
+            return part.kind() == Kind.FIELD && multi.values().stream()
+                    .anyMatch(fields -> fields.containsKey(part.name()));
+        }
+
+        /// @param part       A part.
+        /// @param event      An event.
+        /// @param sourceName Gives a source's name by its place.
+        /// @return Every value the event holds of the part: several of a multi-valued field; empty for none.
+        List<String> all(final Part part, final Event event, final IntFunction<String> sourceName) {
+            if (part.kind() == Kind.FIELD) {
+                final List<String> several = multi.getOrDefault(event.id(), Map.of()).get(part.name());
+                if (several != null) {
+                    return several;
+                }
+            }
+            final String one = of(part, event, sourceName);
+            return NullSafe.isBlankString(one)
+                    ? List.of()
+                    : List.of(one);
+        }
 
         /// @param part       A part.
         /// @param event      An event.

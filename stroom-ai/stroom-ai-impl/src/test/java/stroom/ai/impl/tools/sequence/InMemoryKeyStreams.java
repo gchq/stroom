@@ -217,7 +217,10 @@ public final class InMemoryKeyStreams implements ElasticKeyStreams {
             }
             final Map<String, List<Object>> fetched = new LinkedHashMap<>();
             for (final String field : fields) {
-                if (event.get(field) != null) {
+                // A multi-valued field's values each, as Elasticsearch's fields option gives them.
+                if (event.get(field) instanceof final List<?> several) {
+                    fetched.put(field, new ArrayList<>(several));
+                } else if (event.get(field) != null) {
                     fetched.put(field, List.of(event.get(field)));
                 }
             }

@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.api.ElasticEsql;
 import stroom.ai.api.ElasticKeyStreams;
 import stroom.ai.impl.AiAuditLog;
@@ -662,6 +663,60 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void aMultiValuedKeptFieldKeepsEveryValueJoinedInItsCellAndCounted() {
+        week();
+        web(at("12:00"), "pat", "https://supplier.example.com/catalogue");
+        events.getLast().put("url", List.of("https://a.example.org/", "https://b.example.org/"));
+        web(at("12:10"), "pat", "https://supplier.example.com/one");
+        events.getLast().put("url", "https://supplier.example.com/one");
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("url"))));
+
+        assertThat(((Map<String, Object>) result.get("kept_fields")).get("multi_valued")).asString()
+                .contains("url is multi-valued: an event's values are joined with '|' in its cell, counted in "
+                          + "url_count");
+        final List<Map<String, String>> rows = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)
+                .orElseThrow());
+        assertThat(rows.getFirst()).containsKeys("url", "url_count");
+        assertThat(rows).extracting(row -> row.get("url"), row -> row.get("url_count"))
+                .contains(tuple("https://a.example.org/ | https://b.example.org/", "2"),
+                        tuple("https://supplier.example.com/one", "1"), tuple("", "0"));
+    }
+
+    @Test
+    void anObjectNamedInKeepFieldsIsWrittenWholeToEventsJsonlByTheEventsIdsAndOnlyThen() {
+        week();
+        final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
+        Mockito.when(documents.page(Mockito.any())).thenAnswer(invocation -> new ElasticDocumentPages.Page(
+                invocation.<ElasticDocumentPages.PageRequest>getArgument(0).ids().stream()
+                        .map(id -> new ElasticDocumentPages.Hit(id, Map.of("host", Map.of("name", "ws-" + id)),
+                                null))
+                        .toList(), null, "{}", 1));
+        tool.setDocumentPages(() -> documents);
+
+        // host is an object of the index (host.name): kept whole, not a column.
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("host"))));
+
+        final Map<String, Object> keptFields = (Map<String, Object>) result.get("kept_fields");
+        assertThat(keptFields).containsEntry("whole", Map.of("fields", List.of("host"), "file",
+                TimelineWholeFields.FILE));
+        assertThat(String.valueOf(keptFields.get("not_kept"))).contains("host kept whole, as the source holds it, "
+                                                                        + "in events.jsonl");
+        final List<String> lines = files.content(FOLDER + TimelineWholeFields.FILE).orElseThrow().lines().toList();
+        assertThat(lines).isNotEmpty().allSatisfy(line -> assertThat(line).startsWith("{\"StreamId\":\"" + STREAM
+                                                                                       + "\",\"EventId\":")
+                .contains("\"host\":{\"name\":\"ws-"));
+        assertThat(csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow()).getFirst().keySet())
+                .containsExactlyInAnyOrderElementsOf(TimelineTables.EVENT_COLUMNS);
+
+        // Nothing named whole: nothing read, and the last run's file removed.
+        Mockito.clearInvocations(documents);
+        json(mcp(), arguments(Map.of()));
+        assertThat(files.content(FOLDER + TimelineWholeFields.FILE)).isEmpty();
+        Mockito.verifyNoInteractions(documents);
+    }
+
+    @Test
     void aCallsKeepFieldNoSourceHasIsRefusedBeforeTheEventsAreRead() {
         week();
 
@@ -900,6 +955,31 @@ class TestActivityTimelineAnySource {
                 .allSatisfy(row -> assertThat(row.get("label")).endsWith(" · ws-09 · Events · pat"));
         assertThat((Map<String, Object>) ((Map<String, Object>) combined.get("view")).get("lanes"))
                 .containsEntry("by", "combined").containsEntry("title", TimelineLaneTitles.COMBINED);
+    }
+
+    @Test
+    void lanesByAMultiValuedFieldDrawASpanInEachValuesLaneAndSaySo() {
+        docExtras.put("url", List.of("zone-a", "zone-b"));
+        week();
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("lanes", "url")));
+
+        assertThat(String.valueOf(((Map<String, Object>) result.get("view")).get("lanes")))
+                .contains("Lanes by url, which some events hold several values of: a span is drawn in each of "
+                          + "its values' lanes");
+        final List<Map<String, String>> spans = csv(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)
+                .orElseThrow()).stream().filter(row -> "actor".equals(row.get("role"))
+                                                       && !"period".equals(row.get("kind"))).toList();
+        assertThat(spans).isNotEmpty().extracting(row -> row.get("lane")).containsOnly("zone-a", "zone-b");
+        // Each span once a lane: in both.
+        final Map<String, List<String>> lanesBySpan = new LinkedHashMap<>();
+        spans.forEach(row -> lanesBySpan.computeIfAbsent(row.get("span"), k -> new ArrayList<>())
+                .add(row.get("lane")));
+        assertThat(lanesBySpan.values()).allSatisfy(lanes -> assertThat(lanes)
+                .containsExactlyInAnyOrder("zone-a", "zone-b"));
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>) result.get("view"))
+                .get("lanes")).get("lane_candidates")).extracting(one -> one.get("lanes"), one -> one.get("values"))
+                .contains(tuple("url", 2L));
     }
 
     @Test

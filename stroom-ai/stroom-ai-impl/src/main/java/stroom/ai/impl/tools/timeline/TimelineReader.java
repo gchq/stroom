@@ -87,6 +87,7 @@ final class TimelineReader {
         final List<Map<String, Long>> accounts = new ArrayList<>();
         final Map<String, Map<String, String>> extras = new LinkedHashMap<>();
         final Map<String, String> accountOf = new LinkedHashMap<>();
+        final Map<String, Map<String, List<String>>> multi = new LinkedHashMap<>();
         long cut = 0;
         int scans = 0;
         for (int s = 0; s < sources.size(); s++) {
@@ -124,8 +125,14 @@ final class TimelineReader {
                                 if (!source.extraFields().isEmpty()) {
                                     final Map<String, String> values = new LinkedHashMap<>();
                                     for (final String field : source.extraFields()) {
-                                        NullSafe.consume(first(row.fields(), field),
-                                                value -> values.put(field, value));
+                                        final List<String> all = all(row.fields(), field);
+                                        if (!all.isEmpty()) {
+                                            values.put(field, all.getFirst());
+                                        }
+                                        if (all.size() > 1) {
+                                            multi.computeIfAbsent(event.id(), k -> new LinkedHashMap<>())
+                                                    .put(field, all);
+                                        }
                                     }
                                     extras.put(event.id(), values);
                                 }
@@ -154,7 +161,7 @@ final class TimelineReader {
                 break;
             }
         }
-        return new Read(events, counts, budget.reached(), cut > 0, extras, accounts, scans, accountOf);
+        return new Read(events, counts, budget.reached(), cut > 0, extras, accounts, scans, accountOf, multi);
     }
 
     /// More fields of one source's events for the user, read again (a period's key the classification of their codes
@@ -261,6 +268,57 @@ final class TimelineReader {
                 first(fields, source.titleField()), first(fields, source.windowField()),
                 first(fields, source.objectField()), first(fields, source.textField()),
                 first(fields, EqlSequenceResults.STREAM_ID), first(fields, EqlSequenceResults.EVENT_ID));
+    }
+
+    /// Every value of a field an event holds, as the index gives them (an ordinary multi-valued field's values
+    /// unordered, duplicates once on some types): a leaf of a nested field (`Recipients.Name`), which comes back
+    /// as the nested field's objects, taken from each of them.
+    ///
+    /// @param fields The fields read of a document.
+    /// @param field  The field.
+    /// @return Its values, as text; empty for none.
+    static List<String> all(final Map<String, List<Object>> fields, final String field) {
+        final List<String> out = new ArrayList<>();
+        if (field == null || fields == null) {
+            return out;
+        }
+        final List<Object> values = fields.get(field);
+        if (values != null) {
+            values.forEach(value -> NullSafe.consume(text(value), out::add));
+            return out;
+        }
+        for (final Map.Entry<String, List<Object>> entry : fields.entrySet()) {
+            if (field.startsWith(entry.getKey() + ".")) {
+                final String rest = field.substring(entry.getKey().length() + 1);
+                for (final Object item : NullSafe.list(entry.getValue())) {
+                    if (item instanceof final Map<?, ?> object) {
+                        out.addAll(all(asFields(object), rest));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    // A nested object as the fields API gives it: each name to its values.
+    private static Map<String, List<Object>> asFields(final Map<?, ?> object) {
+        final Map<String, List<Object>> out = new LinkedHashMap<>();
+        object.forEach((key, value) -> out.put(String.valueOf(key), value instanceof final List<?> list
+                ? new ArrayList<>(list)
+                : Collections.singletonList(value)));
+        return out;
+    }
+
+    private static String text(final Object value) {
+        if (value == null) {
+            return null;
+        }
+        final String text = value instanceof final Double number && number == Math.rint(number)
+                ? String.valueOf(number.longValue())
+                : String.valueOf(value);
+        return text.isBlank()
+                ? null
+                : text;
     }
 
     private static String first(final Map<String, List<Object>> fields, final String field) {
@@ -550,6 +608,8 @@ final class TimelineReader {
     /// @param accounts How many events each source gave of each value filtered on (e.g. each logon id).
     /// @param scans    The scans opened: one per source read.
     /// @param accountOf Each event's account, by event id: the value its user (or person) field was matched on.
+    /// @param multi     The more fields an event holds several values of (`extras` holding the first), each with
+    ///                  every value, by event id.
     record Read(List<Event> events,
                 List<Long> counts,
                 JoinBudget.Limit reached,
@@ -557,18 +617,42 @@ final class TimelineReader {
                 Map<String, Map<String, String>> extras,
                 List<Map<String, Long>> accounts,
                 int scans,
-                Map<String, String> accountOf) {
+                Map<String, String> accountOf,
+                Map<String, Map<String, List<String>>> multi) {
 
-        /// Copies the map, in order.
+        /// Copies the maps, in order.
         Read {
             accountOf = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(accountOf)));
+            multi = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(multi)));
         }
 
         /// @param newEvents The events, e.g. each with its own pipeline's fields ([StreamFields]).
         /// @param newExtras Their more fields, by event id.
         /// @return It with those events.
         Read with(final List<Event> newEvents, final Map<String, Map<String, String>> newExtras) {
-            return new Read(newEvents, counts, reached, cut, newExtras, accounts, scans, accountOf);
+            return new Read(newEvents, counts, reached, cut, newExtras, accounts, scans, accountOf, multi);
+        }
+
+        /// @param event An event's id.
+        /// @param field A more field.
+        /// @return Every value the event holds of it: several where it holds several, else its one value from
+        /// `extras`, else none.
+        List<String> values(final String event, final String field) {
+            final List<String> several = multi.getOrDefault(event, Map.of()).get(field);
+            if (several != null) {
+                return several;
+            }
+            final String one = NullSafe.map(extras).getOrDefault(event, Map.of()).get(field);
+            return one == null
+                    ? List.of()
+                    : List.of(one);
+        }
+
+        /// @return The more fields any event holds several values of.
+        Set<String> multiValued() {
+            final Set<String> out = new LinkedHashSet<>();
+            multi.values().forEach(fields -> out.addAll(fields.keySet()));
+            return out;
         }
 
         /// @param newEvents   The events kept (e.g. the person's other accounts' in lanes of their own).
@@ -578,7 +662,7 @@ final class TimelineReader {
         Read withAccounts(final List<Event> newEvents,
                           final List<Long> newCounts,
                           final List<Map<String, Long>> newAccounts) {
-            return new Read(newEvents, newCounts, reached, cut, extras, newAccounts, scans, accountOf);
+            return new Read(newEvents, newCounts, reached, cut, extras, newAccounts, scans, accountOf, multi);
         }
 
     }

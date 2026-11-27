@@ -236,7 +236,7 @@ public class ObjectArrays {
     /// @param fields The fields' names.
     /// @param nested The nested fields.
     /// @return The object fields, in the order first met.
-    static List<String> containers(final Collection<String> fields, final Set<String> nested) {
+    public static List<String> containers(final Collection<String> fields, final Set<String> nested) {
         final Set<String> names = new LinkedHashSet<>(NullSafe.collection(fields));
         final Set<String> out = new LinkedHashSet<>();
         for (final String name : names) {

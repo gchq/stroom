@@ -124,6 +124,34 @@ class TestTimelineLanes {
     }
 
     @Test
+    void aSpanByAMultiValuedFieldIsDrawnInEachValuesLaneAndOneByAnyOtherPartOnce() {
+        final Map<String, Event> byId = events(event("e1", 0, "ws-01"), event("e2", 0, "ws-01"));
+        final Map<String, Map<String, String>> extras = Map.of("e1", Map.of("to", "bob", "zone", "dmz"), "e2",
+                Map.of("to", "carol", "zone", "dmz"));
+        // e1 went to bob and ann; e2 to carol alone.
+        final Values values = TimelineLanes.values("jsmith", List.copyOf(byId.values()), Map.of(), List.of(),
+                extras, Map.of(), Map.of("e1", Map.of("to", List.of("bob", "ann"))));
+        final Span span = span(List.of("e1", "e2"), "ws-01", "Mail");
+
+        assertThat(TimelineLanes.lanes(TimelineLanes.parse("to"), span, byId, values, SOURCE_NAMES))
+                .containsExactly("ann", "bob", "carol");
+        assertThat(TimelineLanes.lanes(TimelineLanes.parse("host+to"), span, byId, values, SOURCE_NAMES))
+                .containsExactly("ws-01 / ann", "ws-01 / bob", "ws-01 / carol");
+        // A field no event holds several values of: one lane, its values joined, as before.
+        assertThat(TimelineLanes.lanes(TimelineLanes.parse("zone"), span, byId, values, SOURCE_NAMES))
+                .containsExactly("dmz");
+        assertThat(TimelineLanes.lanes(TimelineLanes.parse("combined"), span, byId, values, SOURCE_NAMES))
+                .containsExactly("jsmith");
+        assertThat(TimelineLanes.lanes(null, span, byId, values, SOURCE_NAMES)).containsExactly("ws-01");
+        // A span whose events hold none: a lane of its own.
+        assertThat(TimelineLanes.lanes(TimelineLanes.parse("to"), span(List.of("gone"), "ws-01", "Mail"), byId,
+                values, SOURCE_NAMES)).containsExactly("ws-01");
+        assertThat(TimelineLanes.candidates(List.copyOf(byId.values()), values, List.of("to"), SOURCE_NAMES))
+                .filteredOn(candidate -> candidate.lanes().equals("to"))
+                .singleElement().satisfies(candidate -> assertThat(candidate.values()).isEqualTo(3));
+    }
+
+    @Test
     void aLinkedAccountsLanesNameTheAccountAndAPairTheHostWithoutIt() {
         // A linked account's events have its host with the account as their host (TimelineAccounts#lane).
         final Decision admin = new Decision("jsmith_a", "jsmith", AccountLinking.Status.LINKED,

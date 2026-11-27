@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.api.ElasticEql;
 import stroom.ai.api.ElasticEsql;
 import stroom.ai.api.ElasticKeyStreams;
@@ -53,6 +54,7 @@ import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
 import stroom.ai.impl.tools.query.IndexDataCheck;
+import stroom.ai.impl.tools.query.ObjectArrays;
 import stroom.ai.impl.tools.query.StroomQlDatePoints;
 import stroom.ai.impl.tools.sequence.EqlQueryWriter.Filter;
 import stroom.ai.impl.tools.sequence.EqlSequenceResults;
@@ -334,6 +336,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     private static final List<String> ROLE_NAMES = List.of(Role.FOCUS.argName(), Role.OPEN.argName(),
             Role.CLOSE.argName(), Role.IDLE_START.argName(), Role.IDLE_END.argName());
     private static final Set<String> KEYWORD_TYPES = Set.of("keyword", "constant_keyword", "wildcard");
+    // The mapping types holding other fields.
+    private static final Set<String> CONTAINER_TYPES = Set.of("nested", "object");
 
     private final Provider<ElasticKeyStreams> keyStreamsProvider;
     private final Provider<ElasticEsql> elasticEsqlProvider;
@@ -351,6 +355,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     private final Provider<IndexingTrace> indexingTraceProvider;
     // Reads an identity source; unbound in a test's wiring (none read).
     private IdentitySources identitySources;
+    private Provider<ElasticDocumentPages> documentPagesProvider;
 
     /// @param workspace              The chats' workspaces.
     /// @param keyStreamsProvider     Reads each source's events for the entity, in time order.
@@ -400,6 +405,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         this.skillCatalogueProvider = skillCatalogueProvider;
         this.documentAccess = documentAccess;
         this.agentInstructions = agentInstructions;
+    }
+
+    /// @param documentPagesProvider Reads the documents of the events whose objects are kept whole.
+    @com.google.inject.Inject(optional = true)
+    void setDocumentPages(final Provider<ElasticDocumentPages> documentPagesProvider) {
+        this.documentPagesProvider = documentPagesProvider;
     }
 
     /// @param identitySources Reads the identity source a call uses, where one is named.
@@ -865,7 +876,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? Map.of()
                 : xmlLaneValues(context, config, lanes, kept, xml.xml(), fieldXml, laneNotes);
         final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, read.accountOf(),
-                accountsDecided.linked(), read.extras(), xmlLanes);
+                accountsDecided.linked(), read.extras(), xmlLanes, read.multi());
+        multiLaneNote(lanes, laneValues, built, byId, names).ifPresent(laneNotes::add);
         final List<String> candidateFields = new ArrayList<>(keptFields.columns());
         NullSafe.list(lanes == null
                 ? null
@@ -876,15 +888,22 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         laneValues, candidateFields, i -> i >= 0 && i < names.size()
                                 ? names.get(i)
                                 : ""), laneNotes);
+        // The objects kept whole, read by the kept events' ids, for events.jsonl.
+        final TimelineWholeFields.Written whole = wholeFields(context, workspace, config, accountsDecided.sources(),
+                keptFields, kept, deadline);
+        final TimelineKeptFields.Kept keptWithWhole = whole == null
+                ? keptFields
+                : keptFields.withNotes(wholeNotes(whole));
         final TimelineRun run = new TimelineRun(entity, period, capMs, accountsDecided.sources(), plan.notes(),
                 plan.chosen(), read, classification, xml.summary(), timeline, built, byId, inferred.borderline(),
                 characterised, view, lanes == null
                         ? null
                         : lanes.text(), learned, zone, ranges, targets, hostLanes, reading, described, noise,
-                levels, keptFields, silences, skill == null
+                levels, keptWithWhole, silences, skill == null
                         ? null
                         : skill.name(), accountsDecided, laneChoice);
         final Files files = TimelineTables.write(workspace, folder, run);
+        writeWhole(workspace, folder, whole, accountsDecided.sources());
         // So its tables can be written elsewhere later, as they are (propose_timeline_dashboard).
         TimelineSnapshot.of(run, now).write(workspace, folder);
         final Map<String, Object> structured = TimelineResult.structured(run, files);
@@ -898,6 +917,65 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? null
                 : readyChart(workspace, ready, zone);
         return ToolResult.text(TimelineResult.markdown(run, files, ready, chart)).withStructuredContent(structured);
+    }
+
+    // What the result says of lanes by a field some event holds several values of: each span drawn in each of its
+    // values' lanes, with how many were.
+    private static Optional<String> multiLaneNote(final TimelineLanes.Choice lanes,
+                                                  final TimelineLanes.Values values,
+                                                  final Built built,
+                                                  final Map<String, Event> byId,
+                                                  final List<String> names) {
+        if (lanes == null) {
+            return Optional.empty();
+        }
+        final List<String> multi = lanes.parts().stream().filter(values::multiValued)
+                .map(TimelineLanes.Part::name).toList();
+        if (multi.isEmpty()) {
+            return Optional.empty();
+        }
+        final long drawnMore = built.spans().stream()
+                .filter(span -> TimelineLanes.lanes(lanes, span, byId, values, i -> i >= 0 && i < names.size()
+                        ? names.get(i)
+                        : "").size() > 1)
+                .count();
+        return Optional.of("Lanes by " + String.join(", ", multi) + ", which some events hold several values of: "
+                           + "a span is drawn in each of its values' lanes (" + drawnMore + " span(s) in more than "
+                           + "one), so spans.csv holds such a span once a lane.");
+    }
+
+    // What the result says of the objects kept whole: where they are and how many events, then what was left out.
+    private static List<String> wholeNotes(final TimelineWholeFields.Written whole) {
+        final List<String> out = new ArrayList<>();
+        out.add(String.join(", ", whole.fields()) + " kept whole, as the source holds it, in "
+                + TimelineWholeFields.FILE + " (" + whole.lines() + " event(s), a line each keyed by StreamId and "
+                + "EventId): table reads it, explode giving a row an object.");
+        out.addAll(whole.notes());
+        return out;
+    }
+
+    // Writes events.jsonl where objects were kept whole; else removes one an earlier run left, which would no longer
+    // match events.csv.
+    private static void writeWhole(final SessionWorkspace workspace,
+                                   final String folder,
+                                   final TimelineWholeFields.Written whole,
+                                   final List<Source> sources) {
+        try {
+            if (whole != null) {
+                whole.write(workspace, folder, sources.size() == 1
+                        ? sources.getFirst().doc().getUuid()
+                        : null);
+            } else {
+                final WorkspacePath stale = WorkspacePath.parse(folder + TimelineWholeFields.FILE);
+                if (workspace.find(stale).isPresent()) {
+                    workspace.delete(stale);
+                }
+            }
+        } finally {
+            if (whole != null) {
+                ChatWorkspace.deleteQuietly(whole.temp());
+            }
+        }
     }
 
     // Counts a silent source's events from other hosts over its silence, everyone's, by ES|QL; null where ES|QL
@@ -2666,9 +2744,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final boolean applies = lines.stream()
                     .anyMatch(line -> line.rule().appliesTo(source.doc().getName(), source.doc().getUuid()));
             any |= applies;
-            asked.add(new TimelineKeptFields.SourceFields(source.doc().getName(), source.doc().getUuid(), applies
-                    ? target(source.doc(), source.name()).fields().keySet()
-                    : Set.of(), lines));
+            final Map<String, ElasticEql.Field> mapped = applies
+                    ? target(source.doc(), source.name()).fields()
+                    : Map.of();
+            asked.add(new TimelineKeptFields.SourceFields(source.doc().getName(), source.doc().getUuid(),
+                    mapped.keySet(), lines, containers(mapped)));
         }
         if (!any) {
             return TimelineKeptFields.Kept.NONE;
@@ -2680,6 +2760,40 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                          + "(describe_data_source).");
         }
         return TimelineKeptFields.choose(asked, TimelineTables.EVENT_COLUMNS);
+    }
+
+    // An index's objects and arrays of objects, which a kept field naming one keeps whole: its nested (or object)
+    // fields, and each dotted prefix of a field's name that isn't a field of its own.
+    private static Set<String> containers(final Map<String, ElasticEql.Field> mapped) {
+        final Set<String> nested = new LinkedHashSet<>();
+        mapped.values().stream()
+                .filter(field -> field != null && CONTAINER_TYPES.contains(field.nativeType()))
+                .forEach(field -> nested.add(field.name()));
+        final Set<String> out = new LinkedHashSet<>(nested);
+        out.addAll(ObjectArrays.containers(mapped.keySet(), nested));
+        return out;
+    }
+
+    // Each kept event's objects kept whole, read by the events' ids into a file to be written to events.jsonl; null
+    // where none is kept whole.
+    private TimelineWholeFields.Written wholeFields(final ToolCallContext context,
+                                                    final SessionWorkspace workspace,
+                                                    final AiWorkspaceConfig config,
+                                                    final List<Source> sources,
+                                                    final TimelineKeptFields.Kept keptFields,
+                                                    final List<Event> events,
+                                                    final Instant deadline) {
+        if (keptFields.wholeFields().isEmpty()) {
+            return null;
+        }
+        if (documentPagesProvider == null) {
+            throw new WorkspaceException(KEEP_FIELDS_ARG + " names " + String.join(", ", keptFields.wholeFields())
+                                         + ", objects kept whole, which this Stroom can't read: give their leaves "
+                                         + "instead.");
+        }
+        context.progress().report("Reading the objects kept whole of " + events.size() + " event(s)");
+        return TimelineWholeFields.read(documentPagesProvider.get(), sources, keptFields, events,
+                Math.max(0, config.getTimelineMaxXmlEvents()), deadline, context.stopped(), workspace.tempFile());
     }
 
     // ------------------------------------------------------------------------------------------------

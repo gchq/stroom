@@ -33,11 +33,17 @@ import java.util.Set;
 /// call's `keepFields` (every source), fetched with the events and written as columns of `events.csv`, so a measure
 /// per span or activity is a `table` step over the membership columns and the timeline holds no measure logic of its
 /// own. Applied in code, as `## Exclusions` are: a field the source's index doesn't have is left out and said (the
-/// call's refused, where no source has it), and at most [InstructionRules#MAX_KEPT_FIELDS] are kept a source.
+/// call's refused, where no source has it), and at most [InstructionRules#MAX_KEPT_FIELDS] are kept a source. An
+/// object or array of objects named (not a leaf) is kept whole, as the source holds it, in `events.jsonl`
+/// ([TimelineWholeFields]).
 final class TimelineKeptFields {
 
     /// Where the call's `keepFields` came from, in what the result says.
     static final String FROM_CALL = "the call's keepFields";
+    /// What joins a multi-valued field's values in its cell of `events.csv`.
+    static final String VALUE_JOIN = " | ";
+    /// The suffix of the column counting a multi-valued field's values, e.g. `Recipients.Name_count`.
+    static final String COUNT_SUFFIX = "_count";
 
     private TimelineKeptFields() {
         // Static only.
@@ -50,14 +56,17 @@ final class TimelineKeptFields {
     /// @return The fields kept of each source, in the sources' order, and what was left out.
     static Kept choose(final List<SourceFields> sources, final List<String> columns) {
         final List<List<String>> bySource = new ArrayList<>();
+        final List<List<String>> wholeBySource = new ArrayList<>();
         final List<String> notes = new ArrayList<>();
         final Set<String> anyHas = new LinkedHashSet<>();
         sources.forEach(source -> anyHas.addAll(source.fields()));
         // A field asked of every source that none has, by where it was asked.
         final Map<String, String> noneHas = new LinkedHashMap<>();
         final Set<String> clashing = new LinkedHashSet<>();
+        sources.forEach(source -> anyHas.addAll(source.containers()));
         for (final SourceFields source : sources) {
             final List<String> kept = new ArrayList<>();
+            final List<String> whole = new ArrayList<>();
             final List<String> past = new ArrayList<>();
             for (final Asked asked : source.asked()) {
                 if (!asked.rule().appliesTo(source.index(), source.uuid())) {
@@ -65,10 +74,17 @@ final class TimelineKeptFields {
                 }
                 final boolean every = InstructionRules.ANY_SOURCE.equals(asked.rule().source());
                 for (final String field : asked.rule().fields()) {
-                    if (kept.contains(field) || past.contains(field)) {
+                    if (kept.contains(field) || whole.contains(field) || past.contains(field)) {
                         continue;
                     }
-                    if (columns.contains(field)) {
+                    if (source.containers().contains(field)) {
+                        // An object or array of objects: written whole, as the source holds it, to events.jsonl.
+                        if (kept.size() + whole.size() < InstructionRules.MAX_KEPT_FIELDS) {
+                            whole.add(field);
+                        } else {
+                            past.add(field);
+                        }
+                    } else if (columns.contains(field)) {
                         clashing.add(field);
                     } else if (!source.fields().contains(field)) {
                         if (!every) {
@@ -77,7 +93,7 @@ final class TimelineKeptFields {
                         } else if (!anyHas.contains(field)) {
                             noneHas.putIfAbsent(field, asked.from());
                         }
-                    } else if (kept.size() < InstructionRules.MAX_KEPT_FIELDS) {
+                    } else if (kept.size() + whole.size() < InstructionRules.MAX_KEPT_FIELDS) {
                         kept.add(field);
                     } else {
                         past.add(field);
@@ -89,12 +105,13 @@ final class TimelineKeptFields {
                           + "source, so " + String.join(", ", past) + " aren't.");
             }
             bySource.add(List.copyOf(kept));
+            wholeBySource.add(List.copyOf(whole));
         }
         noneHas.forEach((field, from) -> notes.add(field + " (" + from + "): no source has such a field, so it "
                                                    + "isn't kept."));
         clashing.forEach(field -> notes.add(field + ": events.csv has a column of its own of that name, so the field "
                                             + "isn't kept as one."));
-        return new Kept(bySource, notes);
+        return new Kept(bySource, notes, wholeBySource);
     }
 
     /// @param sources The sources as planned.
@@ -113,7 +130,10 @@ final class TimelineKeptFields {
     /// @return The fields the call names that no source has.
     static List<String> unknownOfCall(final List<String> called, final List<SourceFields> sources) {
         final Set<String> anyHas = new LinkedHashSet<>();
-        sources.forEach(source -> anyHas.addAll(source.fields()));
+        sources.forEach(source -> {
+            anyHas.addAll(source.fields());
+            anyHas.addAll(source.containers());
+        });
         return NullSafe.list(called).stream().filter(field -> !anyHas.contains(field)).toList();
     }
 
@@ -131,12 +151,25 @@ final class TimelineKeptFields {
     /// @param uuid   Its index's uuid.
     /// @param fields Its index's fields.
     /// @param asked  The lines that may apply to it, in order: the AGENTS docs', the skill's, the call's.
-    record SourceFields(String index, String uuid, Set<String> fields, List<Asked> asked) {
+    /// @param containers Its index's objects and arrays of objects (`Email.Recipients` of `Email.Recipients.Name`),
+    ///                   which are kept whole.
+    record SourceFields(String index, String uuid, Set<String> fields, List<Asked> asked, Set<String> containers) {
 
         /// Copies the collections.
         SourceFields {
             fields = Set.copyOf(NullSafe.set(fields));
             asked = List.copyOf(NullSafe.list(asked));
+            containers = Set.copyOf(NullSafe.set(containers));
+        }
+
+        /// A source with no object fields.
+        ///
+        /// @param index  Its index's name.
+        /// @param uuid   Its index's uuid.
+        /// @param fields Its index's fields.
+        /// @param asked  The lines that may apply to it.
+        SourceFields(final String index, final String uuid, final Set<String> fields, final List<Asked> asked) {
+            this(index, uuid, fields, asked, Set.of());
         }
     }
 
@@ -144,7 +177,8 @@ final class TimelineKeptFields {
     ///
     /// @param bySource The fields kept of each source, in the sources' order.
     /// @param notes    What was asked and not kept, and why.
-    record Kept(List<List<String>> bySource, List<String> notes) {
+    /// @param whole    The objects and arrays of objects kept whole of each source, in `events.jsonl`.
+    record Kept(List<List<String>> bySource, List<String> notes, List<List<String>> whole) {
 
         /// Nothing asked.
         static final Kept NONE = new Kept(List.of(), List.of());
@@ -153,6 +187,38 @@ final class TimelineKeptFields {
         Kept {
             bySource = NullSafe.list(bySource).stream().map(List::copyOf).toList();
             notes = List.copyOf(NullSafe.list(notes));
+            whole = NullSafe.list(whole).stream().map(List::copyOf).toList();
+        }
+
+        /// Fields kept as columns only.
+        ///
+        /// @param bySource The fields kept of each source.
+        /// @param notes    What was asked and not kept.
+        Kept(final List<List<String>> bySource, final List<String> notes) {
+            this(bySource, notes, List.of());
+        }
+
+        /// @param source A source's index in the run.
+        /// @return The objects and arrays of objects kept whole of it.
+        List<String> wholeOf(final int source) {
+            return source >= 0 && source < whole.size()
+                    ? whole.get(source)
+                    : List.of();
+        }
+
+        /// @return Every object or array of objects kept whole, once each, in order.
+        List<String> wholeFields() {
+            final Set<String> out = new LinkedHashSet<>();
+            whole.forEach(out::addAll);
+            return List.copyOf(out);
+        }
+
+        /// @param more More to say.
+        /// @return It saying them too.
+        Kept withNotes(final List<String> more) {
+            final List<String> all = new ArrayList<>(notes);
+            all.addAll(NullSafe.list(more));
+            return new Kept(bySource, all, whole);
         }
 
         /// @param source A source's index in the run.
@@ -172,7 +238,7 @@ final class TimelineKeptFields {
 
         /// @return True if nothing was kept or said.
         boolean isEmpty() {
-            return columns().isEmpty() && notes.isEmpty();
+            return columns().isEmpty() && notes.isEmpty() && wholeFields().isEmpty();
         }
     }
 }
