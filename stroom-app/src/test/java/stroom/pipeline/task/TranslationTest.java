@@ -457,7 +457,7 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
                         num = "_" + i;
                     }
 
-                    final Path actualFile = outputDir.resolve(stem + num + ".out_tmp");
+                    final Path actualFile = outputDir.resolve(stem + num + actualSuffix());
                     final Path expectedFile = outputDir.resolve(stem + num + ".out");
 
                     try (final OutputStream outputStream = new BufferedOutputStream(
@@ -644,13 +644,13 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
 
             final String stem = feedName + "~STEPPING~" + elementId;
             if (elementData.getInput() != null) {
-                final Path actualFile = dir.resolve(stem + "~input.out_tmp");
+                final Path actualFile = dir.resolve(stem + "~input" + actualSuffix());
                 final Path expectedFile = dir.resolve(stem + "~input.out");
                 write(actualFile, elementData.getInput());
                 compareFiles(expectedFile, actualFile, exceptions);
             }
             if (elementData.getOutput() != null) {
-                final Path actualFile = dir.resolve(stem + "~output.out_tmp");
+                final Path actualFile = dir.resolve(stem + "~output" + actualSuffix());
                 final Path expectedFile = dir.resolve(stem + "~output.out");
                 write(actualFile, elementData.getOutput());
                 compareFiles(expectedFile, actualFile, exceptions);
@@ -783,6 +783,13 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
         try (final Source streamSource = streamStore.openSource(meta.getId())) {
             SourceUtil.read(streamSource, outputStream);
         }
+    }
+
+    // The end of the name of a file of actual output, which names the test class, as classes that share the files
+    // of expected output, such as TestSkeletonSweptStepping and the class it extends, can run at the same time in
+    // different test JVMs, and one would otherwise delete or overwrite the file that the other is comparing.
+    private String actualSuffix() {
+        return "." + getClass().getSimpleName() + ".out_tmp";
     }
 
     private void compareFiles(final Path expectedFile, final Path actualFile, final List<Exception> exceptions) {
