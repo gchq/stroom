@@ -120,19 +120,33 @@ public final class CatalogueSeed {
             }
         }
         final List<Condition> conditions = when.stream().map(Condition::fromJson).toList();
-        return new EventType(null, ToolText.str(rule.get("name")), null, detail, action, success, actor, null, null,
-                conditions.isEmpty()
+        return EventType.builder()
+                .title(ToolText.str(rule.get("name")))
+                .eventDetail(detail)
+                .action(action)
+                .success(success)
+                .actor(actor)
+                .recognisedBy(conditions.isEmpty()
                         ? List.of()
-                        : List.of(new Way(conditions, List.of())), false, EventType.DRAFT, "low", null,
-                EventType.PROPOSED);
+                        : List.of(new Way(conditions, List.of())))
+                .basis(EventType.DRAFT)
+                .confidence("low")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     // A drop rule from a rule with drop: true: its conditions the way it is recognised, its name its title; it
     // writes nothing, so no action element, outcome or actor.
     private static EventType dropRule(final Map<String, Object> rule, final List<Map<String, Object>> when) {
         final List<Condition> conditions = when.stream().map(Condition::fromJson).toList();
-        return new EventType(null, ToolText.str(rule.get("name")), null, null, null, null, null, null, null,
-                List.of(new Way(conditions, List.of())), true, EventType.DRAFT, "low", null, EventType.PROPOSED);
+        return EventType.builder()
+                .title(ToolText.str(rule.get("name")))
+                .recognisedBy(List.of(new Way(conditions, List.of())))
+                .drop(true)
+                .basis(EventType.DRAFT)
+                .confidence("low")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     // The action element a rule writes (Network's with its child: Network/Permit); null for Unknown, or none.

@@ -177,9 +177,16 @@ class TestCatalogueCheck {
     void anEventTypeOfTheAgentsMayBeSeveralWithoutBlockingAndOneSaidToBeOneIsNot() {
         final EventType agents = type("Process-SecurityEventLogger", "Security event", EventType.AGENT_KNOWLEDGE,
                 way(equalsTo("event.logger_name", SECURITY)));
-        final EventType saidOne = new EventType("Process-SecurityEventLogger", "Security event", null, "Process",
-                null, null, null, null, null, List.of(way(equalsTo("event.logger_name", SECURITY))), false,
-                EventType.DRAFT, "high", "every security event is translated alike", EventType.PROPOSED);
+        final EventType saidOne = EventType.builder()
+                .typeId("Process-SecurityEventLogger")
+                .title("Security event")
+                .eventDetail("Process")
+                .recognisedBy(List.of(way(equalsTo("event.logger_name", SECURITY))))
+                .basis(EventType.DRAFT)
+                .confidence("high")
+                .oneTypeBecause("every security event is translated alike")
+                .status(EventType.PROPOSED)
+                .build();
 
         assertThat(check(catalogue(agents), pegaLines()).several()).singleElement()
                 .satisfies(several -> assertThat(several.blocking()).isFalse());
@@ -930,13 +937,28 @@ class TestCatalogueCheck {
     }
 
     private static EventType type(final String typeId, final String title, final String basis, final Way... ways) {
-        return new EventType(typeId, title, null, "Process", null, null, null, null, null, List.of(ways), false,
-                basis, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(title)
+                .eventDetail("Process")
+                .recognisedBy(List.of(ways))
+                .basis(basis)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     private static EventType described(final String typeId, final String description, final Condition condition) {
-        return new EventType(typeId, typeId, description, "Process", null, null, null, null, null,
-                List.of(way(condition)), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .description(description)
+                .eventDetail("Process")
+                .recognisedBy(List.of(way(condition)))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     private static Way way(final Condition... conditions) {

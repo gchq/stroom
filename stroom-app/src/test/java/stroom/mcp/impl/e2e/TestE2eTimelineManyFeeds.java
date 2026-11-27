@@ -346,8 +346,15 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
     }
 
     private static EventType type(final String typeId, final String element, final String action) {
-        return new EventType(typeId, typeId, null, element, action, null, null, null, null, List.of(), false,
-                EventType.AGENT_KNOWLEDGE, "high", null, EventType.CONFIRMED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .eventDetail(element)
+                .action(action)
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
     }
 
     // The most events a timeline reads, as an administrator would set it.

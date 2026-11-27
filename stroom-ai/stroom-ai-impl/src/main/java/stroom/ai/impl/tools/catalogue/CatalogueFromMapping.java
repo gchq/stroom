@@ -176,15 +176,30 @@ public final class CatalogueFromMapping {
         final String description = fixed(mapping, first, "EventDetail/Description");
         if (was == null) {
             // Written by hand, saved as the user confirmed the rebuild: the user's.
-            return new EventType(typeId, typeId, description, eventDetail, action, success, actor, null, null,
-                    ways, false, EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED);
+            return EventType.builder()
+                    .typeId(typeId)
+                    .title(typeId)
+                    .description(description)
+                    .eventDetail(eventDetail)
+                    .action(action)
+                    .success(success)
+                    .actor(actor)
+                    .recognisedBy(ways)
+                    .basis(EventType.USER_CONFIRMED)
+                    .confidence("high")
+                    .status(EventType.CONFIRMED)
+                    .build();
         }
-        return new EventType(typeId, was.title(), orElse(description, was.description()),
-                eventDetail, orElse(action, was.action()),
-                orElse(success, was.success()), orElse(actor, was.actor()),
-                was.affected(), was.affectedAs(), ways, false, was.basis(), was.confidence(), was.oneTypeBecause(),
-                was.status(), was.doubt(), was.placements(), was.timelineRole(), was.timelineRoleFrom(),
-                was.timelinePeriod());
+        return was.copy()
+                .typeId(typeId)
+                .description(orElse(description, was.description()))
+                .eventDetail(eventDetail)
+                .action(orElse(action, was.action()))
+                .success(orElse(success, was.success()))
+                .actor(orElse(actor, was.actor()))
+                .recognisedBy(ways)
+                .drop(false)
+                .build();
     }
 
     // The way's conditions without a leading line format's condition (the translation prefixes it per variant), so
@@ -219,12 +234,20 @@ public final class CatalogueFromMapping {
             final EventType was = earlier.eventType(typeId);
             seen.add(typeId);
             types.add(was == null
-                    ? new EventType(typeId, typeId, null, null, null, null, null, null, null, ways, true,
-                    EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED)
-                    : new EventType(typeId, was.title(), was.description(), was.eventDetail(), was.action(),
-                            was.success(), was.actor(), was.affected(), was.affectedAs(), ways, true, was.basis(),
-                            was.confidence(), was.oneTypeBecause(), was.status(), was.doubt(), was.placements(),
-                            was.timelineRole(), was.timelineRoleFrom(), was.timelinePeriod()));
+                    ? EventType.builder()
+                            .typeId(typeId)
+                            .title(typeId)
+                            .recognisedBy(ways)
+                            .drop(true)
+                            .basis(EventType.USER_CONFIRMED)
+                            .confidence("high")
+                            .status(EventType.CONFIRMED)
+                            .build()
+                    : was.copy()
+                            .typeId(typeId)
+                            .recognisedBy(ways)
+                            .drop(true)
+                            .build());
         });
     }
 

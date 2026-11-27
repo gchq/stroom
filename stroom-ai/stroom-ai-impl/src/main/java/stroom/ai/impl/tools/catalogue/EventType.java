@@ -132,163 +132,14 @@ public record EventType(String typeId,
                 : null;
     }
 
-    /// An event type with no period to its timeline role.
-    ///
-    /// @param typeId           Its TypeId, or null.
-    /// @param title            Its title.
-    /// @param description      What happened.
-    /// @param eventDetail      Its action element.
-    /// @param action           Its Action, or null.
-    /// @param success          Its outcome, or null.
-    /// @param actor            Who acted, or null.
-    /// @param affected         What was acted on, or null.
-    /// @param affectedAs       What that is under the action element, or null.
-    /// @param recognisedBy     The ways a record of it is told.
-    /// @param drop             True when its records are dropped.
-    /// @param basis            Where it came from.
-    /// @param confidence       `high`, `medium` or `low`.
-    /// @param oneTypeBecause   Why records that look like several event types are one, or null.
-    /// @param status           `proposed` or `confirmed`.
-    /// @param doubt            Why the agent is unsure of it, or null.
-    /// @param placements       Its placements.
-    /// @param timelineRole     Its timeline role, or null.
-    /// @param timelineRoleFrom Where it came from, or null.
-    public EventType(final String typeId,
-                     final String title,
-                     final String description,
-                     final String eventDetail,
-                     final String action,
-                     final String success,
-                     final String actor,
-                     final String affected,
-                     final String affectedAs,
-                     final List<Way> recognisedBy,
-                     final boolean drop,
-                     final String basis,
-                     final String confidence,
-                     final String oneTypeBecause,
-                     final String status,
-                     final String doubt,
-                     final List<Placement> placements,
-                     final String timelineRole,
-                     final String timelineRoleFrom) {
-        this(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs, recognisedBy,
-                drop, basis, confidence, oneTypeBecause, status, doubt, placements, timelineRole, timelineRoleFrom,
-                null);
+    /// @return A builder of an event type, every part at its default (null, false or empty).
+    public static Builder builder() {
+        return new Builder();
     }
 
-    /// An event type with no timeline role given.
-    ///
-    /// @param typeId         Its TypeId, or null.
-    /// @param title          Its title.
-    /// @param description    What happened.
-    /// @param eventDetail    Its action element.
-    /// @param action         Its Action, or null.
-    /// @param success        Its outcome, or null.
-    /// @param actor          Who acted, or null.
-    /// @param affected       What was acted on, or null.
-    /// @param affectedAs     What that is under the action element, or null.
-    /// @param recognisedBy   The ways a record of it is told.
-    /// @param drop           True when its records are dropped.
-    /// @param basis          Where it came from.
-    /// @param confidence     `high`, `medium` or `low`.
-    /// @param oneTypeBecause Why records that look like several event types are one, or null.
-    /// @param status         `proposed` or `confirmed`.
-    /// @param doubt          Why the agent is unsure of it, or null.
-    /// @param placements     Its placements.
-    public EventType(final String typeId,
-                     final String title,
-                     final String description,
-                     final String eventDetail,
-                     final String action,
-                     final String success,
-                     final String actor,
-                     final String affected,
-                     final String affectedAs,
-                     final List<Way> recognisedBy,
-                     final boolean drop,
-                     final String basis,
-                     final String confidence,
-                     final String oneTypeBecause,
-                     final String status,
-                     final String doubt,
-                     final List<Placement> placements) {
-        this(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs, recognisedBy,
-                drop, basis, confidence, oneTypeBecause, status, doubt, placements, null, null);
-    }
-
-    /// An event type with no placements given (its `affected` and `affected_as` aside).
-    ///
-    /// @param typeId         Its TypeId, or null.
-    /// @param title          Its title.
-    /// @param description    What happened.
-    /// @param eventDetail    Its action element.
-    /// @param action         Its Action, or null.
-    /// @param success        Its outcome, or null.
-    /// @param actor          Who acted, or null.
-    /// @param affected       What was acted on, or null.
-    /// @param affectedAs     What that is under the action element, or null.
-    /// @param recognisedBy   The ways a record of it is told.
-    /// @param drop           True when its records are dropped.
-    /// @param basis          Where it came from.
-    /// @param confidence     `high`, `medium` or `low`.
-    /// @param oneTypeBecause Why records that look like several event types are one, or null.
-    /// @param status         `proposed` or `confirmed`.
-    /// @param doubt          Why the agent is unsure of it, or null.
-    public EventType(final String typeId,
-                     final String title,
-                     final String description,
-                     final String eventDetail,
-                     final String action,
-                     final String success,
-                     final String actor,
-                     final String affected,
-                     final String affectedAs,
-                     final List<Way> recognisedBy,
-                     final boolean drop,
-                     final String basis,
-                     final String confidence,
-                     final String oneTypeBecause,
-                     final String status,
-                     final String doubt) {
-        this(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs, recognisedBy,
-                drop, basis, confidence, oneTypeBecause, status, doubt, List.of(), null, null);
-    }
-
-    /// An event type with no doubt given.
-    ///
-    /// @param typeId         Its TypeId, or null.
-    /// @param title          Its title.
-    /// @param description    What happened.
-    /// @param eventDetail    Its action element.
-    /// @param action         Its Action, or null.
-    /// @param success        Its outcome, or null.
-    /// @param actor          Who acted, or null.
-    /// @param affected       What was acted on, or null.
-    /// @param affectedAs     What that is under the action element, or null.
-    /// @param recognisedBy   The ways a record of it is told.
-    /// @param drop           True when its records are dropped.
-    /// @param basis          Where it came from.
-    /// @param confidence     `high`, `medium` or `low`.
-    /// @param oneTypeBecause Why records that look like several event types are one, or null.
-    /// @param status         `proposed` or `confirmed`.
-    public EventType(final String typeId,
-                     final String title,
-                     final String description,
-                     final String eventDetail,
-                     final String action,
-                     final String success,
-                     final String actor,
-                     final String affected,
-                     final String affectedAs,
-                     final List<Way> recognisedBy,
-                     final boolean drop,
-                     final String basis,
-                     final String confidence,
-                     final String oneTypeBecause,
-                     final String status) {
-        this(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs, recognisedBy,
-                drop, basis, confidence, oneTypeBecause, status, null, List.of(), null, null);
+    /// @return A builder holding this event type's parts, for one that differs from it in a few.
+    public Builder copy() {
+        return new Builder(this);
     }
 
     /// Reads one from JSON-like values, laxly (strings, booleans as words, defaults for what isn't given), every
@@ -420,18 +271,21 @@ public record EventType(String typeId,
     /// @return It confirmed by the user, in the user's form: the seed's (basis draft) becomes the user's; one from
     /// documentation or the agent's knowledge keeps its basis.
     public EventType confirmedByUser() {
-        return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
-                recognisedBy, drop, DRAFT.equals(basis)
-                ? USER_CONFIRMED
-                : basis, confidence, oneTypeBecause, CONFIRMED, doubt, placements,
-                timelineRole, timelineRoleFrom, timelinePeriod);
+        return copy()
+                .basis(DRAFT.equals(basis)
+                        ? USER_CONFIRMED
+                        : basis)
+                .status(CONFIRMED)
+                .build();
     }
 
     /// @return It dropped by the user, in the user's form: its records left untranslated, on the user's word.
     public EventType droppedByUser() {
-        return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
-                recognisedBy, true, USER_CONFIRMED, confidence, oneTypeBecause, CONFIRMED, doubt, placements,
-                timelineRole, timelineRoleFrom, timelinePeriod);
+        return copy()
+                .drop(true)
+                .basis(USER_CONFIRMED)
+                .status(CONFIRMED)
+                .build();
     }
 
     /// @return It confirmed.
@@ -442,33 +296,34 @@ public record EventType(String typeId,
     /// @return It read back from an existing pipeline a build starts from, proposed for the user to confirm as any
     /// proposal is, its TypeId kept as the pipeline writes it (decided by the user, 2026-11-24).
     public EventType readBack() {
-        return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
-                recognisedBy, drop, EXISTING_PIPELINE, confidence, oneTypeBecause, PROPOSED, doubt, placements,
-                timelineRole, timelineRoleFrom, timelinePeriod);
+        return copy()
+                .basis(EXISTING_PIPELINE)
+                .status(PROPOSED)
+                .build();
     }
 
     /// @param typeId Its new TypeId.
     /// @return It with that TypeId.
     public EventType withTypeId(final String typeId) {
-        return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
-                recognisedBy, drop, basis, confidence, oneTypeBecause, status, doubt, placements,
-                timelineRole, timelineRoleFrom, timelinePeriod);
+        return copy()
+                .typeId(typeId)
+                .build();
     }
 
     /// @param affectedAs Its new `affected_as`.
     /// @return It with that `affected_as` (written out to its leaf, say).
     public EventType withAffectedAs(final String affectedAs) {
-        return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
-                recognisedBy, drop, basis, confidence, oneTypeBecause, status, doubt, placements,
-                timelineRole, timelineRoleFrom, timelinePeriod);
+        return copy()
+                .affectedAs(affectedAs)
+                .build();
     }
 
     /// @param ways Its new ways of being recognised.
     /// @return It recognised by those ways.
     public EventType withRecognisedBy(final List<Way> ways) {
-        return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
-                ways, drop, basis, confidence, oneTypeBecause, status, doubt, placements,
-                timelineRole, timelineRoleFrom, timelinePeriod);
+        return copy()
+                .recognisedBy(ways)
+                .build();
     }
 
     /// @param role The role's name, or null for none.
@@ -483,8 +338,11 @@ public record EventType(String typeId,
     /// @param period Its period, for a period role; else null.
     /// @return It with that timeline role and period.
     public EventType withTimelineRole(final String role, final String from, final TimelinePeriod period) {
-        return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
-                recognisedBy, drop, basis, confidence, oneTypeBecause, status, doubt, placements, role, from, period);
+        return copy()
+                .timelineRole(role)
+                .timelineRoleFrom(from)
+                .timelinePeriod(period)
+                .build();
     }
 
     /// Its placements, with what `affected` and `affected_as` say (the catalogue's form before placements, kept for
@@ -502,5 +360,203 @@ public record EventType(String typeId,
         final List<Placement> out = new ArrayList<>(placements);
         out.add(implied);
         return List.copyOf(out);
+    }
+
+    /// Builds an [EventType], each part at its default (null, false or empty) until given.
+    public static final class Builder {
+
+        private String typeId;
+        private String title;
+        private String description;
+        private String eventDetail;
+        private String action;
+        private String success;
+        private String actor;
+        private String affected;
+        private String affectedAs;
+        private List<Way> recognisedBy = List.of();
+        private boolean drop = false;
+        private String basis;
+        private String confidence;
+        private String oneTypeBecause;
+        private String status;
+        private String doubt;
+        private List<Placement> placements = List.of();
+        private String timelineRole;
+        private String timelineRoleFrom;
+        private TimelinePeriod timelinePeriod;
+
+        private Builder() {
+        }
+
+        private Builder(final EventType eventType) {
+            this.typeId = eventType.typeId;
+            this.title = eventType.title;
+            this.description = eventType.description;
+            this.eventDetail = eventType.eventDetail;
+            this.action = eventType.action;
+            this.success = eventType.success;
+            this.actor = eventType.actor;
+            this.affected = eventType.affected;
+            this.affectedAs = eventType.affectedAs;
+            this.recognisedBy = eventType.recognisedBy;
+            this.drop = eventType.drop;
+            this.basis = eventType.basis;
+            this.confidence = eventType.confidence;
+            this.oneTypeBecause = eventType.oneTypeBecause;
+            this.status = eventType.status;
+            this.doubt = eventType.doubt;
+            this.placements = eventType.placements;
+            this.timelineRole = eventType.timelineRole;
+            this.timelineRoleFrom = eventType.timelineRoleFrom;
+            this.timelinePeriod = eventType.timelinePeriod;
+        }
+
+        /// @param typeId Its TypeId, or null.
+        /// @return This builder.
+        public Builder typeId(final String typeId) {
+            this.typeId = typeId;
+            return this;
+        }
+
+        /// @param title Its title.
+        /// @return This builder.
+        public Builder title(final String title) {
+            this.title = title;
+            return this;
+        }
+
+        /// @param description What happened.
+        /// @return This builder.
+        public Builder description(final String description) {
+            this.description = description;
+            return this;
+        }
+
+        /// @param eventDetail Its action element.
+        /// @return This builder.
+        public Builder eventDetail(final String eventDetail) {
+            this.eventDetail = eventDetail;
+            return this;
+        }
+
+        /// @param action Its Action, or null.
+        /// @return This builder.
+        public Builder action(final String action) {
+            this.action = action;
+            return this;
+        }
+
+        /// @param success Its outcome, or null.
+        /// @return This builder.
+        public Builder success(final String success) {
+            this.success = success;
+            return this;
+        }
+
+        /// @param actor Who acted, or null.
+        /// @return This builder.
+        public Builder actor(final String actor) {
+            this.actor = actor;
+            return this;
+        }
+
+        /// @param affected What was acted on, or null.
+        /// @return This builder.
+        public Builder affected(final String affected) {
+            this.affected = affected;
+            return this;
+        }
+
+        /// @param affectedAs What that is under the action element, or null.
+        /// @return This builder.
+        public Builder affectedAs(final String affectedAs) {
+            this.affectedAs = affectedAs;
+            return this;
+        }
+
+        /// @param recognisedBy The ways a record of it is told.
+        /// @return This builder.
+        public Builder recognisedBy(final List<Way> recognisedBy) {
+            this.recognisedBy = recognisedBy;
+            return this;
+        }
+
+        /// @param drop True when its records are dropped.
+        /// @return This builder.
+        public Builder drop(final boolean drop) {
+            this.drop = drop;
+            return this;
+        }
+
+        /// @param basis Where it came from.
+        /// @return This builder.
+        public Builder basis(final String basis) {
+            this.basis = basis;
+            return this;
+        }
+
+        /// @param confidence `high`, `medium` or `low`.
+        /// @return This builder.
+        public Builder confidence(final String confidence) {
+            this.confidence = confidence;
+            return this;
+        }
+
+        /// @param oneTypeBecause Why records that look like several event types are one, or null.
+        /// @return This builder.
+        public Builder oneTypeBecause(final String oneTypeBecause) {
+            this.oneTypeBecause = oneTypeBecause;
+            return this;
+        }
+
+        /// @param status `proposed` or `confirmed`.
+        /// @return This builder.
+        public Builder status(final String status) {
+            this.status = status;
+            return this;
+        }
+
+        /// @param doubt Why the agent is unsure of it, or null.
+        /// @return This builder.
+        public Builder doubt(final String doubt) {
+            this.doubt = doubt;
+            return this;
+        }
+
+        /// @param placements Its placements.
+        /// @return This builder.
+        public Builder placements(final List<Placement> placements) {
+            this.placements = placements;
+            return this;
+        }
+
+        /// @param timelineRole Its timeline role, or null.
+        /// @return This builder.
+        public Builder timelineRole(final String timelineRole) {
+            this.timelineRole = timelineRole;
+            return this;
+        }
+
+        /// @param timelineRoleFrom Where its timeline role came from, or null.
+        /// @return This builder.
+        public Builder timelineRoleFrom(final String timelineRoleFrom) {
+            this.timelineRoleFrom = timelineRoleFrom;
+            return this;
+        }
+
+        /// @param timelinePeriod Its period, for a period role; else null.
+        /// @return This builder.
+        public Builder timelinePeriod(final TimelinePeriod timelinePeriod) {
+            this.timelinePeriod = timelinePeriod;
+            return this;
+        }
+
+        /// @return The event type built, normalised as the record's constructor normalises.
+        public EventType build() {
+            return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
+                    recognisedBy, drop, basis, confidence, oneTypeBecause, status, doubt, placements, timelineRole,
+                    timelineRoleFrom, timelinePeriod);
+        }
     }
 }

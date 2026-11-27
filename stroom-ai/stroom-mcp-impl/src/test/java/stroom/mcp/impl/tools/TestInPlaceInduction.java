@@ -321,10 +321,17 @@ class TestInPlaceInduction {
 
         // The catalogue made from the survey and confirmed (as catalogue_event_types makes it): its notes made
         // beside the pipeline, the link to them written in the XSLT's description, the user's text kept, no mapping.
-        catalogueNotes.write(null, BUILD, "VPN", new Catalogue(List.of(new EventType("vpn-login", "Logins", null,
-                "Authenticate", "Logon", null, null, null, null, List.of(new Way(List.of(Condition.fromJson(Map.of(
-                "field", "action", "equals", "login"))), List.of())), false, EventType.USER_CONFIRMED, "high", null,
-                EventType.CONFIRMED)), null, null).withCatchAllConfirmedByUser());
+        catalogueNotes.write(null, BUILD, "VPN", new Catalogue(List.of(EventType.builder()
+                .typeId("vpn-login")
+                .title("Logins")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(new Way(List.of(Condition.fromJson(
+                        Map.of("field", "action", "equals", "login"))), List.of())))
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build()), null, null).withCatchAllConfirmedByUser());
         final Map<String, Object> said = induction.confirmed(BuildToolCalls.context(), BUILD).orElseThrow();
 
         assertThat(said).doesNotContainKey("not_written");

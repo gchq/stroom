@@ -196,9 +196,15 @@ class TestSourceNotes {
     }
 
     private static EventType documented(final String typeId, final String code) {
-        return new EventType(typeId, null, null, "Authenticate", null, null, null, null, null, List.of(new Way(
-                List.of(Condition.fromJson(Map.of("field", "evt", "equals", code))), List.of())), false,
-                EventType.DOCUMENTATION, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .eventDetail("Authenticate")
+                .recognisedBy(List.of(new Way(List.of(Condition.fromJson(
+                        Map.of("field", "evt", "equals", code))), List.of())))
+                .basis(EventType.DOCUMENTATION)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     @Test

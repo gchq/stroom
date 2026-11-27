@@ -193,9 +193,18 @@ class TestCatalogueFromMapping {
                                   final String detail,
                                   final String action,
                                   final String value) {
-        return new EventType(typeId, title, null, detail, action, null, "user", null, null, List.of(new Way(List.of(
-                Condition.fromJson(Map.of("field", "action", "equals", value))), List.of())), false,
-                EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(title)
+                .eventDetail(detail)
+                .action(action)
+                .actor("user")
+                .recognisedBy(List.of(new Way(List.of(Condition.fromJson(
+                        Map.of("field", "action", "equals", value))), List.of())))
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
     }
 
     private static TranslationMapping mapping(final String events) {

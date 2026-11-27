@@ -86,9 +86,15 @@ class TestCatalogueOutline {
         final ChatWorkspace chats = TestLargeResults.writable();
         final List<EventType> set = new ArrayList<>();
         for (int k = 0; k < 900; k++) {
-            set.add(new EventType("Process-Code%03d".formatted(k), "Code " + k + " run", "Code " + k + " was run",
-                    "Element%03d".formatted(k), null, null, null, null, null, List.of(), false,
-                    EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED));
+            set.add(EventType.builder()
+                    .typeId("Process-Code%03d".formatted(k))
+                    .title("Code " + k + " run")
+                    .description("Code " + k + " was run")
+                    .eventDetail("Element%03d".formatted(k))
+                    .basis(EventType.AGENT_KNOWLEDGE)
+                    .confidence("high")
+                    .status(EventType.PROPOSED)
+                    .build());
         }
         final String summary = CatalogueSummary.summary(set, null, "'Acme source notes'");
         final Map<String, Object> result = checked(10, 0);

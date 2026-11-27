@@ -101,9 +101,17 @@ class TestPlacementCheck {
     @Test
     void aFieldTheRecordsHaventIsRefusedNamingTheNearestRecordField() {
         // Chat 182: affected given as MailboxOwnerUPN, the records' field event.MailboxOwnerUPN.
-        final EventType view = new EventType("View-MailItems", "View mail", null, "View", null, null, null,
-                "MailboxOwnerUPN", "User/Id", List.of(way("MailItemsAccessed")), false, EventType.AGENT_KNOWLEDGE,
-                "high", null, EventType.PROPOSED);
+        final EventType view = EventType.builder()
+                .typeId("View-MailItems")
+                .title("View mail")
+                .eventDetail("View")
+                .affected("MailboxOwnerUPN")
+                .affectedAs("User/Id")
+                .recognisedBy(List.of(way("MailItemsAccessed")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         final EventType misspelt = type("View-Folder", "View", "FolderBind", List.of(
                 placement("Email/Subject", "event.Subjet")));
 
@@ -172,9 +180,18 @@ class TestPlacementCheck {
 
     @Test
     void aValueOutsideAnEnumerationIsRefusedWithAMapSuggested() {
-        final EventType logon = new EventType("Authenticate-Logon", "Logon", null, "Authenticate", "Logon", null,
-                "event.UserId", null, null, List.of(way("UserLoggedIn")), false, EventType.AGENT_KNOWLEDGE, "high",
-                null, EventType.PROPOSED, null, List.of(placement(placementMap("LogonType", "event.LogonType"))));
+        final EventType logon = EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .actor("event.UserId")
+                .recognisedBy(List.of(way("UserLoggedIn")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .placements(List.of(placement(placementMap("LogonType", "event.LogonType"))))
+                .build();
 
         assertThat(said(check(logon).problems())).singleElement().asString()
                 .contains("LogonType", "one of", "'Web'", "give map:");
@@ -218,14 +235,28 @@ class TestPlacementCheck {
     @Test
     void anElementBelowOnePlacedIsRequiredTooAndTheActionAndActorCount() {
         // Authenticate's Action and its user, written from action and actor, need no placement.
-        final EventType logon = new EventType("Authenticate-Logon", "Logon", null, "Authenticate", "Logon", null,
-                "event.UserId", null, null, List.of(way("UserLoggedIn")), false, EventType.AGENT_KNOWLEDGE, "high",
-                null, EventType.PROPOSED);
+        final EventType logon = EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .actor("event.UserId")
+                .recognisedBy(List.of(way("UserLoggedIn")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         assertThat(check(logon).unplaced()).isEmpty();
 
-        final EventType noAction = new EventType("Authenticate-Logon", "Logon", null, "Authenticate", null, null,
-                null, null, null, List.of(way("UserLoggedIn")), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
+        final EventType noAction = EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .recognisedBy(List.of(way("UserLoggedIn")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         assertThat(said(check(noAction).unplaced())).satisfiesExactlyInAnyOrder(
                 problem -> assertThat(problem).contains("EventDetail/Authenticate/Action is required"),
                 problem -> assertThat(problem).contains("EventDetail/Authenticate needs one of User, Device, Group"));
@@ -269,9 +300,16 @@ class TestPlacementCheck {
     @Test
     void anElementTheDraftsCommonEntriesWriteBelowTheActionElementCounts() {
         // Eval case 01: the user authenticating written in common, for every Authenticate event.
-        final EventType logon = new EventType("Authenticate-Logon", "Logon", null, "Authenticate", "Logon", null,
-                null, null, null, List.of(way("UserLoggedIn")), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
+        final EventType logon = EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(way("UserLoggedIn")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         final CatalogueCheck.Drafted inCommon = CatalogueCheck.Drafted.of(Map.of("common", List.of(
                 Map.of("path", "EventDetail/Authenticate/User/Id", "field", "event.UserId"))));
 
@@ -480,9 +518,17 @@ class TestPlacementCheck {
 
     @Test
     void anEventTypeWrittenBeforePlacementsReadsAndWritesAsItDid() {
-        final Map<String, Object> old = new LinkedHashMap<>(new EventType("Delete-Records", "Delete records", null,
-                "Delete", null, null, null, "record", "Document/Id", List.of(way("purge")), false,
-                EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED).toJson());
+        final Map<String, Object> old = new LinkedHashMap<>(EventType.builder()
+                .typeId("Delete-Records")
+                .title("Delete records")
+                .eventDetail("Delete")
+                .affected("record")
+                .affectedAs("Document/Id")
+                .recognisedBy(List.of(way("purge")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build().toJson());
 
         assertThat(old).doesNotContainKey(EventType.PLACEMENTS);
         final EventType read = EventType.read(new ModelReader(), old, List.of());
@@ -1112,9 +1158,17 @@ class TestPlacementCheck {
                                   final String detail,
                                   final String operation,
                                   final List<Map<String, Object>> placements) {
-        return new EventType(typeId, typeId.replace('-', ' '), null, detail, null, null, "event.UserId", null, null,
-                List.of(way(operation)), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED, null,
-                placements.stream().map(TestPlacementCheck::placement).toList());
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId.replace('-', ' '))
+                .eventDetail(detail)
+                .actor("event.UserId")
+                .recognisedBy(List.of(way(operation)))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .placements(placements.stream().map(TestPlacementCheck::placement).toList())
+                .build();
     }
 
     private static Placement placement(final Map<String, Object> entry) {
@@ -1175,8 +1229,16 @@ class TestPlacementCheck {
     private static EventType heldListType(final String detail, final Map<String, Object> placement) {
         final Way way = Way.read(new ModelReader(), Map.of("when", List.of(Map.of("field", "Operation", "equals",
                 "New-InboxRule"))), List.of());
-        return new EventType(detail + "-InboxRule", detail + " inbox rule", null, detail, null, null, "UserId", null,
-                null, List.of(way), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED, null,
-                List.of(placement(placement)));
+        return EventType.builder()
+                .typeId(detail + "-InboxRule")
+                .title(detail + " inbox rule")
+                .eventDetail(detail)
+                .actor("UserId")
+                .recognisedBy(List.of(way))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .placements(List.of(placement(placement)))
+                .build();
     }
 }

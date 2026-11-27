@@ -70,15 +70,30 @@ class TestTimelineRoles {
         assertThat(settled.timelineRole()).isEqualTo("active");
         assertThat(settled.timelineRoleFrom()).isEqualTo(TimelineRoles.FROM_SCHEMA);
         // Its element changed by a proposal: its schema role follows.
-        final EventType changed = new EventType("Logon-User", "t", null, "Process", "Execute", null, null, null,
-                null, List.of(), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED, null, List.of(),
-                settled.timelineRole(), settled.timelineRoleFrom());
+        final EventType changed = EventType.builder()
+                .typeId("Logon-User")
+                .title("t")
+                .eventDetail("Process")
+                .action("Execute")
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .timelineRole(settled.timelineRole())
+                .timelineRoleFrom(settled.timelineRoleFrom())
+                .build();
         assertThat(TimelineRoles.settled(changed).timelineRole()).isEqualTo("open");
         // Changed to Unknown: no role the schema settles, so none.
         final EventType unknown = changed.withTimelineRole("open", TimelineRoles.FROM_SCHEMA);
-        assertThat(TimelineRoles.settled(new EventType("Logon-User", "t", null, "Unknown", null, null, null, null,
-                null, List.of(), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED, null, List.of(),
-                unknown.timelineRole(), unknown.timelineRoleFrom())).timelineRole()).isNull();
+        assertThat(TimelineRoles.settled(EventType.builder()
+                .typeId("Logon-User")
+                .title("t")
+                .eventDetail("Unknown")
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .timelineRole(unknown.timelineRole())
+                .timelineRoleFrom(unknown.timelineRoleFrom())
+                .build()).timelineRole()).isNull();
     }
 
     @Test
@@ -96,8 +111,15 @@ class TestTimelineRoles {
         final EventType given = type("Gained-Focus", "Unknown", null).withTimelineRole("focus",
                 TimelineRoles.FROM_GIVEN);
         final EventType view = type("View-File", "View", null);
-        final EventType dropped = new EventType("Heartbeat", "t", null, "Unknown", null, null, null, null, null,
-                List.of(), true, EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED);
+        final EventType dropped = EventType.builder()
+                .typeId("Heartbeat")
+                .title("t")
+                .eventDetail("Unknown")
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
 
         assertThat(TimelineRoles.unsettled(List.of(focus, vendor, given, view, dropped)))
                 .extracting(EventType::typeId)
@@ -152,9 +174,15 @@ class TestTimelineRoles {
         assertThat(TimelineRoles.askedInForm(List.of(type("Logon-User", "Authenticate", "Logon")))).isEmpty();
         assertThat(TimelineRoles.askedInForm(List.of())).isEmpty();
         // A dropped event type writes no events: no role asked.
-        assertThat(TimelineRoles.askedInForm(List.of(new EventType("Heartbeat", "t", null, "Unknown", null, null,
-                null, null, null, List.of(), true, EventType.USER_CONFIRMED, "high", null,
-                EventType.CONFIRMED)))).isEmpty();
+        assertThat(TimelineRoles.askedInForm(List.of(EventType.builder()
+                .typeId("Heartbeat")
+                .title("t")
+                .eventDetail("Unknown")
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build()))).isEmpty();
     }
 
     @Test
@@ -289,7 +317,14 @@ class TestTimelineRoles {
     }
 
     private static EventType type(final String typeId, final String element, final String action) {
-        return new EventType(typeId, typeId, null, element, action, null, null, null, null, List.of(), false,
-                EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .eventDetail(element)
+                .action(action)
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 }

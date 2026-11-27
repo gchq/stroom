@@ -84,11 +84,18 @@ class TestVendorCodeKept {
 
     @Test
     void theSourceTypeFieldAndNotConditionsAreNotTheVendorsCode() {
-        final EventType logon = new EventType("Authenticate-Logon", "Logon", null, "Authenticate", "Logon", null,
-                null, null, null, List.of(new Way(List.of(
+        final EventType logon = EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(new Way(List.of(
                         Condition.fromJson(Map.of("field", "event.kind", "equals", "logon")),
-                        Condition.fromJson(Map.of("field", "user", "equals", "bob", "not", true))),
-                List.of())), false, EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED);
+                        Condition.fromJson(Map.of("field", "user", "equals", "bob", "not", true))), List.of())))
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
         final TranslationMapping noData = mapping("""
                 [{"name": "Authenticate-Logon", "when": [{"field": "event.kind", "equals": "logon"}],
                   "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
@@ -102,9 +109,16 @@ class TestVendorCodeKept {
 
     @Test
     void anEventTypeNotYetConfirmedOrTheCatchAllIsNotWarnedOf() {
-        final EventType proposed = new EventType("Authenticate-Logon", "Logon", null, "Authenticate", "Logon",
-                null, null, null, null, List.of(way("4624")), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
+        final EventType proposed = EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(way("4624")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         final TranslationMapping lost = mapping("""
                 [{"name": "Authenticate-Logon", "when": [{"field": "event.code", "equals": "4624"}],
                   "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
@@ -124,9 +138,16 @@ class TestVendorCodeKept {
         // Seen in eval cases 102 and 105 on Haiku: the event types read back from a hand-written translation that
         // never wrote the vendor's code were warned of as "no longer" writing it, and the agent added it, so the
         // new version's Events differed from the original's.
-        final EventType readBack = new EventType("vpn-login", "vpn-login", null, "Authenticate", "Logon", null,
-                null, null, null, List.of(way("4624")), false, EventType.EXISTING_PIPELINE, "high", null,
-                EventType.CONFIRMED);
+        final EventType readBack = EventType.builder()
+                .typeId("vpn-login")
+                .title("vpn-login")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(way("4624")))
+                .basis(EventType.EXISTING_PIPELINE)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
         final TranslationMapping asWritten = mapping("""
                 [{"name": "vpn-login", "when": [{"field": "event.code", "equals": "4624"}],
                   "fields": [{"path": "EventDetail/TypeId", "value": "vpn-login"},
@@ -134,9 +155,16 @@ class TestVendorCodeKept {
 
         assertThat(VendorCodeKept.missing(asWritten, RECORDS, catalogue(readBack), null)).isEmpty();
         // The same event type drafted is still held to its code.
-        assertThat(VendorCodeKept.missing(asWritten, RECORDS, catalogue(new EventType("vpn-login", "vpn-login",
-                null, "Authenticate", "Logon", null, null, null, null, List.of(way("4624")), false,
-                EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED)), null)).singleElement();
+        assertThat(VendorCodeKept.missing(asWritten, RECORDS, catalogue(EventType.builder()
+                .typeId("vpn-login")
+                .title("vpn-login")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(way("4624")))
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build()), null)).singleElement();
     }
 
     @Test
@@ -153,8 +181,16 @@ class TestVendorCodeKept {
     }
 
     private static EventType confirmed(final String typeId, final String code, final String action) {
-        return new EventType(typeId, action, null, "Authenticate", action, null, null, null, null,
-                List.of(way(code)), false, EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(action)
+                .eventDetail("Authenticate")
+                .action(action)
+                .recognisedBy(List.of(way(code)))
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
     }
 
     private static Way way(final String code) {

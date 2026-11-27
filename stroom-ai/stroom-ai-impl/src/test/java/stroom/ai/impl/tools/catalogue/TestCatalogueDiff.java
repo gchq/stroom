@@ -35,9 +35,17 @@ class TestCatalogueDiff {
     void eventTypesAddedChangedAndRemovedAreSaidByTypeId() {
         final Catalogue promoted = new Catalogue(List.of(LOGON, LOGOFF), Catalogue.CatchAll.CONFIRMED, null);
         final EventType signin = type("Authenticate-Signin", "Logon", "login");
-        final EventType logoffChanged = new EventType(LOGOFF.typeId(), LOGOFF.title(), "A user signed out",
-                LOGOFF.eventDetail(), LOGOFF.action(), null, null, null, null, List.of(way("logout"), way("exit")),
-                false, LOGOFF.basis(), LOGOFF.confidence(), null, EventType.CONFIRMED);
+        final EventType logoffChanged = EventType.builder()
+                .typeId(LOGOFF.typeId())
+                .title(LOGOFF.title())
+                .description("A user signed out")
+                .eventDetail(LOGOFF.eventDetail())
+                .action(LOGOFF.action())
+                .recognisedBy(List.of(way("logout"), way("exit")))
+                .basis(LOGOFF.basis())
+                .confidence(LOGOFF.confidence())
+                .status(EventType.CONFIRMED)
+                .build();
         final Catalogue current = new Catalogue(List.of(logoffChanged, signin), Catalogue.CatchAll.PROPOSED, null);
 
         final CatalogueDiff.Diff diff = CatalogueDiff.between(promoted, current);
@@ -57,9 +65,16 @@ class TestCatalogueDiff {
     @Test
     void theSameCatalogueStatusAndBasisApartIsNoChange() {
         final Catalogue promoted = new Catalogue(List.of(LOGON, LOGOFF), Catalogue.CatchAll.CONFIRMED, null);
-        final EventType proposed = new EventType(LOGON.typeId(), LOGON.title(), null, LOGON.eventDetail(),
-                LOGON.action(), null, null, null, null, LOGON.recognisedBy(), false, EventType.AGENT_KNOWLEDGE, "low",
-                null, EventType.PROPOSED);
+        final EventType proposed = EventType.builder()
+                .typeId(LOGON.typeId())
+                .title(LOGON.title())
+                .eventDetail(LOGON.eventDetail())
+                .action(LOGON.action())
+                .recognisedBy(LOGON.recognisedBy())
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("low")
+                .status(EventType.PROPOSED)
+                .build();
 
         final CatalogueDiff.Diff diff = CatalogueDiff.between(promoted, new Catalogue(List.of(proposed, LOGOFF),
                 null, null));
@@ -82,8 +97,16 @@ class TestCatalogueDiff {
     }
 
     private static EventType type(final String typeId, final String action, final String value) {
-        return new EventType(typeId, typeId, null, "Authenticate", action, null, null, null, null, List.of(way(value)),
-                false, EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .eventDetail("Authenticate")
+                .action(action)
+                .recognisedBy(List.of(way(value)))
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
     }
 
     private static Way way(final String value) {

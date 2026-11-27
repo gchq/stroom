@@ -41,8 +41,14 @@ class TestCatalogueOrder {
 
     @Test
     void waysAreOrderedAcrossEventTypesMoreSpecificFirst() {
-        final EventType two = new EventType("Process-Two", "Two", null, null, null, null, null, null, null,
-                List.of(way(1), way(3)), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        final EventType two = EventType.builder()
+                .typeId("Process-Two")
+                .title("Two")
+                .recognisedBy(List.of(way(1), way(3)))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         final Catalogue catalogue = new Catalogue(List.of(type("Process-One", 2), two, type("Process-Three", 1)),
                 null, null);
 
@@ -51,9 +57,14 @@ class TestCatalogueOrder {
     }
 
     private static EventType type(final String typeId, final int conditions) {
-        return new EventType(typeId, typeId, null, null, null, null, null, null, null, conditions == 0
-                ? List.of()
-                : List.of(way(conditions)), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .recognisedBy(conditions == 0 ? List.of() : List.of(way(conditions)))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     private static Way way(final int conditions) {

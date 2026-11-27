@@ -404,8 +404,15 @@ final class SteppingWorld {
             final String typeId = drop
                     ? type.substring(1)
                     : type;
-            eventTypes.add(new EventType(typeId, typeId + " title", null, "Authenticate", null, null, null, null,
-                    null, List.of(), drop, EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED));
+            eventTypes.add(EventType.builder()
+                    .typeId(typeId)
+                    .title(typeId + " title")
+                    .eventDetail("Authenticate")
+                    .drop(drop)
+                    .basis(EventType.USER_CONFIRMED)
+                    .confidence("high")
+                    .status(EventType.CONFIRMED)
+                    .build());
         }
         Mockito.when(plan.buildOf(any())).thenReturn(Optional.of("acme"));
         Mockito.when(catalogueNotes.catalogue("acme")).thenReturn(Optional.of(new Catalogue(eventTypes,

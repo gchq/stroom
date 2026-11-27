@@ -135,8 +135,14 @@ class TestTypeIds {
     }
 
     private static EventType dropOf(final String title, final String description) {
-        return new EventType(null, title, description, null, null, null, null, null, null, List.of(), true,
-                EventType.USER_CONFIRMED, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .title(title)
+                .description(description)
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     private static EventType type(final String detail, final String affectedAs, final String title,
@@ -145,7 +151,14 @@ class TestTypeIds {
                 ? List.of()
                 : List.of(new Way(List.of(Condition.fromJson(Map.of("field", "level", "starts_with", "x")),
                         Condition.fromJson(Map.of("field", "code", "equals", equals))), List.of()));
-        return new EventType(null, title, null, detail, null, null, null, null, affectedAs, ways, false,
-                EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .title(title)
+                .eventDetail(detail)
+                .affectedAs(affectedAs)
+                .recognisedBy(ways)
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 }

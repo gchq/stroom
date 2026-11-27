@@ -166,9 +166,16 @@ class TestConfirmedEventTypes {
                         List.of()),
                 new Way(List.of(Condition.fromJson(Map.of("field", "msg", "starts_with", "Invalid user"))),
                         List.of()));
-        final EventType failed = new EventType("Authenticate-FailedLogon", "Failed password", null,
-                "Authenticate", "Logon", null, null, null, null, ways, false, EventType.USER_CONFIRMED, "high", null,
-                EventType.CONFIRMED);
+        final EventType failed = EventType.builder()
+                .typeId("Authenticate-FailedLogon")
+                .title("Failed password")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(ways)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
 
         final List<ConfirmedEventTypes.Lost> lost = ConfirmedEventTypes.lost(mapping, List.of(
                 Map.of("msg", "Failed password for alice from 10.0.0.1"),
@@ -257,9 +264,15 @@ class TestConfirmedEventTypes {
         final TranslationMapping mapping = mapping("""
                 [{"name": "logon", "when": [{"field": "action", "equals": "login"}],
                   "fields": [{"path": "EventDetail/Authenticate/Action", "value": "Logon"}]}]""");
-        final EventType proposed = new EventType("Authenticate-Logoff", null, null, "Authenticate", "Logoff", null,
-                null, null, null, List.of(way("logout")), false, EventType.DOCUMENTATION, "high", null,
-                EventType.PROPOSED);
+        final EventType proposed = EventType.builder()
+                .typeId("Authenticate-Logoff")
+                .eventDetail("Authenticate")
+                .action("Logoff")
+                .recognisedBy(List.of(way("logout")))
+                .basis(EventType.DOCUMENTATION)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
 
         assertThat(ConfirmedEventTypes.lost(mapping, RECORDS, catalogue(proposed, confirmed("Process-Reboot",
                 "reboot", "Process", "Execute")))).isEmpty();
@@ -289,8 +302,16 @@ class TestConfirmedEventTypes {
                                        final String value,
                                        final String detail,
                                        final String action) {
-        return new EventType(typeId, value + " records", null, detail, action, null, null, null, null,
-                List.of(way(value)), false, EventType.USER_CONFIRMED, "high", null, EventType.CONFIRMED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(value + " records")
+                .eventDetail(detail)
+                .action(action)
+                .recognisedBy(List.of(way(value)))
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
     }
 
     private static Way way(final String value) {

@@ -63,8 +63,16 @@ class TestCatalogueReadBack {
     }
 
     private static EventType type(final String typeId) {
-        return new EventType(typeId, typeId, null, "Authenticate", "Logon", null, null, null, null,
-                List.of(new Way(List.of(Condition.fromJson(Map.of("field", "action", "equals", "login"))),
-                        List.of())), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(new Way(List.of(Condition.fromJson(
+                        Map.of("field", "action", "equals", "login"))), List.of())))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 }

@@ -125,11 +125,24 @@ class TestCatalogueValidation {
 
     @Test
     void droppingIsTheUsersWordAndTheSeedIsNeverConfirmedButByTheUser() {
-        final EventType noise = new EventType("Process-Heartbeat", "Heartbeat", null, null, null, null, null, null,
-                null, List.of(way(equalsTo("a", "hb"))), true, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
-        final EventType seed = new EventType("Update-Password", "Password", null, "Update", null, null, null, null,
-                null, List.of(way(equalsTo("a", "pw"))), false, EventType.DRAFT, "high", null, EventType.CONFIRMED);
+        final EventType noise = EventType.builder()
+                .typeId("Process-Heartbeat")
+                .title("Heartbeat")
+                .recognisedBy(List.of(way(equalsTo("a", "hb"))))
+                .drop(true)
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType seed = EventType.builder()
+                .typeId("Update-Password")
+                .title("Password")
+                .eventDetail("Update")
+                .recognisedBy(List.of(way(equalsTo("a", "pw"))))
+                .basis(EventType.DRAFT)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
 
         assertThat(said(catalogue(null, noise, seed))).containsExactly(
                 "Process-Heartbeat: drop is the user's word only: a drop rule is made when the user says so in the "
@@ -142,15 +155,33 @@ class TestCatalogueValidation {
     // so its TypeId is a plain label, never Verb-Object.
     @Test
     void aDropRulesTypeIdIsAPlainLabelStillUnique() {
-        final EventType operational = new EventType("PEGA operational logging", "Operational", null, null, null,
-                null, null, null, null, List.of(way(equalsTo("a", "op"))), true, EventType.USER_CONFIRMED, "high",
-                null, EventType.PROPOSED);
-        final EventType again = new EventType("PEGA operational logging", "Operational again", null, null, null,
-                null, null, null, null, List.of(way(equalsTo("a", "op2"))), true, EventType.USER_CONFIRMED, "high",
-                null, EventType.PROPOSED);
-        final EventType notADrop = new EventType("PEGA operational logging", "Kept", null, "Process", null, null,
-                null, null, null, List.of(way(equalsTo("a", "kept"))), false, EventType.AGENT_KNOWLEDGE, "high",
-                null, EventType.PROPOSED);
+        final EventType operational = EventType.builder()
+                .typeId("PEGA operational logging")
+                .title("Operational")
+                .recognisedBy(List.of(way(equalsTo("a", "op"))))
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType again = EventType.builder()
+                .typeId("PEGA operational logging")
+                .title("Operational again")
+                .recognisedBy(List.of(way(equalsTo("a", "op2"))))
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType notADrop = EventType.builder()
+                .typeId("PEGA operational logging")
+                .title("Kept")
+                .eventDetail("Process")
+                .recognisedBy(List.of(way(equalsTo("a", "kept"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
 
         assertThat(said(catalogue(null, operational))).isEmpty();
         assertThat(said(catalogue(null, operational, again))).containsExactly("PEGA operational logging: type_id "
@@ -162,15 +193,37 @@ class TestCatalogueValidation {
 
     @Test
     void whatItMeansIsCheckedAgainstTheSchema() {
-        final EventType alert = new EventType("Alert-Intrusion", "Intrusion", null, "Alert", "Modify", "true", null,
-                null, null, List.of(way(equalsTo("a", "1"))), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
-        final EventType authorise = new EventType("Authorise-Role", "Role", null, "Authorise", "Delete", null, null,
-                null, "Mailbox", List.of(way(equalsTo("a", "2"))), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
-        final EventType nonsense = new EventType("Frobnicate-Thing", "Thing", null, "Frobnicate", null, null, null,
-                null, null, List.of(way(equalsTo("a", "3"))), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
+        final EventType alert = EventType.builder()
+                .typeId("Alert-Intrusion")
+                .title("Intrusion")
+                .eventDetail("Alert")
+                .action("Modify")
+                .success("true")
+                .recognisedBy(List.of(way(equalsTo("a", "1"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType authorise = EventType.builder()
+                .typeId("Authorise-Role")
+                .title("Role")
+                .eventDetail("Authorise")
+                .action("Delete")
+                .affectedAs("Mailbox")
+                .recognisedBy(List.of(way(equalsTo("a", "2"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType nonsense = EventType.builder()
+                .typeId("Frobnicate-Thing")
+                .title("Thing")
+                .eventDetail("Frobnicate")
+                .recognisedBy(List.of(way(equalsTo("a", "3"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
 
         final List<String> said = said(catalogue(null, alert, authorise, nonsense));
 
@@ -193,12 +246,26 @@ class TestCatalogueValidation {
     void anActionThatIsAnActionElementOfItsOwnIsSaidToBeOne() {
         // Seen in eval case 56 on Haiku (2026-11-20): mail moved to Deleted Items proposed as Update with the action
         // Move, told only to leave action out, kept as Update: Move is an action element of its own.
-        final EventType moved = new EventType("Move-ToDeletedItems", "Moved", null, "Update", "Move", null, null,
-                null, null, List.of(way(equalsTo("a", "1"))), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
-        final EventType other = new EventType("Update-Thing", "Thing", null, "Update", "Frobnicate", null, null,
-                null, null, List.of(way(equalsTo("a", "2"))), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
+        final EventType moved = EventType.builder()
+                .typeId("Move-ToDeletedItems")
+                .title("Moved")
+                .eventDetail("Update")
+                .action("Move")
+                .recognisedBy(List.of(way(equalsTo("a", "1"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType other = EventType.builder()
+                .typeId("Update-Thing")
+                .title("Thing")
+                .eventDetail("Update")
+                .action("Frobnicate")
+                .recognisedBy(List.of(way(equalsTo("a", "2"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
 
         assertThat(said(catalogue(null, moved, other))).containsExactly(
                 "Move-ToDeletedItems: event type Move-ToDeletedItems: EventDetail/Update has no Action, so leave "
@@ -212,12 +279,24 @@ class TestCatalogueValidation {
         // Seen in eval case 56 on Haiku (2026-11-20): seven event types proposed with an action but no event_detail,
         // confirmed by the user as "Unknown", then every save refused ("writes EventDetail/Unknown ... yet its
         // conditions single these records out"), and the build stuck between the two.
-        final EventType none = new EventType("Read-Mail", "Mail read", null, null, "Read", null, null, null, null,
-                List.of(way(equalsTo("Operation", "MailItemsAccessed"))), false, EventType.AGENT_KNOWLEDGE, "high",
-                null, EventType.PROPOSED);
-        final EventType unknown = new EventType("Send-Mail", "Mail sent", null, "Unknown", null, null, null, null,
-                null, List.of(way(equalsTo("Operation", "Send"))), false, EventType.AGENT_KNOWLEDGE, "high", null,
-                EventType.PROPOSED);
+        final EventType none = EventType.builder()
+                .typeId("Read-Mail")
+                .title("Mail read")
+                .action("Read")
+                .recognisedBy(List.of(way(equalsTo("Operation", "MailItemsAccessed"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType unknown = EventType.builder()
+                .typeId("Send-Mail")
+                .title("Mail sent")
+                .eventDetail("Unknown")
+                .recognisedBy(List.of(way(equalsTo("Operation", "Send"))))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
 
         assertThat(said(catalogue(null, none, unknown))).containsExactly(
                 "Read-Mail: event type Read-Mail: no event_detail, so its records would be translated as Unknown, "
@@ -227,12 +306,23 @@ class TestCatalogueValidation {
                 + "which the translation refuses for records its conditions single out: give the action element "
                 + "that describes them (Authenticate, View, Create, Update, Delete, Send, Network/Permit...)");
         // A sole event type recognised by every record, and one dropped, need none.
-        final EventType sole = new EventType("Process-Line", "Line", null, null, null, null, null, null, null,
-                List.of(), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        final EventType sole = EventType.builder()
+                .typeId("Process-Line")
+                .title("Line")
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         assertThat(said(catalogue(null, sole))).isEmpty();
-        final EventType dropped = new EventType("Process-Heartbeat", "Heartbeat", null, null, null, null, null, null,
-                null, List.of(way(equalsTo("Operation", "Ping"))), true, EventType.USER_CONFIRMED, "high", null,
-                EventType.CONFIRMED);
+        final EventType dropped = EventType.builder()
+                .typeId("Process-Heartbeat")
+                .title("Heartbeat")
+                .recognisedBy(List.of(way(equalsTo("Operation", "Ping"))))
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
         assertThat(said(catalogue(null, dropped, type("Process-Request", "Request", way(equalsTo("Operation",
                 "Run")))))).isEmpty();
     }
@@ -251,8 +341,15 @@ class TestCatalogueValidation {
     }
 
     private static EventType type(final String typeId, final String title, final Way... ways) {
-        return new EventType(typeId, title, null, "Process", null, null, null, null, null, List.of(ways), false,
-                EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(title)
+                .eventDetail("Process")
+                .recognisedBy(List.of(ways))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     private static Way way(final Condition... conditions) {

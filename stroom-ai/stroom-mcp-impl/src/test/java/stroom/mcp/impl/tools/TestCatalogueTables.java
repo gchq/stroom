@@ -93,9 +93,15 @@ class TestCatalogueTables {
     @Test
     void aDropRuleIsSaidAsOneInTheNotesAndTheSetsTable() {
         final EventType logon = type("Authenticate-Logon", "Authenticate", "high", EventType.DOCUMENTATION);
-        final EventType operational = new EventType("Operational logging", "Operational logging", "Test", null,
-                null, null, null, null, null, List.of(), true, EventType.USER_CONFIRMED, "high", null,
-                EventType.PROPOSED);
+        final EventType operational = EventType.builder()
+                .typeId("Operational logging")
+                .title("Operational logging")
+                .description("Test")
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
         final Catalogue catalogue = new Catalogue(List.of(logon, operational), Catalogue.CatchAll.PROPOSED,
                 Catalogue.Scope.NONE);
 
@@ -226,21 +232,41 @@ class TestCatalogueTables {
                                   final String eventDetail,
                                   final String confidence,
                                   final String basis) {
-        return new EventType(typeId, typeId.replace('-', ' '), "Test", eventDetail, null, null, null, null, null,
-                List.of(), false, basis, confidence, null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId.replace('-', ' '))
+                .description("Test")
+                .eventDetail(eventDetail)
+                .basis(basis)
+                .confidence(confidence)
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     private static EventType withoutDescription(final EventType type) {
-        return new EventType(type.typeId(), type.title(), null, type.eventDetail(), null, null, null, null, null,
-                List.of(), false, type.basis(), type.confidence(), null, type.status());
+        return EventType.builder()
+                .typeId(type.typeId())
+                .title(type.title())
+                .eventDetail(type.eventDetail())
+                .basis(type.basis())
+                .confidence(type.confidence())
+                .status(type.status())
+                .build();
     }
 
     private static List<EventType> types(final int count) {
         final List<EventType> out = new ArrayList<>();
         for (int k = 0; k < count; k++) {
             final String typeId = "Process-Code%03d".formatted(k);
-            out.add(new EventType(typeId, typeId.replace('-', ' '), "Test", "Process", null, null, null, null, null,
-                    List.of(), false, EventType.AGENT_KNOWLEDGE, "medium", null, EventType.PROPOSED));
+            out.add(EventType.builder()
+                    .typeId(typeId)
+                    .title(typeId.replace('-', ' '))
+                    .description("Test")
+                    .eventDetail("Process")
+                    .basis(EventType.AGENT_KNOWLEDGE)
+                    .confidence("medium")
+                    .status(EventType.PROPOSED)
+                    .build());
         }
         return out;
     }

@@ -150,8 +150,14 @@ class TestCatalogue {
     }
 
     static EventType type(final String typeId, final String basis) {
-        return new EventType(typeId, typeId, null, "Update", null, null, null, null, null, List.of(), false, basis,
-                "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .eventDetail("Update")
+                .basis(basis)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     @SuppressWarnings("unchecked")

@@ -354,36 +354,46 @@ class TestCatalogueSummary {
 
     // A high-confidence event type recognised by every record (the summary reads its meaning, not its conditions).
     private static EventType type(final String typeId, final String eventDetail, final String action) {
-        return new EventType(typeId, typeId.replace('-', ' '), "Test: " + typeId, eventDetail, action, null, null,
-                null, null, List.of(), false, EventType.AGENT_KNOWLEDGE, "high", null, EventType.PROPOSED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId.replace('-', ' '))
+                .description("Test: " + typeId)
+                .eventDetail(eventDetail)
+                .action(action)
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
     }
 
     private static EventType confident(final EventType type, final String confidence) {
-        return new EventType(type.typeId(), type.title(), type.description(), type.eventDetail(), type.action(),
-                null, null, null, null, List.of(), false, type.basis(), confidence, type.oneTypeBecause(),
-                type.status(), type.doubt());
+        return type.copy()
+                .confidence(confidence)
+                .build();
     }
 
     private static EventType doubted(final EventType type, final String doubt) {
-        return new EventType(type.typeId(), type.title(), type.description(), type.eventDetail(), type.action(),
-                null, null, null, null, List.of(), false, type.basis(), type.confidence(), type.oneTypeBecause(),
-                type.status(), doubt);
+        return type.copy()
+                .doubt(doubt)
+                .build();
     }
 
     private static EventType saidOne(final EventType type, final String because) {
-        return new EventType(type.typeId(), type.title(), type.description(), type.eventDetail(), type.action(),
-                null, null, null, null, List.of(), false, type.basis(), type.confidence(), because, type.status(),
-                type.doubt());
+        return type.copy()
+                .oneTypeBecause(because)
+                .build();
     }
 
     private static EventType withoutDescription(final EventType type) {
-        return new EventType(type.typeId(), type.title(), null, type.eventDetail(), type.action(), null, null, null,
-                null, List.of(), false, type.basis(), type.confidence(), null, type.status());
+        return type.copy()
+                .description(null)
+                .build();
     }
 
     private static EventType dropped(final EventType type) {
-        return new EventType(type.typeId(), type.title(), type.description(), type.eventDetail(), type.action(),
-                null, null, null, null, List.of(), true, type.basis(), type.confidence(), null, type.status());
+        return type.copy()
+                .drop(true)
+                .build();
     }
 
     private static CatalogueCheckResult check(final List<EventType> set, final Map<String, Integer> records) {

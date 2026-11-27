@@ -226,8 +226,15 @@ class TestStreamProvenance {
     }
 
     private static EventType type(final String typeId, final String element, final String action) {
-        return new EventType(typeId, typeId, null, element, action, null, null, null, null, List.of(), false,
-                EventType.AGENT_KNOWLEDGE, "high", null, EventType.CONFIRMED);
+        return EventType.builder()
+                .typeId(typeId)
+                .title(typeId)
+                .eventDetail(element)
+                .action(action)
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.CONFIRMED)
+                .build();
     }
 
     private void xslt(final String uuid, final String name, final DocRef notes) {
