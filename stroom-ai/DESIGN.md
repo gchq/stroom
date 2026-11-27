@@ -2651,7 +2651,12 @@ Built: `ElasticAggregatePagesService` (Stroom's Elasticsearch module, additive: 
 at a time, and a field's distinct count), `IndexAggregates.page` (a Lucene index, or any non-Elastic source, is
 still run whole and given as one sorted page), `ScreenPages` (pages of 5,000 rows, kept in segments of chunk files
 under the screen's folder, resumed and re-screened from them; capped a chat by
-`stroom.ai.workspace.maxKeptPagesBytes`, default 2 GiB, the oldest segments dropped first and said), `ScreenEstimate`
+`stroom.ai.workspace.maxKeptPagesBytes`, default 1 GiB (2 GiB as first built), the oldest segments dropped first and
+said; held apart from the chat's and the user's workspace caps, `maxChatBytes` and `maxUserBytes`, so this cap is
+the one that binds (the user, 2026-11-27): each written by `ChatWorkspace.writeKeptPage` as an `AiAttachmentType`
+`KEPT_PAGES` file, which the totals leave out, only in a population screen's `pages/` folder
+(`ChatWorkspace.isKeptPagesPath`), an ordinary write over a kept page refused and an ordinary file in such a folder
+counted as any is), `ScreenEstimate`
 (the person count a source, the pages and a time, asked first past `screenAskPeople`, 300, or when estimated past
 `screenTimeLimit`, 60 minutes; `runAnyway` over MCP), `ScreenPeers` (`peerField`: a hash-chosen sample of 50 a
 group), `ScreenRoles` (`typeRoles`, AGENTS `## Event types`, else the schema's: `period:<kind>`, `period:<kind>
@@ -2843,8 +2848,6 @@ eval cases 120 to 128, the e2e tests on the insider dataset (`run_skill` over th
 the TOOLS.md entries.
 
 **Open questions for the user** (parked or left open in the build, 2026-11-27):
-* The screen's kept pages count toward the chat's workspace cap (`maxChatBytes`, 100 MB), so the 2 GiB
-  `maxKeptPagesBytes` cap can't bind: the chat's cap is reached first.
 * A dropped early range (the oldest segment, past the cap) makes a re-screen fetch from there to the end, not only
   the dropped days.
 * The unnamed identity offer looks at up to 100 indexes a call to find one holding a person id and accounts.

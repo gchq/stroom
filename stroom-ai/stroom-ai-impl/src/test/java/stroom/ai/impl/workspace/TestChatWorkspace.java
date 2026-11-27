@@ -198,6 +198,47 @@ class TestChatWorkspace {
                 .hasMessageContaining("at most 18 in all");
     }
 
+    @Test
+    void aScreensKeptPagesAreHeldApartFromTheChatsAndUsersCapsAndNothingElseIs() {
+        aiConfig = new AiConfig(null, null, null, null, null, null, null, null, null,
+                new AiWorkspaceConfig(10L, 15L, 18L, null, null, null, null, null, null, null, null, null, null),
+                null, null, null, null, null, null, null, null);
+        final WorkspacePath index = WorkspacePath.parse("/outputs/compare/population/pages/index.json");
+        final WorkspacePath chunk = WorkspacePath.parse("/outputs/compare/population/host_h1/pages/s1/0.jsonl");
+        final WorkspacePath other = WorkspacePath.parse("/outputs/compare/population/host_h1/pages/s1/1.jsonl");
+
+        // Kept pages in both chats, together well past the chat's (15) and the user's (18) caps: not counted.
+        workspace.writeKeptPage(chat.getId(), index, line(10));
+        workspace.writeKeptPage(chat.getId(), chunk, line(10));
+        workspace.writeKeptPage(otherChat.getId(), index, line(10));
+        assertThat(workspaceDao.getTotalSize(chat.getId())).isZero();
+        assertThat(workspaceDao.getTotalSizeForUser("user1")).isZero();
+        assertThat(workspaceDao.getType(workspace.fileId(chat.getId(), chunk))).contains(AiAttachmentType.KEPT_PAGES);
+        workspace.write(chat.getId(), WorkspacePath.parse("/outputs/a"), line(10), null);
+        // The file cap still holds for a kept page.
+        assertThatThrownBy(() -> workspace.writeKeptPage(chat.getId(), chunk, line(11)))
+                .hasMessageContaining("at most 10 bytes");
+
+        // Nothing else is held apart: a path outside a screen's pages folder is refused ...
+        for (final String path : List.of("/outputs/a.json", "/outputs/compare/pages/x.json",
+                "/outputs/compare/population/a/b/pages/x.json", "/outputs/compare/population/pages",
+                "/outputs/compare/person/pages/x.json", "/outputs/pages/x.json")) {
+            assertThatThrownBy(() -> workspace.writeKeptPage(chat.getId(), WorkspacePath.parse(path), line(2)))
+                    .as(path).isInstanceOf(WorkspaceException.class);
+        }
+        // ... an ordinary write over a kept page is refused (it would keep the page's exemption) ...
+        assertThatThrownBy(() -> workspace.write(chat.getId(), chunk, line(2), null))
+                .hasMessageContaining("written only by the screen");
+        // ... and an ordinary write into a pages folder counts as any file does, until the screen replaces it.
+        assertThatThrownBy(() -> workspace.write(chat.getId(), other, line(6), null))
+                .hasMessageContaining("may hold at most 15");
+        workspace.write(chat.getId(), other, line(5), null);
+        assertThat(workspaceDao.getTotalSize(chat.getId())).isEqualTo(15);
+        workspace.writeKeptPage(chat.getId(), other, line(5));
+        assertThat(workspaceDao.getTotalSize(chat.getId())).isEqualTo(10);
+        assertThat(workspaceDao.getType(workspace.fileId(chat.getId(), other))).contains(AiAttachmentType.KEPT_PAGES);
+    }
+
     /// @return A line of text of the given length, including its line end.
     private static String line(final int length) {
         return "x".repeat(length - 1) + "\n";

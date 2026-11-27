@@ -18,6 +18,7 @@ package stroom.ai.impl;
 
 import stroom.ai.impl.AiWorkspaceDao.FileInfo;
 import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspaceFileUnavailableException;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.impl.workspace.WorkspaceStore;
@@ -52,6 +53,7 @@ public final class FakeTabWorkspace {
     private final Map<Integer, String> contents = new LinkedHashMap<>();
     private final Map<Integer, String> sources = new LinkedHashMap<>();
     private final Set<Integer> unavailable = new HashSet<>();
+    private final Set<String> keptPages = new HashSet<>();
     private final Path dir;
     private int nextId = 100;
 
@@ -77,6 +79,12 @@ public final class FakeTabWorkspace {
         Mockito.when(workspace.write(Mockito.anyInt(), Mockito.any(WorkspacePath.class), Mockito.any(Path.class),
                 Mockito.any())).thenAnswer(invocation -> write(((WorkspacePath) invocation.getArgument(1)).path(),
                 Files.readString(invocation.getArgument(2), StandardCharsets.UTF_8), invocation.getArgument(3)));
+        // A population screen's kept pages, refused outside a screen's pages folder as the workspace refuses them.
+        Mockito.when(workspace.writeKeptPage(Mockito.anyInt(), Mockito.any(WorkspacePath.class), Mockito.anyString()))
+                .thenAnswer(invocation -> keptPage(invocation.getArgument(1), invocation.getArgument(2)));
+        Mockito.when(workspace.writeKeptPage(Mockito.anyInt(), Mockito.any(WorkspacePath.class),
+                Mockito.any(Path.class))).thenAnswer(invocation -> keptPage(invocation.getArgument(1),
+                Files.readString(invocation.getArgument(2), StandardCharsets.UTF_8)));
         Mockito.when(workspace.find(Mockito.anyInt(), Mockito.any(WorkspacePath.class))).thenAnswer(invocation ->
                 find(((WorkspacePath) invocation.getArgument(1)).path()));
         Mockito.when(workspace.localFile(Mockito.anyInt(), Mockito.any(WorkspacePath.class))).thenAnswer(invocation ->
@@ -125,17 +133,35 @@ public final class FakeTabWorkspace {
         return new ArrayList<>(paths.values());
     }
 
+    /// @return The paths written as a population screen's kept pages ([ChatWorkspace#writeKeptPage]) and still there.
+    public Set<String> keptPages() {
+        final Set<String> out = new HashSet<>(keptPages);
+        out.retainAll(paths.values());
+        return out;
+    }
+
     /// Makes every file unavailable, as when the user loses access to what they came from.
     public void makeAllUnavailable() {
         unavailable.addAll(paths.keySet());
     }
 
     private int write(final String path, final String content, final String source) {
+        // An ordinary write: the file no longer a kept page (keptPage marks its own after writing).
+        keptPages.remove(path);
         final int id = find(path).orElseGet(() -> nextId++);
         paths.put(id, path);
         contents.put(id, content);
         sources.put(id, source);
         unavailable.remove(id);
+        return id;
+    }
+
+    private int keptPage(final WorkspacePath path, final String content) {
+        if (!ChatWorkspace.isKeptPagesPath(path)) {
+            throw new WorkspaceException(path + " is not in a population screen's pages folder.");
+        }
+        final int id = write(path.path(), content, null);
+        keptPages.add(path.path());
         return id;
     }
 

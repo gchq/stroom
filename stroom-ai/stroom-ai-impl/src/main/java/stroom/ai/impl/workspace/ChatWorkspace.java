@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /// A chat's workspace, as the agent's tools see it: files under virtual paths ([WorkspacePath]) in areas with
 /// their own access ({@code /attachments} is read-only, {@code /outputs} can be written), within size limits.
@@ -53,6 +54,10 @@ import java.util.function.Supplier;
 public class ChatWorkspace {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ChatWorkspace.class);
+    // A population screen's pages folder (the population's own, or one of its folders a set of conditions): the
+    // only files held apart from the chat's and user's caps.
+    private static final Pattern KEPT_PAGES_PATH = Pattern.compile(
+            "^/outputs/compare/population/(?:[^/]+/)?pages/[^/]+(?:/[^/]+)*$");
 
     private final AiWorkspaceDao workspaceDao;
     private final WorkspaceStore workspaceStore;
@@ -195,6 +200,66 @@ public class ChatWorkspace {
         return store(chatId, path, content, sourceDocUuid);
     }
 
+    /// Writes a page a population screen keeps for a re-screen, replacing any already at the path (decided by the user
+    /// 2026-11-27): held apart from the chat's and the user's caps (`maxChatBytes`, `maxUserBytes`), as the screen
+    /// caps the pages it keeps on its own (`maxKeptPagesBytes`); the file cap still applies. Only a path in a
+    /// screen's pages folder ([#isKeptPagesPath]) may be written so; a file an ordinary write put there is replaced
+    /// by the kept page, never kept as an ordinary file.
+    ///
+    /// @param chatId  The chat.
+    /// @param path    Where to write it; must be in a population screen's pages folder.
+    /// @param content A file holding the content.
+    /// @return The file's id.
+    /// @throws WorkspaceException if the path isn't in a screen's pages folder, or the file is over the file cap.
+    public int writeKeptPage(final int chatId, final WorkspacePath path, final Path content) {
+        checkWritable(path);
+        if (!isKeptPagesPath(path)) {
+            throw new WorkspaceException(path + " is not in a population screen's pages folder.");
+        }
+        final long size;
+        try {
+            size = Files.size(content);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        checkFileLimit(size);
+        Optional<Integer> existing = find(chatId, path);
+        if (existing.isPresent()
+            && workspaceDao.getType(existing.get()).orElse(null) != AiAttachmentType.KEPT_PAGES) {
+            // An ordinary file at the path: removed, so the page is held as a kept page, not as it.
+            workspaceDao.deleteFile(existing.get());
+            workspaceStore.deleteLocalCopy(existing.get());
+            existing = Optional.empty();
+        }
+        if (existing.isPresent()) {
+            workspaceStore.replaceContent(existing.get(), path.path(), null, content);
+            return existing.get();
+        }
+        return workspaceStore.createFile(chatId, AiAttachmentType.KEPT_PAGES, path.path(), null, null, content);
+    }
+
+    /// As [#writeKeptPage(int, WorkspacePath, Path)], from text.
+    ///
+    /// @return The file's id.
+    public int writeKeptPage(final int chatId, final WorkspacePath path, final String content) {
+        final Path temp = tempFile();
+        try {
+            Files.writeString(temp, content, StandardCharsets.UTF_8);
+            return writeKeptPage(chatId, path, temp);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            deleteQuietly(temp);
+        }
+    }
+
+    /// @param path A path.
+    /// @return True if it is in a population screen's pages folder (`/outputs/compare/population/pages/...`, or
+    /// `pages/` in one of its folders a set of conditions), the only files [#writeKeptPage] writes.
+    public static boolean isKeptPagesPath(final WorkspacePath path) {
+        return path != null && path.isFile() && KEPT_PAGES_PATH.matcher(path.path()).matches();
+    }
+
     /// Saves the content of a Stroom document a tool has read, in the read-only [Area#DOCUMENTS] area, replacing
     /// any file already at the path. The file records the document as its source, so the user's access to the
     /// document is checked again whenever the file is used.
@@ -277,6 +342,11 @@ public class ChatWorkspace {
             throw new UncheckedIOException(e);
         }
         final Optional<Integer> existing = find(chatId, path);
+        if (existing.isPresent()
+            && workspaceDao.getType(existing.get()).orElse(null) == AiAttachmentType.KEPT_PAGES) {
+            throw new WorkspaceException(path + " is a page a population screen keeps for a re-screen, written "
+                                         + "only by the screen. Write to another path.");
+        }
         checkLimits(chatId, existing.orElse(null), size);
         if (existing.isPresent()) {
             workspaceStore.replaceContent(existing.get(), path.path(), sourceDocUuid, content);
@@ -331,11 +401,7 @@ public class ChatWorkspace {
     /// @throws WorkspaceException if writing a file of the size would go over a limit.
     void checkLimits(final int chatId, final Integer replacingFileId, final long newSize) {
         final AiWorkspaceConfig limits = limits();
-        if (newSize > limits.getMaxFileBytes()) {
-            throw new WorkspaceException("The file would be " + newSize + " bytes, but files may be at most "
-                                         + limits.getMaxFileBytes() + " bytes. Write less, e.g. filter or "
-                                         + "summarise the data first.");
-        }
+        checkFileLimit(newSize);
         final long replacing = replacingFileId != null
                 ? workspaceDao.getSize(replacingFileId)
                 : 0;
@@ -353,6 +419,16 @@ public class ChatWorkspace {
                                              + "hold at most " + limits.getMaxUserBytes() + " in all. Delete "
                                              + "files, or chats, that are no longer needed.");
             }
+        }
+    }
+
+    // The file cap, which every file is held to.
+    private void checkFileLimit(final long newSize) {
+        final AiWorkspaceConfig limits = limits();
+        if (newSize > limits.getMaxFileBytes()) {
+            throw new WorkspaceException("The file would be " + newSize + " bytes, but files may be at most "
+                                         + limits.getMaxFileBytes() + " bytes. Write less, e.g. filter or "
+                                         + "summarise the data first.");
         }
     }
 

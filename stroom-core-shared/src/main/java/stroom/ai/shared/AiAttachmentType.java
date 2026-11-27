@@ -41,7 +41,10 @@ public enum AiAttachmentType implements HasPrimitiveValue {
     DOCUMENT(5),
     /// What the user saw in their attached tab when they sent a question (unsaved changes included): a record of the
     /// snapshot, and its parts as files under `/tabs/<id>/`. Kept with the chat like attachments.
-    TAB_SNAPSHOT(6);
+    TAB_SNAPSHOT(6),
+    /// A page of aggregates a population screen keeps for a re-screen, in a screen's `pages/` folder: capped on its
+    /// own (`maxKeptPagesBytes`), not counted towards the chat's or the user's workspace caps.
+    KEPT_PAGES(7);
 
     public static final PrimitiveValueConverter<AiAttachmentType> PRIMITIVE_VALUE_CONVERTER =
             PrimitiveValueConverter.create(AiAttachmentType.class, AiAttachmentType.values());

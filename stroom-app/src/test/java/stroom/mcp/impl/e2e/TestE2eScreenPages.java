@@ -18,6 +18,8 @@ package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.AiDao;
 import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.AiWorkspaceDao;
+import stroom.ai.impl.AiWorkspaceDao.FileInfo;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.StroomTool;
@@ -29,6 +31,8 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.ai.shared.AiAttachmentType;
 import stroom.docref.DocRef;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.search.elastic.ElasticIndexStore;
@@ -80,6 +84,8 @@ class TestE2eScreenPages extends AbstractE2eTest {
     @Inject
     private AiDao aiDao;
     @Inject
+    private AiWorkspaceDao workspaceDao;
+    @Inject
     private ElasticIndexStore elasticIndexStore;
 
     private ElasticTestNode node;
@@ -126,6 +132,20 @@ class TestE2eScreenPages extends AbstractE2eTest {
         assertThat(asked).singleElement().asString().startsWith("This screen reads about " + PEOPLE + " people")
                 .contains("(a re-screen: only the days from " + TO.minusDays(1) + " are fetched");
         assertThat(again.text()).containsPattern("\\d+ page\\(s\\) read and \\d+ from those kept");
+
+        // The pages kept are held apart from the chat's and the user's caps: each a kept page, none counted in the
+        // chat's total; every other file counted.
+        final List<FileInfo> files = workspaceDao.listFiles(chatId);
+        final List<FileInfo> kept = files.stream()
+                .filter(file -> ChatWorkspace.isKeptPagesPath(WorkspacePath.parse(file.path())))
+                .toList();
+        assertThat(kept).isNotEmpty().allSatisfy(file -> assertThat(workspaceDao.getType(file.id()))
+                .as(file.path()).contains(AiAttachmentType.KEPT_PAGES));
+        final long others = files.stream()
+                .filter(file -> !kept.contains(file))
+                .mapToLong(FileInfo::sizeBytes)
+                .sum();
+        assertThat(workspaceDao.getTotalSize(chatId)).isEqualTo(others);
     }
 
     // An index of PEOPLE people's working days, one with three times the events in the window.

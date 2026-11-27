@@ -59,7 +59,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     static final int DEFAULT_CHARACTERISE_WORKERS = 4;
     static final int DEFAULT_SCREEN_ASK_PEOPLE = 300;
     static final StroomDuration DEFAULT_SCREEN_TIME_LIMIT = StroomDuration.ofMinutes(60);
-    static final long DEFAULT_MAX_KEPT_PAGES_BYTES = 2L * 1024 * 1024 * 1024;
+    static final long DEFAULT_MAX_KEPT_PAGES_BYTES = 1024L * 1024 * 1024;
 
     private final long maxFileBytes;
     private final long maxChatBytes;
@@ -800,7 +800,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     @JsonPropertyDescription("The most, in bytes, the pages a tool keeps in a chat's workspace to read again "
                              + "(a population screen's aggregates, for a re-screen to fetch only the new days) may "
                              + "hold: past it the pages kept longest ago are dropped first, said in the result, and "
-                             + "fetched again when next needed.")
+                             + "fetched again when next needed. They are held apart from maxChatBytes and "
+                             + "maxUserBytes, which they don't count towards.")
     @JsonProperty("maxKeptPagesBytes")
     public long getMaxKeptPagesBytes() {
         return maxKeptPagesBytes;

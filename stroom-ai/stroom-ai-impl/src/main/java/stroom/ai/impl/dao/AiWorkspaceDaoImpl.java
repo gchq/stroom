@@ -39,6 +39,9 @@ import static stroom.ai.impl.db.jooq.tables.AiChatMessage.AI_CHAT_MESSAGE;
 
 public class AiWorkspaceDaoImpl implements AiWorkspaceDao {
 
+    // The pages population screens keep, capped on their own and left out of the chat's and user's totals.
+    private static final int KEPT_PAGES = AiAttachmentType.KEPT_PAGES.getPrimitiveValue();
+
     private static final List<Field<?>> FILE_INFO_FIELDS = List.of(
             AI_CHAT_ATTACHMENT.ID,
             AI_CHAT_ATTACHMENT.FK_AI_CHAT_ID,
@@ -159,6 +162,16 @@ public class AiWorkspaceDaoImpl implements AiWorkspaceDao {
     }
 
     @Override
+    public Optional<AiAttachmentType> getType(final int fileId) {
+        return JooqUtil.contextResult(aiDbConnProvider, context -> context
+                        .select(AI_CHAT_ATTACHMENT.ATTACHMENT_TYPE)
+                        .from(AI_CHAT_ATTACHMENT)
+                        .where(AI_CHAT_ATTACHMENT.ID.eq(fileId))
+                        .fetchOptional(AI_CHAT_ATTACHMENT.ATTACHMENT_TYPE))
+                .map(type -> AiAttachmentType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(type.byteValue()));
+    }
+
+    @Override
     public void setRetention(final int fileId, final String sourceDocUuid, final Long expireTimeMs) {
         JooqUtil.context(aiDbConnProvider, context -> context
                 .update(AI_CHAT_ATTACHMENT)
@@ -214,6 +227,7 @@ public class AiWorkspaceDaoImpl implements AiWorkspaceDao {
                 .from(AI_CHAT_ATTACHMENT)
                 .join(AI_CHAT).on(AI_CHAT.ID.eq(AI_CHAT_ATTACHMENT.FK_AI_CHAT_ID))
                 .where(AI_CHAT.USER_UUID.eq(userUuid))
+                .and(AI_CHAT_ATTACHMENT.ATTACHMENT_TYPE.ne(KEPT_PAGES))
                 .fetchOne(0, BigDecimal.class));
         return total == null
                 ? 0
@@ -280,6 +294,7 @@ public class AiWorkspaceDaoImpl implements AiWorkspaceDao {
                 .select(DSL.sum(AI_CHAT_ATTACHMENT.SIZE_BYTES))
                 .from(AI_CHAT_ATTACHMENT)
                 .where(AI_CHAT_ATTACHMENT.FK_AI_CHAT_ID.eq(chatId))
+                .and(AI_CHAT_ATTACHMENT.ATTACHMENT_TYPE.ne(KEPT_PAGES))
                 .fetchOne(0, Long.class));
         return Objects.requireNonNullElse(total, 0L);
     }

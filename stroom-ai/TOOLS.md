@@ -2475,7 +2475,10 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   non-Elastic source is still run whole and given as one sorted page. The pages (5,000 rows each) are kept in the
   chat's workspace by `ScreenPages`, in segments of chunk files with an index, so a stopped screen resumes after its
   last page and a re-screen fetches only the days the pages don't hold; capped a chat
-  (`stroom.ai.workspace.maxKeptPagesBytes`, default 2 GiB), the oldest segments dropped first and said.
+  (`stroom.ai.workspace.maxKeptPagesBytes`, default 1 GiB), the oldest segments dropped first and said; held apart
+  from the chat's and user's workspace caps (`maxChatBytes`, `maxUserBytes`), which they don't count towards: only
+  the screen writes them (`ChatWorkspace.writeKeptPage`, `KEPT_PAGES` files, only in a population screen's `pages/`
+  folder), and another tool's write over one is refused.
   `ScreenEstimate` counts each source's people first (a distinct count of the person field, one query a source),
   the pages to read and a time; past `screenAskPeople` (300), or estimated past `screenTimeLimit` (60 minutes), it
   is asked first in a chat's form (Screen them all, Narrow it first), and over MCP refused with the estimate unless

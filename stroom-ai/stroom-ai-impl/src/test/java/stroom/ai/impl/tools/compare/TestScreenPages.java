@@ -21,7 +21,9 @@ import stroom.ai.impl.tools.compare.AggregateQuery.Bucket;
 import stroom.ai.impl.tools.compare.AggregateQuery.Kind;
 import stroom.ai.impl.tools.compare.AggregateQuery.Metric;
 import stroom.ai.impl.tools.compare.AggregateRunner.Context;
+import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.task.api.TaskTerminatedException;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -161,6 +163,29 @@ class TestScreenPages {
         assertThat(fixtures.aggregates().paged()).isNotEmpty().allSatisfy(query ->
                 assertThat(query.from()).isEqualTo(start(FROM)));
         assertThat(again.pagesHeld()).isZero();
+    }
+
+    @Test
+    void everyPageAndIndexIsWrittenAsAKeptPageHeldApartFromTheWorkspaceCaps() {
+        fixtures.aggregates().pageSize(2);
+        readAll(pages(), daily(FROM, TO));
+        readAll(pages(OTHER, Long.MAX_VALUE), daily(FROM, TO));
+
+        // Every file the screen keeps is a kept page (in a pages folder, held apart from the chat's and user's
+        // caps), never an ordinary file.
+        assertThat(files.paths()).isNotEmpty();
+        assertThat(files.keptPages()).containsExactlyInAnyOrderElementsOf(files.paths());
+        // The folders compare_activity's population screen uses are the ones the workspace holds apart.
+        for (final String folder : List.of(CompareActivityTool.FOLDER + CompareActivityTool.POPULATION + "/"
+                                           + CompareActivityTool.PAGES_FOLDER, CompareActivityTool.FOLDER
+                                                                               + CompareActivityTool.POPULATION
+                                                                               + "/host.name_h1/"
+                                                                               + CompareActivityTool.PAGES_FOLDER)) {
+            assertThat(ChatWorkspace.isKeptPagesPath(WorkspacePath.parse(folder + ScreenPages.INDEX_FILE)))
+                    .as(folder).isTrue();
+            assertThat(ChatWorkspace.isKeptPagesPath(WorkspacePath.parse(folder + "s1/0.jsonl"))).as(folder)
+                    .isTrue();
+        }
     }
 
     @Test

@@ -62,6 +62,10 @@ public interface AiWorkspaceDao {
     /// @return The file's uncompressed size, or 0 if it is not known.
     long getSize(int fileId);
 
+    /// @param fileId The file's id.
+    /// @return The file's type, if there is such a file.
+    Optional<AiAttachmentType> getType(int fileId);
+
     /// Sets where a file's content came from and when it expires.
     ///
     /// @param fileId        The file's id.
@@ -94,7 +98,8 @@ public interface AiWorkspaceDao {
     void deleteFile(int fileId);
 
     /// @param userUuid A user.
-    /// @return The uncompressed size of all the files in all the user's chat workspaces.
+    /// @return The uncompressed size of all the files in all the user's chat workspaces, less the pages population
+    /// screens keep ([AiAttachmentType#KEPT_PAGES], capped on their own).
     long getTotalSizeForUser(String userUuid);
 
     /// @param fileIds File ids.
@@ -102,7 +107,8 @@ public interface AiWorkspaceDao {
     List<Integer> findAvailable(List<Integer> fileIds);
 
     /// @param chatId The chat.
-    /// @return The uncompressed size of all the files in the chat's workspace.
+    /// @return The uncompressed size of all the files in the chat's workspace, less the pages population screens
+    /// keep ([AiAttachmentType#KEPT_PAGES], capped on their own).
     long getTotalSize(int chatId);
 
     /// A chunk of a file, to store.

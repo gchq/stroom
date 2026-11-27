@@ -74,7 +74,9 @@ import java.util.function.Predicate;
 ///
 /// The pages kept are capped a chat ([#maxKeptBytes], `stroom.ai.workspace.maxKeptPagesBytes`; decided by the user
 /// 2026-11-27): past it, whenever a chunk is written, the segments kept longest ago (in any screen's folder of the
-/// chat, the one being written last) are dropped first and said, so a re-screen fetches those days again.
+/// chat, the one being written last) are dropped first and said, so a re-screen fetches those days again. Each file
+/// is written as a kept page ([SessionWorkspace#writeKeptPage]), held apart from the chat's and the user's workspace
+/// caps, which it doesn't count towards (decided by the user 2026-11-27), so this cap is the one that binds.
 ///
 /// A [Cursor] gives one aggregate's rows a person at a time, its segments merged by person; a [Merged] gives a
 /// source's cursors a person at a time, so a person is scored as soon as their rows have all been read and only a page
@@ -380,7 +382,7 @@ final class ScreenPages {
             return;
         }
         try {
-            workspace.write(indexPath(), JsonUtil.writeValueAsString(index, false), null);
+            workspace.writeKeptPage(indexPath(), JsonUtil.writeValueAsString(index, false));
         } catch (final WorkspaceException e) {
             stopKeeping(e);
         }
@@ -502,7 +504,7 @@ final class ScreenPages {
 
     private void writeIndex(final String dir, final Map<String, List<Segment>> its) {
         try {
-            workspace.write(WorkspacePath.parse(dir + INDEX_FILE), JsonUtil.writeValueAsString(its, false), null);
+            workspace.writeKeptPage(WorkspacePath.parse(dir + INDEX_FILE), JsonUtil.writeValueAsString(its, false));
         } catch (final WorkspaceException e) {
             LOGGER.debug(() -> "Unable to write the index in " + dir, e);
         }
@@ -916,7 +918,7 @@ final class ScreenPages {
                     writer.close();
                     writer = null;
                     if (pendingPages > 0) {
-                        workspace.write(chunkPath(segment, (segment.pages() - 1) / CHUNK_PAGES), pending, null);
+                        workspace.writeKeptPage(chunkPath(segment, (segment.pages() - 1) / CHUNK_PAGES), pending);
                     }
                     Files.deleteIfExists(pending);
                     pending = null;

@@ -172,6 +172,30 @@ public final class SessionWorkspace {
         return fileId;
     }
 
+    /// Writes a page a population screen keeps for a re-screen (see [ChatWorkspace#writeKeptPage]).
+    ///
+    /// @param path    Where to write it; must be in a population screen's pages folder.
+    /// @param content A file holding the content.
+    /// @return The file's id.
+    public int writeKeptPage(final WorkspacePath path, final Path content) {
+        final int fileId = workspace.writeKeptPage(chatId, path, content);
+        written.add(path);
+        release(path);
+        return fileId;
+    }
+
+    /// Writes a page a population screen keeps for a re-screen, from text (see [ChatWorkspace#writeKeptPage]).
+    ///
+    /// @param path    Where to write it; must be in a population screen's pages folder.
+    /// @param content The content.
+    /// @return The file's id.
+    public int writeKeptPage(final WorkspacePath path, final String content) {
+        final int fileId = workspace.writeKeptPage(chatId, path, content);
+        written.add(path);
+        release(path);
+        return fileId;
+    }
+
     /// Saves the content of a Stroom document a tool has read (see [ChatWorkspace#writeDocument]).
     ///
     /// @param path          Where to save it; must be a file in /documents/.

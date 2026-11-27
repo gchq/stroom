@@ -881,6 +881,7 @@ final class ModelEvaluationWorld {
         private final Map<Integer, FileInfo> files = Collections.synchronizedMap(new LinkedHashMap<>());
         private final Map<Integer, List<Chunk>> chunks = Collections.synchronizedMap(new HashMap<>());
         private final AtomicInteger nextId = new AtomicInteger(100);
+        private final Map<Integer, AiAttachmentType> types = Collections.synchronizedMap(new HashMap<>());
 
         @Override
         public int createFile(final int chatId,
@@ -889,7 +890,13 @@ final class ModelEvaluationWorld {
                               final Integer sourceMessageId) {
             final int id = nextId.getAndIncrement();
             files.put(id, new FileInfo(id, chatId, path, AiAttachmentStatus.READY, null, null, null, 0));
+            types.put(id, type);
             return id;
+        }
+
+        @Override
+        public Optional<AiAttachmentType> getType(final int fileId) {
+            return Optional.ofNullable(types.get(fileId));
         }
 
         @Override
@@ -966,11 +973,15 @@ final class ModelEvaluationWorld {
         public void deleteFile(final int fileId) {
             files.remove(fileId);
             chunks.remove(fileId);
+            types.remove(fileId);
         }
 
         @Override
         public long getTotalSizeForUser(final String userUuid) {
-            return files.values().stream().mapToLong(FileInfo::sizeBytes).sum();
+            return files.values().stream()
+                    .filter(info -> types.get(info.id()) != AiAttachmentType.KEPT_PAGES)
+                    .mapToLong(FileInfo::sizeBytes)
+                    .sum();
         }
 
         @Override
@@ -984,7 +995,10 @@ final class ModelEvaluationWorld {
 
         @Override
         public long getTotalSize(final int chatId) {
-            return listFiles(chatId).stream().mapToLong(FileInfo::sizeBytes).sum();
+            return listFiles(chatId).stream()
+                    .filter(info -> types.get(info.id()) != AiAttachmentType.KEPT_PAGES)
+                    .mapToLong(FileInfo::sizeBytes)
+                    .sum();
         }
     }
 }
