@@ -149,6 +149,9 @@ final class CachedAggregates implements AggregateRunner {
                + (query.excludes().isEmpty() && query.differing().isEmpty()
                 ? ""
                 : "|" + query.excludes() + "|" + query.differing())
+               + (query.prefixes().isEmpty()
+                ? ""
+                : "|prefixes " + query.prefixes())
                + (query.transformed().isEmpty()
                 ? ""
                 : "|transformed " + query.transformed())

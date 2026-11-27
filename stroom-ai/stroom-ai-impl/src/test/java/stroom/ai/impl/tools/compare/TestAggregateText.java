@@ -92,6 +92,11 @@ class TestAggregateText {
         // Kept through a slice and a transform.
         assertThat(esql.between(FROM, TO).withTransformed("user.id", List.of(Transform.LOWERCASE)).prefixes())
                 .containsExactly(Map.entry("url.full", "https://x.example/\"a"));
+        // Two prefixes of one field are two aggregates, never one cached under the other's key (two ## Exclusions
+        // prefix lines on one source).
+        assertThat(CachedAggregates.key(ActivityProfiles.hourly(ELASTIC, SCOPE, FROM, TO).withPrefix("url.full",
+                "https://a.example/"))).isNotEqualTo(CachedAggregates.key(ActivityProfiles.hourly(ELASTIC, SCOPE,
+                FROM, TO).withPrefix("url.full", "https://b.example/")));
     }
 
     @Test
