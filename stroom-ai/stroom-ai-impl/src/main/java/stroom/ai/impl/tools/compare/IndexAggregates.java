@@ -16,6 +16,12 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.api.ElasticAggregatePages;
+import stroom.ai.api.ElasticAggregatePages.Group;
+import stroom.ai.api.ElasticAggregatePages.Interval;
+import stroom.ai.api.ElasticAggregatePages.MetricKind;
+import stroom.ai.api.ElasticAggregatePages.PageRequest;
+import stroom.ai.api.ElasticAggregatePages.Scope;
 import stroom.ai.api.ElasticEsql;
 import stroom.ai.api.ElasticEsql.Reason;
 import stroom.ai.api.ElasticEsql.Refusal;
@@ -27,6 +33,7 @@ import stroom.ai.impl.tools.compare.AggregateQuery.Metric;
 import stroom.ai.impl.tools.query.AgentSearches;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.SearchProblems;
+import stroom.ai.impl.tools.sequence.EqlSequenceResults;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceException;
@@ -66,12 +73,14 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 /// Runs `compare_activity`'s aggregates on the indexes, as the user: by ES|QL ([ElasticEsql], which checks Use on
@@ -89,21 +98,27 @@ class IndexAggregates implements AggregateRunner {
                                            + "were cut at a fixed offset: around a daylight saving change a day's "
                                            + "edges are out by an hour.";
 
+    /// The key of a page's bucket column, as the composite aggregation names it.
+    static final String BUCKET_KEY = "b";
     private final Provider<ElasticEsql> elasticEsqlProvider;
+    private final Provider<ElasticAggregatePages> pagesProvider;
     private final Provider<QueryService> queryServiceProvider;
     private final AgentSearches agentSearches;
     private final Provider<SecurityContext> securityContextProvider;
 
     /// @param elasticEsqlProvider     Runs ES|QL.
+    /// @param pagesProvider           Reads an Elastic Index's aggregates in pages (composite aggregations).
     /// @param queryServiceProvider    Runs StroomQL.
     /// @param agentSearches           Removes the searches run.
     /// @param securityContextProvider Runs the slices as the user.
     @Inject
     IndexAggregates(final Provider<ElasticEsql> elasticEsqlProvider,
+                    final Provider<ElasticAggregatePages> pagesProvider,
                     final Provider<QueryService> queryServiceProvider,
                     final AgentSearches agentSearches,
                     final Provider<SecurityContext> securityContextProvider) {
         this.elasticEsqlProvider = elasticEsqlProvider;
+        this.pagesProvider = pagesProvider;
         this.queryServiceProvider = queryServiceProvider;
         this.agentSearches = agentSearches;
         this.securityContextProvider = securityContextProvider;
@@ -137,6 +152,147 @@ class IndexAggregates implements AggregateRunner {
             tables.add(new Table(rows, cutShort, slices.size(), new ArrayList<>(notes), text));
         }
         return tables;
+    }
+
+    /// Reads an Elastic Index's aggregate a page at a time by a composite aggregation (its first group, the bucket,
+    /// then its other groups), never cut short; any other index's as the whole aggregate in one page.
+    ///
+    /// @param query   The aggregate: filters only (no exclusions, differing or transformed fields).
+    /// @param after   The key to read after, or null for the first page.
+    /// @param size    The most rows a page.
+    /// @param context The call's zone, limits and stop.
+    /// @return The page.
+    @Override
+    public Page page(final AggregateQuery query,
+                     final Map<String, Object> after,
+                     final int size,
+                     final Context context) {
+        if (!query.source().elastic()) {
+            return AggregateRunner.super.page(query, after, size, context);
+        }
+        if (!query.excludes().isEmpty() || !query.differing().isEmpty() || !query.transformed().isEmpty()) {
+            throw new IllegalArgumentException("A paged aggregate takes filters only: " + query);
+        }
+        ToolDeadline.checkStop();
+        final List<Group> groups = new ArrayList<>();
+        groups.add(Group.terms(AggregateQuery.groupColumn(0), query.groups().getFirst()));
+        if (query.bucket() != Bucket.NONE) {
+            groups.add(Group.time(BUCKET_KEY, query.bucket() == Bucket.HOUR
+                    ? Interval.HOUR
+                    : Interval.DAY));
+        }
+        for (int i = 1; i < query.groups().size(); i++) {
+            groups.add(Group.terms(AggregateQuery.groupColumn(i), query.groups().get(i)));
+        }
+        final List<ElasticAggregatePages.Metric> metrics = new ArrayList<>();
+        for (final Metric metric : query.metrics()) {
+            switch (metric.kind()) {
+                case COUNT -> {
+                    // Each bucket's events.
+                }
+                case SUM -> metrics.add(ElasticAggregatePages.Metric.of(metric.name(), MetricKind.SUM,
+                        metric.field()));
+                case DISTINCT -> metrics.add(ElasticAggregatePages.Metric.of(metric.name(), MetricKind.DISTINCT,
+                        metric.field()));
+                case MIN_TIME -> metrics.add(ElasticAggregatePages.Metric.of(metric.name(), MetricKind.MIN, null));
+                case MAX_TIME -> metrics.add(ElasticAggregatePages.Metric.of(metric.name(), MetricKind.MAX, null));
+                case ONE_EVENT -> metrics.add(new ElasticAggregatePages.Metric(metric.name(), MetricKind.FIRST_EVENT,
+                        List.of(EqlSequenceResults.STREAM_ID, EqlSequenceResults.EVENT_ID)));
+                case CENTROID -> metrics.add(ElasticAggregatePages.Metric.of(metric.name(), MetricKind.CENTROID,
+                        metric.field()));
+            }
+        }
+        final ElasticAggregatePages.Page page;
+        try {
+            page = pagesProvider.get().page(new PageRequest(scope(query), groups, metrics,
+                    context.zone().getId(), after, Math.clamp(size, 1, ElasticAggregatePages.MAX_PAGE),
+                    context.timeLimit(), stopped(context)));
+        } catch (final ElasticAggregatePages.Refusal refusal) {
+            throw refused(query, refusal);
+        } catch (final PermissionException e) {
+            throw new WorkspaceException(query.source().name() + ": " + DataSourceAccess.NOT_FOUND);
+        }
+        final List<Map<String, String>> rows = new ArrayList<>();
+        for (final ElasticAggregatePages.Bucket bucket : page.buckets()) {
+            final Map<String, String> row = new LinkedHashMap<>();
+            if (query.bucket() != Bucket.NONE) {
+                row.put(AggregateQuery.BUCKET_COLUMN, cell(bucket.key().get(BUCKET_KEY)));
+            }
+            for (int i = 0; i < query.groups().size(); i++) {
+                row.put(AggregateQuery.groupColumn(i), cell(bucket.key().get(AggregateQuery.groupColumn(i))));
+            }
+            for (final Metric metric : query.metrics()) {
+                row.put(metric.name(), metricCell(metric, bucket));
+            }
+            rows.add(normalise(row, query));
+        }
+        return new Page(rows, page.after(), 1, List.of(), page.query(), false);
+    }
+
+    /// Counts an Elastic Index's distinct values of an aggregate's first group (the people) over its range and
+    /// filters; empty for any other index.
+    ///
+    /// @param query   The aggregate.
+    /// @param context The call's zone, limits and stop.
+    /// @return The count, if known.
+    @Override
+    public Optional<Distinct> distinct(final AggregateQuery query, final Context context) {
+        if (!query.source().elastic() || query.groups().isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            final ElasticAggregatePages.Count count = pagesProvider.get().distinct(
+                    new ElasticAggregatePages.CountRequest(scope(query), query.groups().getFirst(),
+                            context.timeLimit(), stopped(context)));
+            return Optional.of(new Distinct(count.distinct(), count.events(), count.query()));
+        } catch (final ElasticAggregatePages.Refusal refusal) {
+            throw refused(query, refusal);
+        } catch (final PermissionException e) {
+            throw new WorkspaceException(query.source().name() + ": " + DataSourceAccess.NOT_FOUND);
+        }
+    }
+
+    // The events an aggregate reads: its filters as terms, its range.
+    private static Scope scope(final AggregateQuery query) {
+        final Map<String, List<Object>> terms = new LinkedHashMap<>();
+        query.filters().forEach((field, values) -> terms.put(field, List.copyOf(values)));
+        return new Scope(query.source().doc(), null, terms, query.from(), query.to());
+    }
+
+    // The call's stop: the run's flag, or the thread's (the chat's Stop carried, an MCP cancel), each asked while a
+    // page is read so the request in flight is cancelled.
+    private static BooleanSupplier stopped(final Context context) {
+        final BooleanSupplier run = context.stopped();
+        return () -> (run != null && run.getAsBoolean()) || ToolDeadline.stopRequested();
+    }
+
+    private static RuntimeException refused(final AggregateQuery query, final ElasticAggregatePages.Refusal refusal) {
+        if (refusal.reason() == ElasticAggregatePages.Reason.STOPPED) {
+            return new TaskTerminatedException();
+        }
+        return new WorkspaceException(query.source().name() + ": the aggregate was refused (" + refusal.reason()
+                                      + "): " + refusal.getMessage());
+    }
+
+    // A metric's value in a bucket, as the ES|QL aggregate writes it.
+    private static String metricCell(final Metric metric, final ElasticAggregatePages.Bucket bucket) {
+        final Object value = bucket.values().get(metric.name());
+        return switch (metric.kind()) {
+            case COUNT -> String.valueOf(bucket.events());
+            case ONE_EVENT -> value instanceof final Map<?, ?> fields
+                              && fields.get(EqlSequenceResults.STREAM_ID) != null
+                              && fields.get(EqlSequenceResults.EVENT_ID) != null
+                    ? cell(fields.get(EqlSequenceResults.STREAM_ID)) + ":" + cell(fields.get(
+                    EqlSequenceResults.EVENT_ID))
+                    : "";
+            case CENTROID -> value instanceof final List<?> point && point.size() == 2
+                    ? "POINT (" + point.get(0) + " " + point.get(1) + ")"
+                    : "";
+            case DISTINCT -> value instanceof final Number number
+                    ? String.valueOf(number.longValue())
+                    : cell(value);
+            default -> cell(value);
+        };
     }
 
     /// Cuts a query's range into calendar months in a zone.

@@ -37,6 +37,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,15 +47,19 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// `compare_activity`'s population screen (`scope: population`): every person in a source scored against their own
 /// baseline by the same aggregates and scoring as one person's comparison ([ActivityProfiles], [ActivityScoring]),
-/// the person field a group of each aggregate, so one aggregate a slice carries everyone (never a query a person);
-/// then ranked. The aggregates by hour (and by category or country a day or hour) are cut into weeks, the rest into
-/// months (by the runner), so a slice stays under the row limit for a few hundred people; a slice cut short is said.
+/// the person field the first group of each aggregate, so one aggregate carries everyone (never a query a person);
+/// then ranked. An Elastic Index's aggregates are read in pages in person order ([ScreenPages]), each person scored
+/// as their rows arrive and only their findings kept, so the screen holds a page of each aggregate at a time,
+/// whatever the population. Any other index's are cut into slices (by hour, and by category or country, in weeks;
+/// the rest in months), so a slice stays under the row limit for a few hundred people; a slice cut short is said.
 final class PopulationScreen {
 
     /// The most people the result ranks; the rest are in the people file.
@@ -81,55 +86,46 @@ final class PopulationScreen {
     static final String CATEGORIES = "categories";
     static final String LOCATION = "location";
     static final String FEEDS = "feeds";
-    static final String ACTIVE = "active";
     private static final Pattern GROUP_COLUMN = Pattern.compile(AggregateQuery.GROUP_PREFIX + "(\\d+)");
 
     private PopulationScreen() {
         // Static only.
     }
 
-    /// Adds one source's aggregates of everyone to a batch, each named `<prefix><name>`: the daily features and the
-    /// events by hour by person, everyone's volume a day (not limited by `where`, so a day the source holds no
-    /// matching event isn't taken for a gap), each breadth field's values by person with their first and last times,
-    /// and, where the source has them, events by person and category a day, by person and country an hour, the
-    /// feeds and (for peers) the people active with one event's ids each.
+    /// A source's aggregates grouped first by the person field, by name: the daily features and the events by hour
+    /// by person, each breadth field's values by person with their first and last times, and, where the source has
+    /// them, events by person and category a day, by person and country an hour, and by person and event type a day
+    /// (the timeline features, [ScreenRoles]). An Elastic Index's are read in pages ([ScreenPages]); any other's in
+    /// slices ([#addSliced]).
     ///
-    /// @param batch  The batch.
-    /// @param prefix The source's prefix of its aggregates' names.
     /// @param source The source.
     /// @param where  Each field's values an event must hold (the call's `where`); empty for all.
     /// @param from   The period's start.
     /// @param to     The period's end.
-    /// @param zone   The zone the days are in.
-    /// @param peers  True to add the people active, for their groups.
-    static void queries(final Batch batch,
-                        final String prefix,
-                        final CompareActivityTool.Planned source,
-                        final Map<String, List<String>> where,
-                        final Instant from,
-                        final Instant to,
-                        final ZoneId zone,
-                        final boolean peers) {
+    /// @param types  The fields its event types are read from, or null for no timeline features.
+    /// @return The aggregates, by name.
+    static Map<String, AggregateQuery> byPersonQueries(final CompareActivityTool.Planned source,
+                                                       final Map<String, List<String>> where,
+                                                       final Instant from,
+                                                       final Instant to,
+                                                       final ScreenRoles.TypeFields types) {
         final Source index = source.source();
         final String person = source.scope().field();
         final Fields fields = source.fields();
-        batch.add(prefix + DAILY, List.of(daily(index, person, fields, where, from, to)));
-        batch.add(prefix + HOURLY, sliced(new AggregateQuery(index, where, from, to, Bucket.HOUR, List.of(person),
-                List.of(new Metric(Kind.COUNT, null, ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS), zone,
-                SLICE_DAYS));
-        batch.add(prefix + POPULATION, List.of(ActivityProfiles.population(index, person, fields, from, to)));
+        final Map<String, AggregateQuery> queries = new LinkedHashMap<>();
+        queries.put(DAILY, daily(index, person, fields, where, from, to));
+        queries.put(HOURLY, new AggregateQuery(index, where, from, to, Bucket.HOUR, List.of(person),
+                List.of(new Metric(Kind.COUNT, null, ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS));
         for (final String field : fields.breadth()) {
-            // Not bucketed, so cut into months here: a value is a row a person each month, merged when read.
-            final List<Metric> metrics = List.of(new Metric(Kind.MIN_TIME, null, ActivityProfiles.FIRST),
-                    new Metric(Kind.MAX_TIME, null, ActivityProfiles.LAST),
-                    new Metric(Kind.COUNT, null, ActivityProfiles.EVENTS));
-            batch.add(prefix + SEEN + field, IndexAggregates.months(new AggregateQuery(index, where, from, to,
-                    Bucket.NONE, List.of(person, field), metrics, ActivityProfiles.MAX_ROWS), zone));
+            queries.put(SEEN + field, new AggregateQuery(index, where, from, to, Bucket.NONE, List.of(person, field),
+                    List.of(new Metric(Kind.MIN_TIME, null, ActivityProfiles.FIRST),
+                            new Metric(Kind.MAX_TIME, null, ActivityProfiles.LAST),
+                            new Metric(Kind.COUNT, null, ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS));
         }
         if (source.categories() && source.categoryField() != null) {
-            batch.add(prefix + CATEGORIES, sliced(new AggregateQuery(index, where, from, to, Bucket.DAY,
+            queries.put(CATEGORIES, new AggregateQuery(index, where, from, to, Bucket.DAY,
                     List.of(person, source.categoryField()), List.of(new Metric(Kind.COUNT, null,
-                    ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS), zone, SLICE_DAYS));
+                    ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS));
         }
         if (source.location() && source.countryField() != null) {
             final List<Metric> metrics = new ArrayList<>();
@@ -137,18 +133,94 @@ final class PopulationScreen {
             if (source.pointField() != null) {
                 metrics.add(new Metric(Kind.CENTROID, source.pointField(), ActivityLocation.PLACE));
             }
-            batch.add(prefix + LOCATION, sliced(new AggregateQuery(index, where, from, to, Bucket.HOUR,
-                    List.of(person, source.countryField()), metrics, ActivityProfiles.MAX_ROWS), zone, SLICE_DAYS));
+            queries.put(LOCATION, new AggregateQuery(index, where, from, to, Bucket.HOUR,
+                    List.of(person, source.countryField()), metrics, ActivityProfiles.MAX_ROWS));
         }
+        if (types != null && types.usable()) {
+            queries.put(ScreenRoles.ROLES, ScreenRoles.query(index, person, types, where, from, to));
+        }
+        return queries;
+    }
+
+    /// Adds a source's aggregates by person to a batch in slices, for an index that isn't read in pages: by hour
+    /// (and a category or country) in weeks, a value's first and last times in months, the rest in months by the
+    /// runner, so a slice stays under the row limit for a few hundred people.
+    ///
+    /// @param batch   The batch.
+    /// @param prefix  The source's prefix of its aggregates' names.
+    /// @param queries The aggregates, by name ([#byPersonQueries]).
+    /// @param zone    The zone the days are in.
+    static void addSliced(final Batch batch,
+                          final String prefix,
+                          final Map<String, AggregateQuery> queries,
+                          final ZoneId zone) {
+        queries.forEach((name, query) -> batch.add(prefix + name, switch (query.bucket()) {
+            case HOUR -> sliced(query, zone, SLICE_DAYS);
+            case DAY -> query.groups().size() > 1
+                    ? sliced(query, zone, SLICE_DAYS)
+                    : List.of(query);
+            case NONE -> IndexAggregates.months(query, zone);
+        }));
+    }
+
+    /// Adds a source's aggregates not by person to a batch: everyone's volume a day (not limited by `where`, so a
+    /// day the source holds no matching event isn't taken for a gap) and, where the source has them, the feeds.
+    ///
+    /// @param batch  The batch.
+    /// @param prefix The source's prefix of its aggregates' names.
+    /// @param source The source.
+    /// @param from   The period's start.
+    /// @param to     The period's end.
+    static void addEveryone(final Batch batch,
+                            final String prefix,
+                            final CompareActivityTool.Planned source,
+                            final Instant from,
+                            final Instant to) {
+        batch.add(prefix + POPULATION, List.of(ActivityProfiles.population(source.source(), source.scope().field(),
+                source.fields(), from, to)));
         if (source.feedBy() != null) {
-            batch.add(prefix + FEEDS, List.of(ActivityProfiles.feeds(index, source.feedBy(), from, to)));
+            batch.add(prefix + FEEDS, List.of(ActivityProfiles.feeds(source.source(), source.feedBy(), from, to)));
         }
-        if (peers && source.hasEventIds()) {
-            final List<Metric> metrics = List.of(new Metric(Kind.COUNT, null, ActivityProfiles.EVENTS),
-                    new Metric(Kind.ONE_EVENT, null, ActivityProfiles.ONE_EVENT));
-            batch.add(prefix + ACTIVE, List.of(new AggregateQuery(index, where, from, to, Bucket.NONE,
-                    List.of(person), metrics, ActivityProfiles.MAX_ROWS)));
-        }
+    }
+
+    /// A source's people a person at a time from its aggregates read whole (an index that isn't read in pages):
+    /// every person of any of them, in key order, with each aggregate's rows.
+    ///
+    /// @param tables Each aggregate's table, by name.
+    /// @return The people.
+    static People people(final Map<String, Table> tables) {
+        final Map<String, Map<String, Table>> split = new LinkedHashMap<>();
+        final SortedSet<String> everyone = new TreeSet<>(AggregateRunner.KEY_ORDER);
+        tables.forEach((name, table) -> {
+            final Map<String, Table> byPerson = byPerson(table);
+            split.put(name, byPerson);
+            everyone.addAll(byPerson.keySet());
+        });
+        final Iterator<String> next = everyone.iterator();
+        return new People() {
+            @Override
+            public Optional<ScreenPages.Person> next() {
+                ToolDeadline.checkStop();
+                if (!next.hasNext()) {
+                    return Optional.empty();
+                }
+                final String who = next.next();
+                final Map<String, List<Map<String, String>>> rows = new LinkedHashMap<>();
+                split.forEach((name, byPerson) -> rows.put(name, NullSafe.getOrElse(byPerson.get(who), Table::rows,
+                        List.of())));
+                return Optional.of(new ScreenPages.Person(who, rows));
+            }
+
+            @Override
+            public boolean cutShort(final String name) {
+                return tables.containsKey(name) && tables.get(name).cutShort();
+            }
+
+            @Override
+            public void close() {
+                // Nothing held.
+            }
+        };
     }
 
     /// Everyone's daily features by person: events, first and last times, each sum and each distinct count.
@@ -228,18 +300,28 @@ final class PopulationScreen {
             if (who.isEmpty()) {
                 continue;
             }
-            final Map<String, String> own = new LinkedHashMap<>();
-            row.forEach((column, value) -> {
-                if (!column.equals(personColumn)) {
-                    own.put(shifted(column), value);
-                }
-            });
-            rows.computeIfAbsent(who, k -> new ArrayList<>()).add(own);
+            rows.computeIfAbsent(who, k -> new ArrayList<>()).add(withoutPerson(row));
         }
         final Map<String, Table> tables = new LinkedHashMap<>();
         rows.forEach((who, own) -> tables.put(who, new Table(own, table.cutShort(), table.queries(), List.of(),
                 table.text())));
         return tables;
+    }
+
+    /// A row of an aggregate grouped first by the person field, as one person's aggregate would give it: the
+    /// person's column taken out and the other group columns moved down (`g1` becomes `g0`).
+    ///
+    /// @param row The row.
+    /// @return It without the person.
+    static Map<String, String> withoutPerson(final Map<String, String> row) {
+        final String personColumn = AggregateQuery.groupColumn(0);
+        final Map<String, String> own = new LinkedHashMap<>();
+        row.forEach((column, value) -> {
+            if (!column.equals(personColumn)) {
+                own.put(shifted(column), value);
+            }
+        });
+        return own;
     }
 
     // A group column one place down; any other column as it is.
@@ -289,49 +371,6 @@ final class PopulationScreen {
                     ActivityProfiles.number(row.get(ActivityProfiles.EVENTS)), Double::sum);
         }
         return daily;
-    }
-
-    /// Each person's peers' daily events, from everyone's daily aggregate: the others of their group, none for a
-    /// person whose group isn't known or who is alone in it.
-    ///
-    /// @param groupOf Each person's group (people whose group isn't known left out).
-    /// @param daily   Each person's daily table.
-    /// @param element The element grouped by, as the result names it (`Organisation`).
-    /// @return Each person's peers' days.
-    static Map<String, PeerData> peers(final Map<String, String> groupOf,
-                                       final Map<String, Table> daily,
-                                       final String element) {
-        final Map<String, SortedMap<LocalDate, Double>> events = new LinkedHashMap<>();
-        daily.forEach((who, table) -> {
-            final SortedMap<LocalDate, Double> days = new TreeMap<>();
-            for (final Map<String, String> row : table.rows()) {
-                ToolDeadline.checkStop();
-                final LocalDate date = date(row.get(AggregateQuery.BUCKET_COLUMN));
-                if (date != null) {
-                    days.merge(date, ActivityProfiles.number(row.get(ActivityProfiles.EVENTS)), Double::sum);
-                }
-            }
-            events.put(who, days);
-        });
-        final Map<String, PeerData> peers = new LinkedHashMap<>();
-        for (final String who : daily.keySet()) {
-            ToolDeadline.checkStop();
-            final String group = groupOf.get(who);
-            if (NullSafe.isBlankString(group)) {
-                continue;
-            }
-            final SortedMap<LocalDate, Map<String, Double>> days = new TreeMap<>();
-            groupOf.forEach((other, otherGroup) -> {
-                if (!other.equals(who) && group.equals(otherGroup) && events.containsKey(other)) {
-                    events.get(other).forEach((date, count) -> days.computeIfAbsent(date,
-                            k -> new LinkedHashMap<>()).put(other, count));
-                }
-            });
-            if (!days.isEmpty()) {
-                peers.put(who, new PeerData(element + " '" + group + "'", days));
-            }
-        }
-        return peers;
     }
 
     /// The day a person is re-baselined from: their latest lasting change (a change point of their own, not the
@@ -665,6 +704,15 @@ final class PopulationScreen {
         PersonScore {
             findings = List.copyOf(findings);
         }
+
+        /// @return It with only what the checks after everyone is scored read: its features of its findings'
+        /// features, so a screen holds a person's findings, never all their days.
+        PersonScore kept() {
+            final Map<String, Map<LocalDate, Double>> own = new LinkedHashMap<>();
+            findings.forEach(finding -> NullSafe.consume(features.get(finding.feature()), days ->
+                    own.put(finding.feature(), days)));
+            return new PersonScore(spec, findings, own, rebased);
+        }
     }
 
 
@@ -703,7 +751,7 @@ final class PopulationScreen {
         Finding checked(final Finding finding, final Map<String, Map<LocalDate, Double>> own, final Spec spec) {
             final String feature = finding.feature();
             if (finding.sourceWide() || !totals.containsKey(feature) || feature.equals(ActivityScoring.FIRST)
-                || feature.equals(ActivityScoring.LAST)) {
+                || feature.equals(ActivityScoring.LAST) || ScreenRoles.isTime(feature)) {
                 return finding;
             }
             final Map<LocalDate, Double> mine = own.getOrDefault(feature, Map.of());
@@ -860,6 +908,24 @@ final class PopulationScreen {
             ranked = List.copyOf(ranked);
             common = new TreeMap<>(common);
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A source's people a person at a time, each with their rows of each of its aggregates by person.
+    interface People {
+
+        /// @return The next person with their rows, or empty when every person has been read.
+        Optional<ScreenPages.Person> next();
+
+        /// @param name An aggregate's name.
+        /// @return True if it was cut short (a runner that isn't paged reached its row limit).
+        boolean cutShort(String name);
+
+        /// Ends the reading, what was read kept.
+        void close();
     }
 
 

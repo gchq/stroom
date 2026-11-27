@@ -1214,12 +1214,19 @@ final class ActivityScoring {
             return 1;
         } else if (ExcludedPatterns.isExcluded(feature)) {
             return ExcludedPatterns.minimum(feature);
+        } else if (feature.startsWith(ScreenRoles.CONSISTENCY)) {
+            // Minutes: half an hour.
+            return 30;
+        } else if (ScreenRoles.isRoleFeature(feature)) {
+            // Periods started, or hours in them.
+            return 1;
         }
         return 0;
     }
 
     private static boolean isTime(final String feature) {
-        return feature.equals(FIRST) || feature.equals(LAST) || ExcludedPatterns.isTime(feature);
+        return feature.equals(FIRST) || feature.equals(LAST) || ExcludedPatterns.isTime(feature)
+               || ScreenRoles.isTime(feature);
     }
 
     // A feature held only on the days it has a value: absent on the others, never 0.
@@ -1257,6 +1264,8 @@ final class ActivityScoring {
             return ExcludedPatterns.label(feature);
         } else if (SourceCoverage.FEATURE.equals(feature)) {
             return SourceCoverage.LABEL;
+        } else if (ScreenRoles.isRoleFeature(feature)) {
+            return ScreenRoles.label(feature);
         }
         return "Events against peers";
     }
@@ -1274,6 +1283,12 @@ final class ActivityScoring {
                     ? "A work use of such a service (e.g. an approved file share), or values put in the wrong "
                       + "category (check the categories, and correct them)."
                     : "Less use of such services, or a source no longer recording them.";
+        }
+        if (feature.startsWith(ScreenRoles.CONSISTENCY)) {
+            return up
+                    ? "A working pattern the periods' events don't record (e.g. a remote session left open, a badge "
+                      + "not used, cover at another site), or the periods' events recorded differently."
+                    : "Activity kept within the day's periods, or a source no longer recording some of it.";
         }
         if (isTime(feature)) {
             return "A change of hours, shift or time zone, travel, or on-call duty.";

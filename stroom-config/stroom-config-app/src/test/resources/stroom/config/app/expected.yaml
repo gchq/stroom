@@ -149,6 +149,8 @@ appConfig:
       maxToolArgumentBytes: 1048576
       maxUserBytes: 524288000
       queryTimeLimit: "PT2M"
+      screenAskPeople: 300
+      screenTimeLimit: "PT1H"
       timelineIdleCap: "PT30M"
       timelineMaxEvents: 200000
       timelineMaxXmlEvents: 50000

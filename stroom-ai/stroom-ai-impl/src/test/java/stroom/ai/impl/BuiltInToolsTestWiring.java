@@ -18,6 +18,7 @@ package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
 import stroom.ai.api.CodeChangeStepper;
+import stroom.ai.api.ElasticAggregatePages;
 import stroom.ai.api.ElasticEql;
 import stroom.ai.api.ElasticEsql;
 import stroom.ai.api.ElasticIndexTemplates;
@@ -141,6 +142,7 @@ public final class BuiltInToolsTestWiring {
                 bind(ElasticEsql.class).toInstance(Mockito.mock(ElasticEsql.class));
                 bind(ElasticEql.class).toInstance(Mockito.mock(ElasticEql.class));
                 bind(ElasticKeyStreams.class).toInstance(Mockito.mock(ElasticKeyStreams.class));
+                bind(ElasticAggregatePages.class).toInstance(Mockito.mock(ElasticAggregatePages.class));
                 bind(AttributeMapFactory.class).toInstance(Mockito.mock(AttributeMapFactory.class));
                 bind(DataService.class).toInstance(Mockito.mock(DataService.class));
                 bind(FeedProperties.class).toInstance(Mockito.mock(FeedProperties.class));

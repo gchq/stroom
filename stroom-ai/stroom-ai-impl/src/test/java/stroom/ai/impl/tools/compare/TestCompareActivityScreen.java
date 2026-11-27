@@ -149,12 +149,15 @@ class TestCompareActivityScreen {
         assertThat(ranked(json)).filteredOn(person -> "nightowl".equals(person.get("person")))
                 .singleElement().satisfies(person -> assertThat(String.valueOf(person.get("findings")))
                         .contains("Last activity of the day 23:"));
-        // Never a query a person: the person field is a group, never a filter.
-        assertThat(fixtures.aggregates().ran()).isNotEmpty().allSatisfy(query ->
+        // Never a query a person: the person field is a group, never a filter; everyone's aggregates by person
+        // read in pages, in person order.
+        assertThat(read()).isNotEmpty().allSatisfy(query ->
                 assertThat(query.filters()).doesNotContainKey("user.id"));
-        assertThat(fixtures.aggregates().ran()).filteredOn(query -> query.bucket() == AggregateQuery.Bucket.DAY
-                                                                    && query.groups().equals(List.of("user.id")))
+        assertThat(fixtures.aggregates().paged()).filteredOn(query -> query.bucket() == AggregateQuery.Bucket.DAY
+                                                                      && query.groups().equals(List.of("user.id")))
                 .isNotEmpty();
+        assertThat(fixtures.aggregates().paged()).allSatisfy(query ->
+                assertThat(query.groups().getFirst()).isEqualTo("user.id"));
         assertThat((List<String>) json.get("files")).contains("/outputs/compare/population/people.csv",
                 "/outputs/compare/population/findings.csv");
         assertThat(files.content("/outputs/compare/population/people.csv").orElseThrow())
@@ -211,7 +214,7 @@ class TestCompareActivityScreen {
         assertThat(json.get("population")).isEqualTo(1);
         assertThat(json.get("where")).isEqualTo(List.of("host.name = ws-1"));
         // Everyone's volume a day stays unfiltered (coverage); the rest are filtered.
-        assertThat(fixtures.aggregates().ran()).filteredOn(query -> query.groups().contains("user.id"))
+        assertThat(read()).filteredOn(query -> query.groups().contains("user.id"))
                 .isNotEmpty()
                 .allSatisfy(query -> assertThat(query.filters()).containsEntry("host.name", List.of("ws-1")));
         assertThat((List<String>) json.get("files")).first().asString().startsWith(
@@ -374,27 +377,34 @@ class TestCompareActivityScreen {
     }
 
     @Test
-    void peersAreReadOnceForEveryoneAndCompared() {
-        Mockito.when(eventXml.read(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.any(), Mockito.any(),
-                Mockito.anyString())).thenAnswer(invocation -> {
-                    final Map<Long, List<Long>> ids = invocation.getArgument(1);
-                    final Map<String, String> xml = new LinkedHashMap<>();
-                    ids.forEach((stream, events) -> events.forEach(event -> xml.put(stream + ":" + event,
-                            "<Events><Event><EventSource><User><UserDetails><Organisation>Finance</Organisation>"
-                            + "</UserDetails></User></EventSource></Event></Events>")));
-                    return new TimelineEventXml.Read(xml, 0, 0, 0, true);
-                });
+    void peersComeFromAnIndexedGroupFieldAndAreCompared() {
+        fields.add(QueryField.createKeyword("org"));
+        fixtures.aggregates().source(CompareFixtures.PROXY.getUuid()).forEach(event -> event.put("org", "Finance"));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.PEER_FIELD_ARG, "org");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        // Never the Events XML: the group is the indexed field's.
+        Mockito.verifyNoInteractions(eventXml);
+        assertThat(files.content("/outputs/compare/population/findings.csv").orElseThrow())
+                .contains("riser,").contains(",peers,events_vs_peers,");
+        assertThat(String.valueOf(json.get("notes"))).contains("peers from org: 12 people in 1 group(s)")
+                .contains("a sample of their org group");
+    }
+
+    @Test
+    void peersWithoutAGroupFieldAreSaidAndLeftOut() {
         final Map<String, Object> arguments = arguments();
         arguments.put(CompareActivityTool.PEERS_ARG, true);
 
         final Map<String, Object> json = json(mcp(), arguments);
 
-        // One read of everyone's events (a call), not one a person.
-        Mockito.verify(eventXml, Mockito.times(1)).read(Mockito.any(), Mockito.any(), Mockito.anyInt(),
-                Mockito.any(), Mockito.any(), Mockito.anyString());
+        Mockito.verifyNoInteractions(eventXml);
+        assertThat(String.valueOf(json.get("notes"))).contains("A screen's peers come only from an indexed group "
+                                                               + "field: give peerField");
         assertThat(files.content("/outputs/compare/population/findings.csv").orElseThrow())
-                .contains("riser,").contains(",peers,events_vs_peers,");
-        assertThat(String.valueOf(json.get("notes"))).contains("and peers");
+                .doesNotContain(",peers,");
     }
 
     @Test
@@ -417,16 +427,18 @@ class TestCompareActivityScreen {
 
         assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(stop)))
                 .isInstanceOf(ToolStoppedException.class)
-                .hasMessageMatching("The population screen stopped after scoring \\d+ of 12 people in Proxy: "
-                                    + "nothing was ranked, as a ranking of some of the people isn't the screen's\\. "
-                                    + "The aggregates by time already read are kept \\(/outputs/compare/population/"
-                                    + "aggregates\\.json\\), so a re-run asks only for the days they don't hold\\.");
+                .hasMessageMatching("The population screen stopped after scoring \\d+ of 12 people in Proxy, as "
+                                    + "their pages were read: nothing was ranked, as a ranking of some of the people "
+                                    + "isn't the screen's\\. The pages already read are kept \\(/outputs/compare/"
+                                    + "population/pages/, with the aggregates of everyone in /outputs/compare/"
+                                    + "population/aggregates\\.json\\), so a re-run resumes from them\\.");
         // It stopped inside the scoring, promptly: once seen, the stop isn't asked again.
         assertThat(inScoring.get()).isEqualTo(51);
         // Nothing ranked or written as the screen's; the aggregates kept for a re-run.
         assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
         assertThat(files.content("/outputs/compare/population/findings.csv")).isEmpty();
         assertThat(files.content("/outputs/compare/population/aggregates.json")).isPresent();
+        assertThat(files.content("/outputs/compare/population/pages/index.json")).isPresent();
     }
 
     @Test
@@ -443,7 +455,7 @@ class TestCompareActivityScreen {
             assertThatThrownBy(() -> tool.execute(call(arguments()), chatStopping(interrupting)))
                     .isInstanceOf(ToolStoppedException.class)
                     .hasMessageContaining("The population screen stopped after scoring ")
-                    .hasMessageContaining(" of 12 people in Proxy: nothing was ranked");
+                    .hasMessageContaining(" of 12 people in Proxy, as their pages were read: nothing was ranked");
         } finally {
             Thread.interrupted();
         }
@@ -459,6 +471,13 @@ class TestCompareActivityScreen {
                 .hasMessageStartingWith("The population screen stopped ")
                 .hasMessageContaining("no one was scored or ranked");
         assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+    }
+
+    // Every aggregate run, whole or a page.
+    private List<AggregateQuery> read() {
+        final List<AggregateQuery> read = new ArrayList<>(fixtures.aggregates().ran());
+        read.addAll(fixtures.aggregates().paged());
+        return read;
     }
 
     // True if the stop is asked while a person is scored.

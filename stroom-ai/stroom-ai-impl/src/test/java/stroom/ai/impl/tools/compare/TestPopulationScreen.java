@@ -269,23 +269,6 @@ class TestPopulationScreen {
                 b -> assertThat(b.value()).isEqualTo("b"));
     }
 
-    @Test
-    void peersAreTheOthersOfTheirGroupFromEveryonesDailyAggregate() {
-        final Map<String, Table> daily = new LinkedHashMap<>();
-        daily.put("p1", new Table(List.of(Map.of(AggregateQuery.BUCKET_COLUMN, "2026-06-01",
-                ActivityProfiles.EVENTS, "5")), false, 1, List.of(), "q"));
-        daily.put("p2", new Table(List.of(Map.of(AggregateQuery.BUCKET_COLUMN, "2026-06-01",
-                ActivityProfiles.EVENTS, "7")), false, 1, List.of(), "q"));
-        daily.put("p3", new Table(List.of(), false, 1, List.of(), "q"));
-        final Map<String, String> groups = new TreeMap<>(Map.of("p1", "Finance", "p2", "Finance", "p3", "Sales"));
-
-        final Map<String, ActivityScoring.PeerData> peers = PopulationScreen.peers(groups, daily, "Organisation");
-
-        assertThat(peers).containsOnlyKeys("p1", "p2");
-        assertThat(peers.get("p1").group()).isEqualTo("Organisation 'Finance'");
-        assertThat(peers.get("p1").days().get(LocalDate.of(2026, 6, 1))).containsExactly(Map.entry("p2", 7.0));
-    }
-
     private static Map<String, Map<LocalDate, Double>> features(final Spec spec,
                                                                 final double before,
                                                                 final double after) {

@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /// Runs [AggregateQuery]s over events held in memory, as the indexes would, for tests: each event a map of field to
@@ -38,6 +39,10 @@ final class InMemoryAggregates implements AggregateRunner {
 
     private final Map<String, List<Map<String, Object>>> events = new LinkedHashMap<>();
     private final List<AggregateQuery> ran = new ArrayList<>();
+    private final List<AggregateQuery> paged = new ArrayList<>();
+    private int pageSize = Integer.MAX_VALUE;
+    private Runnable onPage = () -> {
+    };
 
     /// @param uuid The index's uuid.
     /// @return The index's events, to add to.
@@ -48,6 +53,57 @@ final class InMemoryAggregates implements AggregateRunner {
     /// @return Every query run, a slice each.
     List<AggregateQuery> ran() {
         return ran;
+    }
+
+    /// @return Every page read, its query each time.
+    List<AggregateQuery> paged() {
+        return paged;
+    }
+
+    /// @param pageSize The most rows a page holds, however many are asked for (to page a small population).
+    void pageSize(final int pageSize) {
+        this.pageSize = pageSize;
+    }
+
+    /// @param onPage Run before each page is read (e.g. to stop the call part way).
+    void onPage(final Runnable onPage) {
+        this.onPage = onPage;
+    }
+
+    /// Reads a page of an aggregate in key order, as a composite aggregation does: the key after it the row's
+    /// place.
+    @Override
+    public Page page(final AggregateQuery query,
+                     final Map<String, Object> after,
+                     final int size,
+                     final Context context) {
+        onPage.run();
+        if (context.stopped() != null && context.stopped().getAsBoolean()) {
+            throw new TaskTerminatedException();
+        }
+        paged.add(query);
+        final List<Map<String, String>> rows = new ArrayList<>(rows(query, context));
+        rows.sort(AggregateRunner.rowOrder(query));
+        final int from = after == null
+                ? 0
+                : ((Number) after.get("row")).intValue();
+        final int to = Math.min(rows.size(), from + Math.min(size, pageSize));
+        final List<Map<String, String>> page = from >= rows.size()
+                ? List.of()
+                : rows.subList(from, to);
+        return new Page(page, page.isEmpty()
+                ? null
+                : Map.of("row", to), 1, List.of(), "in memory", false);
+    }
+
+    @Override
+    public Optional<Distinct> distinct(final AggregateQuery query, final Context context) {
+        final List<Map<String, String>> rows = rows(new AggregateQuery(query.source(), query.filters(), query.from(),
+                query.to(), Bucket.NONE, List.of(query.groups().getFirst()), List.of(new Metric(
+                AggregateQuery.Kind.COUNT, null, "n")), Integer.MAX_VALUE), context);
+        return Optional.of(new Distinct(rows.size(), rows.stream()
+                .mapToLong(row -> Long.parseLong(row.get("n")))
+                .sum(), "in memory count"));
     }
 
     @Override

@@ -21,6 +21,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.AbstractWorkspaceTool;
+import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -32,6 +33,8 @@ import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.ToolTables;
+import stroom.ai.impl.tools.catalogue.TimelinePeriod;
+import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Fields;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Scope;
@@ -159,6 +162,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     static final String POPULATION = "population";
     static final String WHERE_ARG = "where";
     static final String RARE_ARG = "rare";
+    static final String PEER_FIELD_ARG = "peerField";
+    static final String TYPE_ROLES_ARG = "typeRoles";
+    static final String RUN_ANYWAY_ARG = "runAnyway";
+    /// The folder a population screen's pages are kept in, under its own.
+    static final String PAGES_FOLDER = "pages/";
     static final String EQUALS = "EQUALS";
     static final String IN = "IN";
     private static final Pattern PERSON_DATES = Pattern.compile("\\s*([^\\s:]+):?\\s+(\\d{4}-\\d{2}-\\d{2}.*)",
@@ -362,6 +370,17 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                                      + "listed, ranked by rarity and by how new they are for the "
                                                      + "person (one more aggregate a source). Off unless given: "
                                                      + "the result then lists the fields with many values.")
+                        .addStringProperty(PEER_FIELD_ARG, "scope population only: the indexed field holding each "
+                                                           + "person's group (e.g. user.department): a screen's "
+                                                           + "peers come from it alone, a sample of each group.")
+                        .addProperty(TYPE_ROLES_ARG, stringArraySchema("scope population only: event types' "
+                                                                       + "timeline roles, each 'type: role' "
+                                                                       + "(badge_in: period_start on_site), for "
+                                                                       + "the periods and consistency features; "
+                                                                       + "else AGENTS ## Event types, or the "
+                                                                       + "element and Action fields."))
+                        .addBooleanProperty(RUN_ANYWAY_ARG, "scope population only: true once the user agreed to "
+                                                            + "a large screen whose estimate was returned.")
                         .addStringProperty(PERSON_ARG, "The person id, as the indexes' person field holds it.")
                         .addProperty(LOGON_IDS_ARG, stringArraySchema("Logon ids (accounts) to use where an index "
                                                                       + "has no person field, each kept visible; "
@@ -461,6 +480,27 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     protected Duration timeLimit(final ToolCallContext context) {
         // Many aggregates, each within the query time limit.
         return limits(context).getQueryTimeLimit().getDuration().multipliedBy(4);
+    }
+
+    /// A population screen may run as long as the screen time limit (`screenTimeLimit`): it reads every person's
+    /// daily profile in pages, showing its progress, until it ends or the user stops it; one person's comparison
+    /// keeps [#timeLimit(ToolCallContext)].
+    ///
+    /// @param request The model's call.
+    /// @param context The call's context.
+    /// @return The time limit.
+    @Override
+    protected Duration timeLimit(final ToolCall request, final ToolCallContext context) {
+        final Duration person = timeLimit(context);
+        final String scope = NullSafe.trim(stringArg(request, SCOPE_ARG)).toLowerCase(Locale.ROOT);
+        if (!POPULATION.equals(scope)) {
+            return person;
+        }
+        final Duration screen = NullSafe.getOrElse(limits(context).getScreenTimeLimit(),
+                duration -> duration.getDuration(), person);
+        return screen.compareTo(person) > 0
+                ? screen
+                : person;
     }
 
     @Override
@@ -804,8 +844,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         return true;
     }
 
-    // Every person in the sources scored against their own baseline from aggregates with the person field a group
-    // (one aggregate a slice for everyone), ranked; the rare values of a field where asked.
+    // Every person in the sources scored against their own baseline from aggregates with the person field the first
+    // group (never a query a person), an Elastic Index's read in pages in person order, each person scored as their
+    // rows arrive; then ranked. A large screen is put to the user first; the rare values of a field where asked.
     private ToolResult screen(final ToolCall request, final ToolCallContext context, final ScreenStop stop) {
         final SessionWorkspace workspace = sessionWorkspace(context);
         final AiWorkspaceConfig config = limits(context);
@@ -826,10 +867,17 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final String rare = NullSafe.isBlankString(stringArg(request, RARE_ARG))
                 ? null
                 : stringArg(request, RARE_ARG).strip();
-        final boolean peers = booleanArg(request, PEERS_ARG, false);
-        final String element = peerElement(stringArg(request, PEER_ELEMENT_ARG));
+        final String peerField = NullSafe.isBlankString(stringArg(request, PEER_FIELD_ARG))
+                ? null
+                : stringArg(request, PEER_FIELD_ARG).strip();
+        final Map<String, TimelinePeriod.RoleText> typeRoles = typeRoles(stringListArg(request, TYPE_ROLES_ARG));
         final List<String> notes = new ArrayList<>(periods.notes());
         unscreened(request, notes);
+        if (booleanArg(request, PEERS_ARG, false) && peerField == null) {
+            notes.add("A screen's peers come only from an indexed group field: give " + PEER_FIELD_ARG + " (e.g. the "
+                      + "department field) to compare each person with a sample of their group. Screened without "
+                      + "peers.");
+        }
         final List<Planned> planned = planScreen(request, context, where.keySet(), rare,
                 optionalBooleanArg(request, CATEGORIES_ARG), optionalBooleanArg(request, LOCATION_ARG), notes,
                 new Sources(periods.baselineFrom().atStartOfDay(zone.zone()).toInstant(),
@@ -839,29 +887,58 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final String folder = FOLDER + POPULATION + "/" + (conditions.isEmpty()
                 ? ""
                 : safe(String.join("_", conditions.stream().map(Condition::text).toList())) + "/");
-        final AggregateRunner runner = new CachedAggregates(runnerProvider.get(), workspace,
+        final AggregateRunner index = runnerProvider.get();
+        final AggregateRunner runner = new CachedAggregates(index, workspace,
                 WorkspacePath.parse(folder + CACHE_FILE));
         final Context runContext = new Context(zone.zone(), config.getQueryTimeLimit().getDuration(),
                 config.getJoinWorkers(), context.stopped());
+        final ScreenPages pages = new ScreenPages(index, workspace, folder + PAGES_FOLDER, runContext,
+                ScreenPages.PAGE_SIZE);
         final Instant from = periods.baselineFrom().atStartOfDay(zone.zone()).toInstant();
         final Instant to = periods.windowTo().atStartOfDay(zone.zone()).toInstant();
         final Instant windowStart = periods.windowFrom().atStartOfDay(zone.zone()).toInstant();
+        final CallProgress progress = CallProgress.of(context);
 
-        context.progress().report("Aggregating everyone in " + usable.size() + " source(s) for "
-                                  + periods.describe());
+        // Each source's aggregates by person (an Elastic Index's read in pages, any other's in slices in the
+        // batch), and those of everyone (the population's volume, the feeds, the rare values) in the batch.
         final PopulationScreen.Batch batch = new PopulationScreen.Batch();
+        final List<Map<String, AggregateQuery>> paged = new ArrayList<>();
+        final List<Map<String, AggregateQuery>> byPerson = new ArrayList<>();
+        final List<ScreenRoles.TypeFields> typeFields = new ArrayList<>();
         for (int i = 0; i < usable.size(); i++) {
             final Planned source = usable.get(i);
-            PopulationScreen.queries(batch, i + ":", source, where, from, to, zone.zone(), peers);
+            final String prefix = i + ":";
+            final ScreenRoles.TypeFields types = typeFields(context, source);
+            typeFields.add(types);
+            final Map<String, AggregateQuery> queries = PopulationScreen.byPersonQueries(source, where, from, to,
+                    types);
+            byPerson.add(queries);
+            if (source.source().elastic()) {
+                paged.add(queries);
+            } else {
+                paged.add(Map.of());
+                PopulationScreen.addSliced(batch, prefix, queries, zone.zone());
+            }
+            PopulationScreen.addEveryone(batch, prefix, source, from, to);
             if (rare != null && source.rareField() != null) {
-                batch.add(i + ":" + RARE_TABLE, List.of(RareValues.byValue(source.source(), where,
+                batch.add(prefix + RARE_TABLE, List.of(RareValues.byValue(source.source(), where,
                         source.scope().field(), rare, from, to)));
             } else if (rare == null && !source.keywordFields().isEmpty()) {
-                batch.add(i + ":" + FIELDS, List.of(RareValues.cardinality(source.source(), where,
+                batch.add(prefix + FIELDS, List.of(RareValues.cardinality(source.source(), where,
                         source.keywordFields(), from, to)));
             }
         }
-        stop.reading(folder + CACHE_FILE);
+
+        // Asked first: the people, the pages and the time, before anything else is read.
+        stop.counting();
+        progress.say("Counting the people in " + usable.size() + " source(s) for " + periods.describe());
+        final ScreenEstimate estimate = ScreenEstimate.count(usable.stream().map(source -> source.source().name())
+                .toList(), paged, pages, index, runContext);
+        NullSafe.consume(estimate.confirm(context, request.id(), NAME, booleanArg(request, RUN_ANYWAY_ARG, false),
+                config.getScreenAskPeople(), config.getQueryTimeLimit().getDuration(), zone.zone()), notes::add);
+
+        stop.reading(folder);
+        progress.say("Aggregating everyone in " + usable.size() + " source(s) for " + periods.describe());
         final List<Table> ran = runner.run(batch.queries(), runContext);
         final Map<String, Table> tables = batch.read(ran);
 
@@ -874,7 +951,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final List<Map<String, Instant>> firstActive = new ArrayList<>();
         final Set<String> rebaselined = new LinkedHashSet<>();
         final Map<String, Map<String, PopulationScreen.Hours>> hoursOf = new LinkedHashMap<>();
-        int peopleRead = 0;
+        int queriesRun = ran.stream().mapToInt(Table::queries).sum();
         for (int i = 0; i < usable.size(); i++) {
             final Planned source = usable.get(i);
             final String name = source.source().name();
@@ -889,78 +966,115 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                       + "some people's values are approximate; where narrows the screen.");
                         }
                     });
-            screenAudit(context, source, tables, prefix);
-            final Map<String, Table> daily = PopulationScreen.byPerson(tables.get(prefix + PopulationScreen.DAILY));
-            stop.scoring(name, i, usable.size(), daily.size());
-            final Map<String, Table> hourly = PopulationScreen.byPerson(tables.get(prefix
-                                                                                   + PopulationScreen.HOURLY));
             final Table populationTable = tables.get(prefix + PopulationScreen.POPULATION);
-            final Map<String, Map<String, Table>> seen = new LinkedHashMap<>();
-            for (final String field : source.fields().breadth()) {
-                seen.put(field, PopulationScreen.byPerson(tables.get(prefix + PopulationScreen.SEEN + field)));
-            }
-            final Map<String, Table> categories = tables.containsKey(prefix + PopulationScreen.CATEGORIES)
-                    ? PopulationScreen.byPerson(tables.get(prefix + PopulationScreen.CATEGORIES))
-                    : Map.of();
-            final Map<String, Table> located = tables.containsKey(prefix + PopulationScreen.LOCATION)
-                    ? PopulationScreen.byPerson(tables.get(prefix + PopulationScreen.LOCATION))
-                    : null;
             final List<FeedSpan> feeds = tables.containsKey(prefix + PopulationScreen.FEEDS)
                     ? feeds(source, tables.get(prefix + PopulationScreen.FEEDS), zone, notes)
                     : List.of();
-            final Map<String, PeerData> peerData = new LinkedHashMap<>();
-            if (peers && tables.containsKey(prefix + PopulationScreen.ACTIVE)) {
-                peopleRead += screenPeers(context, workspace, element, source,
-                        tables.get(prefix + PopulationScreen.ACTIVE), daily, MAX_PEOPLE - peopleRead, peerData,
-                        notes);
-            } else if (peers) {
-                notes.add(name + " has no StreamId and EventId fields, so the peers' groups can't be read from "
-                          + "their events: screened without peers.");
+            final ScreenPeers peerData = peerField == null
+                    ? null
+                    : screenPeers(index, source, peerField, where, from, to, runContext, notes);
+            if (peerData != null) {
+                queriesRun += peerData.queries();
             }
-            people.put(name, daily.size());
+            final ScreenRoles.TypeFields types = typeFields.get(i);
+            final ScreenRoles.Roles roles = types.usable()
+                    ? new ScreenRoles.Roles(types, typeRoles, types.typeField() == null
+                            ? Map.of()
+                            : timelineFields.eventTypes(context.session(), source.doc()))
+                    : null;
+            final Set<String> unsettled = new LinkedHashSet<>();
+            final long counted = estimate.people(i);
+            stop.scoring(name, i, usable.size(), counted);
+            final int pagesBefore = pages.pagesRead();
+            final int queriesBefore = pages.queries();
+            final PopulationScreen.People persons = source.source().elastic()
+                    ? ScreenPages.merged(openCursors(pages, paged.get(i)))
+                    : PopulationScreen.people(personTables(tables, prefix, byPerson.get(i).keySet()));
             final Table empty = new Table(List.of(), false, 0, List.of(), null);
             final Map<String, Instant> first = new LinkedHashMap<>();
             final PopulationScreen.Everyone everyone = new PopulationScreen.Everyone();
             final Map<String, PopulationScreen.PersonScore> scores = new LinkedHashMap<>();
             final Map<String, List<ActivityScoring.Finding>> locations = new LinkedHashMap<>();
-            for (final Map.Entry<String, Table> person : daily.entrySet()) {
-                ToolDeadline.checkStop();
-                final String who = person.getKey();
-                final Table hours = hourly.getOrDefault(who, empty);
-                final Map<String, List<ActivityProfiles.Seen>> values = new LinkedHashMap<>();
-                final Set<String> valuesCutShort = new LinkedHashSet<>();
-                seen.forEach((field, byPerson) -> {
-                    values.put(field, PopulationScreen.seen(byPerson.getOrDefault(who, empty)));
-                    if (tables.get(prefix + PopulationScreen.SEEN + field).cutShort()) {
-                        valuesCutShort.add(field);
+            final Set<String> valuesCutShort = new LinkedHashSet<>();
+            try {
+                Optional<ScreenPages.Person> next = persons.next();
+                while (next.isPresent()) {
+                    ToolDeadline.checkStop();
+                    final String who = next.get().person();
+                    final Map<String, List<Map<String, String>>> rows = next.get().rows();
+                    final Table daily = table(rows.get(PopulationScreen.DAILY));
+                    next = persons.next();
+                    if (daily.rows().isEmpty()) {
+                        continue;
                     }
-                });
-                final Spec given = dates.spec(who, periods, Unit.WEEK, zone.zone());
-                final SourceData data = new SourceData(name, source.label() + " " + who, source.fields(),
-                        ActivityProfiles.days(person.getValue(), hours, source.fields(), zone.zone()),
-                        ActivityProfiles.hourOfWeek(hours, zone.zone()), values, valuesCutShort,
-                        ActivityProfiles.population(populationTable), peerData.get(who),
-                        PopulationScreen.categories(categories.get(who))).withFeeds(feeds)
-                        .withFieldSpans(ActivityProfiles.fieldSpans(source.scope().field(), source.fields(),
-                                populationTable));
-                // A lasting change months before the window (a new role) re-baselines them from it: their new
-                // normal.
-                final PopulationScreen.PersonScore score = PopulationScreen.person(given, data, units);
-                NullSafe.consume(score.rebased(), day -> rebaselined.add(who + " from " + day));
-                everyone.add(score.features());
-                scores.put(who, score);
-                NullSafe.consume(PopulationScreen.hours(score.features(), periods.windowFrom()), own ->
-                        hoursOf.computeIfAbsent(who, k -> new LinkedHashMap<>()).put(name, own));
-                if (located != null) {
-                    locations.put(who, ActivityLocation.locate(name, score.spec(), located.getOrDefault(who, empty),
-                            source.pointField() != null).findings());
+                    final Table hours = table(rows.get(PopulationScreen.HOURLY));
+                    final Map<String, List<ActivityProfiles.Seen>> values = new LinkedHashMap<>();
+                    for (final String field : source.fields().breadth()) {
+                        values.put(field, PopulationScreen.seen(table(rows.get(PopulationScreen.SEEN + field))));
+                        if (persons.cutShort(PopulationScreen.SEEN + field)) {
+                            valuesCutShort.add(field);
+                        }
+                    }
+                    final Map<String, SortedMap<LocalDate, Double>> extra = new TreeMap<>(
+                            PopulationScreen.categories(table(rows.get(PopulationScreen.CATEGORIES))));
+                    if (roles != null) {
+                        extra.putAll(ScreenRoles.features(rows.get(ScreenRoles.ROLES), types, roles, zone.zone(),
+                                unsettled));
+                    }
+                    final Spec given = dates.spec(who, periods, Unit.WEEK, zone.zone());
+                    final SourceData data = new SourceData(name, source.label() + " " + who, source.fields(),
+                            ActivityProfiles.days(daily, hours, source.fields(), zone.zone()),
+                            ActivityProfiles.hourOfWeek(hours, zone.zone()), values, valuesCutShort,
+                            ActivityProfiles.population(populationTable), peerData == null
+                            ? null
+                            : peerData.of(who), extra).withFeeds(feeds)
+                            .withFieldSpans(ActivityProfiles.fieldSpans(source.scope().field(), source.fields(),
+                                    populationTable));
+                    // A lasting change months before the window (a new role) re-baselines them from it: their new
+                    // normal.
+                    final PopulationScreen.PersonScore score = PopulationScreen.person(given, data, units);
+                    NullSafe.consume(score.rebased(), day -> rebaselined.add(who + " from " + day));
+                    everyone.add(score.features());
+                    NullSafe.consume(PopulationScreen.hours(score.features(), periods.windowFrom()), own ->
+                            hoursOf.computeIfAbsent(who, k -> new LinkedHashMap<>()).put(name, own));
+                    if (rows.containsKey(PopulationScreen.LOCATION)) {
+                        locations.put(who, ActivityLocation.locate(name, score.spec(),
+                                table(rows.get(PopulationScreen.LOCATION)), source.pointField() != null)
+                                .findings());
+                    }
+                    // Only what the checks after everyone is scored read is kept: the findings and their features.
+                    scores.put(who, score.kept());
+                    firstEvent(daily).ifPresent(time -> first.put(who, time));
+                    stop.scored();
+                    progress.nowAndThen(screening(name, stop.scoredSoFar(), counted, pages));
                 }
-                firstEvent(person.getValue()).ifPresent(time -> first.put(who, time));
-                stop.scored();
+            } finally {
+                persons.close();
             }
+            for (final String aggregate : byPerson.get(i).keySet()) {
+                if (source.source().elastic() && persons.cutShort(aggregate)) {
+                    notes.add(name + ": the aggregate of " + aggregate + " reached the row limit: some people's "
+                              + "values are approximate.");
+                }
+            }
+            queriesRun += pages.queries() - queriesBefore;
+            screenAudit(context, source, tables, prefix, pages.text(), pages.queries() - queriesBefore);
+            if (source.source().elastic()) {
+                LOGGER.debug("{}: {} page(s) read", name, pages.pagesRead() - pagesBefore);
+            }
+            if (!unsettled.isEmpty()) {
+                notes.add(name + ": " + unsettled.size() + " event type(s) of " + types.describe() + " have no "
+                          + "timeline role (typeRoles, or an AGENTS doc's ## Event types, gives one), so aren't in "
+                          + "the periods and consistency features: " + String.join(", ", unsettled.stream()
+                        .limit(RareValues.LISTED).toList()) + (unsettled.size() > RareValues.LISTED
+                        ? ", ..."
+                        : "") + ".");
+            }
+            people.put(name, scores.size());
             firstActive.add(first);
             // Each finding against everyone else's in the source: a shift the population shares is listed apart.
             scores.forEach((who, score) -> {
+                ToolDeadline.checkStop();
                 final List<ActivityScoring.Finding> own = new ArrayList<>();
                 score.findings().forEach(finding -> own.add(everyone.checked(finding, score.features(),
                         score.spec())));
@@ -973,7 +1087,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 findings.computeIfAbsent(who, k -> new ArrayList<>()).addAll(own);
             });
             if (rare != null && tables.containsKey(prefix + RARE_TABLE)) {
-                picked.add(RareValues.pick(rare, daily.size(), tables.get(prefix + RARE_TABLE)));
+                picked.add(RareValues.pick(rare, scores.size(), tables.get(prefix + RARE_TABLE)));
             } else {
                 picked.add(null);
                 if (tables.containsKey(prefix + FIELDS)) {
@@ -985,9 +1099,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 }
             }
         }
+        notes.addAll(pages.notes());
         refuseEmptyBaseline(firstActive, windowStart, periods, zone.zone());
         stop.ranking();
-        int queriesRun = ran.stream().mapToInt(Table::queries).sum();
         // The rare values' holders, in a second round: one aggregate a source, filtered to its rare values.
         final List<AggregateQuery> holderQueries = new ArrayList<>();
         final List<Integer> holderAt = new ArrayList<>();
@@ -1039,11 +1153,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final List<String> unflagged = findings.keySet().stream().filter(who -> !rankedPeople.contains(who))
                 .sorted().toList();
         notes.add("Screened " + findings.size() + " people in " + usable.size() + " source(s) from "
-                  + queriesRun + " aggregate queries (every person in each: by day and by month a slice, by hour "
-                  + "a week; never a query a person). Scored as one person's comparison would score them, each "
-                  + "against their own baseline" + (peers
-                ? " and peers"
-                : ": peers: true adds their " + element + "'s") + ".");
+                  + queriesRun + " aggregate queries (every person in each, an Elastic Index's read in pages in "
+                  + "person order: " + pages.pagesRead() + " page(s) read" + (pages.pagesHeld() > 0
+                ? " and " + pages.pagesHeld() + " from those kept in " + pages.folder()
+                : "") + "; never a query a person). Scored as one person's comparison would score them, each "
+                  + "against their own baseline" + (peerField != null
+                ? " and a sample of their " + peerField + " group"
+                : ": " + PEER_FIELD_ARG + " adds their group's") + ".");
         final List<String> shared = new ArrayList<>();
         sourceWide.forEach((line, who) -> shared.add(line + ": " + who.size() + " people's own shift matched "
                                                      + "everyone else's (a change in the source, not theirs)"));
@@ -1144,45 +1260,6 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
     }
 
-    // Each person's group, read from one event each (the first call up to the cap, the rest from what it read), and
-    // each one's peers' days from everyone's daily aggregate; returns how many people's events were read.
-    private int screenPeers(final ToolCallContext context,
-                            final SessionWorkspace workspace,
-                            final String element,
-                            final Planned source,
-                            final Table active,
-                            final Map<String, Table> daily,
-                            final int cap,
-                            final Map<String, PeerData> peerData,
-                            final List<String> notes) {
-        final Map<String, String> groupOf = new LinkedHashMap<>();
-        int read = 0;
-        boolean first = true;
-        for (final String who : daily.keySet()) {
-            final PeerGroups.Found found = peerGroups.find(context.session(), workspace, element,
-                    source.scope().field(), List.of(who), active, first
-                            ? Math.max(0, cap)
-                            : 0, context.stopped());
-            first = false;
-            read += found.read();
-            if (!found.canViewData()) {
-                notes.add("You may not view data, so the people's " + element + " couldn't be read from their "
-                          + "events: no peers.");
-                return read;
-            }
-            if (!found.groups().isEmpty()) {
-                groupOf.put(who, found.groups().getFirst());
-            }
-        }
-        if (groupOf.size() < daily.size()) {
-            notes.add(source.source().name() + ": the " + element + " of " + (daily.size() - groupOf.size())
-                      + " people wasn't read (the cap of " + MAX_PEOPLE + " a call, or no event readable): they "
-                      + "have no peers.");
-        }
-        peerData.putAll(PopulationScreen.peers(groupOf, daily, element));
-        return read;
-    }
-
     // The earliest first time in a person's daily rows.
     private static Optional<Instant> firstEvent(final Table daily) {
         return daily.rows().stream()
@@ -1194,12 +1271,111 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private void screenAudit(final ToolCallContext context,
                              final Planned source,
                              final Map<String, Table> tables,
-                             final String prefix) {
-        final List<Table> own = tables.entrySet().stream()
+                             final String prefix,
+                             final String pagedText,
+                             final int pagedQueries) {
+        final List<Table> own = new ArrayList<>(tables.entrySet().stream()
                 .filter(entry -> entry.getKey().startsWith(prefix))
                 .map(Map.Entry::getValue)
-                .toList();
+                .toList());
+        if (pagedQueries > 0) {
+            own.addFirst(new Table(List.of(), false, pagedQueries, List.of(), pagedText));
+        }
         audit(context, source, own, own.stream().mapToInt(Table::queries).sum());
+    }
+
+    // Where a source's screening has got to, for the call's progress.
+    private static String screening(final String name, final int scored, final long counted, final ScreenPages pages) {
+        final String of = counted < 0
+                ? "the"
+                : counted <= 3_000
+                        ? String.valueOf(counted)
+                        : "about " + counted;
+        return "Screening " + name + ": " + scored + " of " + of + " people scored, " + pages.pagesRead()
+               + " page(s) read" + (pages.pagesHeld() > 0
+                ? " and " + pages.pagesHeld() + " from those kept"
+                : "");
+    }
+
+    // The cursors of a source's aggregates by person, read in pages.
+    private static Map<String, ScreenPages.Cursor> openCursors(final ScreenPages pages,
+                                                               final Map<String, AggregateQuery> queries) {
+        final Map<String, ScreenPages.Cursor> cursors = new LinkedHashMap<>();
+        queries.forEach((name, query) -> cursors.put(name, pages.open(name, query)));
+        return cursors;
+    }
+
+    // A source's aggregates by person from the batch (an index read whole), by name.
+    private static Map<String, Table> personTables(final Map<String, Table> tables,
+                                                   final String prefix,
+                                                   final Set<String> names) {
+        final Map<String, Table> own = new LinkedHashMap<>();
+        names.forEach(name -> NullSafe.consume(tables.get(prefix + name), table -> own.put(name, table)));
+        return own;
+    }
+
+    // A person's rows as a table.
+    private static Table table(final List<Map<String, String>> rows) {
+        return new Table(NullSafe.list(rows), false, 0, List.of(), null);
+    }
+
+    // The fields a source's event types are read from: its event type field, else its element and Action fields.
+    private ScreenRoles.TypeFields typeFields(final ToolCallContext context, final Planned source) {
+        final Set<String> has = new LinkedHashSet<>(source.allFields());
+        final String type = timelineFields.find(context.session(), source.doc(), InstructionRules.EVENT_TYPE_FIELD,
+                List.of(), has::contains).map(TimelineFields.Found::field).orElse(null);
+        final String element = type != null
+                ? null
+                : timelineFields.find(context.session(), source.doc(), InstructionRules.ELEMENT_FIELD, List.of(),
+                        has::contains).map(TimelineFields.Found::field).orElse(null);
+        final String action = element == null
+                ? null
+                : timelineFields.find(context.session(), source.doc(), InstructionRules.ACTION_FIELD, List.of(),
+                        has::contains).map(TimelineFields.Found::field).orElse(null);
+        return new ScreenRoles.TypeFields(type, element, action);
+    }
+
+    // A source's peers from the group field, where it has it; else said.
+    private static ScreenPeers screenPeers(final AggregateRunner runner,
+                                           final Planned source,
+                                           final String peerField,
+                                           final Map<String, List<String>> where,
+                                           final Instant from,
+                                           final Instant to,
+                                           final Context context,
+                                           final List<String> notes) {
+        if (!source.allFields().contains(peerField)) {
+            notes.add(source.source().name() + " has no field " + peerField + " (" + PEER_FIELD_ARG + "): screened "
+                      + "without peers.");
+            return null;
+        }
+        final ScreenPeers peers = ScreenPeers.read(runner, source.source(), source.scope().field(), peerField, where,
+                from, to, context);
+        notes.add(source.source().name() + ": peers from " + peerField + ": " + peers.people() + " people in "
+                  + peers.groups() + " group(s), each compared with a sample of at most " + ScreenPeers.SAMPLE
+                  + " of their group (chosen by a hash of their ids, the same each run).");
+        return peers;
+    }
+
+    /// Reads a screen's `typeRoles`: each `type: role`, the role as a timeline role's text (`period_start on_site`).
+    ///
+    /// @param values The values given, or null.
+    /// @return Each type's role, by the type in lower case.
+    /// @throws WorkspaceException for a value that can't be read.
+    static Map<String, TimelinePeriod.RoleText> typeRoles(final List<String> values) {
+        final Map<String, TimelinePeriod.RoleText> roles = new LinkedHashMap<>();
+        for (final String value : NullSafe.list(values)) {
+            final int colon = NullSafe.string(value).lastIndexOf(':');
+            final Optional<TimelinePeriod.RoleText> role = colon <= 0
+                    ? Optional.empty()
+                    : TimelinePeriod.role(value.substring(colon + 1).strip());
+            if (role.isEmpty()) {
+                throw new WorkspaceException(TYPE_ROLES_ARG + ": '" + value + "' isn't 'type: role', the role one "
+                                             + "of " + String.join(", ", TimelineRoles.ASKED_ROLES) + ".");
+            }
+            roles.put(value.substring(0, colon).strip().toLowerCase(Locale.ROOT), role.get());
+        }
+        return roles;
     }
 
     // Every source to screen, each with its person (else user) field and its fields; those that can't be read
@@ -2479,23 +2655,31 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// ranking of some of the people as the screen's.
     private static final class ScreenStop {
 
+        // The most people a count gives exactly (Elasticsearch's cardinality is exact to a few thousand).
+        private static final long EXACT_COUNT = 3_000;
+
         private Phase phase = Phase.PLANNING;
-        private String cache;
+        private String folder;
         private String source;
         private int sourceAt;
         private int sources;
-        private int people;
+        private long people;
         private int scored;
         private int scoredBefore;
 
-        // The aggregates are being read; those bucketed by time are kept in the cache once all are read.
-        private void reading(final String cache) {
-            this.cache = cache;
+        // The people are being counted, before anything else is read.
+        private void counting() {
+            phase = Phase.COUNTING;
+        }
+
+        // The aggregates of everyone (the population's volume, the feeds, the rare values) are being read.
+        private void reading(final String folder) {
+            this.folder = folder;
             phase = Phase.READING;
         }
 
-        // A source's people are being scored.
-        private void scoring(final String source, final int sourceAt, final int sources, final int people) {
+        // A source's people are being read in pages and scored as their rows arrive.
+        private void scoring(final String source, final int sourceAt, final int sources, final long people) {
             scoredBefore += scored;
             this.source = source;
             this.sourceAt = sourceAt;
@@ -2508,6 +2692,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         // One more of the source's people scored.
         private void scored() {
             scored++;
+        }
+
+        // The source's people scored so far.
+        private int scoredSoFar() {
+            return scored;
         }
 
         // Everyone is scored; the rare values' holders are read and the people ranked.
@@ -2526,18 +2715,27 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
 
         private String detail() {
-            final String kept = "The aggregates by time already read are kept (" + cache + "), so a re-run asks "
-                                + "only for the days they don't hold.";
+            final String kept = "The pages already read are kept (" + folder + PAGES_FOLDER + ", with the "
+                                + "aggregates of everyone in " + folder + CACHE_FILE + "), so a re-run resumes "
+                                + "from them.";
+            // A count of the people is exact to a few thousand, approximate past it.
+            final String of = people < 0
+                    ? ""
+                    : people <= EXACT_COUNT
+                            ? " of " + people
+                            : " of about " + people;
             return switch (phase) {
                 case PLANNING -> "The population screen stopped before it read anything: no one was scored or "
                                  + "ranked.";
+                case COUNTING -> "The population screen stopped while it counted the people: nothing was read, "
+                                 + "and no one was scored or ranked.";
                 case READING -> "The population screen stopped while its aggregates were read: no one was scored "
-                                + "or ranked, and none of the aggregates it read were kept.";
-                case SCORING -> "The population screen stopped after scoring " + scored + " of " + people
-                                + " people in " + source + (sources > 1
+                                + "or ranked.";
+                case SCORING -> "The population screen stopped after scoring " + scored + of + " people in "
+                                + source + (sources > 1
                         ? " (source " + (sourceAt + 1) + " of " + sources + ")"
-                        : "") + ": nothing was ranked, as a ranking of some of the people isn't the screen's. "
-                                + kept;
+                        : "") + ", as their pages were read: nothing was ranked, as a ranking of some of the people "
+                                + "isn't the screen's. " + kept;
                 case RANKING -> "The population screen stopped after scoring everyone (" + scoredBefore
                                 + " people in all), while it read the rare values' holders and ranked them: nothing "
                                 + "was ranked. " + kept;
@@ -2551,6 +2749,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         // Where a screen has got to.
         private enum Phase {
             PLANNING,
+            COUNTING,
             READING,
             SCORING,
             RANKING

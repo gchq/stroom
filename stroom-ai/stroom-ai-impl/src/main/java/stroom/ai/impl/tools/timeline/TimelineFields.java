@@ -123,6 +123,13 @@ public class TimelineFields {
         return NullSafe.list(agentInstructions.exclusionsRuled(session, index));
     }
 
+    /// @param session The session, for the AGENTS docs' audit.
+    /// @param index   The index.
+    /// @return The `## Event types` lines of the AGENTS docs that apply where it is: each type's timeline role.
+    public Map<String, InstructionRules.TypeRoleRule> eventTypes(final ToolSession session, final DocRef index) {
+        return NullSafe.map(agentInstructions.eventTypesRuled(session, index));
+    }
+
     /// Finds the field holding one thing in an index.
     ///
     /// @param session The session, for the AGENTS docs' audit.
