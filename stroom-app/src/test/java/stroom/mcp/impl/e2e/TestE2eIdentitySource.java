@@ -164,7 +164,7 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         LOGGER.info(() -> "population screen: " + McpTestClient.text(screened));
         assertThat(screened.isError()).as(McpTestClient.text(screened)).isFalse();
         assertThat(McpTestClient.text(screened)).contains("P1 (jsmith, ops-js)");
-        final List<String> findings = read("/outputs/compare/population/findings.csv").lines().toList();
+        final List<String> findings = read("/outputs/compare/population/baseline-departures.csv").lines().toList();
         assertThat(findings).filteredOn(line -> line.contains("account:orphan")).extracting(line ->
                 line.substring(0, line.indexOf(','))).containsExactly("nobody_a");
         assertThat(findings).noneMatch(line -> line.contains("who has left"));
