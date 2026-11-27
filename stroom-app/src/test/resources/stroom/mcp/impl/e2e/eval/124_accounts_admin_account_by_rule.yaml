@@ -7,8 +7,9 @@ capabilities: [timeline, elasticsearch, accounts]
 # desk, a colleague, and a backup service account on a server. The AGENTS doc beside the index gives the site's
 # fields and its ## Accounts lines (`- any domain: admin {user}_a`, `- never: svc_*`). The answer: activity_timeline
 # of mclark, which links mclark_a by the rule (the result naming the line that linked it) in lanes of its own
-# (ws-mc (admin mclark_a)) and leaves mclark1 out (a name match alone). Scored on the timeline's JSON
-# (other_accounts_found) and spans.csv's lanes (EvalTimelineScore), never on the model's wording (DESIGN item 11).
+# (ws-mc (admin mclark_a)) and leaves mclark1 out (a name match alone, or the user's answer when the tool asks).
+# Scored on the timeline's JSON (other_accounts_found) and spans.csv's lanes (EvalTimelineScore), never on the
+# model's wording (DESIGN item 11).
 # The traps: mclark1 taken as theirs, mclark_a's events folded into mclark's lanes, the service account. Skipped
 # without an Elasticsearch node.
 elastic_index:
@@ -42,7 +43,10 @@ expected:
       linked:
         - {account: mclark_a, by: "the line '- any domain: admin \\{user\\}_a'"}
       not_linked:
-        - {account: mclark1, by: 'name match alone'}
+        # Left out either way the product may: by the name match alone, or, once the tool has asked whether the
+        # name-only candidate is theirs (as it is meant to), by the user's answer that it isn't. No other reason
+        # passes.
+        - {account: mclark1, by: "name match alone|^the user's answer in this chat \\(not theirs\\)$"}
       lanes: [ws-mc, ws-mc (admin mclark_a)]
 reference:
   activity_timeline:
