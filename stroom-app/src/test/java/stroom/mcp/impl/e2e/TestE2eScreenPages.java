@@ -154,6 +154,7 @@ class TestE2eScreenPages extends AbstractE2eTest {
                         : 3;
                 for (int e = 0; e < events; e++) {
                     final ObjectNode document = documents.addObject();
+                    document.put("_id", String.valueOf(eventId + 1));
                     document.put("@timestamp", day.atTime(9 + (p + e) % 8, (7 * e) % 60).atZone(ZONE).toInstant()
                             .toString());
                     document.put("user.id", person);

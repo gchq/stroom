@@ -108,7 +108,9 @@ class TestE2eInsiderScreenStop extends AbstractInsiderE2eTest {
         final AtomicInteger pages = new AtomicInteger();
         final AtomicLong stoppedAt = new AtomicLong();
         final BooleanSupplier stop = () -> {
-            if (calledFrom("stroom.ai.impl.tools.compare.ScreenPages") && pages.incrementAndGet() > 3) {
+            // The pages' own classes are nested (ScreenPages$Merged, $FreshSource...). Asked a few times a page and
+            // once a person: set once some pages have been read (the first few asks come before any is).
+            if (calledFromClassesOf("stroom.ai.impl.tools.compare.ScreenPages") && pages.incrementAndGet() > 60) {
                 stoppedAt.compareAndSet(0, System.nanoTime());
                 return true;
             }
@@ -157,6 +159,12 @@ class TestE2eInsiderScreenStop extends AbstractInsiderE2eTest {
     private static boolean calledFrom(final String className) {
         return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
                 frame.getClassName().equals(className)));
+    }
+
+    // True if the stop is asked from within a class's code or a class nested in it.
+    private static boolean calledFromClassesOf(final String className) {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
+                frame.getClassName().equals(className) || frame.getClassName().startsWith(className + "$")));
     }
 
     // True if the stop is asked from within a method of a class.
