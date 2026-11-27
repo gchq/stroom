@@ -434,8 +434,8 @@ final class PopulationScreen {
     /// (and [#MIN_COMMON]) have over overlapping days, the population's (everyone's browsing stepping up together); a
     /// window with no activity at all, an absence (leave not given); a day's count (one-off busy days are everyone's:
     /// a day is ranked by when its activity was, and only outside the hours of every day of their baseline in the
-    /// source), except a day's completed staging chains, ranked on their own; a category the person already used (only one new to them is
-    /// ranked); and a lasting change dated before the window,
+    /// source), except a day's completed staging chains, ranked on their own; a category the person already used
+    /// (only one new to them is ranked); and a lasting change dated before the window,
     /// with a drift of the same feature (that step), their new normal by the window.
     ///
     /// @param findings   Each person's findings, across the sources.

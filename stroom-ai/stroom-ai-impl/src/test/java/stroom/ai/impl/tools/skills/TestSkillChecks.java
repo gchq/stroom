@@ -197,11 +197,16 @@ class TestSkillChecks {
         final String grouped = """
                 1. Spans:
                    ```json
-                   {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/events.csv", "groupBy": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut", "as": "bytes_out"}%s], "out": "/outputs/s/spans.csv"}}
+                   {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/events.csv",
+                    "groupBy": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut",
+                    "as": "bytes_out"}%s], "out": "/outputs/s/spans.csv"}}
                    ```
                 2. Findings:
                    ```json
-                   {"tool": "table", "arguments": {"path": "/outputs/s/spans.csv", "eval": [{"as": "evidence", "expression": "${events}"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/s/skill-findings.csv"}}
+                   {"tool": "table", "arguments": {"path": "/outputs/s/spans.csv",
+                    "eval": [{"as": "evidence", "expression": "${events}"}], "select": ["indicator", "person",
+                    "time", "end", "source", "evidence", "why", "confidence", "skill"],
+                    "out": "/outputs/s/skill-findings.csv"}}
                    ```
 
                 ## Output
@@ -215,11 +220,16 @@ class TestSkillChecks {
         final Skill constant = SkillDoc.parse(header + """
                 1. Findings:
                    ```json
-                   {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/periods.csv", "eval": [{"as": "evidence", "expression": "''"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/s/skill-findings.csv"}}
+                   {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/periods.csv",
+                    "eval": [{"as": "evidence", "expression": "''"}], "select": ["indicator", "person", "time",
+                    "end", "source", "evidence", "why", "confidence", "skill"],
+                    "out": "/outputs/s/skill-findings.csv"}}
                    ```
                 2. An absence:
                    ```json
-                   {"tool": "write_file", "arguments": {"path": "/outputs/s/skill-findings.csv", "content": "indicator,person,time,end,source,evidence,why,confidence,skill\\nno_badge,{user},,,Site,,never badged,low,s\\n"}}
+                   {"tool": "write_file", "arguments": {"path": "/outputs/s/skill-findings.csv",
+                    "content": "indicator,person,time,end,source,evidence,why,confidence,skill\\nno_badge,{user},,,\
+                Site,,never badged,low,s\\n"}}
                    ```
 
                 ## Output
