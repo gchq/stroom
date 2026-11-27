@@ -2637,7 +2637,12 @@ person decoration): where the person id is indexed, every account carrying it is
   (so a leaver is one in an earlier dump and not the latest). Named (the user, 2026-11-27) by an AGENTS doc's line
   (where the activity indexes are, or at the root; a fact of the site, used by every tool and chat unasked, checked by
   check_agents_doc), which a skill's own `identity:` line overrides for its runs (e.g. another directory for a
-  contractor review); where neither names one, an index found to hold a person id and accounts is only offered (the
+  contractor review). The index is referred to by its type (Stroom's `ElasticIndex` or `Index`, or as shown,
+  "Elastic Index" or "Lucene Index", any case), then its name or uuid, e.g. `Elastic Index Identities
+  {7f3c2a1e-...}`: the type settles how it is read and tells apart indexes of one name; left out, the line still
+  works where one index has the name, check_agents_doc offering it with the type; a name resolved and checked (none,
+  or several, a problem whose fix is the uuid); lines offered written in full (shown type, name, uuid), the uuid
+  winning where the name is stale (said). Where neither names one, an index found to hold a person id and accounts is only offered (the
   line for an AGENTS doc, or for the one call), never used unasked. It gives every account of a person (each linked, as above, in lanes and baselines
   of its own) and the person behind any account (so a screen groups a person's accounts, one person with a baseline
   an account). Precedence: links the user confirmed in the chat, the exceptions, the identity source, `never:`, then
