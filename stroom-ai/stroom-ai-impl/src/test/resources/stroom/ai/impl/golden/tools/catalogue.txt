@@ -4487,7 +4487,7 @@ Value: err(), false(), formatIECByteSize, formatMetricByteSize, null(), true()
       "description" : "Joins another table to this one first; the rest of the query is then of the joined rows. A column of the other table this one has too is named right.<name>.",
       "properties" : {
         "during" : {
-          "description" : "Instead of within: matches where this table's time falls within the other's start (included) and end (not); an empty end is open to the other table's latest time. on may then be left out, to match every interval.",
+          "description" : "Instead of within: matches where this table's time falls within the other's start (included) and end (not); an empty end is open to the data's end (the latest time in either table). on may then be left out, to match every interval.",
           "properties" : {
             "column" : {
               "description" : "This table's time column.",

@@ -193,25 +193,32 @@ class TestTableJoin {
                         "in both@2026-11-10T09:00:00Z",
                         "in both@2026-11-10T11:00:00Z",
                         "in h2@2026-11-10T09:00:00Z",
-                        "open@2026-11-10T14:00:00Z");
-        assertThat(joined.leftMatched()).isEqualTo(4);
+                        "open@2026-11-10T14:00:00Z",
+                        "past open@2026-11-10T14:00:00Z");
+        assertThat(joined.leftMatched()).isEqualTo(5);
         assertThat(joined.openIntervals()).isEqualTo(1);
     }
 
     @Test
-    void anOpenIntervalRunsToTheOtherTablesLatestTimeIncluded() {
+    void anOpenIntervalRunsToTheLatestTimeInEitherTableIncluded() {
         final Path periods = file("open.csv", """
                 start,end
                 2026-11-10T09:00:00Z,
                 2026-11-10T08:00:00Z,2026-11-10T10:00:00Z
                 """);
         final Path events = file("times.csv", "time\n2026-11-10T10:00:00Z\n2026-11-10T10:00:01Z\n");
+        final Path later = file("later.csv", "time\n2026-11-10T12:00:00Z\n");
 
         final Joined joined = TableJoin.join(events, Format.CSV, periods, Format.CSV,
                 new Spec(List.of(), List.of(), Keep.BOTH, null, new During("time", "start", "end")));
 
-        // The latest time is the closed row's end, 10:00: the open row holds it, not a second after.
-        assertThat(joined.rows()).containsExactly(List.of("2026-11-10T10:00:00Z", "2026-11-10T09:00:00Z", ""));
+        // The latest time is the last event's, 10:00:01: the open row holds both events (the closed row ends at 10:00,
+        // not holding it), as a period still open at the end of the data holds the events after its start.
+        assertThat(joined.rows()).containsExactly(List.of("2026-11-10T10:00:00Z", "2026-11-10T09:00:00Z", ""),
+                List.of("2026-11-10T10:00:01Z", "2026-11-10T09:00:00Z", ""));
+        final Joined toLater = TableJoin.join(later, Format.CSV, periods, Format.CSV,
+                new Spec(List.of(), List.of(), Keep.BOTH, null, new During("time", "start", "end")));
+        assertThat(toLater.rows()).containsExactly(List.of("2026-11-10T12:00:00Z", "2026-11-10T09:00:00Z", ""));
     }
 
     @Test
@@ -219,12 +226,11 @@ class TestTableJoin {
         final Joined unmatched = during(new Spec(List.of(), List.of(), Keep.UNMATCHED, null,
                 new During("time", "start", "end")));
 
-        // An open period runs to the latest time of the periods (its own start here, 14:00), so 15:00 is in none.
-        assertThat(unmatched.rows()).extracting(row -> row.get(2)).containsExactly("early", "at end", "past open");
+        // An open period runs to the data's end (the last event, 15:00, included), so 15:00 is in it.
+        assertThat(unmatched.rows()).extracting(row -> row.get(2)).containsExactly("early", "at end");
         final Joined byHost = during(new Spec(List.of("host"), List.of(), Keep.UNMATCHED, null,
                 new During("time", "start", "end")));
-        assertThat(byHost.rows()).extracting(row -> row.get(2)).containsExactly("early", "at end", "past open",
-                "no periods");
+        assertThat(byHost.rows()).extracting(row -> row.get(2)).containsExactly("early", "at end", "no periods");
     }
 
     @Test

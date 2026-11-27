@@ -265,16 +265,18 @@ class TestTableTool {
                 {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv",
                 "during":{"column":"time","rightStart":"start","rightEnd":"end"}},"select":["time","period"]}"""))
                 .startsWith("Joined 3 rows of /outputs/events.csv with 2 of /outputs/periods.csv by time alone, "
-                            + "time during start to end there: 1 of the 3 rows matched, making 1 joined rows. 1 "
-                            + "row(s) of /outputs/periods.csv had no end, so were taken as open to its latest time.")
-                .contains("| 2026-11-10T09:30:00Z | p1 |");
+                            + "time during start to end there: 2 of the 3 rows matched, making 2 joined rows. 1 "
+                            + "row(s) of /outputs/periods.csv had no end, so were taken as open to the data's end.")
+                .contains("| 2026-11-10T09:30:00Z | p1 |")
+                // The open period runs to the data's end, so the last event is in it.
+                .contains("| 2026-11-10T13:30:00Z | p2 |");
         // The events in no period.
         assertThat(run("""
                 {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv","keep":"unmatched",
                 "during":{"column":"time","rightStart":"start","rightEnd":"end"}}}"""))
-                .contains("so 2 are unmatched")
+                .contains("so 1 are unmatched")
                 .contains("| 2026-11-10T12:30:00Z | h1 |")
-                .contains("| 2026-11-10T13:30:00Z | h1 |");
+                .doesNotContain("| 2026-11-10T13:30:00Z | h1 |");
         assertThat(run("""
                 {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv",
                 "during":{"column":"time","rightStart":"start"}}}"""))

@@ -199,7 +199,9 @@ public final class TableJoin {
         final int startColumn = index(during.rightStart(), rightTable.columns(), "join.path");
         final int endColumn = index(during.rightEnd(), rightTable.columns(), "join.path");
 
-        // An empty end is open to the right table's latest time (as the charts draw an open row), that time included.
+        // An empty end is open to the data's end, the latest time in either table, that time included (as the charts
+        // draw an open row to the data's end, decided by the user 2026-11-26): e.g. a period still open at the end of
+        // periods.csv holds the events after its start.
         long latest = Long.MIN_VALUE;
         for (final List<String> row : rightTable.rows()) {
             for (final int column : List.of(startColumn, endColumn)) {
@@ -207,6 +209,12 @@ public final class TableJoin {
                 if (millis != null) {
                     latest = Math.max(latest, millis);
                 }
+            }
+        }
+        for (final List<String> row : leftTable.rows()) {
+            final Long millis = millis(cell(row, leftTime));
+            if (millis != null) {
+                latest = Math.max(latest, millis);
             }
         }
         final Map<List<String>, List<Interval>> byKey = new HashMap<>();
@@ -422,7 +430,7 @@ public final class TableJoin {
     }
 
     /// Rows match only where the left row's time falls within the right row's start and end: at or after its start
-    /// and before its end; an empty end open to the right table's latest time, that time included.
+    /// and before its end; an empty end open to the latest time in either table, that time included.
     ///
     /// @param column     The left table's time column.
     /// @param rightStart The right table's start column.

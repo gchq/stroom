@@ -148,8 +148,8 @@ must be the same, as exact text; an empty cell matches nothing), `rightOn` if th
 differently, `keep` (`both`, the default, or `unmatched` for this table's rows nothing matches) and `within`
 (`column`, `seconds`, and `after` true when the other table's time must be at or after this one's), or instead
 `during` (`column`, `rightStart`, `rightEnd`: this table's time at or after the other's start and before its end; an
-empty end open to the other table's latest time, that time included; `on` may then be left out, matching every
-interval). At most 1,000,000 joined rows are held.
+empty end open to the data's end, the latest time in either table, included; `on` may then be left out, matching
+every interval). At most 1,000,000 joined rows are held.
 
 ## What the rows are
 

@@ -171,7 +171,8 @@ public class TableTool extends AbstractWorkspaceTool {
                 .build();
         final ObjectSchema during = ObjectSchema.builder()
                 .description("Instead of within: matches where this table's time falls within the other's start "
-                             + "(included) and end (not); an empty end is open to the other table's latest time. "
+                             + "(included) and end (not); an empty end is open to the data's end (the latest time in "
+                             + "either table). "
                              + "on may then be left out, to match every interval.")
                 .addStringProperty("column", "This table's time column.")
                 .addStringProperty("rightStart", "The other table's start column.")
@@ -535,7 +536,7 @@ public class TableTool extends AbstractWorkspaceTool {
         }
         if (joined.openIntervals() > 0) {
             sb.append(" ").append(joined.openIntervals()).append(" row(s) of ").append(right).append(" had no end, "
-                                                                 + "so were taken as open to its latest time.");
+                                                                 + "so were taken as open to the data's end.");
         }
         if (joined.unreadIntervals() > 0) {
             sb.append(" ").append(joined.unreadIntervals()).append(" row(s) of ").append(right).append(" had a "
