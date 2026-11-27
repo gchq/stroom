@@ -104,7 +104,8 @@ import java.util.stream.Collectors;
 /// so, and the rows of a query with no `KEEP` of its own have only those fields. The `KEEP` isn't in the query the
 /// result gives ([Result#query()]), which is the query as the caller wrote it, after `FROM`. A field the document
 /// lists that the index doesn't have (the document's fields not refreshed since) is left out and the query run
-/// again, once, the result naming it ([Result#missingFields()]) so the user can refresh them; a document that lists no fields is refused before anything is run.
+/// again, once, the result naming it ([Result#missingFields()]) so the user can refresh them; a document that lists
+/// no fields is refused before anything is run.
 public class ElasticEsqlService implements ElasticEsql {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticEsqlService.class);
