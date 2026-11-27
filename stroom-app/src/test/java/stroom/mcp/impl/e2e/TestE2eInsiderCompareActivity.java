@@ -29,6 +29,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -46,6 +48,8 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
     static final Options OPTIONS = new Options(InsiderDataset.SEED, 12, 0.15, List.of(new Period(
             LocalDate.of(2026, 2, 2), LocalDate.of(2026, 9, 30))));
     private static final String BASELINE_FROM = "2026-02-02";
+    // A findings row's last two cells: source_wide, then workings.
+    private static final Pattern SOURCE_WIDE = Pattern.compile(",(true|false),(\"(?:[^\"]|\"\")*\"|[^,\"]*)$");
 
     @Test
     void thePlantsAreFoundAndTheDecoysAreNot() {
@@ -172,7 +176,7 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
         for (final String line : findings.split("\n")) {
             final String[] cells = line.split(",", -1);
             if (cells.length > 5 && cells[2].equals("change") && cells[3].equals(feature)
-                && line.endsWith("," + sourceWide)) {
+                && isSourceWide(line, sourceWide)) {
                 dates.add(LocalDate.parse(cells[4]));
             }
         }
@@ -184,11 +188,18 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
         final List<String[]> rows = new ArrayList<>();
         for (final String line : findings.split("\n")) {
             final String[] cells = line.split(",", -1);
-            if (cells.length > 5 && cells[3].equals(feature) && line.endsWith("," + sourceWide)) {
+            if (cells.length > 5 && cells[3].equals(feature) && isSourceWide(line, sourceWide)) {
                 rows.add(cells);
             }
         }
         return rows;
+    }
+
+    // True if a findings row's source_wide cell is the one given: the cell before the last, workings (quoted when it
+    // holds a comma or quote).
+    private static boolean isSourceWide(final String line, final boolean sourceWide) {
+        final Matcher matcher = SOURCE_WIDE.matcher(line);
+        return matcher.find() && matcher.group(1).equals(String.valueOf(sourceWide));
     }
 
     private static long days(final LocalDate a, final LocalDate b) {
