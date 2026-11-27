@@ -18,6 +18,7 @@ package stroom.query.language.functions;
 
 import stroom.query.language.functions.ref.StoredValues;
 
+import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.function.Supplier;
 
@@ -33,7 +34,8 @@ import java.util.function.Supplier;
                 "together. Otherwise returns null if any argument is null, or an error if any argument is not a " +
                 "number, date, duration or period. A duration, e.g. 2h, or a period, e.g. 1d or 1M, can be added to " +
                 "a date. A period is added on the calendar in the time zone of the query, so adding 1d keeps the " +
-                "local time when the clocks change, and adding 24h does not.",
+                "local time when the clocks change, and adding 24h does not." +
+                " " + NumericFunction.TYPES_HELP,
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
@@ -109,6 +111,21 @@ class Add extends NumericFunction {
         @Override
         double op(final double cur, final double val) {
             return cur + val;
+        }
+
+        @Override
+        Val longOp(final long cur, final long val) {
+            return ValLong.create(Math.addExact(cur, val));
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            return cur.add(val);
+        }
+
+        @Override
+        String symbol() {
+            return "+";
         }
     }
 

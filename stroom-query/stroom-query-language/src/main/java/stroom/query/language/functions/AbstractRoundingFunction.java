@@ -171,10 +171,34 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
             if (Type.PERIOD.equals(val.type())) {
                 return ValErr.create("Can't round a period");
             }
-            return val instanceof ValDateTime || val instanceof ValDuration
-                    ? toMillis.round(val, zone, zone.get())
-                    : calculator.calc(val);
+            if (val instanceof ValDateTime || val instanceof ValDuration) {
+                return toMillis.round(val, zone, zone.get());
+            }
+            // A number keeps its type, as in Kusto and SQL. A whole number is whole already.
+            if (val instanceof ValLong || val instanceof ValInteger || val instanceof ValShort
+                || val instanceof ValByte) {
+                return ValLong.create(val.toLong());
+            } else if (val instanceof final ValDecimal decimal) {
+                return roundDecimal(decimal.getValue(), decimalPlaces == null
+                        ? 0
+                        : decimalPlaces.intValue());
+            }
+            return calculator.calc(val);
         };
+    }
+
+    // Rounds a decimal exactly, as a double is rounded: a number halfway between two is rounded up.
+    private ValDecimal roundDecimal(final BigDecimal decimal, final int decimalPlaces) {
+        final RoundingMode roundingMode = switch (getMode()) {
+            case FLOOR -> RoundingMode.FLOOR;
+            case CEILING -> RoundingMode.CEILING;
+            default -> decimal.signum() < 0
+                    ? RoundingMode.HALF_DOWN
+                    : RoundingMode.HALF_UP;
+        };
+        return decimal.scale() <= decimalPlaces
+                ? ValDecimal.create(decimal)
+                : ValDecimal.create(decimal.setScale(decimalPlaces, roundingMode));
     }
 
     /// Rounds a number to a number of decimal places of the decimal that it is shown as, so that 4.35 to two places is

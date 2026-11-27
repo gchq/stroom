@@ -55,6 +55,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
 
     private ValReference valReference;
     private CountReference countReference;
+    private CountReference decimalCountReference;
 
     public Average(final ExpressionContext expressionContext, final String name) {
         super(name, 1, Integer.MAX_VALUE);
@@ -65,6 +66,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
     public void addValueReferences(final ValueReferenceIndex valueReferenceIndex) {
         valReference = valueReferenceIndex.addValue("average - sum");
         countReference = valueReferenceIndex.addCount("average - count");
+        decimalCountReference = valueReferenceIndex.addCount("average - decimal count");
         super.addValueReferences(valueReferenceIndex);
     }
 
@@ -74,7 +76,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
         // mode.
         if (isAggregate()) {
             final Generator childGenerator = functions[0].createGenerator();
-            return new AverageGen(childGenerator, calculator, valReference, countReference);
+            return new AverageGen(childGenerator, calculator, valReference, countReference, decimalCountReference);
         }
 
         return super.createGenerator();
@@ -96,15 +98,18 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
 
         private final ValReference valReference;
         private final CountReference countReference;
+        private final CountReference decimalCountReference;
 
         AverageGen(final Generator childGenerator,
                    final Calculator calculator,
                    final ValReference valReference,
-                   final CountReference countReference) {
+                   final CountReference countReference,
+                   final CountReference decimalCountReference) {
             super(childGenerator);
             this.calculator = calculator;
             this.valReference = valReference;
             this.countReference = countReference;
+            this.decimalCountReference = decimalCountReference;
         }
 
         // Datetimes are kept as their mean, as a total of them soon goes past any datetime. Other values are kept as
@@ -119,6 +124,9 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             // A null, or text that isn't a number, isn't averaged, so isn't counted either.
             if (DateArithmetic.isAveraged(value)) {
                 countReference.increment(storedValues);
+            }
+            if (DateArithmetic.isDecimal(value)) {
+                decimalCountReference.increment(storedValues);
             }
         }
 
@@ -135,7 +143,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             }
             final Val average = count == 0
                     ? null
-                    : DateArithmetic.average(current, count);
+                    : DateArithmetic.average(current, count, decimalCountReference.get(storedValues) > 0);
             return average != null
                     ? average
                     : ValErr.create("Can't average " + Casts.lowerArticle(current.type()));
@@ -148,6 +156,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             valReference.set(existingValues, DateArithmetic.addToAverage(calculator, current,
                     countReference.get(existingValues), other, countReference.get(newValues)));
             countReference.add(existingValues, countReference.get(newValues));
+            decimalCountReference.add(existingValues, decimalCountReference.get(newValues));
 
             super.merge(existingValues, newValues);
         }
@@ -167,6 +176,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             Val value = ValNull.INSTANCE;
             long count = 0;
+            boolean decimals = false;
             for (final Generator gen : childGenerators) {
                 final Val val = gen.eval(storedValues, childDataSupplier);
                 if (!val.type().isValue()) {
@@ -176,11 +186,12 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
                 if (DateArithmetic.isAveraged(val)) {
                     count++;
                 }
+                decimals |= DateArithmetic.isDecimal(val);
             }
             if (!value.type().isValue() || value instanceof ValDateTime) {
                 return value;
             }
-            final Val average = DateArithmetic.average(value, count);
+            final Val average = DateArithmetic.average(value, count, decimals);
             if (average != null) {
                 return average;
             }

@@ -42,13 +42,13 @@ class TestSum extends AbstractFunctionTest<Sum> {
         return Stream.of(
                 TestCase.of(
                         "basic int",
-                        ValDouble.create(111),
+                        ValLong.create(111),
                         ValInteger.create(1),
                         ValInteger.create(100),
                         ValInteger.create(10)),
                 TestCase.ofAggregate(
                         "aggregate int",
-                        ValDouble.create(111),
+                        ValLong.create(111),
                         ValInteger.create(1),
                         ValInteger.create(100),
                         ValInteger.create(10)),
@@ -76,7 +76,7 @@ class TestSum extends AbstractFunctionTest<Sum> {
                         ValDuration.create(Duration.ofMinutes(2).toMillis())),
                 TestCase.of(
                         "null",
-                        ValDouble.create(111),
+                        ValLong.create(111),
                         ValInteger.create(1),
                         ValInteger.create(10),
                         ValNull.INSTANCE,
@@ -146,7 +146,7 @@ class TestSum extends AbstractFunctionTest<Sum> {
         assertThat(merge(generator, valueReferenceIndex, ValInteger.create(1), ValBoolean.TRUE))
                 .isEqualTo(BOOLEAN_ERROR);
         assertThat(merge(generator, valueReferenceIndex, ValInteger.create(1), ValInteger.create(2)))
-                .isEqualTo(ValDouble.create(3));
+                .isEqualTo(ValLong.create(3));
     }
 
     private Val merge(final Generator generator,

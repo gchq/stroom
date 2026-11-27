@@ -33,17 +33,17 @@ class TestSubtract extends AbstractFunctionTest<Subtract> {
         return Stream.of(
                 TestCase.of(
                         "Numeric 1",
-                        ValDouble.create(2),
+                        ValLong.create(2),
                         ValLong.create(5),
                         ValLong.create(3)),
                 TestCase.of(
                         "Numeric 2",
-                        ValDouble.create(0),
+                        ValLong.create(0),
                         ValLong.create(5),
                         ValLong.create(5)),
                 TestCase.of(
                         "Numeric 3",
-                        ValDouble.create(-3),
+                        ValLong.create(-3),
                         ValLong.create(2),
                         ValLong.create(5)),
                 // Subtract is a numeric function so subtraction of dates gives an error

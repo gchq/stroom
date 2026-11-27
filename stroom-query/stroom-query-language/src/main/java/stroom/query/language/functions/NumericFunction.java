@@ -23,6 +23,11 @@ import java.util.function.Supplier;
 
 public abstract class NumericFunction extends AbstractManyChildFunction {
 
+    /// What the help of an operator says of the types that it gives.
+    static final String TYPES_HELP = "Whole numbers give a long, exactly, and one that is out of range is an error. "
+                                     + "A decimal with a decimal or a whole number gives a decimal, to 38 digits, "
+                                     + "and a double with any number gives a double.";
+
     // The most of a value to show in an error, as a value could be a whole event.
     private static final int MAX_ERROR_VALUE_LENGTH = 100;
 

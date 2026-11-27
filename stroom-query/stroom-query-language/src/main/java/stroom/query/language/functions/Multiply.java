@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Multiply.NAME,
@@ -25,7 +27,8 @@ package stroom.query.language.functions;
         commonReturnDescription = "The value of arg1 multiplied by arg2.",
         commonDescription = "The value of arg1 multiplied by arg2. If more than two arguments are supplied then " +
                 "it will multiply by each argument in turn, e.g. multiply(10, 5, 2) returns 100. Can be expressed as " +
-                "'${field1}*${field2}'. A duration can be multiplied by a number and a period by a whole number.",
+                "'${field1}*${field2}'. A duration can be multiplied by a number and a period by a whole number." +
+                " " + NumericFunction.TYPES_HELP,
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
@@ -68,6 +71,21 @@ class Multiply extends NumericFunction {
         @Override
         double op(final double cur, final double val) {
             return cur * val;
+        }
+
+        @Override
+        Val longOp(final long cur, final long val) {
+            return ValLong.create(Math.multiplyExact(cur, val));
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            return cur.multiply(val);
+        }
+
+        @Override
+        String symbol() {
+            return "*";
         }
     }
 }

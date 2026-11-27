@@ -382,6 +382,14 @@ class TestDateFunctionInputs {
         inputs.add(text("1e300"));
         inputs.add(text("12345678901234567890.7"));
         for (final Input input : inputs) {
+            // A long keeps its type, and is whole already.
+            if (input.val instanceof ValLong) {
+                final Val val = argument.evalField(LONDON, input).val;
+                if (!val.equals(input.val)) {
+                    problems.add(input + " gives " + val + " not " + input.val);
+                }
+                continue;
+            }
             final Val number = ValDouble.create(input.val.toDouble());
             final Val expected = argument.evalField(LONDON, field("number", number)).val;
             final Val val = argument.evalField(LONDON, input).val;

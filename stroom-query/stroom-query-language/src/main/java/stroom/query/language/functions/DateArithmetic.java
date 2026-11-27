@@ -239,16 +239,25 @@ final class DateArithmetic {
 
     /// Gets the average of some values from their total.
     ///
-    /// @param total The total of the values, which is not null or an error.
-    /// @param count The number of values, which is not zero.
+    /// @param total    The total of the values, which is not null or an error. A total of whole numbers is a decimal,
+    ///                 so that it can't overflow.
+    /// @param count    The number of values, which is not zero.
+    /// @param decimals True if any of the values is a decimal, as the average is then a decimal, and a double if not.
     /// @return A duration if the total is a duration or a period of only days, otherwise a number, or `null` if the
     ///         total is not a number.
-    static Val average(final Val total, final long count) {
+    static Val average(final Val total, final long count, final boolean decimals) {
         if (total instanceof final ValPeriod period && !period.hasOnlyDays()) {
             return null;
         } else if (isAmount(total)) {
             return ValDuration.create(ofNanos(toNanos(toDuration(toFixed(total, total)))
                     .divide(BigDecimal.valueOf(count), MathContext.DECIMAL128)));
+        }
+        if (total instanceof final ValDecimal decimal) {
+            // A decimal, to 38 digits, and whole numbers, whose total is kept as a decimal, a double.
+            final BigDecimal mean = decimal.getValue().divide(BigDecimal.valueOf(count), Calculator.DECIMAL_CONTEXT);
+            return decimals
+                    ? ValDecimal.create(Calculator.toDecimal(mean))
+                    : ValDouble.create(mean.doubleValue());
         }
         final Double number = total.toDouble();
         return number == null
@@ -308,8 +317,24 @@ final class DateArithmetic {
             return ValErr.create("Can't average " + Casts.lowerArticle(other.type()));
         } else if (held instanceof ValDateTime && otherCount > 0 && isAveraged(other)) {
             return ValErr.create("Can't average a datetime and " + Casts.lowerArticle(other.type()));
+        } else if (isWhole(other) && (isWhole(held) || held instanceof ValDecimal || !held.type().isValue())) {
+            // Whole numbers are totalled exactly as a decimal, so that a total past the largest long isn't an error
+            // when the average fits.
+            return calculator.calc(held, ValDecimal.create(BigDecimal.valueOf(other.toLong())));
         }
         return calculator.calc(held, other);
+    }
+
+    /// Tells whether an average of a value is a decimal: that of a decimal is, and of other numbers isn't.
+    ///
+    /// @param val A value, or what another average holds.
+    /// @return True if it is a decimal.
+    static boolean isDecimal(final Val val) {
+        return val instanceof ValDecimal;
+    }
+
+    private static boolean isWhole(final Val val) {
+        return val instanceof ValLong || val instanceof ValInteger || val instanceof ValShort || val instanceof ValByte;
     }
 
     /// Tells whether an average counts a value: a number, a datetime, a duration or a period does, but a null, or

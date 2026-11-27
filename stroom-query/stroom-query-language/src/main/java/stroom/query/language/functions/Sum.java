@@ -19,8 +19,10 @@ package stroom.query.language.functions;
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Sum.NAME,
-        commonReturnType = ValDouble.class,
-        commonReturnDescription = "Sum of all values",
+        commonReturnType = Val.class,
+        commonReturnDescription = "Sum of all values. Whole numbers give a long, exactly, and one that is out of "
+                                  + "range is an error. A decimal with a decimal or a whole number gives a decimal, "
+                                  + "and a double with any number gives a double. Durations give a duration.",
         signatures = {
                 @FunctionSignature(
                         category = FunctionCategory.AGGREGATE,

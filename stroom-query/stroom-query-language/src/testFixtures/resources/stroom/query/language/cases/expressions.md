@@ -77,7 +77,7 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `1h * 2` | `2h` | duration | 0 |
 | `toDuration(1d) + 2h` | `1d2h` | duration | 0 |
 | `abs(-5)` | `5` | long | 3 |
-| `abs(-1h)` | `1h` | duration | 3 |
+| `abs(-1h)` | `1h` | duration | 2 |
 | `abs(1d)` | | refused | 4 |
 | `abs(-9223372036854775808)` | | error | 3 |
 | `sign(-2.5)` | `-1` | long | 2 |

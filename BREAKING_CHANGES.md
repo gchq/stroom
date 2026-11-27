@@ -45,6 +45,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `toDateTime(x)` where its time is wanted, `toDuration(Millis)` to `Millis * 1ms`, `toDateTime(Millis)` to
   `fromEpoch(Millis, 'ms')`, and `toLong(x)` of text with a fraction to `toLong(toDouble(x))`.
 
+* Arithmetic of whole numbers now gives a long, exactly, where before every result was a double: `typeOf(Count + 1)`
+  is `long`, and adding one to the largest long is an error rather than a rounded double. Dividing longs still gives
+  a double, so `5 / 2` is `2.5`: the new `div()` divides whole numbers. A decimal with a decimal or a whole number
+  gives a decimal, to 38 digits, and a double with any number a double. A result that is out of range or not a
+  number is an error, as is dividing by zero, with the message `Can't divide by zero`. `sum()` of longs is a long, and
+  of decimals a decimal, and `average()` of decimals a decimal. `round()`, `floor()` and `ceiling()` of a long or a
+  decimal give the same type, where before they gave a double.
+
+  **Review expressions and formats that rely on arithmetic giving a double**, e.g. a comparison of `typeOf()` with
+  `'double'`. A long and a double of the same value are shown the same.
+
 * Dates and times are now from the year 1 to 9999, and durations up to the difference of any two of them. Both are
   held to the nanosecond. A value outside that range, such as `makeDate(10000, 1, 1)` or `fromEpoch(1e15, 's')`, is
   now an error, where before it was a date up to the year 292 million.

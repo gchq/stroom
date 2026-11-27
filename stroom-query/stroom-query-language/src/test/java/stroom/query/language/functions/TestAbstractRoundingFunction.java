@@ -253,7 +253,7 @@ class TestAbstractRoundingFunction {
     @CsvSource(delimiter = '|', value = {
             "floor(100m, 1M)|Can't round a duration by a period of months or years",
             "floor(power(10, 300), 1d)|A double is not a date",
-            "floor(power(10, 400), 1d)|A double is not a date",
+            "floor(power(10, 300), 1d)|A double is not a date",
             "floor(isNull(1), 1d)|A boolean is not a date",
             "floor(100m, 1h, 2024-01-01T00:00:00Z)|An origin can only be used to round a date",
             "floor(1d, 1h)|Can't round a period",

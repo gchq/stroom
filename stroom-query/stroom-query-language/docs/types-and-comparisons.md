@@ -296,6 +296,8 @@ which keep the narrower type, are deprecated. Decided 2026-11-27.
 - A result that is out of range, or isn't a number, is an [error](#errors), as is dividing by zero. Arithmetic never
   gives NaN or infinity.
 - `%` has the sign of the number before it, so `a = div(a, b) * b + a % b`.
+- `round()`, `floor()` and `ceiling()` of a number give the same type, as Kusto's and SQL's do: a long stays a long,
+  a double a double and a decimal a decimal, so `round(5.5)` is the double 6. Decided 2026-11-27.
 - `abs()` of a number or a duration is of the same type, as in `abs(EndTime - StartTime) > 1h`. `sign()` of one is the
   long -1, 0 or 1. Both refuse a period, which can have months and days of different signs. `abs()` of the smallest
   long is out of range, so is an error.

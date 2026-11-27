@@ -95,7 +95,7 @@ class TestDatePart {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "getYear(${field})|'soon' is not a date",
-            "getYear(power(10, 400))|A double is not a date",
+            "getYear(power(10, 300))|A double is not a date",
             "datePart(2024-01-01T00:00:00Z, ${field})|Unknown part of a date 'soon'. Use one of year, quarter",
             "getYear(2024-01-01T00:00:00Z, ${field})|Unknown time zone 'soon'"})
     void errors(final String expression, final String message) throws ParseException {

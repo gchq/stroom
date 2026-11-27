@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Divide.NAME,
@@ -26,7 +28,9 @@ package stroom.query.language.functions;
         commonDescription = "The value of arg1 divided by arg2. If more than two arguments are supplied then " +
                 "it will divide by each argument in turn, e.g. divide(1000, 10, 5, 2) returns 10. " +
                 "Can be expressed as '${field1}/${field2}'. A duration divided by a number is a duration and a " +
-                "duration divided by a duration is a number, e.g. '${elapsed}/1h' is a number of hours.",
+                "duration divided by a duration is a number, e.g. '${elapsed}/1h' is a number of hours." +
+                " Longs give a double, so 5 / 2 is 2.5: use div() for whole division. A decimal with a decimal " +
+                "or a whole number gives a decimal, to 38 digits.",
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
@@ -66,13 +70,26 @@ class Divide extends NumericFunction {
             }
         }
 
+        // Longs give a double, so 5 / 2 is 2.5. div() is whole division.
         @Override
         double op(final double cur, final double val) {
-            final double retVal = cur / val;
-            if (Double.isNaN(retVal) || Double.isInfinite(retVal)) {
-                throw new ArithmeticException(String.format("Result of %s / %s is not a number", cur, val));
+            if (val == 0) {
+                throw new ArithmeticException("Can't divide by zero");
             }
-            return retVal;
+            return cur / val;
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            if (val.signum() == 0) {
+                throw new ArithmeticException("Can't divide by zero");
+            }
+            return cur.divide(val, DECIMAL_CONTEXT);
+        }
+
+        @Override
+        String symbol() {
+            return "/";
         }
     }
 }

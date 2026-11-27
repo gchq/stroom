@@ -30,6 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigDecimal;
 import java.text.ParseException;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -286,7 +287,7 @@ class TestDateArithmetic {
             "1h % 0|Both must be durations",
             "1h % 0h|Result of 1h % 0ms is not a number",
             "1h / 0|Result of 1h / 0 is not a number",
-            "5 % 0|Result of 5.0 % 0.0 is not a number",
+            "5 % 0|Can't divide by zero",
             "1d > '1M'|A period of months or years can't be compared",
             "1h = 1M|Can't compare a duration and a period",
             "1M > 1h|A period of months or years can't be compared",
@@ -596,6 +597,19 @@ class TestDateArithmetic {
         assertThat(evalGroup("average(${field})", ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z")),
                 ValDateTime.create(Instant.parse("2024-01-01T00:00:03Z"))))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:01.500Z")));
+    }
+
+    // Decimals give a decimal, to 38 places, and longs a double, from a total that can pass the largest long.
+    @Test
+    void numbersOfGroupsAreAveragedByTheirType() throws ParseException {
+        final ValDecimal zero = ValDecimal.create(BigDecimal.ZERO);
+        assertThat(evalGroup("average(${field})", ValDecimal.create(new BigDecimal("0.1")), zero, zero))
+                .isEqualTo(ValDecimal.create(new BigDecimal("0.03333333333333333333333333333333333333")));
+        assertThat(evalGroup("average(${field})", ValLong.create(1), ValDecimal.create(BigDecimal.ONE)))
+                .isEqualTo(ValDecimal.create(BigDecimal.ONE));
+        final ValLong nanos = ValLong.create(1_700_000_000_000_000_000L);
+        assertThat(evalGroup("average(${field})", nanos, nanos, nanos, nanos, nanos, nanos))
+                .isEqualTo(ValDouble.create(1.7e18));
     }
 
     // A null isn't averaged, so isn't counted, for datetimes and numbers alike.

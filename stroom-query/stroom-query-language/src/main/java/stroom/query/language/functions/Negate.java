@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Negate.NAME,
@@ -73,6 +75,25 @@ class Negate extends NumericFunction {
         @Override
         double op(final double cur, final double val) {
             return val * cur;
+        }
+
+        // The same type, so -5 is a long, and the negative of the smallest long is out of range.
+        @Override
+        Val longOp(final long cur, final long val) {
+            if (val == Long.MIN_VALUE) {
+                throw new ArithmeticException("The negative of " + val + " is out of the range of a long");
+            }
+            return ValLong.create(-val);
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            return val.negate();
+        }
+
+        @Override
+        String symbol() {
+            return "*";
         }
     }
 }

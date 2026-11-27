@@ -1981,20 +1981,21 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("-20+-10", ValDouble.create(-30)),
                         TestCase.of("-10", ValDouble.create(-10)),
                         TestCase.of("${val1}", val1, val1),
-                        TestCase.of("-${val1}", ValDouble.create(-val1.toDouble()), val1),
+                        // Longs give a long.
+                        TestCase.of("-${val1}", ValLong.create(-val1.toLong()), val1),
 //                        TestCase.of("-'text'", ValErr.INSTANCE),
                         TestCase.of("add(-10, 20)", ValDouble.create(10)),
                         TestCase.of(
                                 "add(${val1}, ${val2})",
-                                ValDouble.create(val1.toDouble() + val2.toDouble()),
+                                ValLong.create(val1.toLong() + val2.toLong()),
                                 val1, val2),
                         TestCase.of(
                                 "add(${val1}, -${val2})",
-                                ValDouble.create(val1.toDouble() - val2.toDouble()),
+                                ValLong.create(val1.toLong() - val2.toLong()),
                                 val1, val2),
                         TestCase.of(
                                 "-add(${val1}, ${val2})",
-                                ValDouble.create((val1.toDouble() + val2.toDouble()) * -1),
+                                ValLong.create(-(val1.toLong() + val2.toLong())),
                                 val1, val2)
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->

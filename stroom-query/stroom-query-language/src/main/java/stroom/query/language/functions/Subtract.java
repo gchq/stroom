@@ -16,6 +16,7 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.function.Supplier;
 
@@ -32,7 +33,8 @@ import java.util.function.Supplier;
                 "returns 3. Can be expressed as '${field1}-${field2}'. A date minus a date is a duration. A " +
                 "duration, e.g. 2h, or a period, e.g. 1d or 1M, can be subtracted from a date. A period is " +
                 "subtracted on the calendar in the time zone of the query. Put dates in quotes, as 2024-07-03 " +
-                "without them is 2024 minus 7 minus 3.",
+                "without them is 2024 minus 7 minus 3." +
+                " " + NumericFunction.TYPES_HELP,
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
@@ -92,6 +94,21 @@ class Subtract extends NumericFunction {
         @Override
         double op(final double cur, final double val) {
             return cur - val;
+        }
+
+        @Override
+        Val longOp(final long cur, final long val) {
+            return ValLong.create(Math.subtractExact(cur, val));
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            return cur.subtract(val);
+        }
+
+        @Override
+        String symbol() {
+            return "-";
         }
     }
 }

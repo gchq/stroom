@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Modulo.NAME,
@@ -30,7 +32,9 @@ package stroom.query.language.functions;
                         "using the previous result as the dividend, e.g. " + Modulo.ALIAS2 + "(100, 30, 4) " +
                         "returns 2, i.e. (100 % 30) % 4. The remainder of a duration is a duration, e.g. " +
                         "100m % 1h is 40m.",
-                returnDescription = "The remainder (modulus) after dividing the dividend by the divisor.",
+                returnDescription = "The remainder (modulus) after dividing the dividend by the divisor." +
+                        " The result has the sign of the number before it, so a = div(a, b) * b + a % b. " +
+                        NumericFunction.TYPES_HELP,
                 args = {
                         @FunctionArg(
                                 name = "dividend",
@@ -73,13 +77,34 @@ class Modulo extends NumericFunction {
             }
         }
 
+        // The sign of the number before it, so that a = div(a, b) * b + a % b.
         @Override
         double op(final double cur, final double val) {
-            final double retVal = cur % val;
-            if (Double.isNaN(retVal) || Double.isInfinite(retVal)) {
-                throw new ArithmeticException("Result of " + cur + " % " + val + " is not a number");
+            if (val == 0) {
+                throw new ArithmeticException("Can't divide by zero");
             }
-            return retVal;
+            return cur % val;
+        }
+
+        @Override
+        Val longOp(final long cur, final long val) {
+            if (val == 0) {
+                throw new ArithmeticException("Can't divide by zero");
+            }
+            return ValLong.create(cur % val);
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            if (val.signum() == 0) {
+                throw new ArithmeticException("Can't divide by zero");
+            }
+            return cur.remainder(val);
+        }
+
+        @Override
+        String symbol() {
+            return "%";
         }
     }
 }

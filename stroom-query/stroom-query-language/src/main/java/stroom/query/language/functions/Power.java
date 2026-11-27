@@ -25,7 +25,8 @@ package stroom.query.language.functions;
         commonReturnDescription = "The value of arg1 raised to the power of arg2.",
         commonDescription = "The value of arg1 raised to the power of arg2. If more than two arguments are " +
                 "supplied then it will each argument to the power of the next, e.g. power(2, 4, 3) returns 4096. " +
-                "Can be expressed as '${field1}^${field2}'.",
+                "Can be expressed as '${field1}^${field2}'." +
+                " Numbers of any type give a double.",
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
@@ -50,9 +51,15 @@ class Power extends NumericFunction {
 
     static class Calc extends Calculator {
 
+        // Numbers of any type give a double.
         @Override
         double op(final double cur, final double val) {
             return Math.pow(cur, val);
+        }
+
+        @Override
+        String symbol() {
+            return "^";
         }
     }
 }
