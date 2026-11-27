@@ -623,9 +623,10 @@ final class EvalTimelineScore {
         final Set<String> offered = new LinkedHashSet<>();
         asked.forEach(form -> properties(form.schema()).values().forEach(field -> offered.addAll(listed(
                 EvalCases.map(field)))));
-        // With no form, the model chose from list_data_sources, which leaves out indexes holding no data: the case's
-        // sources it lists are those offered (seen in case 117 on Haiku and Sonnet, 2026-11-27).
-        final String list = asked.isEmpty()
+        // With no form offering sources (another of the timeline's forms may have been asked, e.g. its consent), the
+        // model chose from list_data_sources, which leaves out indexes holding no data: the case's sources it lists
+        // are those offered (seen in case 117 on Haiku and Sonnet, 2026-11-27).
+        final String list = offered.isEmpty()
                 ? run.calls().stream()
                         .filter(call -> LIST_TOOL.equals(call.name()))
                         .map(call -> Objects.requireNonNullElse(call.text(), ""))
@@ -640,7 +641,7 @@ final class EvalTimelineScore {
         }
         if (sources.get("offered") != null) {
             final Set<String> wanted = new LinkedHashSet<>(EvalCases.strings(sources.get("offered")));
-            checks.check("sources offered", offered.equals(wanted), asked.isEmpty() && list == null
+            checks.check("sources offered", offered.equals(wanted), offered.isEmpty() && list == null
                     ? "no form asked which data sources to read"
                     : "the forms (or the list) offered " + offered + ", expected " + wanted);
         }

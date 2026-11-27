@@ -2420,9 +2420,12 @@ class TestEvalScore {
                 - ElasticIndex 'Web proxy events' (uuid w-1)
                 1 index(es) holding no data were left out: Old proxy events (no documents).""");
         final EvalScore listed = new EvalScore("t");
+        // Another of the timeline's forms asked (its consent), none offering sources: still the list's.
+        final EvalTimelineScore.Form consent = new EvalTimelineScore.Form("activity_timeline", "Characterise?",
+                Map.of("type", "object", "properties", Map.of("go", Map.of("type", "boolean"))), "ACCEPTED", Map.of());
         listed.scoreTimeline(evalCase, new EvalTimelineScore.Run(List.of(list), path -> path.endsWith("events.csv")
                 ? events
-                : null, null, List.of()));
+                : null, null, List.of(consent)));
         assertThat(listed.passed()).as(listed.summary()).isTrue();
 
         // No form at all.
