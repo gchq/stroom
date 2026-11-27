@@ -85,6 +85,12 @@ public final class FakeTabWorkspace {
                 .thenAnswer(invocation -> sources.get(find(((WorkspacePath) invocation.getArgument(1)).path())
                         .orElseThrow()));
         Mockito.when(workspace.tempFile()).thenAnswer(invocation -> Files.createTempFile(dir, "tool", ".tmp"));
+        Mockito.when(workspace.list(Mockito.anyInt(), Mockito.any(WorkspacePath.class))).thenAnswer(invocation ->
+                list(invocation.getArgument(1)));
+        Mockito.doAnswer(invocation -> {
+            find(((WorkspacePath) invocation.getArgument(1)).path()).ifPresent(this::remove);
+            return null;
+        }).when(workspace).delete(Mockito.anyInt(), Mockito.any(WorkspacePath.class));
         Mockito.when(workspaceStore.localFile(Mockito.anyInt())).thenAnswer(invocation ->
                 localFile(invocation.getArgument(0)));
         Mockito.when(workspaceDao.listFiles(Mockito.anyInt())).thenAnswer(invocation -> listFiles());
@@ -151,6 +157,24 @@ public final class FakeTabWorkspace {
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    // The files at or below a directory, each with its size, in path order.
+    private List<ChatWorkspace.Entry> list(final WorkspacePath dir) {
+        return paths.entrySet().stream()
+                .map(entry -> Map.entry(WorkspacePath.parse(entry.getValue()), entry.getKey()))
+                .filter(entry -> dir.contains(entry.getKey()))
+                .sorted(Map.Entry.comparingByKey((a, b) -> a.path().compareTo(b.path())))
+                .map(entry -> new ChatWorkspace.Entry(entry.getKey(),
+                        contents.get(entry.getValue()).getBytes(StandardCharsets.UTF_8).length, null))
+                .toList();
+    }
+
+    private void remove(final int id) {
+        paths.remove(id);
+        contents.remove(id);
+        sources.remove(id);
+        unavailable.remove(id);
     }
 
     private List<FileInfo> listFiles() {

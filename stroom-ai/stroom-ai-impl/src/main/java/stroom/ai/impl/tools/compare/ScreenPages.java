@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.compare;
 import stroom.ai.impl.tools.compare.AggregateQuery.Bucket;
 import stroom.ai.impl.tools.compare.AggregateRunner.Context;
 import stroom.ai.impl.tools.compare.AggregateRunner.Page;
+import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceException;
@@ -26,6 +27,7 @@ import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.NullSafe;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -44,12 +46,15 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -67,12 +72,17 @@ import java.util.function.Predicate;
 /// wholly before the period are removed. A page that can't be kept (the workspace full) is said, and the screen goes
 /// on without keeping more.
 ///
+/// The pages kept are capped a chat ([#maxKeptBytes], `stroom.ai.workspace.maxKeptPagesBytes`; decided by the user
+/// 2026-11-27): past it, whenever a chunk is written, the segments kept longest ago (in any screen's folder of the
+/// chat, the one being written last) are dropped first and said, so a re-screen fetches those days again.
+///
 /// A [Cursor] gives one aggregate's rows a person at a time, its segments merged by person; a [Merged] gives a
 /// source's cursors a person at a time, so a person is scored as soon as their rows have all been read and only a page
 /// of each aggregate is held at once.
 final class ScreenPages {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ScreenPages.class);
+    private static final String CAP_PROPERTY = "stroom.ai.workspace.maxKeptPagesBytes";
 
     /// The most rows a page read.
     static final int PAGE_SIZE = 5_000;
@@ -80,6 +90,8 @@ final class ScreenPages {
     static final int CHUNK_PAGES = 100;
     /// The index of the segments kept.
     static final String INDEX_FILE = "index.json";
+    /// The name of a folder of pages kept, in any screen's folder.
+    static final String PAGES_DIR = "pages";
 
     private static final TypeReference<Map<String, List<Segment>>> INDEX_TYPE = new TypeReference<>() {
     };
@@ -89,8 +101,12 @@ final class ScreenPages {
     private final String folder;
     private final Context context;
     private final int pageSize;
+    private final WorkspacePath root;
+    private final long maxKeptBytes;
     private final Map<String, List<Segment>> index;
     private final List<String> notes = new ArrayList<>();
+    // The segments this screen reads or writes, never dropped for the cap while it runs.
+    private final Set<String> inUse = new HashSet<>();
     private int pagesRead;
     private int pagesHeld;
     private int queries;
@@ -100,18 +116,25 @@ final class ScreenPages {
     /// @param runner    Reads the pages.
     /// @param workspace The chat's workspace, where the pages are kept.
     /// @param folder    The folder they are kept in, ending in `/`.
-    /// @param context   The call's zone, limits and stop.
-    /// @param pageSize  The most rows a page.
+    /// @param context      The call's zone, limits and stop.
+    /// @param pageSize     The most rows a page.
+    /// @param root         The folder every screen's folder of the chat is in, ending in `/`: the pages kept in any
+    ///                     `pages/` folder below it count towards the cap.
+    /// @param maxKeptBytes The most the pages kept in the chat may hold, in bytes.
     ScreenPages(final AggregateRunner runner,
                 final SessionWorkspace workspace,
                 final String folder,
                 final Context context,
-                final int pageSize) {
+                final int pageSize,
+                final String root,
+                final long maxKeptBytes) {
         this.runner = runner;
         this.workspace = workspace;
         this.folder = folder;
         this.context = context;
         this.pageSize = pageSize;
+        this.root = WorkspacePath.parse(root);
+        this.maxKeptBytes = maxKeptBytes;
         this.index = readIndex();
     }
 
@@ -170,9 +193,11 @@ final class ScreenPages {
         final Plan plan = plan(query);
         final List<RowSource> sources = new ArrayList<>();
         for (final Held held : plan.held()) {
+            inUse.add(held.segment().id());
             sources.add(new KeptSource(held.segment(), rangeFilter(query, held.fromMs(), held.toMs())));
         }
         if (plan.fresh() != null) {
+            inUse.add(plan.fresh().id());
             sources.add(new FreshSource(query, plan.key(), plan.fresh(), rangeFilter(query, plan.fresh().fromMs(),
                     query.to().toEpochMilli())));
         }
@@ -288,11 +313,18 @@ final class ScreenPages {
     }
 
     private WorkspacePath chunkPath(final Segment segment, final int chunk) {
+        return chunkPath(folder, segment, chunk);
+    }
+
+    private static WorkspacePath chunkPath(final String folder, final Segment segment, final int chunk) {
         return WorkspacePath.parse(folder + segment.id() + "/" + chunk + ".jsonl");
     }
 
     private Map<String, List<Segment>> readIndex() {
-        final WorkspacePath path = indexPath();
+        return readIndex(indexPath());
+    }
+
+    private Map<String, List<Segment>> readIndex(final WorkspacePath path) {
         if (workspace.find(path).isEmpty()) {
             return new TreeMap<>();
         }
@@ -326,9 +358,13 @@ final class ScreenPages {
     }
 
     private void remove(final List<Segment> segments, final Segment segment) {
+        remove(folder, segments, segment);
+    }
+
+    private void remove(final String in, final List<Segment> segments, final Segment segment) {
         segments.remove(segment);
         for (int chunk = 0; chunk * CHUNK_PAGES < Math.max(1, segment.pages()); chunk++) {
-            final WorkspacePath path = chunkPath(segment, chunk);
+            final WorkspacePath path = chunkPath(in, segment, chunk);
             try {
                 if (workspace.find(path).isPresent()) {
                     workspace.delete(path);
@@ -357,6 +393,132 @@ final class ScreenPages {
                       + "): a re-run reads again what wasn't kept.");
         }
         keeping = false;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // The cap on the pages kept in the chat
+
+    // Past the cap, drops the segments kept longest ago (in any screen's folder of the chat) until the pages kept fit,
+    // the segment being written (by its id) last: if it alone passes the cap, no more of its pages are kept.
+    private void keepUnderCap(final String writing) {
+        if (!keeping) {
+            return;
+        }
+        final Map<String, Long> sizes = new LinkedHashMap<>();
+        long total = 0;
+        try {
+            for (final ChatWorkspace.Entry entry : workspace.list(root)) {
+                final String dir = pagesFolder(entry.path().path());
+                if (dir != null) {
+                    sizes.merge(dir, entry.sizeBytes(), Long::sum);
+                    total += entry.sizeBytes();
+                }
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Unable to list the pages kept in " + root, e);
+            return;
+        }
+        if (total <= maxKeptBytes) {
+            return;
+        }
+        // Every segment kept, the longest ago first.
+        final List<Kept> kept = new ArrayList<>();
+        for (final String dir : pagesFolders(sizes.keySet())) {
+            final Map<String, List<Segment>> its = dir.equals(folder)
+                    ? index
+                    : readIndex(WorkspacePath.parse(dir + INDEX_FILE));
+            its.forEach((key, segments) -> segments.forEach(segment -> kept.add(new Kept(dir, its, key,
+                    segment))));
+        }
+        kept.sort(Comparator.comparingInt((Kept one) -> ownNow(one.segment(), writing)
+                ? 1
+                : 0).thenComparingLong(one -> one.segment().keptMs()));
+        final List<String> dropped = new ArrayList<>();
+        for (final Kept one : kept) {
+            if (total <= maxKeptBytes) {
+                break;
+            }
+            if (ownNow(one.segment(), writing)) {
+                notes.add("The pages this screen read pass the chat's cap on pages kept for a re-screen ("
+                          + bytes(maxKeptBytes) + ", " + CAP_PROPERTY + ") on their own: the rest weren't kept, so "
+                          + "a re-screen reads them again.");
+                keeping = false;
+                break;
+            }
+            final long size = segmentSize(one.dir(), one.segment());
+            remove(one.dir(), one.index().get(one.key()), one.segment());
+            if (one.index().get(one.key()).isEmpty()) {
+                one.index().remove(one.key());
+            }
+            if (one.index() != index) {
+                writeIndex(one.dir(), one.index());
+            }
+            total -= size;
+            dropped.add(days(one.segment()) + (one.dir().equals(folder)
+                    ? ""
+                    : " (" + one.dir() + ")"));
+        }
+        if (!dropped.isEmpty()) {
+            writeIndex();
+            notes.add("The pages kept for a re-screen passed the chat's cap (" + bytes(maxKeptBytes) + ", "
+                      + CAP_PROPERTY + "), so the oldest kept were dropped: " + String.join("; ", dropped)
+                      + ". A re-screen fetches those days again.");
+        }
+    }
+
+    // A segment this screen is reading or writing: dropped never, while it runs.
+    private boolean ownNow(final Segment segment, final String writing) {
+        return segment.id().equals(writing) || inUse.contains(segment.id());
+    }
+
+    // The pages folder a path is in (a `pages/` folder's own index or segments), or null.
+    private String pagesFolder(final String path) {
+        final int at = path.indexOf("/" + PAGES_DIR + "/");
+        return at < 0 || !path.startsWith(root.path())
+                ? null
+                : path.substring(0, at + PAGES_DIR.length() + 2);
+    }
+
+    // The folders, this screen's first where it has any.
+    private List<String> pagesFolders(final Collection<String> found) {
+        final List<String> out = new ArrayList<>(found);
+        out.remove(folder);
+        out.addFirst(folder);
+        return out;
+    }
+
+    private long segmentSize(final String dir, final Segment segment) {
+        final String prefix = dir + segment.id() + "/";
+        try {
+            return workspace.list(WorkspacePath.parse(prefix)).stream()
+                    .filter(entry -> entry.path().path().startsWith(prefix))
+                    .mapToLong(ChatWorkspace.Entry::sizeBytes)
+                    .sum();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Unable to list " + prefix, e);
+            return 0;
+        }
+    }
+
+    private void writeIndex(final String dir, final Map<String, List<Segment>> its) {
+        try {
+            workspace.write(WorkspacePath.parse(dir + INDEX_FILE), JsonUtil.writeValueAsString(its, false), null);
+        } catch (final WorkspaceException e) {
+            LOGGER.debug(() -> "Unable to write the index in " + dir, e);
+        }
+    }
+
+    // A segment's days, in the call's zone.
+    private String days(final Segment segment) {
+        final LocalDate first = Instant.ofEpochMilli(segment.fromMs()).atZone(context.zone()).toLocalDate();
+        final LocalDate last = Instant.ofEpochMilli(segment.toMs() - 1).atZone(context.zone()).toLocalDate();
+        return first.equals(last)
+                ? first.toString()
+                : first + " to " + last;
+    }
+
+    private static String bytes(final long count) {
+        return ModelStringUtil.formatIECByteSizeString(count);
     }
 
     // A page as a line of a chunk file: its columns once, then each row's values in order.
@@ -764,6 +926,7 @@ final class ScreenPages {
                     segment = segment.completed();
                 }
                 keep(key, segment, whole);
+                keepUnderCap(segment.id());
             } catch (final IOException e) {
                 stopKeeping(new UncheckedIOException(e));
             } catch (final WorkspaceException e) {
@@ -800,12 +963,15 @@ final class ScreenPages {
     /// @param pages    The pages kept.
     /// @param after    The key after the last page kept, or null (none kept, or the last page had none after it).
     /// @param complete True once it was read to its end.
+    /// @param keptMs   When a page of it was last kept, in milliseconds since the epoch (0 for an index kept before
+    ///                 the cap): the segments kept longest ago are dropped first past the cap.
     record Segment(@JsonProperty("id") String id,
                    @JsonProperty("fromMs") long fromMs,
                    @JsonProperty("toMs") long toMs,
                    @JsonProperty("pages") int pages,
                    @JsonProperty("after") Map<String, Object> after,
-                   @JsonProperty("complete") boolean complete) {
+                   @JsonProperty("complete") boolean complete,
+                   @JsonProperty("keptMs") long keptMs) {
 
         /// Copies the key.
         @JsonCreator
@@ -816,15 +982,15 @@ final class ScreenPages {
         }
 
         static Segment fresh(final long fromMs, final long toMs) {
-            return new Segment(UUID.randomUUID().toString(), fromMs, toMs, 0, null, false);
+            return new Segment(UUID.randomUUID().toString(), fromMs, toMs, 0, null, false, System.currentTimeMillis());
         }
 
         Segment withPage(final Map<String, Object> next) {
-            return new Segment(id, fromMs, toMs, pages + 1, next, complete);
+            return new Segment(id, fromMs, toMs, pages + 1, next, complete, System.currentTimeMillis());
         }
 
         Segment completed() {
-            return new Segment(id, fromMs, toMs, pages, null, true);
+            return new Segment(id, fromMs, toMs, pages, null, true, System.currentTimeMillis());
         }
     }
 
@@ -859,6 +1025,15 @@ final class ScreenPages {
 
     // How a query is read: its key, the held segments and the segment to fetch (null for none).
     private record Plan(String key, List<Held> held, Segment fresh) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A segment kept in a screen's pages folder, with the index it is in and its key there.
+    private record Kept(String dir, Map<String, List<Segment>> index, String key, Segment segment) {
 
     }
 }

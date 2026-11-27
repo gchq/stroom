@@ -142,6 +142,7 @@ appConfig:
       maxEventBytes: 1048576
       maxEventsPerFetch: 500
       maxFileBytes: 20971520
+      maxKeptPagesBytes: 2147483648
       maxLinesPerRead: 500
       maxQueryLength: 10000
       maxQueryRows: 10000

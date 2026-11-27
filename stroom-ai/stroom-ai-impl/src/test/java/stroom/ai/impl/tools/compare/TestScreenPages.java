@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -52,7 +53,10 @@ class TestScreenPages {
     private static final ZoneId ZONE = ZoneId.of("Australia/Sydney");
     private static final LocalDate FROM = LocalDate.of(2026, 3, 2);
     private static final LocalDate TO = LocalDate.of(2026, 4, 27);
-    private static final String FOLDER = "/outputs/compare/population/pages/";
+    private static final String ROOT = "/outputs/compare/";
+    private static final String FOLDER = ROOT + "population/pages/";
+    // Another screen's pages in the same chat (another where condition).
+    private static final String OTHER = ROOT + "population/host.name_h1/pages/";
 
     @TempDir
     Path tempDir;
@@ -176,6 +180,55 @@ class TestScreenPages {
     }
 
     @Test
+    void pastTheChatsCapTheOldestPagesKeptAreDroppedFirstAndARescreenFetchesThoseDaysAgain() {
+        final AggregateQuery query = daily(FROM, TO);
+        readAll(pages(OTHER, Long.MAX_VALUE), query);
+        final long one = keptBytes(OTHER);
+        assertThat(one).isPositive();
+
+        // The same aggregate kept again by another screen: the two pass a cap of one and a half.
+        final ScreenPages capped = pages(FOLDER, one * 3 / 2);
+        readAll(capped, query);
+
+        assertThat(capped.notes()).singleElement().asString()
+                .startsWith("The pages kept for a re-screen passed the chat's cap (")
+                .contains("stroom.ai.workspace.maxKeptPagesBytes), so the oldest kept were dropped: 2026-03-02 to "
+                          + "2026-04-26 (" + OTHER + ")")
+                .endsWith("A re-screen fetches those days again.");
+        assertThat(files.paths().stream().filter(path -> path.startsWith(OTHER) && path.endsWith(".jsonl")))
+                .isEmpty();
+        assertThat(keptBytes(FOLDER)).isPositive();
+        assertThat(keptBytes(OTHER) + keptBytes(FOLDER)).isLessThanOrEqualTo(one * 3 / 2);
+
+        // The screen whose pages were dropped fetches its days again; the other's are read back.
+        fixtures.aggregates().paged().clear();
+        final ScreenPages dropped = pages(OTHER, Long.MAX_VALUE);
+        assertThat(dropped.heldUntil(query)).isEmpty();
+        assertThat(readAll(dropped, query).get("p0")).hasSize(40);
+        assertThat(dropped.pagesHeld()).isZero();
+        assertThat(fixtures.aggregates().paged()).hasSize(6 * 40 / 7 + 2);
+        fixtures.aggregates().paged().clear();
+        final ScreenPages kept = pages(FOLDER, Long.MAX_VALUE);
+        readAll(kept, query);
+        assertThat(kept.pagesHeld()).isPositive();
+    }
+
+    @Test
+    void aScreensOwnPagesPastTheCapAreNoLongerKeptAndItSaysSo() {
+        fixtures.aggregates().pageSize(2);
+        final ScreenPages capped = pages(FOLDER, 1);
+
+        final Map<String, List<Map<String, String>>> read = readAll(capped, daily(FROM, TO));
+
+        // Every row still read: only the keeping stops, after the first chunk.
+        assertThat(read.get("p5")).hasSize(40);
+        assertThat(capped.notes()).singleElement().asString()
+                .startsWith("The pages this screen read pass the chat's cap on pages kept for a re-screen (")
+                .endsWith("on their own: the rest weren't kept, so a re-screen reads them again.");
+        assertThat(files.paths()).noneSatisfy(path -> assertThat(path).startsWith(FOLDER).endsWith("/1.jsonl"));
+    }
+
+    @Test
     void cursorsOfASourceAreMergedAPersonAtATime() {
         final ScreenPages pages = pages();
         final Map<String, ScreenPages.Cursor> cursors = new LinkedHashMap<>();
@@ -211,8 +264,20 @@ class TestScreenPages {
     }
 
     private ScreenPages pages() {
-        return new ScreenPages(fixtures.aggregates(), new SessionWorkspace(files.workspace(), CHAT), FOLDER, context,
-                ScreenPages.PAGE_SIZE);
+        return pages(FOLDER, Long.MAX_VALUE);
+    }
+
+    private ScreenPages pages(final String folder, final long maxKeptBytes) {
+        return new ScreenPages(fixtures.aggregates(), new SessionWorkspace(files.workspace(), CHAT), folder, context,
+                ScreenPages.PAGE_SIZE, ROOT, maxKeptBytes);
+    }
+
+    // The bytes of the pages kept in a folder (its index and chunks).
+    private long keptBytes(final String folder) {
+        return files.paths().stream()
+                .filter(path -> path.startsWith(folder))
+                .mapToLong(path -> files.content(path).orElseThrow().getBytes(StandardCharsets.UTF_8).length)
+                .sum();
     }
 
     private static AggregateQuery daily(final LocalDate from, final LocalDate to) {

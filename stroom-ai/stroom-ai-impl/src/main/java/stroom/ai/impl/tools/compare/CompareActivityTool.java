@@ -171,7 +171,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     static final String TYPE_ROLES_ARG = "typeRoles";
     static final String RUN_ANYWAY_ARG = "runAnyway";
     /// The folder a population screen's pages are kept in, under its own.
-    static final String PAGES_FOLDER = "pages/";
+    static final String PAGES_FOLDER = ScreenPages.PAGES_DIR + "/";
     static final String EQUALS = "EQUALS";
     static final String IN = "IN";
     private static final Pattern PERSON_DATES = Pattern.compile("\\s*([^\\s:]+):?\\s+(\\d{4}-\\d{2}-\\d{2}.*)",
@@ -908,7 +908,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final Context runContext = new Context(zone.zone(), config.getQueryTimeLimit().getDuration(),
                 config.getJoinWorkers(), context.stopped());
         final ScreenPages pages = new ScreenPages(index, workspace, folder + PAGES_FOLDER, runContext,
-                ScreenPages.PAGE_SIZE);
+                ScreenPages.PAGE_SIZE, FOLDER, config.getMaxKeptPagesBytes());
         final Instant from = periods.baselineFrom().atStartOfDay(zone.zone()).toInstant();
         final Instant to = periods.windowTo().atStartOfDay(zone.zone()).toInstant();
         final Instant windowStart = periods.windowFrom().atStartOfDay(zone.zone()).toInstant();
