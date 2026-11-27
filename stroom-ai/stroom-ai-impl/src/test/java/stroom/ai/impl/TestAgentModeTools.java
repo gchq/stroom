@@ -191,6 +191,8 @@ class TestAgentModeTools {
             Map.entry("check_instructions", false),
             Map.entry("find_skills", false),
             Map.entry("check_skill", false),
+            // Makes only calls that read, each as a direct call is; its findings go in the workspace.
+            Map.entry("run_skill", false),
             // Only offers the user a button: the user applies the change to the editor (or creates the doc).
             Map.entry("propose_skill", false),
             Map.entry("document_links", false),

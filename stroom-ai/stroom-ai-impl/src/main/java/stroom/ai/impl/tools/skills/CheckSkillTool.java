@@ -89,7 +89,9 @@ public class CheckSkillTool extends AbstractBuiltInTool {
                              + "doc's latest history entry; vague steps, values that should be parameters, a chart "
                              + "the chat doesn't draw, a thin 'When to use', near-duplicates, how your chats "
                              + "used it, and where a timeline skill reads the Events XML or traces streams for "
-                             + "what its indexes don't map (from its sources' fields and its recent runs).")
+                             + "what its indexes don't map (from its sources' fields and its recent runs); and "
+                             + "how it runs for each person ('runs: code' or 'runs: model', the judgement steps "
+                             + "named).")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(NAME_ARG, "A saved skill's name.")
                         .addStringProperty(FOLDER_ARG, "The folder of its skills doc, where two share a name; "
@@ -126,7 +128,8 @@ public class CheckSkillTool extends AbstractBuiltInTool {
         for (final Skill skill : read.parsed().skills()) {
             sb.append("\nSkill '").append(skill.name()).append("':\n").append(SkillChecks.describe(
                     SkillChecks.check(skill, read.parsed(), facts.forSkill(skill, read.doc(), true,
-                            context.session())))).append('\n');
+                            context.session())))).append('\n').append(SkillRunPlan.of(skill).describe())
+                    .append('\n');
         }
         if (read.parsed().skills().isEmpty()) {
             sb.append("It has no skills (a '# Name' heading each).");
@@ -170,7 +173,8 @@ public class CheckSkillTool extends AbstractBuiltInTool {
                     : null;
             final List<Finding> findings = SkillChecks.check(skill, null, facts.forSkill(skill, edited, false,
                     context.session()));
-            return ToolResult.text("Draft skill '" + skill.name() + "':\n" + SkillChecks.describe(findings));
+            return ToolResult.text("Draft skill '" + skill.name() + "':\n" + SkillChecks.describe(findings) + "\n"
+                                   + SkillRunPlan.of(skill).describe());
         }
         final String docArg = NullSafe.trim(stringArg(request, DOC_ARG));
         if (NullSafe.isNonBlankString(docArg)) {
@@ -197,6 +201,7 @@ public class CheckSkillTool extends AbstractBuiltInTool {
         findings.addAll(SkillChecks.check(listed.skill(), doc, facts.forSkill(listed.skill(), listed.doc(),
                 true, context.session())));
         return ToolResult.text("Skill '" + listed.skill().name() + "' (folder " + listed.folderPath() + "):\n"
-                               + SkillChecks.describe(List.copyOf(findings)));
+                               + SkillChecks.describe(List.copyOf(findings)) + "\n"
+                               + SkillRunPlan.of(listed.skill()).describe());
     }
 }

@@ -66,6 +66,7 @@ import stroom.ai.impl.tools.sequence.SequenceQueryTool;
 import stroom.ai.impl.tools.skills.CheckSkillTool;
 import stroom.ai.impl.tools.skills.FindSkillsTool;
 import stroom.ai.impl.tools.skills.ProposeSkillTool;
+import stroom.ai.impl.tools.skills.RunSkillTool;
 import stroom.ai.impl.tools.streams.StreamMetaTool;
 import stroom.ai.impl.tools.streams.XsltLookupsTool;
 import stroom.ai.impl.tools.time.GetCurrentDateTimeTool;
@@ -140,6 +141,7 @@ public class BuiltInToolsModule extends AbstractModule {
                 .addBinding(FindSkillsTool.class)
                 .addBinding(CheckSkillTool.class)
                 .addBinding(ProposeSkillTool.class)
+                .addBinding(RunSkillTool.class)
                 .addBinding(CurrentResultsTool.class)
                 .addBinding(ListDataSourcesTool.class)
                 .addBinding(DescribeDataSourceTool.class)

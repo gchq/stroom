@@ -42,7 +42,7 @@ class TestToolCategories {
                     "get_current_date",
                     "get_current_datetime", "get_current_time", "get_instructions", "get_utc_time_offset", "grep",
                     "instruction_evidence", "jq", "ls", "memory", "pipeline", "read_document", "read_file",
-                    "read_turn", "str_replace",
+                    "read_turn", "run_skill", "str_replace",
                     "summarise_column", "table", "task_list", "wc", "write_file", "xpath"),
             AiToolCategory.SEARCH, List.of("activity_timeline", "compare_activity", "current_results",
                     "describe_data_source", "esql_query",

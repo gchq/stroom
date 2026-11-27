@@ -58,6 +58,12 @@ public final class SessionWorkspace {
         this.chatId = chatId;
     }
 
+    /// @return A workspace of the same chat for another call (e.g. a step one call makes), keeping its own record
+    /// of the files written through it ([#written()]).
+    public SessionWorkspace forAnotherCall() {
+        return new SessionWorkspace(workspace, chatId);
+    }
+
     /// A new file's path for a tool's output, named by the time: `<prefix>-<yyyyMMdd-HHmmss><extension>`, or with
     /// `-2`, `-3` and so on before the extension when a file is already at that path in this chat's workspace, or
     /// another call has the path for a file it is about to write. The path is held for this call until it writes a

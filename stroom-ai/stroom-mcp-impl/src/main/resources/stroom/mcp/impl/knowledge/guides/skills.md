@@ -79,7 +79,16 @@ A table in the chat, in time order.
 - `check_skill`: problems (no description or steps, a parameter used but not listed or listed and unused, a tool
   that doesn't exist or the policies deny, an example call off the tool's parameters, a missing index or field, a
   hand edit) and suggestions (a vague step, a value that should be a parameter, a chart the chat doesn't draw, a thin
-  "When to use", a near-duplicate, often offered and never chosen, asked for by name and not offered).
+  "When to use", a near-duplicate, often offered and never chosen, asked for by name and not offered), and how
+  `run_skill` runs it (`runs: code`, `runs: model` naming the judgement steps, or not at all and why).
+- `run_skill`: a skill for each person in a list or a table's column (e.g. a screen's `people-ranked.csv`). By
+  code where every numbered step has an explicit call (each `{name}` `{person}` or one of its parameters): the
+  calls made as written, at most 25 people. By the model where a step has no call (a judgement step): the calls by
+  code, then the model applies those steps to each person's results alone, at most 10. Only calls that read are
+  made, each under the user's tool policies and consent rules and audited; a step that would change something
+  (e.g. `write_file`) is refused, so findings are written with `table` `out`. The cost is asked first. Each
+  person's findings go in a folder of their own under `/outputs/skill-runs/`; once all have run, one
+  `skill-findings.csv` gathers them, with `summary.csv` a row a person. A stopped run gathers nothing.
 - `propose_skill`: `draft` (from the chat's calls or a description; what only the author knows asked in a form),
   `template` (the built-in starting points: a user activity timeline, X then Y by the same entity, who of a group
   did X), `trial` (the draft run once on given values: follow the steps it gives back), `propose` (a diff through

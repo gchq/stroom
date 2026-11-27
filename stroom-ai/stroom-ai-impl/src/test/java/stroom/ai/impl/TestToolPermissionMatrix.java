@@ -91,6 +91,7 @@ class TestToolPermissionMatrix {
             new Case("check_instructions", null, List.of(Need.VIEW, Need.USE)),
             new Case("find_skills", null, List.of(Need.VIEW, Need.USE)),
             new Case("check_skill", null, List.of(Need.VIEW, Need.USE)),
+            new Case("run_skill", null, List.of(Need.VIEW)),
             new Case("propose_skill", null, List.of(Need.VIEW)),
             new Case("propose_visualisation", null, List.of(Need.VIEW)),
             new Case("list_visualisations", null, List.of(Need.VIEW, Need.USE)),

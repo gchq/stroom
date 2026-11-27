@@ -134,6 +134,8 @@ public final class ToolSummaries {
             Map.entry("rename_index", "Onboarding: changes the Elasticsearch index name the build uses."),
             Map.entry("reprocess_streams", "Processes streams again through a pipeline under development."),
             Map.entry("review_coverage", "Finds the kinds of event in a feed that its sample missed."),
+            Map.entry("run_skill", "Runs a saved skill for each person in a list or a table, and gathers their "
+                                   + "findings."),
             Map.entry("run_stroomql", "Runs a StroomQL query."),
             Map.entry("save_dictionary", "Saves a Dictionary document."),
             Map.entry("save_text_converter", "Onboarding: saves a text converter."),

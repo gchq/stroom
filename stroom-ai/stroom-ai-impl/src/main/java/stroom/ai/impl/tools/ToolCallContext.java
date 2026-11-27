@@ -183,6 +183,28 @@ public final class ToolCallContext {
                + "}";
     }
 
+    /// The context of a call another call makes as one of its steps (a skill's step `run_skill` makes): the same
+    /// session, limits, run, stop and links, with a workspace of its own (so what the step wrote can be told), no
+    /// questions to the user (a step can't ask, and a tool that would gets a decline) and no side calls to a model
+    /// (a step's model calls would be outside the cost the user agreed to).
+    ///
+    /// @param stepWorkspace The step's workspace, or null for none.
+    /// @return The step's context.
+    public ToolCallContext forStepCall(final SessionWorkspace stepWorkspace) {
+        return builder(session)
+                .workspace(stepWorkspace)
+                .userWorkspace(userWorkspace)
+                .userQuestions(UserQuestions.NONE)
+                .progress(progress)
+                .timeLimit(timeLimit)
+                .limits(limits)
+                .runContext(runContext)
+                .links(links)
+                .localZoneId(localZoneId)
+                .sideCalls(ModelSideCalls.NONE)
+                .build();
+    }
+
     /// Builds a [ToolCallContext].
     public static final class Builder {
 

@@ -1,6 +1,6 @@
 # The built-in tools the model is shown
 
-Built-in tools: 66
+Built-in tools: 67
 
 ## Offered in each mode (in a chat with no MCP servers)
 
@@ -894,7 +894,7 @@ offered in modes:
 
 ### Description
 
-Checks a skill, saved (by name) or a draft (its markdown), and gives its problems and suggestions, each with a proposed fix: structure (description, steps, parameters used and listed), example calls against the tools' parameters and your tool policies, the data sources and fields they name, a hand edit since the doc's latest history entry; vague steps, values that should be parameters, a chart the chat doesn't draw, a thin 'When to use', near-duplicates, how your chats used it, and where a timeline skill reads the Events XML or traces streams for what its indexes don't map (from its sources' fields and its recent runs).
+Checks a skill, saved (by name) or a draft (its markdown), and gives its problems and suggestions, each with a proposed fix: structure (description, steps, parameters used and listed), example calls against the tools' parameters and your tool policies, the data sources and fields they name, a hand edit since the doc's latest history entry; vague steps, values that should be parameters, a chart the chat doesn't draw, a thin 'When to use', near-duplicates, how your chats used it, and where a timeline skill reads the Events XML or traces streams for what its indexes don't map (from its sources' fields and its recent runs); and how it runs for each person ('runs: code' or 'runs: model', the judgement steps named).
 
 ### Parameters
 
@@ -3734,6 +3734,70 @@ Reads a whole turn of this conversation again: the question, every tool call and
     }
   },
   "required" : [ ],
+  "type" : "object"
+}
+
+================================================================================
+## run_skill
+
+isReadOnly: true
+readsUntrustedContent: true
+boundsItsOutput: false
+strict: null
+metadata: { }
+offered in modes: 
+
+### Description
+
+Runs a saved skill for each person in a list or a table's column (e.g. a population screen's top N), the way the skill's steps allow: by code (every step an explicit call, made as written, at most 25 people) or by the model (its calls by code, then its judgement steps applied to each person's results alone, at most 10). check_skill's 'runs' line says which. Only calls that read are made, each as a direct call is (policies, consent, audit). The cost is asked first. Each person's skill-findings.csv is gathered into one, with a summary.csv row per person.
+
+### Parameters
+
+{
+  "properties" : {
+    "arguments" : {
+      "description" : "The skill's other parameters, by name, the same for everyone.",
+      "properties" : { },
+      "required" : [ ],
+      "type" : "object"
+    },
+    "column" : {
+      "description" : "The table's column of people (default person).",
+      "type" : "string"
+    },
+    "first" : {
+      "description" : "Only the first N people, in order.",
+      "type" : "integer"
+    },
+    "folder" : {
+      "description" : "The folder of its skills doc, where two share a name.",
+      "type" : "string"
+    },
+    "name" : {
+      "description" : "The skill's name.",
+      "type" : "string"
+    },
+    "people" : {
+      "description" : "The people, e.g. [\"P1001\", \"P1002\"]; or give table.",
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
+    },
+    "personParameter" : {
+      "description" : "The skill's parameter each person is given as (default person).",
+      "type" : "string"
+    },
+    "runAnyway" : {
+      "description" : "True where the user has agreed to the cost estimate and no form can be shown.",
+      "type" : "boolean"
+    },
+    "table" : {
+      "description" : "A table holding the people, e.g. a screen's people-ranked.csv.",
+      "type" : "string"
+    }
+  },
+  "required" : [ "name" ],
   "type" : "object"
 }
 

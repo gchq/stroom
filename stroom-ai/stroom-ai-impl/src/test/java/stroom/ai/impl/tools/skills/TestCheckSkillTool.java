@@ -71,6 +71,19 @@ class TestCheckSkillTool {
     }
 
     @Test
+    void itSaysHowRunSkillRunsTheSkill() {
+        // Step 2 ("Count them by host with table") gives no call: a judgement step, so the model applies it.
+        assertThat(run(Map.of("name", "User activity timeline")))
+                .endsWith("runs: model (judgement step 2: run_skill makes its 1 call (run_stroomql) a person by "
+                          + "code, then the model applies the judgement steps to that person's results alone)");
+        assertThat(run(Map.of("markdown", TestSkillRunPlan.CODE_SKILL))).endsWith("runs: code (run_skill makes "
+                + "its 2 calls (count_logons, write_findings) a person as written, no model)");
+        assertThat(run(Map.of("markdown", "# Draft\n\nDoes a thing.\n")))
+                .endsWith("runs: not by run_skill (it has no numbered steps)");
+        assertThat(run(Map.of("doc", "skills"))).contains("runs: model (judgement step 2:");
+    }
+
+    @Test
     void aSkillsDocsSkillsAreAllChecked() {
         assertThat(run(Map.of("doc", "skills"))).startsWith("Skills doc in folder /Hunts:")
                 .contains("Skill 'User activity timeline':");

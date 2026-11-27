@@ -141,7 +141,8 @@ public final class BuiltInToolGroups {
             SKILLS, List.of(
                     "find_skills",
                     "check_skill",
-                    "propose_skill")));
+                    "propose_skill",
+                    "run_skill")));
 
     private BuiltInToolGroups() {
         // Static only.
@@ -210,8 +211,9 @@ public final class BuiltInToolGroups {
         purposes.put(ANNOTATIONS, "read and find cases (Stroom annotations), and add evidence to one, new or "
                                   + "existing: a table's rows, their events linked, comments and changes, under "
                                   + "the user's approval");
-        purposes.put(SKILLS, "find, check and save skills: saved, parameterised procedures (a hunt, a timeline) "
-                             + "to read whole and follow, or to write from a chat or a template");
+        purposes.put(SKILLS, "find, check, save and run skills: saved, parameterised procedures (a hunt, a "
+                             + "timeline) to read whole and follow, to run for each person in a list, or to write "
+                             + "from a chat or a template");
         return Collections.unmodifiableMap(purposes);
     }
 

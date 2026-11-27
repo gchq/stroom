@@ -53,6 +53,7 @@
 - read_document (read-only, reads untrusted content): RUN in every situation
 - read_file (read-only, reads untrusted content): RUN in every situation
 - read_turn (read-only, reads untrusted content): RUN in every situation
+- run_skill (read-only, reads untrusted content): RUN in every situation
 - run_stroomql (read-only, reads untrusted content): RUN in every situation
 - search_events (read-only, reads untrusted content): RUN in every situation
 - search_history (read-only, reads untrusted content): RUN in every situation

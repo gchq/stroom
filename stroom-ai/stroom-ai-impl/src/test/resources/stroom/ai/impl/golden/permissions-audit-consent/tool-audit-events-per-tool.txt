@@ -802,6 +802,28 @@
 ## read_turn {"turnId":1}
 (nothing recorded)
 
+## run_skill {"name":"Test skill","people":["P1"],"runAnyway":true}
+- audit: documentViewed(1, DocRef{type='Documentation', uuid='skills-uuid', name='SKILLS'}, "Skill 'Test skill' run by the run_skill tool")
+- event: AskStroomAi.viewDocument "Ask Stroom AI viewed Documentation 'SKILLS' in chat 1"
+  ViewEventAction {
+    "objects" : [ {
+      "data" : [ {
+        "name" : "ChatId",
+        "value" : "1"
+      }, {
+        "name" : "Purpose",
+        "value" : "Skill 'Test skill' run by the run_skill tool"
+      } ],
+      "id" : "skills-uuid",
+      "name" : "SKILLS",
+      "type" : "Documentation"
+    } ],
+    "outcome" : {
+      "description" : "Skill 'Test skill' run by the run_skill tool",
+      "success" : true
+    }
+  }
+
 ## run_stroomql {"query":"from \"Test index\"\nselect UserId\n"}
 (nothing recorded)
 
