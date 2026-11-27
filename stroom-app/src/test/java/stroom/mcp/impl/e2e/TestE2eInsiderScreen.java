@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.mcp.impl.McpTestClient;
 import stroom.mcp.impl.e2e.InsiderDataset.Options;
 import stroom.mcp.impl.e2e.InsiderDataset.Period;
 import stroom.mcp.impl.e2e.InsiderDataset.Source;
@@ -103,6 +104,47 @@ class TestE2eInsiderScreen extends AbstractInsiderE2eTest {
         assertThat(screen.get("population")).isEqualTo(1);
         assertThat(screen.get("where")).isEqualTo(List.of("process.name = " + InsiderDataset.NEW_TOOL));
         assertThat(((List<Map<String, Object>>) screen.get("sources")).getFirst()).containsEntry("people", 1);
+    }
+
+    @Test
+    void aScreenUnderASkillCountsItsChainsADayForThoseWhoseStepsComeInOrder() {
+        final Loaded loaded = load(OPTIONS, false);
+        // The leaver's removable media: a drive inserted, then twelve files copied to it within minutes (one
+        // chain, on 2026-09-23); no one else has the steps, so the day pre-filter leaves only them to read.
+        final String endpoint = loaded.indexes().get(Source.ENDPOINT).getName();
+        final String feature = "chain:usb.insert -> usb.copy within 1h";
+        documentationDoc(folder("System/E2E chains " + System.nanoTime()), "SKILLS", """
+                # Removable media staging
+
+                Screens everyone for a drive inserted then files copied to it within the hour.
+
+                ## Steps
+                1. Screen everyone under this skill:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"scope": "population", "skill": "Removable media \
+                staging"}}
+                   ```
+
+                ## Event chains
+                - %s: chain usb.insert -> usb.copy within 1h
+
+                ## Output
+                The people ranked.
+                """.formatted(endpoint));
+
+        final Map<String, Object> screen = screen(loaded, List.of(Source.ENDPOINT), Map.of("skill",
+                "Removable media staging"));
+        dump("chains", screen);
+
+        assertThat(String.valueOf(screen.get("notes"))).contains(endpoint + ": the skill's chains (" + endpoint
+                                                                 + ": chain usb.insert -> usb.copy within 1h) "
+                                                                 + "counted a day for everyone screened")
+                .contains("ruled them out for all but 1 people");
+        final String departures = McpTestClient.text(client.call("read_file", Map.of("path",
+                "/outputs/compare/population/baseline-departures.csv", "startLine", 1, "lineCount", 5000)));
+        assertThat(departures.lines().filter(line -> line.contains(feature)))
+                .isNotEmpty()
+                .allSatisfy(line -> assertThat(line).contains(InsiderDataset.LEAVER + ","));
     }
 
     private Map<String, Object> screen(final Loaded loaded,

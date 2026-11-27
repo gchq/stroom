@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
 import stroom.ai.impl.tools.instructions.ScoringPolicy;
 import stroom.ai.impl.tools.skills.SkillCatalogue;
 import stroom.ai.impl.tools.skills.SkillDoc;
+import stroom.ai.impl.tools.timeline.EventChains;
 import stroom.docref.DocRef;
 import stroom.util.shared.NullSafe;
 
@@ -358,7 +359,7 @@ final class ScoringProfile {
                                 ? Integer.MAX_VALUE
                                 : skill.near()))
                         .map(skill -> new Named(skill.skill().name(), skill.skill().sections().get(
-                                ScoringPolicy.SECTION)));
+                                ScoringPolicy.SECTION), skill.skill().sections().get(EventChains.SECTION)));
             };
         }
     }
@@ -367,11 +368,20 @@ final class ScoringProfile {
     // --------------------------------------------------------------------------------
 
 
-    /// A skill found, with its `## Scoring` section.
+    /// A skill found, with its `## Scoring` section and its `## Event chains` (whose chain lines a screen under it
+    /// counts: [ScreenChains]).
     ///
-    /// @param name  Its name.
-    /// @param lines The section's lines below its heading, or null where it has none.
-    record Named(String name, String lines) {
+    /// @param name   Its name.
+    /// @param lines  The Scoring section's lines below its heading, or null where it has none.
+    /// @param chains The Event chains section's lines below its heading, or null where it has none.
+    record Named(String name, String lines, String chains) {
 
+        /// A skill with no Event chains.
+        ///
+        /// @param name  Its name.
+        /// @param lines The Scoring section's lines, or null.
+        Named(final String name, final String lines) {
+            this(name, lines, null);
+        }
     }
 }

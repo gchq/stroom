@@ -114,4 +114,36 @@ class TestEventChains {
 
         assertThat(changed).endsWith("1. Go.\n\n## Event chains\n\n- Proxy: Ping is ignore\n");
     }
+
+    @Test
+    void aChainLineIsReadAsTheScreensAndOneThatCantBeIsSaid() {
+        final Parsed parsed = EventChains.parse("""
+                - Endpoint: chain File/Read -> Archive/Create -> `Upload` within 1 hour
+                - any: chain usb_mount -> file_copy within 30m
+                - Endpoint: chain Upload within 1h
+                - Endpoint: chain A -> B -> C -> D -> E -> F within 1h
+                - Endpoint: chain A -> -> B within 1h
+                - Endpoint: chain A -> B within 2d
+                - Endpoint: chain A -> B within soon
+                - Proxy: pair Tun-Up -> Tun-Down by Tunnel/Id
+                """);
+
+        assertThat(parsed.chains()).hasSize(2);
+        final EventChains.Chain chain = parsed.chains().getFirst();
+        assertThat(chain.source()).isEqualTo("Endpoint");
+        assertThat(chain.steps()).containsExactly("File/Read", "Archive/Create", "Upload");
+        assertThat(chain.within()).isEqualTo(java.time.Duration.ofHours(1));
+        assertThat(chain.line()).isEqualTo("- Endpoint: chain File/Read -> Archive/Create -> Upload within 1h");
+        assertThat(chain.feature()).isEqualTo("chain:File/Read -> Archive/Create -> Upload within 1h");
+        assertThat(chain.appliesTo("endpoint")).isTrue();
+        assertThat(chain.appliesTo("Proxy")).isFalse();
+        assertThat(parsed.chains().get(1).appliesTo("Proxy")).isTrue();
+        // One step, six, an empty step, a window over a day or not a window: said, not read.
+        assertThat(parsed.unread()).containsExactly("- Endpoint: chain Upload within 1h",
+                "- Endpoint: chain A -> B -> C -> D -> E -> F within 1h", "- Endpoint: chain A -> -> B within 1h",
+                "- Endpoint: chain A -> B within 2d", "- Endpoint: chain A -> B within soon");
+        // A chain isn't the timeline's: its entries are the pair alone.
+        assertThat(parsed.entries()).containsExactly(Entry.pair("Proxy", "Tun-Up", "Tun-Down", "Tunnel/Id", null));
+        assertThat(EventChains.parse(null).chains()).isEmpty();
+    }
 }

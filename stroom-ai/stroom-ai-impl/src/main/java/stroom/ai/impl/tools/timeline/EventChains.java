@@ -17,13 +17,17 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.catalogue.TimelinePeriod;
+import stroom.ai.impl.tools.sequence.EqlQueryWriter;
+import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.util.shared.NullSafe;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,6 +45,12 @@ import java.util.regex.Pattern;
 /// its spans; a type's role is `active` (active from here), `idle` (idle from here), `open`, `close`, `action`,
 /// `ignore` (left out of the timeline), or `period_start <kind>` / `period_end <kind>` (optionally `by <key>`;
 /// [stroom.ai.impl.tools.catalogue.TimelinePeriod]). The source is an index's name (or `any`).
+///
+/// A chain line (`- Endpoint: chain File/Read -> Archive/Create -> Upload within 1h`) is a staging chain: its steps'
+/// event types one after another by one person, all within the window after the first, as `sequence_query`'s steps
+/// are. Not the timeline's: `compare_activity`'s population screen run under the skill counts each person's
+/// completed chains a day, a daily feature of its own (DESIGN item 8). Between [#MIN_CHAIN_STEPS] and
+/// [#MAX_CHAIN_STEPS] steps; the window as `sequence_query`'s `maxspan` is written, at most 24 hours.
 public final class EventChains {
 
     /// The section's heading, as a skill's sections are keyed (lower case).
@@ -50,6 +60,12 @@ public final class EventChains {
             "period_start", "period_end");
     /// The source of a line for every source.
     public static final String ANY = "any";
+    /// The fewest steps a chain has.
+    public static final int MIN_CHAIN_STEPS = 2;
+    /// The most steps a chain has.
+    public static final int MAX_CHAIN_STEPS = 5;
+    private static final Pattern CHAIN = Pattern.compile(
+            "^\\s*[-*]\\s*(.+?):\\s*chain\\s+(.+?)\\s+within\\s+(\\S.*?)\\s*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern PAIR = Pattern.compile(
             "^\\s*[-*]\\s*(.+?):\\s*pair\\s+(.+?)\\s*->\\s*(.+?)(?:\\s+by\\s+(\\S+))?(?:\\s+label\\s+(\\S+))?\\s*$",
             Pattern.CASE_INSENSITIVE);
@@ -78,12 +94,21 @@ public final class EventChains {
     /// @return Its entries, and its bullet lines that aren't one.
     public static Parsed parse(final String section) {
         final List<Entry> entries = new ArrayList<>();
+        final List<Chain> chains = new ArrayList<>();
         final List<String> unread = new ArrayList<>();
         for (final String line : NullSafe.string(section).split("\\R")) {
             final String plain = line.replace("`", "");
+            final Matcher chain = CHAIN.matcher(plain);
             final Matcher pair = PAIR.matcher(plain);
             final Matcher role = ROLE.matcher(plain);
-            if (pair.matches()) {
+            if (chain.matches()) {
+                final Optional<Chain> read = Chain.read(chain.group(1).strip(), chain.group(2), chain.group(3));
+                if (read.isPresent()) {
+                    chains.add(read.get());
+                } else {
+                    unread.add(line.strip());
+                }
+            } else if (pair.matches()) {
                 entries.add(Entry.pair(pair.group(1).strip(), pair.group(2).strip(), pair.group(3).strip(),
                         pair.group(4), pair.group(5)));
             } else if (role.matches()) {
@@ -92,7 +117,7 @@ public final class EventChains {
                 unread.add(line.strip());
             }
         }
-        return new Parsed(entries, unread);
+        return new Parsed(entries, chains, unread);
     }
 
     /// The skill with entries added to its `## Event chains` section (made, before its `## Output`, or at its end,
@@ -218,16 +243,83 @@ public final class EventChains {
     // --------------------------------------------------------------------------------
 
 
+    /// A staging chain: event types one after another by one person, within a window after the first.
+    ///
+    /// @param source The index (by name), or [#ANY].
+    /// @param steps  Its steps' event types, in order (a type, or for a source typed by the event-logging schema
+    ///               `Element/Action`).
+    /// @param within How long after its first event its last may be.
+    public record Chain(String source, List<String> steps, Duration within) {
+
+        /// The prefix of a chain's daily feature.
+        public static final String FEATURE = "chain:";
+
+        /// Copies the steps.
+        public Chain {
+            steps = List.copyOf(steps);
+        }
+
+        /// @param source The index.
+        /// @param steps  The steps, `->`-separated.
+        /// @param within The window as written.
+        /// @return The chain, or empty if it can't be read (too few or too many steps, an empty step, a window that
+        /// isn't one or is over 24 hours).
+        static Optional<Chain> read(final String source, final String steps, final String within) {
+            final List<String> each = new ArrayList<>();
+            for (final String step : steps.split("->", -1)) {
+                each.add(step.strip());
+            }
+            if (each.size() < MIN_CHAIN_STEPS || each.size() > MAX_CHAIN_STEPS
+                || each.stream().anyMatch(String::isEmpty)) {
+                return Optional.empty();
+            }
+            try {
+                return Optional.of(new Chain(source, each, EqlQueryWriter.maxspan(within)));
+            } catch (final WorkspaceException e) {
+                return Optional.empty();
+            }
+        }
+
+        /// @return Its daily feature's name, e.g. `chain:File/Read -> Upload within 1h`.
+        public String feature() {
+            return FEATURE + String.join(" -> ", steps) + " within " + EqlQueryWriter.maxspanText(within);
+        }
+
+        /// @return It as a line of the section.
+        public String line() {
+            return "- " + source + ": chain " + String.join(" -> ", steps) + " within "
+                   + EqlQueryWriter.maxspanText(within);
+        }
+
+        /// @param sourceName An index's name.
+        /// @return True if it applies to that source.
+        public boolean appliesTo(final String sourceName) {
+            return ANY.equalsIgnoreCase(source) || source.equalsIgnoreCase(sourceName);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
     /// A section read.
     ///
-    /// @param entries Its entries.
-    /// @param unread  Its bullet lines that aren't an entry.
-    public record Parsed(List<Entry> entries, List<String> unread) {
+    /// @param entries Its entries (pairs and roles, the timeline's).
+    /// @param chains  Its chains (the population screen's).
+    /// @param unread  Its bullet lines that aren't an entry or a chain.
+    public record Parsed(List<Entry> entries, List<Chain> chains, List<String> unread) {
 
         /// Copies the lists.
         public Parsed {
             entries = List.copyOf(entries);
+            chains = List.copyOf(chains);
             unread = List.copyOf(unread);
+        }
+
+        /// @param entries Its entries.
+        /// @param unread  Its bullet lines that aren't an entry.
+        public Parsed(final List<Entry> entries, final List<String> unread) {
+            this(entries, List.of(), unread);
         }
 
         /// @return The entries by source, in order.

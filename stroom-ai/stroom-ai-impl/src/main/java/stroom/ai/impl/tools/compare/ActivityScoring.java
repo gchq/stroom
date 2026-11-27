@@ -1420,6 +1420,9 @@ final class ActivityScoring {
         } else if (feature.startsWith(DISTINCT) || feature.startsWith(NOVEL) || feature.startsWith(CATEGORY)
                    || feature.startsWith(EXTRA)) {
             return MIN_COUNT_CHANGE;
+        } else if (ScreenChains.isChain(feature)) {
+            // Chains completed: one more a day.
+            return 1;
         } else if (ExcludedPatterns.isExcluded(feature)) {
             return ExcludedPatterns.minimum(feature);
         } else if (feature.startsWith(ScreenRoles.CONSISTENCY)) {
@@ -1478,6 +1481,8 @@ final class ActivityScoring {
             return SourceCoverage.LABEL;
         } else if (ScreenRoles.isRoleFeature(feature)) {
             return ScreenRoles.label(feature);
+        } else if (ScreenChains.isChain(feature)) {
+            return ScreenChains.label(feature);
         } else if (feature.equals(ScreenAccounts.SHARED)) {
             return "A shared account";
         } else if (feature.equals(ScreenAccounts.ORPHAN)) {

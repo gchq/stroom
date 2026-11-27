@@ -217,8 +217,28 @@ final class SkillChecks {
         for (final String line : parsed.unread()) {
             findings.add(Finding.problem("event_chains", "Event chains line '" + line + "' isn't an entry, so the "
                                                          + "timeline leaves it out.",
-                    "Write it as '- <index>: pair <start type> -> <end type> by <key path>' or '- <index>: <type> "
-                    + "is active|idle|focus|open|close|action|ignore'."));
+                    "Write it as '- <index>: pair <start type> -> <end type> by <key path>', '- <index>: <type> "
+                    + "is active|idle|focus|open|close|action|ignore' or '- <index>: chain <type> -> <type> within "
+                    + "<window>' (" + EventChains.MIN_CHAIN_STEPS + " to " + EventChains.MAX_CHAIN_STEPS + " steps, "
+                    + "the window at most 24h, e.g. 1h)."));
+        }
+        // A chain is the population screen's (compare_activity under the skill), so its index must be one the
+        // reader can use, and a skill with chains but no compare_activity step naming it never counts them.
+        for (final EventChains.Chain chain : parsed.chains()) {
+            if (!EventChains.ANY.equalsIgnoreCase(chain.source()) && !facts.dataSource(chain.source()).usable()) {
+                findings.add(Finding.problem("event_chains", "Event chains line '" + chain.line().substring(2)
+                                                             + "' names '" + chain.source() + "', which isn't a data "
+                                                             + "source you can use.",
+                        "Name the index as list_data_sources gives it."));
+            }
+        }
+        if (!parsed.chains().isEmpty() && skill.calls().stream().noneMatch(call -> call.problem() == null
+                && COMPARE_TOOL.equals(call.tool()) && call.arguments().get(COMPARE_SKILL_ARG) != null)) {
+            findings.add(Finding.problem("event_chains", "The skill's chains are counted only by a population "
+                                                         + "screen run under it, and no compare_activity step "
+                                                         + "names the skill.",
+                    "Add a compare_activity step with scope population and skill '" + skill.name() + "', or "
+                    + "remove the chain lines."));
         }
         final List<EventChains.Entry> usable = new ArrayList<>();
         for (final Map.Entry<String, List<EventChains.Entry>> source : parsed.bySource().entrySet()) {

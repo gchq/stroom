@@ -31,7 +31,7 @@ import java.util.Set;
 /// event and the last ends the sequence before it is complete. As in EQL, a later first-step event before the second
 /// step's event takes the sequence over (the latest start is kept), and one entity's sequences don't overlap: the
 /// next starts after the last event of the one before. So these are at least the sequences there are, as EQL's are.
-final class StreamSequences {
+public final class StreamSequences {
 
     private StreamSequences() {
         // Static helpers only.
@@ -44,7 +44,7 @@ final class StreamSequences {
     /// @param until     The until step's events, in time order; empty for none.
     /// @param maxspanMs How far after its first event a sequence's last may be, in milliseconds.
     /// @return The sequences, each its events per step (empty for a missing step), in time order.
-    static List<List<List<Row>>> match(final List<Rule> steps,
+    public static List<List<List<Row>>> match(final List<Rule> steps,
                                        final List<List<Row>> rows,
                                        final List<Row> until,
                                        final long maxspanMs) {
@@ -216,7 +216,7 @@ final class StreamSequences {
     ///
     /// @param missing True if it must not happen.
     /// @param runs    How many events in a row it needs (1 for one).
-    record Rule(boolean missing, int runs) {
+    public record Rule(boolean missing, int runs) {
 
     }
 }

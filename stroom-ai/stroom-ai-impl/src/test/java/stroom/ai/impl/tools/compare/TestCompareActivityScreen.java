@@ -39,6 +39,7 @@ import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.query.IndexDataCheck;
 import stroom.ai.impl.tools.query.IndexDataChecks;
+import stroom.ai.impl.tools.sequence.InMemoryKeyStreams;
 import stroom.ai.impl.tools.streams.StreamProvenance;
 import stroom.ai.impl.tools.timeline.TimelineEventXml;
 import stroom.ai.impl.tools.timeline.TimelineFields;
@@ -864,6 +865,84 @@ class TestCompareActivityScreen {
         assertThat(fixtures.aggregates().paged()).anySatisfy(query -> assertThat(query.filters())
                 .containsEntry(DOMAIN, List.of("mydrive.personal-cloud.example")));
         assertThat((Map<String, Object>) json.get(ScoringProfile.KEY)).containsEntry("rank", "top 3 features");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aScreenUnderASkillWithChainsCountsEachPersonsChainsADayAsAFeature() {
+        fields.add(QueryField.createKeyword("event.action"));
+        Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.any())).thenReturn(Map.of(
+                InstructionRules.PERSON_FIELD, new FieldRule(List.of("user.id"), "/Security"),
+                InstructionRules.HOST_FIELD, new FieldRule(List.of("host.name"), "/Security"),
+                InstructionRules.EVENT_TYPE_FIELD, new FieldRule(List.of("event.action"), "/Security")));
+        // The stager collects, packages and uploads within the hour on every window weekday from STEP; in the
+        // baseline they only ever collect. The mixer has every step on those days too, but in the wrong order.
+        for (LocalDate date = FROM; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() > 5) {
+                continue;
+            }
+            fixtures.add("stager", at(date, 10, 0), Map.of("host.name", "ws", "event.action", "collect"));
+            fixtures.add("mixer", at(date, 10, 0), Map.of("host.name", "ws", "event.action", "collect"));
+            if (!date.isBefore(STEP)) {
+                fixtures.add("stager", at(date, 10, 20), Map.of("host.name", "ws", "event.action", "package"));
+                fixtures.add("stager", at(date, 10, 40), Map.of("host.name", "ws", "event.action", "upload"));
+                fixtures.add("mixer", at(date, 9, 0), Map.of("host.name", "ws", "event.action", "upload"));
+                fixtures.add("mixer", at(date, 9, 30), Map.of("host.name", "ws", "event.action", "package"));
+            }
+        }
+        final InMemoryKeyStreams keyStreams = new InMemoryKeyStreams();
+        final List<Map<String, Object>> held = keyStreams.add(CompareFixtures.PROXY, CompareFixtures.TIME_FIELD,
+                Map.of(CompareFixtures.TIME_FIELD, "date", "user.id", "keyword", "event.action", "keyword"));
+        fixtures.aggregates().source(CompareFixtures.PROXY.getUuid()).forEach(event -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(event);
+            copy.put(CompareFixtures.TIME_FIELD, ((Instant) event.get(CompareFixtures.TIME_FIELD)).toEpochMilli());
+            held.add(copy);
+        });
+        tool.withKeyStreams(keyStreams).withSkills((name, context) -> Optional.of(new ScoringProfile.Named(
+                "Staging", null, "- Proxy: chain collect -> package -> upload within 1h\n")));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Staging");
+        arguments.put(CompareActivityTool.TYPE_ROLES_ARG, List.of("collect: action", "package: action",
+                "upload: action"));
+        final String feature = "chain:collect -> package -> upload within 1h";
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(people(json)).contains("stager");
+        assertThat((List<Map<String, Object>>) ranked(json).stream()
+                .filter(person -> "stager".equals(person.get("person")))
+                .findFirst().orElseThrow().get("findings"))
+                .anySatisfy(finding -> assertThat(finding).containsEntry("feature", feature));
+        final String departures = files.content("/outputs/compare/population/baseline-departures.csv")
+                .orElseThrow();
+        assertThat(departures.lines().filter(line -> line.contains(feature)))
+                .isNotEmpty()
+                .allSatisfy(line -> assertThat(line).startsWith("stager,"));
+        // Only the two people past the day pre-filter were read in order (the mixer's day counts allow a chain
+        // into the next day), and the mixer's steps, out of order, are no chain.
+        assertThat(keyStreams.scanned()).singleElement().satisfies(side -> assertThat(side.terms().getFirst())
+                .containsExactly("mixer", "stager"));
+        assertThat(departures.lines().filter(line -> line.startsWith("mixer,"))).noneMatch(line ->
+                line.contains(feature));
+        assertThat(String.valueOf(json.get("notes"))).contains("Proxy: the skill's chains (Proxy: chain collect -> "
+                                                               + "package -> upload within 1h) counted a day for "
+                                                               + "everyone screened");
+    }
+
+    @Test
+    void aScreenUnderASkillWithoutChainsCountsNone() {
+        final InMemoryKeyStreams keyStreams = new InMemoryKeyStreams();
+        tool.withKeyStreams(keyStreams).withSkills((name, context) -> Optional.of(new ScoringProfile.Named(
+                "No chains", null, "- Proxy: pair a -> b by Id\n")));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "No chains");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(String.valueOf(json.get("notes"))).doesNotContain("chain");
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow())
+                .doesNotContain("chain:");
+        assertThat(keyStreams.scanned()).isEmpty();
     }
 
     private static Instant at(final LocalDate date, final int hour, final int minute) {

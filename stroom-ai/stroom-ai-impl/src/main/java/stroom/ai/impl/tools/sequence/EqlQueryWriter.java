@@ -397,7 +397,7 @@ public final class EqlQueryWriter {
     /// @param text The window.
     /// @return It as a duration.
     /// @throws WorkspaceException if it can't be read, is not positive, or is over [#MAX_MAXSPAN].
-    static Duration maxspan(final String text) {
+    public static Duration maxspan(final String text) {
         final String given = NullSafe.trim(text);
         Duration duration = null;
         final Matcher matcher = MAXSPAN.matcher(given);
@@ -438,7 +438,7 @@ public final class EqlQueryWriter {
 
     /// @param duration A window.
     /// @return It as EQL writes it, in its largest whole unit: `2m`, `90s`, `1h`, `1500ms`.
-    static String maxspanText(final Duration duration) {
+    public static String maxspanText(final Duration duration) {
         final long ms = duration.toMillis();
         if (ms % 3_600_000 == 0) {
             return ms / 3_600_000 + "h";

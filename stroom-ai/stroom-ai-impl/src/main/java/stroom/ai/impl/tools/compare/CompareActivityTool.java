@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.api.ElasticKeyStreams;
 import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
@@ -65,6 +66,7 @@ import stroom.ai.impl.tools.skills.SkillCatalogue;
 import stroom.ai.impl.tools.streams.StreamProvenance;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
+import stroom.ai.impl.tools.timeline.EventChains;
 import stroom.ai.impl.tools.timeline.PersonScope;
 import stroom.ai.impl.tools.timeline.TimelineFields;
 import stroom.ai.impl.workspace.ChatWorkspace;
@@ -235,6 +237,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private final Provider<StreamProvenance> streamProvenanceProvider;
     private final IndexDataCheck indexDataCheck;
     private ScoringProfile.Skills skills = ScoringProfile.Skills.NONE;
+    // Reads an Elastic Index's events for a skill's chain counts; unbound in a test's wiring (none counted).
+    private Provider<ElasticKeyStreams> keyStreams;
 
     /// @param workspace            The chats' workspaces.
     /// @param dataSourceAccess     Finds the indexes the user can use.
@@ -304,6 +308,21 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     @com.google.inject.Inject(optional = true)
     void setIdentitySources(final IdentitySources identitySources) {
         this.identitySources = identitySources;
+    }
+
+    /// @param keyStreams Reads an Elastic Index's events in person order, for a skill's chain counts in a screen.
+    @com.google.inject.Inject(optional = true)
+    void setKeyStreams(final Provider<ElasticKeyStreams> keyStreams) {
+        this.keyStreams = keyStreams;
+    }
+
+    /// For tests: an Elastic Index's events read from the key streams given, for a skill's chain counts.
+    ///
+    /// @param keyStreams Reads the events in person order.
+    /// @return This tool.
+    CompareActivityTool withKeyStreams(final ElasticKeyStreams keyStreams) {
+        this.keyStreams = () -> keyStreams;
+        return this;
     }
 
     /// For tests: the skills a call's `skill` names are found in.
@@ -435,7 +454,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         .addStringProperty(SKILL_ARG, "Optional: the name of the skill being run, whose ## Scoring "
                                                       + "policy (features, weights, threshold, window, rank, "
                                                       + "peers) it scores under; the guards always apply. Every "
-                                                      + "result names its scoring profile.")
+                                                      + "result names its scoring profile. A screen under it also "
+                                                      + "counts its Event chains' chain lines a day.")
                         .addStringProperty(PERSON_ARG, "The person id, as the indexes' person field holds it.")
                         .addStringProperty(IdentitySources.IDENTITY_ARG, "Optional: an identity source for this "
                                                                          + "call only, as an ## Accounts identity "
@@ -953,6 +973,18 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         return ScoringPolicy.parse(found.lines(), "the skill '" + found.name() + "'");
     }
 
+    // The chain lines of the Event chains of the skill the call names (none where it names none, or the skill has
+    // none): a screen under the skill counts them.
+    private List<EventChains.Chain> skillChains(final ToolCall request, final ToolCallContext context) {
+        final String name = NullSafe.trim(stringArg(request, SKILL_ARG));
+        if (name.isEmpty()) {
+            return List.of();
+        }
+        return skills.find(name, context)
+                .map(found -> EventChains.parse(found.chains()).chains())
+                .orElse(List.of());
+    }
+
     // The profile a call scores under: how the policy differs from the default where it applies (one person's or a
     // screen's), with its lines left out and the call's own arguments taken over the skill's.
     private ScoringProfile profile(final ToolCall request,
@@ -1023,6 +1055,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final ToolTimeZone zone = timeZone(request, context);
         final long now = System.currentTimeMillis();
         final ScoringPolicy policy = scoringPolicy(request, context);
+        final List<EventChains.Chain> chains = skillChains(request, context);
         final ScoringProfile profile = profile(request, policy, SCREEN_WINDOW_DAYS, SCREEN_DAYS, true);
         final Periods periods = periods(request, zone, now, policy.window() == null
                 ? SCREEN_WINDOW_DAYS
@@ -1179,6 +1212,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     : null;
             final Set<String> unsettled = new LinkedHashSet<>();
             final long counted = estimate.people(i);
+            // The skill's chains, counted before anyone is scored so each is a daily feature of its own.
+            final ScreenChains.Counts chainCounts = screenChains(chains, source, types, where, from, to, zone,
+                    pages, paged.get(i), runContext, config, progress, notes);
             stop.scoring(name, i, usable.size(), counted);
             final int pagesBefore = pages.pagesRead();
             final int queriesBefore = pages.queries();
@@ -1225,6 +1261,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         extra.putAll(ScreenRoles.features(rows.get(ScreenRoles.ROLES), types, roles, zone.zone(),
                                 unsettled));
                     }
+                    extra.putAll(chainCounts.features(who));
                     for (final String aggregate : rows.keySet()) {
                         if (aggregate.startsWith(ActivityScoring.EXTRA)) {
                             extra.putAll(ScoringProfile.extraDays(table(rows.get(aggregate)), aggregate.substring(
@@ -1686,6 +1723,41 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     // A person's rows as a table.
     private static Table table(final List<Map<String, String>> rows) {
         return new Table(NullSafe.list(rows), false, 0, List.of(), null);
+    }
+
+    // A source's chain counts from the skill's chains (none where it has none for the source), what is said of them
+    // added to the notes.
+    private ScreenChains.Counts screenChains(final List<EventChains.Chain> chains,
+                                             final Planned source,
+                                             final ScreenRoles.TypeFields types,
+                                             final Map<String, List<String>> where,
+                                             final Instant from,
+                                             final Instant to,
+                                             final ToolTimeZone zone,
+                                             final ScreenPages pages,
+                                             final Map<String, AggregateQuery> paged,
+                                             final Context runContext,
+                                             final AiWorkspaceConfig config,
+                                             final CallProgress progress,
+                                             final List<String> notes) {
+        final String name = source.source().name();
+        final List<EventChains.Chain> own = ScreenChains.forSource(chains, name);
+        if (own.isEmpty()) {
+            return ScreenChains.Counts.NONE;
+        }
+        progress.say("Counting the skill's chains in " + name);
+        final AggregateQuery roles = paged.get(ScreenRoles.ROLES);
+        final PopulationScreen.People people = roles == null
+                ? PopulationScreen.people(Map.of())
+                : ScreenPages.merged(openCursors(pages, Map.of(ScreenChains.AGGREGATE, roles)));
+        final ScreenChains.Read read = new ScreenChains.Read(name, source.doc(), source.source().elastic(),
+                source.scope().field(), types, where, from, to, zone.zone(),
+                Instant.now().plus(config.getQueryTimeLimit().getDuration()), runContext.stopped());
+        final ScreenChains.Counts counts = ScreenChains.count(own, read, people, keyStreams == null
+                ? null
+                : keyStreams.get());
+        notes.addAll(counts.notes());
+        return counts;
     }
 
     // The fields a source's event types are read from: its event type field, else its element and Action fields.

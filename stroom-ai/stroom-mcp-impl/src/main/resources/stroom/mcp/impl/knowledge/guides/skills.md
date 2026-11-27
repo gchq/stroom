@@ -62,7 +62,9 @@ A table in the chat, in time order.
   front, which starts a focus session), or `is period_start <kind>` / `is period_end <kind>` (a state such as
   remote_session or on_site, paired by its kind's key; no activity).
   activity_timeline (with `skill`) applies them first and offers to add what it learns; check_skill checks them
-  against the index's recent events.
+  against the index's recent events. A chain line, `- <index>: chain <type> -> <type> [-> ...] within <window>`
+  (2 to 5 steps, at most 24h), is a staging chain: a population screen (`compare_activity` with `skill`) counts
+  each person's completed chains a day as a feature of its own; the timeline doesn't read it.
 - A timeline skill's `## Fields to keep`: `- <index>: <field>, <field>` (or `- *:` for every source), at most 10 a
   source, read with each event as columns of `events.csv`, so a measure per span or activity is a `table` step
   (`groupBy span`, `sum bytes_out`); check_skill checks the index has them.

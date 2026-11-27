@@ -2483,8 +2483,19 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   (`ScreenPeers`). `ScreenRoles` scores, from each person's events a day by type (count, first and last), each
   type's timeline role (`typeRoles` as `type: role`, else AGENTS `## Event types`, else the schema's element and
   Action): `period:<kind>`, `period:<kind> hours`, `period:<kind> start`, `consistency:active outside periods` and
-  `consistency:remote during on site`; a type no rule settles isn't counted, said. Staging chain counts are not
-  built.
+  `consistency:remote during on site`; a type no rule settles isn't counted, said. Staging chain counts
+  (`ScreenChains`, DESIGN.md's framework, item 8): only under a `skill` whose `## Event chains` has chain lines
+  (`- <index>: chain <type> -> <type> [-> ...] within <window>`, 2 to 5 steps, the window at most 24h; none
+  otherwise), each person's completed chains a day (the steps one after another within the window, counted as
+  `sequence_query` counts a sequence, on the day of the first event), `chain:<steps> within <window>`, scored as
+  volume. Before anyone is scored: a day pre-filter from the screen's own event types a day (the `roles` pages,
+  kept, so the scoring pass reads them back) keeps only the days whose counts and first and last times allow a
+  chain (the next day's for a later step); then one scan of the steps' events in person and time order
+  (`ElasticKeyStreams`), pushed down to those people in chunks of 5,000, at most 2,000,000 events and the query time
+  limit. A person whose events weren't all read (the cap, the time limit, more than 100,000 step events, past
+  200,000 candidate days) has no chain feature, named in the notes, never too few; a Lucene index or a source with
+  no event types isn't counted, said. `check_skill` checks each chain line's index and that a `compare_activity`
+  step names the skill.
 * **Coverage and exclusions watched** (item 7, the guards): `coverage`, a daily feature a usual source (one reporting
   the person on half or more of their active days in the baseline, at least 10 of them): 1 on a day the person was
   active elsewhere and the source has their events, 0 where it doesn't (a day it holds nothing for anyone is an

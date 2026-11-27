@@ -129,6 +129,62 @@ class TestSkillChecks {
     }
 
     @Test
+    void aSkillsChainLinesAreCheckedForTheirIndexAndAScreenUnderTheSkill() {
+        final String chains = """
+
+                ## Event chains
+
+                - Proxy: chain collect -> package -> upload within 1h
+                - Gone: chain usb_mount -> file_copy within 30m
+                - Proxy: chain upload within 1h
+                """;
+        final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
+            @Override
+            public DataSource dataSource(final String dataSource) {
+                return new DataSource("Proxy".equals(dataSource), null);
+            }
+        };
+        final Skill unscreened = SkillDoc.parse("""
+                # Staging chains
+
+                Finds staging chains.
+
+                ## Steps
+
+                1. Look.
+                """ + chains).skills().getFirst();
+        final Skill screened = SkillDoc.parse("""
+                # Staging chains
+
+                Finds staging chains.
+
+                ## Steps
+
+                1. Screen everyone:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"scope": "population", "skill": "Staging chains"}}
+                   ```
+                """ + chains).skills().getFirst();
+
+        final List<String> without = SkillChecks.check(unscreened, null, facts).stream()
+                .filter(finding -> "event_chains".equals(finding.rule()))
+                .map(Finding::message)
+                .toList();
+        final List<String> with = SkillChecks.check(screened, null, facts).stream()
+                .filter(finding -> "event_chains".equals(finding.rule()))
+                .map(Finding::message)
+                .toList();
+
+        assertThat(without).containsExactlyInAnyOrder(
+                "Event chains line '- Proxy: chain upload within 1h' isn't an entry, so the timeline leaves it out.",
+                "Event chains line 'Gone: chain usb_mount -> file_copy within 30m' names 'Gone', which isn't a "
+                + "data source you can use.",
+                "The skill's chains are counted only by a population screen run under it, and no compare_activity "
+                + "step names the skill.");
+        assertThat(with).hasSize(2).noneMatch(message -> message.startsWith("The skill's chains"));
+    }
+
+    @Test
     void aSkillsScoringLinesTheToolsCantReadOrThatTurnAGuardOffAreProblems() {
         final Skill skill = SkillDoc.parse("""
                 # Leaver review

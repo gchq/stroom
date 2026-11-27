@@ -2657,7 +2657,21 @@ under the screen's folder, resumed and re-screened from them; capped a chat by
 group), `ScreenRoles` (`typeRoles`, AGENTS `## Event types`, else the schema's: `period:<kind>`, `period:<kind>
 hours`, `period:<kind> start`, `consistency:active outside periods`, `consistency:remote during on site`; the
 catalogue's roles aren't read, as an aggregate carries no stream) and `PopulationScreen`'s stop ("after N of M
-people", no one ranked). Not built: the staging chain counts from a skill's `## Event chains`.
+people", no one ranked). The staging chain counts by `ScreenChains` (built 2026-11-27): a skill's `## Event
+chains` takes chain lines, `- <index>: chain <type> -> <type> [-> ...] within <window>` (2 to 5 steps, a type or
+`Element/Action`, the window as `sequence_query`'s `maxspan`, at most 24h; `EventChains.Chain`), read only by a
+screen under the skill (`compare_activity`'s `skill`), none otherwise; each person's completed chains a day (the
+day of the first event), counted as `sequence_query`'s streaming join counts (`StreamSequences`), are
+`chain:<steps> within <window>`, scored as volume. Order needs each event (a day's counts and first and last
+times can rule a chain out, never prove one), so two bounded passes before anyone is scored: a pre-filter from
+the screen's own `roles` pages (a day kept only where the first step's events and each later step's that day or
+the next have first and last times allowing them in order within the window; every other person-day exactly none),
+then one scan of the steps' events in person and time order (`ElasticKeyStreams`, an Elastic Index only), pushed
+down to the candidate people, at most 2,000,000 events and the query time limit; a person not wholly read has no
+chain feature (named in the notes), never a count too low. Built differently in one point: the design's EQL
+sequence over the index was replaced by the streaming scan, as EQL returns at most 10,000 sequences a query, which
+can't count a population's chains a day. Checked by `check_skill` (`event_chains`: the index; a skill with chains
+and no `compare_activity` step naming it).
 
 **9. A partial timeline marked incomplete** (decided by the user 2026-11-27). Past a threshold (a quarter of its
 events unclassified, or its user field found by a guess and not confirmed, or a source read with its events cap

@@ -122,6 +122,11 @@ orphan accounts) are always scored, at no more than the default threshold, and s
 change are judged at the default threshold. Every result, its JSON (`scoring`), each finding's workings and `explain`
 name the profile, its threshold and how it differs from the default.
 
+A screen under a skill whose `## Event chains` has chain lines also scores each chain (`chain:<steps> within
+<window>`, as volume): a person's completed chains a day, the steps one after another within the window, counted on
+the day of the first event. Only the people whose day counts by event type allow a chain have their steps' events
+read in order (an Elastic Index only); a person not wholly read has no chain feature, said in the notes.
+
 ## Timeline silences and completeness
 
 - **Silence**: a source's usual gap on a host is the median gap of its events there (with at least silence fewest
