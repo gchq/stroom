@@ -633,6 +633,8 @@ class TestDateArithmetic {
         assertThat(evalGroup("sum(${field})", address).type()).isEqualTo(Type.ERR);
         assertThat(evalGroup("average(${field})", ValLong.create(1), address).toString())
                 .contains("Can't average an IP address");
+        assertThat(evalGroup("average(${field})", ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z")),
+                address).toString()).contains("Can't average an IP address");
     }
 
     // By the milliseconds, with any part of one, and the number exactly, until a mix of types is refused.

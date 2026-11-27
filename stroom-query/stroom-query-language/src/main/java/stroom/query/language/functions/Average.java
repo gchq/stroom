@@ -138,7 +138,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
                     : DateArithmetic.average(current, count);
             return average != null
                     ? average
-                    : ValErr.create("Can't average a " + current.type().getName());
+                    : ValErr.create("Can't average " + Casts.lowerArticle(current.type()));
         }
 
         @Override
@@ -185,7 +185,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
                 return average;
             }
             return Type.PERIOD.equals(value.type())
-                    ? ValErr.create("Can't average a " + value.type().getName())
+                    ? ValErr.create("Can't average " + Casts.lowerArticle(value.type()))
                     : value;
         }
     }

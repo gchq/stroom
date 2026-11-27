@@ -1888,7 +1888,8 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         Tuple.of(ValNull.INSTANCE, "null"),
                         Tuple.of(ValErr.create("Expecting an error"), "error"),
                         Tuple.of(ValLong.create(0L), "long"),
-                        Tuple.of(ValInteger.create(1), "integer"),
+                        // A narrower number is only a way to store a long.
+                        Tuple.of(ValInteger.create(1), "long"),
                         Tuple.of(ValDouble.create(1.1), "double"),
                         Tuple.of(ValString.create("abc"), "string"))
                 .map(tuple2 -> {
@@ -1918,8 +1919,9 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 k -> new HashSet<>(Collections.singletonList(vDbl)));
         testMap.computeIfAbsent("isInteger",
                 k -> new HashSet<>(Collections.singletonList(vInt)));
+        // A narrower number is only a way to store a long.
         testMap.computeIfAbsent("isLong",
-                k -> new HashSet<>(Collections.singletonList(vLong)));
+                k -> new HashSet<>(Arrays.asList(vLong, vInt)));
         testMap.computeIfAbsent("isString",
                 k -> new HashSet<>(Collections.singletonList(vString)));
         testMap.computeIfAbsent("isNumber",

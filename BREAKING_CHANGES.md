@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review expressions that compare `typeOf()` with `'date'`**, e.g. change `typeOf(x) = 'date'` to
   `typeOf(x) = 'datetime'`.
 
+  A whole number is a `long` and a fraction a `double`, however it is stored, so `typeOf()` of an integer, short or
+  byte, such as `toInteger()` gives, is now `long`, and of a float `double`, and `isLong()` and `isDouble()` are
+  true for them. `isInteger()` is deprecated: use `isLong()`.
+
 * A date and time and a duration are no longer numbers, so `isNumber()` of one is false. `toLong()`, `toDouble()`,
   `toInteger()` and `toBoolean()` of one are an error, as is arithmetic that mixes one with a plain number, such as
   `EventTime / 1000`, `EventTime + 1000` and `1h + 1000`, and a duration with a period, such as `1d + 2h`. `sum()` of dates and times is an error, `average()` of

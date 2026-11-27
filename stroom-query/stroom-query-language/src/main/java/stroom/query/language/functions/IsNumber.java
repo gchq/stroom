@@ -24,7 +24,8 @@ package stroom.query.language.functions;
         commonReturnType = ValBoolean.class,
         commonReturnDescription = "True if value is a number.",
         signatures = @FunctionSignature(
-                description = "Checks if the passed value has a numeric data type.",
+                description = "Checks if a value is a number: a long, a double or a decimal. A datetime, a " +
+                              "duration and a period are not numbers.",
                 args = {
                         @FunctionArg(
                                 name = "value",

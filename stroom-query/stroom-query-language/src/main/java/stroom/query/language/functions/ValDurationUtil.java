@@ -193,10 +193,10 @@ public class ValDurationUtil {
             case final ValDateTime ignored -> ValErr.create("A date is not a duration");
             case final ValNumber number -> DateReader.isLong(number)
                     ? ValDuration.create(number.toLong())
-                    : ValErr.create("A " + number.type().getName()
+                    : ValErr.create(Casts.article(number.type())
                                     + " that is too large or not finite is not a duration");
             default -> val.type().isValue()
-                    ? ValErr.create("A " + val.type().getName() + " is not a duration")
+                    ? ValErr.create(Casts.article(val.type()) + " is not a duration")
                     : val;
         };
     }

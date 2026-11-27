@@ -115,7 +115,7 @@ final class DateReader {
         if (instant == null) {
             throw new DateTimeException(val instanceof ValString
                     ? "'" + val + "' is not a date"
-                    : "A " + val.type().getName() + " is not a date");
+                    : Casts.article(val.type()) + " is not a date");
         }
         return instant;
     }

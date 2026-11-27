@@ -452,7 +452,7 @@ public class ExpressionParser {
                                                         ((ValDecimal) val).getValue().negate());
                                                 case PERIOD -> DateArithmetic.negate(val);
                                                 default -> throw new TokenException(signToken,
-                                                        "Illegal negation of " + val.type().getName());
+                                                        "Illegal negation of " + Casts.lowerArticle(val.type()));
                                             };
                                         } else {
                                             try {

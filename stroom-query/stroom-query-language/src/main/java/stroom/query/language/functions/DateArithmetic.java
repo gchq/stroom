@@ -82,8 +82,9 @@ final class DateArithmetic {
                 ? right
                 : left;
         if (isTime(time) && !isTime(other)) {
-            throw new DateTimeException("Can't " + operation + " a " + time.type().getName() + " and a "
-                                        + other.type().getName() + ", as a number has no unit. Give it one, as in "
+            throw new DateTimeException("Can't " + operation + " " + Casts.lowerArticle(time.type()) + " and "
+                                        + Casts.lowerArticle(other.type())
+                                        + ", as a number has no unit. Give it one, as in "
                                         + "5s, or use fromEpoch() for a date");
         }
     }
@@ -124,7 +125,7 @@ final class DateArithmetic {
         if (isDate(left) && right instanceof final ValPeriod period) {
             return shift(left, period.toPeriod().negated(), zone);
         } else if ((isPeriod(left) || isDuration(left)) && isDate(right)) {
-            throw new DateTimeException("Can't subtract a date from a " + left.type().getName());
+            throw new DateTimeException("Can't subtract a date from " + Casts.lowerArticle(left.type()));
         }
         refuseMix(left, right);
         if (left instanceof final ValPeriod period1 && right instanceof final ValPeriod period2) {
@@ -153,8 +154,8 @@ final class DateArithmetic {
         if (isDate(left) || isDate(right)) {
             throw new DateTimeException("Can't multiply a date");
         } else if (isAmount(left) && isAmount(right)) {
-            throw new DateTimeException("Can't multiply a " + left.type().getName() + " by a "
-                                        + right.type().getName());
+            throw new DateTimeException("Can't multiply " + Casts.lowerArticle(left.type()) + " by "
+                                        + Casts.lowerArticle(right.type()));
         } else if (left instanceof final ValPeriod period) {
             return multiply(period, right);
         } else if (right instanceof final ValPeriod period) {
@@ -194,7 +195,7 @@ final class DateArithmetic {
         } else if (isPeriod(left) || isPeriod(right)) {
             throw new DateTimeException("Can't divide by a period, as its length depends on the date it is added to");
         } else if (isDuration(right) && !isDuration(left)) {
-            throw new DateTimeException("Can't divide a " + left.type().getName() + " by a duration");
+            throw new DateTimeException("Can't divide " + Casts.lowerArticle(left.type()) + " by a duration");
         } else if (isAmount(left) && isAmount(right)) {
             // One length of time goes into another a number of times.
             final BigDecimal divisor = toNanos(toDuration(toFixed(right, left)));
@@ -222,8 +223,9 @@ final class DateArithmetic {
         if (isNotNumeric(left) || isNotNumeric(right) || (!isTime(left) && !isTime(right))) {
             return null;
         } else if (!isDuration(left) || !isDuration(right)) {
-            throw new DateTimeException("Can't take the remainder of a " + left.type().getName() + " divided by a "
-                                        + right.type().getName() + ". Both must be durations");
+            throw new DateTimeException("Can't take the remainder of " + Casts.lowerArticle(left.type())
+                                        + " divided by "
+                                        + Casts.lowerArticle(right.type()) + ". Both must be durations");
         }
         final Val dividend = left;
         final Val divisor = right;
@@ -270,7 +272,7 @@ final class DateArithmetic {
             return other;
         }
         if (!(mean instanceof final ValDateTime dateTime)) {
-            return ValErr.create("Can't average a datetime and a " + mean.type().getName());
+            return ValErr.create("Can't average a datetime and " + Casts.lowerArticle(mean.type()));
         }
         final BigDecimal nanos = toEpochNanos(dateTime);
         final BigDecimal shift = toEpochNanos(other).subtract(nanos)
@@ -301,10 +303,11 @@ final class DateArithmetic {
             return other;
         } else if (other instanceof final ValDateTime dateTime) {
             return mean(held, heldCount, dateTime, otherCount);
-        } else if (held instanceof ValDateTime && otherCount > 0 && isAveraged(other)) {
-            return ValErr.create("Can't average a datetime and a " + other.type().getName());
         } else if (other instanceof ValDate || other instanceof ValIp) {
+            // Before the mix with a datetime, so that the error is the same whatever it is merged with.
             return ValErr.create("Can't average " + Casts.lowerArticle(other.type()));
+        } else if (held instanceof ValDateTime && otherCount > 0 && isAveraged(other)) {
+            return ValErr.create("Can't average a datetime and " + Casts.lowerArticle(other.type()));
         }
         return calculator.calc(held, other);
     }
@@ -394,7 +397,8 @@ final class DateArithmetic {
         if (isDate(other)) {
             return ValErr.create("Can't compare a date and a period");
         } else if (!period.hasOnlyDays() && (other.type().isNumber() || isDuration(other))) {
-            return ValErr.create("Can't compare a " + other.type().getName() + " and a period of months or years");
+            return ValErr.create("Can't compare " + Casts.lowerArticle(other.type())
+                                 + " and a period of months or years");
         }
         return null;
     }

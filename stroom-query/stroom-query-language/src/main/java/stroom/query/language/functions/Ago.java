@@ -69,7 +69,7 @@ class Ago extends AbstractCalendarFunction {
         } else if (val instanceof ValString) {
             return TimeRounder.parseMultiple(val.toString());
         }
-        throw new IllegalArgumentException("A " + val.type().getName() + " is not a duration or period");
+        throw new IllegalArgumentException(Casts.article(val.type()) + " is not a duration or period");
     }
 
     @Override

@@ -145,7 +145,10 @@ class TestCasts {
             "toDate|long:5|error A long can't be cast to a date",
             "toPeriod|duration:PT24H|error A duration can't be cast to a period",
             "toIp|long:167772161|error A long can't be cast to an IP address",
-            "toDecimal|ip:10.0.0.1|error An IP address can't be cast to a decimal"})
+            "toDecimal|ip:10.0.0.1|error An IP address can't be cast to a decimal",
+            // A value is named as typeOf() names it, so a narrower number is a long or a double.
+            "toDateTime|integer:5|error A long is not a datetime",
+            "toDate|float:5.5|error A double can't be cast to a date"})
     void casts(final String function, final String field, final String expected) throws ParseException {
         final String actual = describe(eval(function + "(${field})", field(field)));
         // An error is given by the start of its message.

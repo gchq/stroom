@@ -42,7 +42,7 @@ final class ValPeriodUtil {
             case final ValPeriod valPeriod -> valPeriod;
             case final ValString valString -> parsePeriod(valString.toString());
             default -> val.type().isValue()
-                    ? ValErr.create("A " + val.type().getName() + " can't be read as a period")
+                    ? ValErr.create(Casts.article(val.type()) + " can't be read as a period")
                     : val;
         };
     }

@@ -266,7 +266,7 @@ final class Casts {
                                      + "x * 1ms");
             }
         }
-        return ValErr.create(article(val.type()) + " can't be cast to " + lowerArticle(to));
+        return ValErr.create(article(val.type()) + " can't be cast to " + targetArticle(to));
     }
 
     /// Gets the error for a cast of a datetime, a duration or a period to a number, which says how to make one.
@@ -297,8 +297,17 @@ final class Casts {
     /// @return The message.
     static String cantCast(final Val val, final Type to) {
         return val.type().isNumber()
-                ? "'" + val + "' doesn't fit " + lowerArticle(to)
-                : "'" + val + "' can't be read as " + lowerArticle(to);
+                ? "'" + val + "' doesn't fit " + targetArticle(to)
+                : "'" + val + "' can't be read as " + targetArticle(to);
+    }
+
+    // The name of the type that a cast makes, which for toInteger() and toFloat() is the narrower type itself.
+    private static String targetArticle(final Type to) {
+        return switch (to) {
+            case INTEGER -> "an integer";
+            case FLOAT -> "a float";
+            default -> lowerArticle(to);
+        };
     }
 
     /// Gets the name of a type with `A` or `An` before it, to start a sentence.
@@ -310,15 +319,18 @@ final class Casts {
         return Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
-    /// Gets the name of a type with `a` or `an` before it.
+    /// Gets the name of a type with `a` or `an` before it, as [TypeOf] names it, so that a narrower number is a
+    /// long or a double.
     ///
     /// @param type The type.
-    /// @return The name, such as `a long` or `an IP address`.
+    /// @return The name, such as `a long`, `an IP address` or `an XML value`.
     static String lowerArticle(final Type type) {
-        final String name = type == Type.IP
-                ? "IP address"
-                : type.getName();
-        return "aeiouAEIOU".indexOf(name.charAt(0)) >= 0
+        final String name = switch (type) {
+            case IP -> "IP address";
+            case XML -> "XML value";
+            default -> TypeOf.name(type);
+        };
+        return "aeiouAEIOUX".indexOf(name.charAt(0)) >= 0
                 ? "an " + name
                 : "a " + name;
     }

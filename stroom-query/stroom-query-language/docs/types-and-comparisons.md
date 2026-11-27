@@ -259,6 +259,10 @@ show a duration as a clock, as `1.02:30:00` in the way of Kusto.
 and `isNumber()` for a long, double or decimal. They test the type a value has and not what it could be read as, so
 are mostly for `any`. `isNull()`, `isError()` and `isValue()`, which is true if it is neither, are for every value.
 
+A narrower number is only a way to store one, so `typeOf()` of a `byte`, `short` or `integer` is `long` and of a
+`float` `double`, and `isLong()` and `isDouble()` are true for them. `isInteger()`, `toInteger()` and `toFloat()`,
+which keep the narrower type, are deprecated. Decided 2026-11-27.
+
 
 ## Operators
 

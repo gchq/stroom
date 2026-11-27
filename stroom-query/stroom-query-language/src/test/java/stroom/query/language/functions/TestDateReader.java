@@ -81,7 +81,7 @@ class TestDateReader {
                 ValBoolean.TRUE)) {
             assertThatThrownBy(() -> DateReader.readMillis(val, NOT_NEEDED))
                     .isInstanceOf(DateTimeException.class)
-                    .hasMessage("A " + val.type().getName() + " is not a date");
+                    .hasMessage(Casts.article(val.type()) + " is not a date");
         }
     }
 
