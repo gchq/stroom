@@ -275,7 +275,7 @@ class TestTimelineSessions {
         });
         assertThat(timeline.flags().stream().filter(flag -> flag.name() == FlagName.SOURCE_SILENCE).findFirst()
                 .orElseThrow().examples().getFirst()).startsWith("Proxy has no events on ws-01 from 2026-11-10T09:00")
-                .endsWith("(29 events; it usually reports there every 5 minutes)");
+                .endsWith("(29 events; it usually reports there at least every 5 minutes)");
     }
 
     @Test
@@ -308,6 +308,41 @@ class TestTimelineSessions {
         proxy("ws-01", at("09:45"), "https://example.org/back");
 
         assertThat(build("12:00").silences()).isEmpty();
+    }
+
+    @Test
+    void aBurstySourcesOrdinaryPausesBetweenItsBlocksArentSilences() {
+        // The proxy reports in blocks (8 events a minute apart) with 40 minutes between them, past the 30-minute cap,
+        // while the endpoint shows the user active all along: its pauses are its ordinary cadence, not a silence.
+        for (int block = 0; block < 5; block++) {
+            for (int minute = 0; minute < 8; minute++) {
+                proxy("ws-01", at("08:00") + (block * 47L + minute) * 60_000L, "https://example.org/p" + minute);
+            }
+        }
+        for (int minute = 0; minute < 240; minute += 4) {
+            action("ws-01", "WINWORD.EXE", String.format("%02d:%02d", 8 + minute / 60, minute % 60), "save", null);
+        }
+
+        assertThat(build("12:00").silences()).isEmpty();
+    }
+
+    @Test
+    void aSourcesUsualGapIsTheNinetiethPercentileOfItsGapsNotTheMiddleOne() {
+        final List<Long> times = new ArrayList<>();
+        // Nine gaps of a minute and one of 40 minutes: the middle gap is a minute, the 90th percentile a minute
+        // (nine of ten at or below it); one more 40-minute gap makes it 40 minutes.
+        long time = at("08:00");
+        times.add(time);
+        for (int i = 0; i < 9; i++) {
+            time += 60_000L;
+            times.add(time);
+        }
+        time += 40 * 60_000L;
+        times.add(time);
+        assertThat(TimelineSessions.usualGap(times, List.of())).isEqualTo(60_000L);
+        time += 40 * 60_000L;
+        times.add(time);
+        assertThat(TimelineSessions.usualGap(times, List.of())).isEqualTo(40 * 60_000L);
     }
 
     @Test

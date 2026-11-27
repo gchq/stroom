@@ -77,6 +77,8 @@ final class TimelineSessions {
     static final int CADENCE_EVENTS = 10;
     /// How many of its usual gaps a source must be silent on a host for (and at least the cap) to be a silence.
     static final int SILENCE_GAPS = 10;
+    /// The percentile of a source's gaps on a host taken as its usual gap there ([#usualGap]).
+    static final double USUAL_GAP_PERCENTILE = 0.9;
     /// The examples kept of each flag.
     static final int EXAMPLES = 3;
     // The keys of the sessions as the hosts are walked, unique across timelines.
@@ -195,10 +197,10 @@ final class TimelineSessions {
     // ------------------------------------------------------------------------------------------------
     // Data quality across sources
 
-    // A source with no events on a host for far longer than it usually goes there (its own cadence: the middle gap
-    // of its events on the host, and at least the cap) while other sources show the user active there (outside the
-    // host's idle periods): likely dropped events, not idleness (decided by the user 2026-11-27: any source that
-    // usually reports from the host, not only one recording focus).
+    // A source with no events on a host for far longer than it usually goes there (ten of its own usual gaps: the
+    // 90th percentile of its gaps on the host, and at least the cap) while other sources show the user active there
+    // (outside the host's idle periods): likely dropped events, not idleness (decided by the user 2026-11-27: any
+    // source that usually reports from the host, not only one recording focus).
     private static List<Silence> sourceSilence(final Map<String, List<Event>> byHost,
                                                final Options options,
                                                final Flags flags) {
@@ -280,12 +282,14 @@ final class TimelineSessions {
                 during.stream().map(Event::ref).limit(Silence.EVIDENCE).toList(), usualGap);
     }
 
-    /// The middle of a source's gaps between its events on a host, each less the host's idle time within it: how
-    /// often it usually reports there.
+    /// The 90th percentile of a source's gaps between its events on a host, each less the host's idle time within
+    /// it: how long it usually goes there without reporting, its ordinary pauses (a break between browsing blocks)
+    /// included, so only a silence well past them is one (decided by the user 2026-11-27, not the middle gap, which
+    /// flagged a bursty source's every pause).
     ///
     /// @param times Its activity events' times on the host, in order.
     /// @param idle  The host's idle periods.
-    /// @return The middle gap in milliseconds; 0 with fewer than two events.
+    /// @return The 90th-percentile gap in milliseconds (nearest rank); 0 with fewer than two events.
     static long usualGap(final List<Long> times, final List<long[]> idle) {
         if (times.size() < 2) {
             return 0;
@@ -296,7 +300,9 @@ final class TimelineSessions {
                     times.get(i))));
         }
         Collections.sort(gaps);
-        return gaps.get(gaps.size() / 2);
+        // Nearest rank: the smallest gap at or above which lie no more than a tenth of them.
+        final int rank = (int) Math.ceil(USUAL_GAP_PERCENTILE * gaps.size());
+        return gaps.get(Math.max(0, rank - 1));
     }
 
     private static List<long[]> idlePeriods(final List<Event> events) {
@@ -883,7 +889,7 @@ final class TimelineSessions {
                    + options.at(toMs) + ", while " + String.join(" and ", showing) + (showing.size() == 1
                     ? " shows"
                     : " show") + " the user active there (" + events + " events" + (usualGapMs > 0
-                    ? "; it usually reports there every " + minutes(usualGapMs)
+                    ? "; it usually reports there at least every " + minutes(usualGapMs)
                     : "") + ")";
         }
     }
