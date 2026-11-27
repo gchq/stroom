@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.PairUse;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
 import stroom.ai.impl.tools.timeline.TimelineTables.Files;
+import stroom.ai.impl.tools.workspace.JoinedValues;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
@@ -1251,8 +1252,9 @@ final class TimelineResult {
         for (final String column : run.keptFields().columns()) {
             if (run.read().multiValued().contains(column)) {
                 out.add(column + " is multi-valued: an event's values are joined with '"
-                        + TimelineKeptFields.VALUE_JOIN.strip() + "' in its cell, counted in "
-                        + column + TimelineKeptFields.COUNT_SUFFIX + " (unordered, as the index holds them).");
+                        + JoinedValues.SEPARATOR + "' in its cell (a comma in a value written \\, and a backslash "
+                        + "\\\\; table split gives a row a value), counted in " + column
+                        + TimelineKeptFields.COUNT_SUFFIX + " (unordered, as the index holds them).");
             }
         }
         return out;

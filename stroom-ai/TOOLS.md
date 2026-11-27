@@ -1226,6 +1226,13 @@ category, and its examples are checked to work.
   objects is its JSON, a value is `value`). At most 200,000 rows are made (`JsonLinesTable.MAX_ROWS`), the cut
   said; lines that aren't an object are counted. The result starts "Read N JSON line(s) as M row(s), a row an
   object at …". Not the other table of a `join` (refused: write it as a table first, with `out`).
+* **Split** (2026-11-27, `TableSplit`): `split: {column, into?}` makes a row a value of a column holding several
+  joined as the timeline writes them (`JoinedValues`: `, ` between values, `\,` and `\\` within one), each value
+  unescaped, in the column itself or a new column `into` after it; done first (after a JSON Lines read), so the
+  rest of the query is of the split rows. A row with an empty cell makes none; at most 200,000 rows are made, the
+  cut said; where the table has `<column>_count` (the timeline's `events.csv`), rows whose values don't number it
+  are said ("may not be joined as split reads it"). Refuses a column the table lacks, and an `into` naming another
+  column it has. The result starts "Split <column> a row a value: N row(s) made M row(s)".
 * **Refuses**: a file of a kind that is never a table (`json`, `xml`, `xsl`, `xslt`, `txt`, `log`, `yaml`, `yml`),
   pointing at `jq` or `read_file` (a survey's JSON was once read as CSV and refused for a
   stray quote); arguments in a shape that can't be read, quoting what was given (up to 80 characters), e.g.
@@ -1593,7 +1600,8 @@ for every row the cap allows, with each row's stream and event ids. `StreamId` a
   result ends "Arrays of objects: …": of an ordinary (flattened) array, that they may match different objects, the
   index can't pair them, and Events XML (`fetch_events`, then `search_events` xpath) keeps each object whole; of a
   nested one, that conditions joined by AND match within one object (Stroom's Elasticsearch search makes them one
-  `nested` query, `SearchExpressionQueryBuilder`).
+  `nested` query, `SearchExpressionQueryBuilder`). Two leaves are of the innermost array holding both, at any depth
+  below it: a folder's `Path` and its nested `Acl.User` are leaves of the ordinary `Folders`, so warned.
 * **Lucene analyzers**: a Lucene index's query fields (`QueryService.findFields`) don't say which analyzer a field
   has, so `LuceneTextFields` reads them from the index's own field list (`IndexResource.findFields`, as the user,
   up to 2,000 fields), the TEXT fields only. If they can't be read, the check goes on without them. Found reviewing
@@ -2223,8 +2231,9 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   left out and said (`kept_fields`).
 * **Multi-valued fields and whole objects (2026-11-27)**: a kept field an event holds several values of
   (`TimelineReader.all`: every value the key streams give, a nested field's leaf taken from its objects) has its
-  values joined with ` | ` in its cell and a `<field>_count` column (`kept_fields.multi_valued` says so, the values
-  unordered as the index holds them); lanes by such a field draw a span in each of its values' lanes, one
+  values joined with `, ` in its cell, each value's `\` written `\\` and `,` written `\,` (`JoinedValues`; user
+  2026-11-27, was ` | `), and a `<field>_count` column (`kept_fields.multi_valued` says so, the values unordered as
+  the index holds them; `table`'s `split` gives a row a value); lanes by such a field draw a span in each of its values' lanes, one
   `spans.csv` row a lane with the same span id (`TimelineLanes.lanes`, cross with a pair's other part), said in the
   lanes' notes. A kept field naming an object or array of objects (a nested or object field, or a dotted prefix of
   the index's fields) is not a column: `TimelineWholeFields` reads it from each kept event's `_source` by the

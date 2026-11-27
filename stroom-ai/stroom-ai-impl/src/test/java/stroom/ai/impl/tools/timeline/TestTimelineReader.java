@@ -41,6 +41,22 @@ class TestTimelineReader {
         // As the key streams give a nested object: its JSON.
         assertThat(TimelineReader.all(Map.of("Recipients", List.of("{\"Name\":[\"dan\"]}", "not json")),
                 "Recipients.Name")).containsExactly("dan");
+        // Two levels of nesting: each resource's grants within it, every grant's value in the objects' order.
+        final Map<String, List<Object>> twoLevels = Map.of("Resources", List.of(
+                Map.of("Name", List.of("r1"), "Grants", List.of(Map.of("User", List.of("bob")),
+                        Map.of("User", List.of("ann")))),
+                Map.of("Name", List.of("r2"), "Grants", List.of(Map.of("User", List.of("ann"))))));
+        assertThat(TimelineReader.all(twoLevels, "Resources.Grants.User")).containsExactly("bob", "ann", "ann");
+        assertThat(TimelineReader.all(twoLevels, "Resources.Name")).containsExactly("r1", "r2");
+        // The same as the key streams give it: each resource's JSON.
+        assertThat(TimelineReader.all(Map.of("Resources", List.of(
+                "{\"Name\":[\"r1\"],\"Grants\":[{\"User\":[\"bob\"]},{\"User\":[\"ann\"]}]}")),
+                "Resources.Grants.User")).containsExactly("bob", "ann");
+        // A nested array inside an ordinary one: its objects under their full path, the ordinary leaves flat.
+        final Map<String, List<Object>> nestedInOrdinary = Map.of("Folders.Path", List.of("/a", "/b"),
+                "Folders.Acl", List.of(Map.of("User", List.of("bob")), Map.of("User", List.of("ann"))));
+        assertThat(TimelineReader.all(nestedInOrdinary, "Folders.Acl.User")).containsExactly("bob", "ann");
+        assertThat(TimelineReader.all(nestedInOrdinary, "Folders.Path")).containsExactly("/a", "/b");
         assertThat(TimelineReader.all(fields, "missing")).isEmpty();
         assertThat(TimelineReader.all(fields, null)).isEmpty();
     }

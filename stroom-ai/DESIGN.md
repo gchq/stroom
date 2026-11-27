@@ -2940,11 +2940,23 @@ one nested field a single `nested` query (`SearchExpressionQueryBuilder.getConju
 as a nested query" holds for both search tools as they are, and the warning says so; the document reader was
 needed only for the whole objects, not for searches. The document reader gained an `ids` filter, `_doc` order and
 each hit's concrete index. The timeline keeps every value a kept or lane field holds (`Read.multi`, a nested leaf
-taken from its objects), joined with ` | ` plus `<field>_count`, a span drawn once a value in `spans.csv`; a kept
+taken from its objects), joined with `, ` (each value's `\` written `\\` and `,` written `\,`: the user,
+2026-11-27, replacing ` | `, so a value holding the separator is told apart; `table`'s `split` step gives a row a
+value, unescaped) plus `<field>_count`, a span drawn once a value in `spans.csv`; a kept
 field naming an object goes to `events.jsonl` (`TimelineWholeFields`: by the kept events' ids, at most the Events
 XML cap of events, 64 KiB a line and 64 MiB in all). `table` reads `.jsonl`/`.ndjson` (`JsonLinesTable`, at most
 200,000 rows). Tests: `TestObjectArrays`, `TestTimelineWholeFields`, `TestJsonLinesTable`, `TestTimelineReader`, the
 tools' own, and `TestE2eObjectArrays` (an index with a nested and an ordinary object array).
+Coverage of the nested cases (2026-11-27), each pinned on the Elasticsearch 9.5 test node by `TestE2eObjectArrays`'
+second index (two levels of nesting, `Resources[].Grants[]`; a nested `Acl` inside an ordinary `Folders` array; an
+ordinary `Ports` inside an ordinary `Devices` array; a multi-valued `Tags`): Stroom's own search gives a
+multi-valued leaf as one cell joined with `, ` unescaped (kept so: a value holding `, ` reads as two), values
+gathered across nested objects at either level in the order the fields API gives them (the source's, a repeated
+value kept); AND'd conditions on leaves of one nested field, at one or two levels, match within one object, while
+an ordinary array's (at either level) may match different objects. Found while testing: two searched leaves were
+grouped by their innermost array only, so a folder's `Path` and its nested `Acl.User` (or a device's `Host` and a
+port's `Number` with a third port leaf searched) were not warned, though they matched across folders; the warning
+now goes by the innermost array holding both (`ObjectArrays.warnings`, `Shape#arrayOf(field, other)`).
 
 ### Fields of a type Stroom doesn't map (decided 2026-11-27, built 2026-11-27)
 

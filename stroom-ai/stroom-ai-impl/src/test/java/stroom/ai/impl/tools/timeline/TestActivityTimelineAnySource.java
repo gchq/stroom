@@ -669,18 +669,23 @@ class TestActivityTimelineAnySource {
         events.getLast().put("url", List.of("https://a.example.org/", "https://b.example.org/"));
         web(at("12:10"), "pat", "https://supplier.example.com/one");
         events.getLast().put("url", "https://supplier.example.com/one");
+        // Values holding the separator's comma, a backslash and a bar: escaped, so table split gives them back.
+        web(at("12:20"), "pat", "https://supplier.example.com/two");
+        events.getLast().put("url", List.of("https://c.example.org/?q=a,b", "C:\\temp", "x | y"));
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("url"))));
 
         assertThat(((Map<String, Object>) result.get("kept_fields")).get("multi_valued")).asString()
-                .contains("url is multi-valued: an event's values are joined with '|' in its cell, counted in "
-                          + "url_count");
+                .contains("url is multi-valued: an event's values are joined with ', ' in its cell (a comma in a "
+                          + "value written \\, and a backslash \\\\; table split gives a row a value), counted "
+                          + "in url_count");
         final List<Map<String, String>> rows = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)
                 .orElseThrow());
         assertThat(rows.getFirst()).containsKeys("url", "url_count");
         assertThat(rows).extracting(row -> row.get("url"), row -> row.get("url_count"))
-                .contains(tuple("https://a.example.org/ | https://b.example.org/", "2"),
-                        tuple("https://supplier.example.com/one", "1"), tuple("", "0"));
+                .contains(tuple("https://a.example.org/, https://b.example.org/", "2"),
+                        tuple("https://supplier.example.com/one", "1"), tuple("", "0"),
+                        tuple("https://c.example.org/?q=a\\,b, C:\\\\temp, x | y", "3"));
     }
 
     @Test

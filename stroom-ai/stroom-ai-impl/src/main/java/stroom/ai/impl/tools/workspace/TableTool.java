@@ -85,6 +85,7 @@ public class TableTool extends AbstractWorkspaceTool {
     static final String JOIN_ARG = "join";
     static final String EXPLODE_ARG = "explode";
     static final String WITH_ARG = "with";
+    static final String SPLIT_ARG = "split";
     /// Examples of expressions, in the tool's description (each is checked to work).
     static final String EXAMPLES = "eval {\"as\": \"rate\", \"expression\": \"round(${bytes} / ${seconds}, 1)\"}, "
                                    + "{\"as\": \"site\", \"expression\": \"upperCase(substring(${host}, 0, 3))\"}, "
@@ -229,6 +230,15 @@ public class TableTool extends AbstractWorkspaceTool {
                         .addProperty(WITH_ARG, stringArraySchema("With explode: ancestor fields each row carries, "
                                                                  + "e.g. resources[*].name (the name of the "
                                                                  + "resource holding the grant)."))
+                        .addProperty(SPLIT_ARG, ObjectSchema.builder()
+                                .description("A row a value of a column holding several, joined with ', ' (a "
+                                             + "comma in a value written \\, and a backslash \\\\), as the "
+                                             + "timeline's events.csv holds a multi-valued field; done first.")
+                                .addStringProperty("column", "The column.")
+                                .addStringProperty("into", "A new column for the values (default: the column "
+                                                           + "itself).")
+                                .required("column")
+                                .build())
                         .addStringProperty(OUT_ARG, ToolDescription.builder()
                                 .chatOnly("A file in /outputs/ to write the result to: .csv, .tsv or .md.")
                                 .build())
@@ -322,14 +332,55 @@ public class TableTool extends AbstractWorkspaceTool {
     }
 
     /// The table a call queries: the file as it is; or a JSON Lines file read as a table (each line a row, or with
-    /// explode a row an object of an array), written to a temporary CSV file.
+    /// explode a row an object of an array), written to a temporary CSV file; then, with split, a row a value of a
+    /// column holding several ([TableSplit]), written to a temporary CSV file.
     ///
     /// @param workspace The session's workspace.
     /// @param path      The file.
-    /// @param args      The call's arguments: explode and with.
+    /// @param args      The call's arguments: explode, with and split.
     /// @return The table.
-    /// @throws WorkspaceException if explode or with is given for a file that isn't JSON Lines, or isn't a path.
+    /// @throws WorkspaceException if explode or with is given for a file that isn't JSON Lines, or isn't a path,
+    ///                            or split isn't a column of the table.
     static Source source(final SessionWorkspace workspace, final WorkspacePath path, final Map<?, ?> args) {
+        final Map<?, ?> split = splitArg(args.get(SPLIT_ARG));
+        final Source source = unsplit(workspace, path, args);
+        if (split == null) {
+            return source;
+        }
+        try {
+            final String column = string(split.get("column"));
+            if (column == null) {
+                throw new WorkspaceException("split needs column, e.g. {\"column\": \"Recipients.Name\"}.");
+            }
+            final TableEngine.Result table = TableEngine.run(source.file(), source.format(),
+                    new Query(List.of(), List.of(), List.of(), List.of(), false, false, List.of(), null));
+            final TableSplit.Split done = TableSplit.split(table.columns(), table.rows(), column,
+                    string(split.get("into")), JsonLinesTable.MAX_ROWS);
+            final Path temp = workspace.tempFile();
+            ToolTables.writeCsv(temp, done.columns(), done.rows());
+            return new Source(temp, Format.CSV, source.said() + done.said() + " ", temp);
+        } finally {
+            if (source.temp() != null) {
+                ChatWorkspace.deleteQuietly(source.temp());
+            }
+        }
+    }
+
+    // The split argument: an object, or null.
+    private static Map<?, ?> splitArg(final Object value) {
+        final Object loose = loose(value, SPLIT_ARG, OBJECTS);
+        if (loose == null) {
+            return null;
+        }
+        if (loose instanceof final Map<?, ?> map) {
+            return map;
+        }
+        throw new WorkspaceException("split must be an object, e.g. {\"column\": \"Recipients.Name\"}, but was "
+                                     + quote(loose) + ".");
+    }
+
+    // The table before any split: the file as it is, or a JSON Lines file read as a table.
+    private static Source unsplit(final SessionWorkspace workspace, final WorkspacePath path, final Map<?, ?> args) {
         final String explode = string(args.get(EXPLODE_ARG));
         final List<String> with = strings(args.get(WITH_ARG), WITH_ARG);
         if (!JsonLinesTable.isJsonLines(path.path())) {

@@ -40,8 +40,6 @@ final class TimelineKeptFields {
 
     /// Where the call's `keepFields` came from, in what the result says.
     static final String FROM_CALL = "the call's keepFields";
-    /// What joins a multi-valued field's values in its cell of `events.csv`.
-    static final String VALUE_JOIN = " | ";
     /// The suffix of the column counting a multi-valued field's values, e.g. `Recipients.Name_count`.
     static final String COUNT_SUFFIX = "_count";
 

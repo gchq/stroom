@@ -85,6 +85,34 @@ class TestJsonLinesTable {
     }
 
     @Test
+    void anArrayTwoLevelsDownIsExplodedCarryingAncestorsFromEachLevelAndCappedInRows() throws IOException {
+        // Sites hold resources, which hold grants: the grant's row carries its site's and its resource's fields.
+        final Path file = file("""
+                {"EventId":"1","sites":[{"site":"s1","resources":[{"name":"r1","grants":[{"user":"bob"},\
+                {"user":"ann"}]},{"name":"r2","grants":[{"user":"ann"}]}]},{"site":"s2","resources":[{"name":"r3",\
+                "grants":[{"user":"carol"}]}]}]}
+                {"EventId":"2","sites":[{"site":"s3","resources":[{"name":"r4","grants":[{"user":"dan"}]}]}]}
+                """);
+
+        final JsonLinesTable.Table table = JsonLinesTable.read(file, "sites[*].resources[*].grants[*]",
+                List.of("sites[*].site", "sites[*].resources[*].name"), 100);
+
+        assertThat(table.columns()).containsExactly("EventId", "sites[*].site", "sites[*].resources[*].name",
+                "user");
+        assertThat(table.rows()).containsExactly(List.of("1", "s1", "r1", "bob"), List.of("1", "s1", "r1", "ann"),
+                List.of("1", "s1", "r2", "ann"), List.of("1", "s2", "r3", "carol"), List.of("2", "s3", "r4", "dan"));
+        assertThat(table.cut()).isFalse();
+
+        // Capped in rows (objects at the inner level), the cut said.
+        final JsonLinesTable.Table capped = JsonLinesTable.read(file, "sites[*].resources[*].grants[*]",
+                List.of("sites[*].site"), 3);
+        assertThat(capped.rows()).containsExactly(List.of("1", "s1", "bob"), List.of("1", "s1", "ann"),
+                List.of("1", "s1", "ann"));
+        assertThat(capped.cut()).isTrue();
+        assertThat(capped.said()).contains("Only the first 3 rows were made");
+    }
+
+    @Test
     void anArrayOfValuesExplodesToAValueColumn() throws IOException {
         final JsonLinesTable.Table table = JsonLinesTable.read(file("{\"id\":1,\"tags\":[\"x\",\"y\"]}\n"),
                 "tags", List.of(), 10);

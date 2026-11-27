@@ -215,7 +215,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "boolean"
     },
     "keepFields" : {
-      "description" : "Optional: fields read with each event of every source that has them (at most 10 a source), as columns of events.csv: a measure per span is then a table step (groupBy span, sum bytes). An object or array of objects (not a leaf) is written whole to events.jsonl, keyed by StreamId and EventId, for table's explode.",
+      "description" : "Optional: fields read with each event of every source that has them (at most 10 a source), as columns of events.csv: a measure per span is then a table step (groupBy span, sum bytes). Several values are one cell joined with ', ' (table split gives a row a value). An object or array of objects (not a leaf) is written whole to events.jsonl, keyed by StreamId and EventId, for table's explode.",
       "items" : {
         "type" : "string"
       },
@@ -4724,6 +4724,21 @@ Value: err(), false(), formatIECByteSize, formatMetricByteSize, null(), true()
         "type" : "string"
       },
       "type" : "array"
+    },
+    "split" : {
+      "description" : "A row a value of a column holding several, joined with ', ' (a comma in a value written \\, and a backslash \\\\), as the timeline's events.csv holds a multi-valued field; done first.",
+      "properties" : {
+        "column" : {
+          "description" : "The column.",
+          "type" : "string"
+        },
+        "into" : {
+          "description" : "A new column for the values (default: the column itself).",
+          "type" : "string"
+        }
+      },
+      "required" : [ "column" ],
+      "type" : "object"
     },
     "timeZone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",

@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Session;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Window;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+import stroom.ai.impl.tools.workspace.JoinedValues;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -189,7 +190,7 @@ final class TimelineTables {
                     eventRow.add(!kept.contains(column)
                             ? ""
                             : multiValued.contains(column)
-                                    ? String.join(TimelineKeptFields.VALUE_JOIN, run.read().values(event.id(), column))
+                                    ? JoinedValues.join(run.read().values(event.id(), column))
                                     : NullSafe.string(values.get(column)));
                 }
                 for (final String column : multiValued) {

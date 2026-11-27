@@ -351,6 +351,57 @@ class TestTableTool {
         assertThat(run("{\"path\":\"/outputs/e.jsonl\",\"with\":[\"a\"]}")).contains("give explode too");
     }
 
+    @Test
+    void aJoinedColumnIsSplitARowAValueUnescapedAndTheRestOfTheQueryIsOfTheSplitRows() {
+        // As the timeline writes a multi-valued kept field: values joined with ", ", a comma in one written \,.
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/events.csv"), """
+                EventId,to,to_count
+                1,"bob, ann\\, the second, C:\\\\temp",3
+                2,carol,1
+                3,,0
+                """, null);
+
+        final String result = run("{\"path\":\"/outputs/events.csv\",\"split\":{\"column\":\"to\"},"
+                                  + "\"groupBy\":[\"to\"],\"orderBy\":\"to\"}");
+
+        assertThat(result).startsWith("Split to a row a value: 3 row(s) made 4 row(s) (1 had none, so made no "
+                                      + "row).")
+                .contains("| C:\\temp | 1 |", "| ann, the second | 1 |", "| bob | 1 |", "| carol | 1 |")
+                .doesNotContain("may not be joined");
+        // Into a new column, the joined one kept.
+        assertThat(run("{\"path\":\"/outputs/events.csv\",\"split\":{\"column\":\"to\",\"into\":"
+                       + "\"recipient\"},\"where\":[{\"column\":\"EventId\",\"op\":\"=\",\"value\":\"2\"}]}"))
+                .contains("| EventId | to | recipient | to_count |", "| 2 | carol | carol | 1 |");
+    }
+
+    @Test
+    void aSplitIsCappedInRowsAndOneNotMatchingItsCountIsSaid() {
+        final StringBuilder csv = new StringBuilder("id,v,v_count\n");
+        csv.append("1,\"a, b, c\",2\n");
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/s.csv"), csv.toString(), null);
+
+        assertThat(run("{\"path\":\"/outputs/s.csv\",\"split\":{\"column\":\"v\"}}"))
+                .contains("1 row(s) held a number of values other than their v_count, so v may not be joined as "
+                          + "split reads it");
+        final List<List<String>> rows = List.of(List.of("1", "a, b, c"), List.of("2", "d, e"));
+        final TableSplit.Split capped = TableSplit.split(List.of("id", "v"), rows, "v", null, 4);
+        assertThat(capped.rows()).containsExactly(List.of("1", "a"), List.of("1", "b"), List.of("1", "c"),
+                List.of("2", "d"));
+        assertThat(capped.cut()).isTrue();
+        assertThat(capped.said()).contains("Only the first 4 rows were made");
+        assertThat(TableSplit.split(List.of("id", "v"), rows, "v", null, 5).cut()).isFalse();
+    }
+
+    @Test
+    void aSplitOfAColumnTheTableLacksOrIntoAnotherOfItsColumnsIsRefused() {
+        assertThat(run("{\"path\":\"" + TABLE + "\",\"split\":{\"column\":\"nope\"}}"))
+                .contains("split.column 'nope' isn't a column of the table; its columns are user, n.");
+        assertThat(run("{\"path\":\"" + TABLE + "\",\"split\":{\"column\":\"user\",\"into\":\"n\"}}"))
+                .contains("split.into 'n' is a column of the table already");
+        assertThat(run("{\"path\":\"" + TABLE + "\",\"split\":\"user\"}")).contains("split must be an object");
+        assertThat(run("{\"path\":\"" + TABLE + "\",\"split\":{}}")).contains("split needs column");
+    }
+
     private String run(final String arguments) {
         return tool.execute(new ToolCall("c1", TableTool.NAME, arguments),
                 ToolCalls.inChat(CHAT, files.workspace())).text();
