@@ -2590,46 +2590,48 @@ checked by `check_skill`:
 * `- rank: top <n> features` or `- rank: any over <z>` (the ranking rule; default the top 3 different features);
 * `- peers: <field>` (the peer group's indexed field, as `## Fields`' `group`).
 
-A skill only chooses what is scored and how it ranks; the guards always apply, and a skill adds to them, never
-removes one. Every result names the scoring profile used (the skill's, or the default) and how it differs from the
-default (e.g. "threshold 4.5, not 3.5; rhythm not scored"), so a weakened screen is visible in every result, not
-only in a doc. A call's own arguments, where given, take precedence over the skill's and are said too.
-Built: `ScoringPolicy` (reads the section: a threshold under 2.5, or a line naming a guard to turn off, is refused
-and left out) and `ScoringProfile` (applies it in `compare_activity`, for one person and the population screen, by
-its `skill` argument; the profile and how it differs from the default named in every result, each finding's
-workings and `explain`). The feature groups are volume, rhythm, breadth, novelty, peers, periods, location, access and
-targets; the guards' own features (coverage, excluded patterns watched, shared and orphan accounts) are never a
-profile's to leave out. Checked by `check_skill` (`scoring`: an unread line; a `compare_activity` step not naming
-the skill); an AGENTS doc's `## Scoring` is flagged by `check_instructions` as a skill's section and left out.
-Working hours (decided by the user 2026-11-27, replacing "read, not yet applied"): a daily feature,
-`outside_working_hours`, the person's events each day outside the stated hours (several lines for several sets of
-days; `ScoringPolicy.WorkingHours`, from inclusive, to exclusive, 24:00 the day's end), in the call's zone, from the
-hourly aggregate already read (`ScoringProfile.outsideHours`, each hour by the time it starts), scored against the
-person's own baseline like any other daily feature, for one person and in the population screen, with the least
-events change; exceptions as the policy defines them (its `- exception:` days, and leave, outages and quiet runs, not
-scored). Built as rhythm in the feature groups (a profile's `features` choosing rhythm scores it), and named in the
-result as "events outside working hours <lines> scored as rhythm"; listed in the `analytics` guide; `explain` and the
-workings take it as any daily feature. Times not on the hour (decided by the user 2026-11-27) are counted to the
-minute: only then, one extra aggregate a source (`ScoringProfile.outsideHoursQuery`) counts each person's events a
-day, in the call's zone, within the out-of-hours part of the hours such a time falls in on its line's days (before
-08:30 within 08:00-09:00, at or after 17:30 within 17:00-18:00), and the feature takes those hours from it, every
-other hour from the hourly aggregate; with every time on the hour there is no extra query. The aggregate carries the
-times as `AggregateQuery.TimesOfDay` (parts of days of the week, kept in the cache key), written for each slice as
-ranges of time (an `OR` of ranges in ES|QL and StroomQL, a `should` of ranges in a page's Query DSL:
-`ElasticAggregatePages.Scope.within`); a slice none of whose days holds a part isn't run. The screen reads it by
-person in pages as its other by-person aggregates, under the same stop checks and estimate. The result's line adds
-"the hours of <times> counted to the minute", which the workings and `explain` repeat. Zones whose offset isn't a
-whole number of hours (decided by the user 2026-11-27: exact there too, times on the hour included): the hourly
-aggregate's hours are UTC's, so in the zone they start at the offset's minutes past the hour (half past in
-Australia/Adelaide and Asia/Kolkata, a quarter to in Asia/Kathmandu). The extra aggregate is aligned to those hours:
-an hour of the week is taken from it where an edge of the working hours falls within it, not at its start (08:00
-within 07:30-08:30 in Adelaide; 08:30 there starts an hour, so is counted wholly), and, off the zone's hours, where
-it spans midnight and holds time outside them, so each event is counted on its own day; its parts are the times
-outside the hours within those hours (`ScoringProfile.boundaries`, by the alignment of each hourly row's own offset).
-Daylight saving by whole hours (Adelaide's April and October) keeps the alignment. Only a zone whose offset changes by
-part of an hour within the period (Australia/Lord_Howe, +10:30 and +11:00) has no extra aggregate: every hour is
-counted by the time it starts and the result says so (`ScoringProfile.outsideHoursNote`). Not exact still: an edge
-within the hour of a daylight saving change itself (local times skipped or repeated), counted by the hour's start.
+A skill only chooses what is scored and how it ranks; the guards always apply, and a skill adds to them, never removes
+one. Every result names the scoring profile used (the skill's, or the default) and how it differs from the default (e.g.
+"threshold 4.5, not 3.5; rhythm not scored"), so a weakened screen is visible in every result, not only in a doc. A
+call's own arguments, where given, take precedence over the skill's and are said too. Built: `ScoringPolicy` (reads the
+section: a threshold under 2.5, or a line naming a guard to turn off, is refused and left out) and `ScoringProfile`
+(applies it in `compare_activity`, for one person and the population screen, by its `skill` argument; the profile and
+how it differs from the default named in every result, each finding's workings and `explain`). The feature groups are
+volume, rhythm, breadth, novelty, peers, periods, location, access and targets; the guards' own features (coverage,
+excluded patterns watched, shared and orphan accounts) are never a profile's to leave out. Checked by `check_skill`
+(`scoring`: an unread line; a `compare_activity` step not naming the skill); an AGENTS doc's `## Scoring` is flagged by
+`check_instructions` as a skill's section and left out. Working hours (decided by the user 2026-11-27, replacing "read,
+not yet applied"): a daily feature, `outside_working_hours`, the person's events each day outside the stated hours
+(several lines for several sets of days; `ScoringPolicy.WorkingHours`, from inclusive, to exclusive, 24:00 the day's
+end), in the call's zone, from the hourly aggregate already read (`ScoringProfile.outsideHours`, each hour by the time
+it starts), scored against the person's own baseline like any other daily feature, for one person and in the population
+screen, with the least events change; exceptions as the policy defines them (its `- exception:` days, and leave, outages
+and quiet runs, not scored). Built as rhythm in the feature groups (a profile's `features` choosing rhythm scores it),
+and named in the result as "events outside working hours <lines> scored as rhythm"; listed in the `analytics` guide;
+`explain` and the workings take it as any daily feature. Times not on the hour (decided by the user 2026-11-27) are
+counted to the minute: only then, one extra aggregate a source (one a part where the offset changes by part of an hour,
+below; `ScoringProfile.outsideHoursQueries`) counts each person's events a day, in the call's zone, within the
+out-of-hours part of the hours such a time falls in on its line's days (before 08:30 within 08:00-09:00, at or after
+17:30 within 17:00-18:00), and the feature takes those hours from it, every other hour from the hourly aggregate; with
+every time on the hour there is no extra query. The aggregate carries the times as `AggregateQuery.TimesOfDay` (parts of
+days of the week, kept in the cache key), written for each slice as ranges of time (an `OR` of ranges in ES|QL and
+StroomQL, a `should` of ranges in a page's Query DSL: `ElasticAggregatePages.Scope.within`); a slice none of whose days
+holds a part isn't run. The screen reads it by person in pages as its other by-person aggregates, under the same stop
+checks and estimate. The result's line adds "the hours of <times> counted to the minute", which the workings and
+`explain` repeat. Zones whose offset isn't a whole number of hours (decided by the user 2026-11-27: exact there too,
+times on the hour included): the hourly aggregate's hours are UTC's, so in the zone they start at the offset's minutes
+past the hour (half past in Australia/Adelaide and Asia/Kolkata, a quarter to in Asia/Kathmandu). The extra aggregate is
+aligned to those hours: an hour of the week is taken from it where an edge of the working hours falls within it, not at
+its start (08:00 within 07:30-08:30 in Adelaide; 08:30 there starts an hour, so is counted wholly), and, off the zone's
+hours, where it spans midnight and holds time outside them, so each event is counted on its own day; its parts are the
+times outside the hours within those hours (`ScoringProfile.boundaries`, by the alignment of each hourly row's own
+offset). Daylight saving by whole hours (Adelaide's April and October) keeps the alignment. A zone whose offset changes
+by part of an hour within the period (Australia/Lord_Howe, +10:30 and +11:00) is exact too (decided by the user
+2026-11-28): the period is split where the alignment changes, at the first of the hourly aggregate's hours at or after
+the change (`ScoringProfile.pieces`), each part with its own aligned aggregate (none where its hours need none), their
+days merged; the screen reads each as another aggregate by person, counted in the estimate. Nothing is said of it. Not
+exact still: an edge within the hour of a daylight saving change itself (local times skipped or repeated), counted by
+the hour's start.
 
 **7. A silenced sensor** (decided by the user 2026-11-27). Of three kinds of gap (quiet: the person away; an
 outage: a source down everywhere; a targeted silence: a source down on one host while the person is active there),

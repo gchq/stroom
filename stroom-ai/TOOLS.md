@@ -2634,8 +2634,8 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   the minute: a time not on the hour (e.g. 08:30) adds one aggregate a source of the events outside the hours within
   the hours it falls in (read in pages by person in a screen), said as "the hours of 08:30 counted to the minute";
   in a zone whose offset isn't a whole number of hours (e.g. Australia/Adelaide) the aggregate is aligned to the
-  hourly aggregate's own (UTC) hours, so times on the hour, and midnight, are counted to the minute there too (only an
-  offset changing by part of an hour in the period, e.g. Australia/Lord_Howe, falls back to whole hours, said);
+  hourly aggregate's own (UTC) hours, so times on the hour, and midnight, are counted to the minute there too (an
+  offset changing by part of an hour in the period, e.g. Australia/Lord_Howe, adds one such aggregate for each part);
   scored as rhythm against their own baseline, for one person and the screen. A
   line under 2.5 or turning a guard off is left out, said; the guards' own features are never left out. Every
   result, each finding's workings and `explain` name the profile and how it differs from the default; a call's own
