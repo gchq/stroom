@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.ToolUserAction;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.chat.TaskListReminder;
@@ -1622,7 +1623,9 @@ class McpAgentChat {
             // Elasticsearch). Its result is kept, as for a server's tool given up on, and the run then ends
             // stopped, as it does for a stop seen between steps.
             LOGGER.debug(() -> "Tool '" + toolName + "' stopped for chatId=" + chatId + " as the run was stopped");
-            return ToolResult.text(stoppedResult(toolName));
+            return ToolResult.text(stoppedResult(toolName, e instanceof final ToolStoppedException stopped
+                    ? stopped.detail()
+                    : null));
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> "Tool '" + toolName + "' failed for chatId=" + chatId, e);
             return ToolResult.text("Error calling tool '" + toolName + "': "
@@ -1633,8 +1636,17 @@ class McpAgentChat {
     /// @param toolName A built-in tool given up on as the run was stopped.
     /// @return What its call gives: that the user stopped it, and that what it ran was stopped too.
     static String stoppedResult(final String toolName) {
+        return stoppedResult(toolName, null);
+    }
+
+    /// @param toolName A built-in tool given up on as the run was stopped.
+    /// @param detail   What the tool said of how far it got ([ToolStoppedException#detail()]), or null.
+    /// @return What its call gives: that the user stopped it, that what it ran was stopped too, and how far it got.
+    static String stoppedResult(final String toolName, final String detail) {
         return "Error calling tool '" + toolName + "': the user stopped the chat before it finished, so what it "
-               + "was running was stopped.";
+               + "was running was stopped." + (NullSafe.isBlankString(detail)
+                ? ""
+                : " " + detail.strip());
     }
 
     /// @return Whether the user has asked to send a message now, looked up at most every

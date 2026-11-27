@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolSchema.EnumSchema;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -166,7 +167,12 @@ public final class LangChain4jTools {
                 if (context == null) {
                     return ToolResult.error("Error: " + name + " can only be used in a chat.");
                 }
-                final ToolResult result = guard.run(tool, toolCall(request), context, tool::execute);
+                // The run's Stop is held for the call's thread, so the tool's checks (ToolDeadline#check) see it
+                // as they see an interrupt.
+                final ToolResult result = context.runContext()
+                        .map(run -> ToolDeadline.stoppable(run.getCancelled(),
+                                () -> guard.run(tool, toolCall(request), context, tool::execute)))
+                        .orElseGet(() -> guard.run(tool, toolCall(request), context, tool::execute));
                 // The form it asked waits for the user, however the tool took the stop (seen in Ask Stroom AI:
                 // get_field_conventions' catch-all gave it as a refusal, the agent called again and asked with
                 // ask_user too, and the chat's forms stacked up).

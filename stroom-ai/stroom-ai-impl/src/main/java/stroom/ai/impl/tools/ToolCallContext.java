@@ -44,6 +44,8 @@ public final class ToolCallContext {
     private final StroomLinks links;
     private final String localZoneId;
     private final ModelSideCalls sideCalls;
+    // The thread the call is served on (the context is made on it): an MCP client's cancel interrupts it.
+    private final Thread callThread;
 
     private ToolCallContext(final Builder builder) {
         this.session = Objects.requireNonNull(builder.session, "session");
@@ -57,6 +59,7 @@ public final class ToolCallContext {
         this.links = Objects.requireNonNullElse(builder.links, StroomLinks.CHAT);
         this.localZoneId = builder.localZoneId;
         this.sideCalls = Objects.requireNonNullElse(builder.sideCalls, ModelSideCalls.NONE);
+        this.callThread = Thread.currentThread();
     }
 
     /// @param session The session the call is made in.
@@ -143,13 +146,16 @@ public final class ToolCallContext {
         return Optional.ofNullable(runContext);
     }
 
-    /// @return True once the agent run the call is part of has been asked to stop (the user stopped the chat), for
-    /// tools that wait on long work (e.g. a query in Elasticsearch) to give up on it; never true for a call that
-    /// isn't part of a run (e.g. over MCP).
+    /// @return True once the call has been stopped, for tools that wait on long work (e.g. a query in
+    /// Elasticsearch) to give up on it: the agent run the call is part of has been asked to stop (the user stopped
+    /// the chat), or the thread serving the call (the one the context was made on) has been interrupted (an MCP
+    /// client cancelled it). It may be asked from any thread, so it can be handed to workers.
     public BooleanSupplier stopped() {
-        return runContext()
+        final BooleanSupplier run = runContext()
                 .map(ToolRunContext::getCancelled)
                 .orElse(() -> false);
+        final Thread thread = callThread;
+        return () -> thread.isInterrupted() || run.getAsBoolean();
     }
 
     /// @return How to make links to Stroom objects (documents, streams and events) in what the call returns, in the

@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.shared.AiToolAccess;
@@ -43,6 +44,7 @@ import stroom.security.api.SecurityContext;
 import stroom.security.api.UserIdentity;
 import stroom.security.shared.AppPermission;
 import stroom.task.api.ExecutorProvider;
+import stroom.task.api.TaskTerminatedException;
 import stroom.task.shared.ThreadPool;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.UserRef;
@@ -647,6 +649,56 @@ class TestStroomMcpServer {
         assertThat(cancel.statusCode()).isEqualTo(202);
         assertThat(interrupted.get(5, TimeUnit.SECONDS)).isTrue();
         assertThat(call.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aCancelReachesTheToolsStopAndItsChecksAsTheChatsStopWould() throws Exception {
+        // One stop signal for every tool: an MCP client's cancel interrupts the serving thread, which the call's
+        // context (as for the chat's Stop) and ToolDeadline's checks both see.
+        final CountDownLatch started = new CountDownLatch(1);
+        final CompletableFuture<String> seen = new CompletableFuture<>();
+        behaviours.put("slow_thing", context -> {
+            started.countDown();
+            final BooleanSupplier stopped = context.stopped();
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!stopped.getAsBoolean() && System.nanoTime() < until) {
+                Thread.onSpinWait();
+            }
+            try {
+                ToolDeadline.checkStop();
+                seen.complete("not stopped");
+            } catch (final TaskTerminatedException e) {
+                seen.complete("stopped");
+                throw new ToolStoppedException("Stopped after scoring 2 of 5 people: nothing was ranked.");
+            }
+            return ToolResult.text("ranked everyone");
+        });
+        final String sessionId = rawSession();
+        final CompletableFuture<HttpResponse<String>> call = http.sendAsync(rawRequest(sessionId,
+                "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"slow_thing\","
+                + "\"arguments\":{}}}"), HttpResponse.BodyHandlers.ofString());
+        assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(rawPost(sessionId, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":"
+                                      + "{\"requestId\":7,\"reason\":\"user\"}}").statusCode()).isEqualTo(202);
+
+        assertThat(seen.get(10, TimeUnit.SECONDS)).isEqualTo("stopped");
+        assertThat(call.get(10, TimeUnit.SECONDS).body()).doesNotContain("ranked everyone");
+    }
+
+    @Test
+    void aToolStoppedPartWaySaysHowFarItGotNotThatItFailed() throws Exception {
+        behaviours.put("read_thing", context -> {
+            throw new ToolStoppedException("Stopped after scoring 2 of 5 people: nothing was ranked.");
+        });
+        try (final McpSyncClient client = client(false, null)) {
+            final CallToolResult result = client.callTool(new CallToolRequest("read_thing", Map.of("q", "x")));
+
+            assertThat(result.isError()).isTrue();
+            assertThat(text(result)).isEqualTo("Stopped: the call was cancelled before it finished, so nothing it "
+                                               + "was working out is complete. Stopped after scoring 2 of 5 people: "
+                                               + "nothing was ranked.");
+        }
     }
 
     @Test

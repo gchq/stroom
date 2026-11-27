@@ -49,6 +49,7 @@ import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -431,6 +432,10 @@ public class StreamReader {
             if (e instanceof final ToolTimeoutException timeout) {
                 throw timeout;
             }
+            if (e instanceof final TaskTerminatedException stopped) {
+                // The chat's Stop (see ToolDeadline#check): the run ends stopped, not a stream that can't be read.
+                throw stopped;
+            }
             LOGGER.debug(() -> LogUtil.message("Unable to read stream {}: {}", streamId, e.getMessage()), e);
             throw couldNotRead(streamId, e.getMessage());
         }
@@ -665,6 +670,10 @@ public class StreamReader {
             if (e instanceof final ToolTimeoutException timeout) {
                 throw timeout;
             }
+            if (e instanceof final TaskTerminatedException stopped) {
+                // The chat's Stop (see ToolDeadline#check): the run ends stopped, not a stream that can't be read.
+                throw stopped;
+            }
             LOGGER.debug(() -> LogUtil.message("Unable to read stream {}: {}", streamId, e.getMessage()), e);
             throw couldNotRead(streamId, e.getMessage());
         }
@@ -896,6 +905,10 @@ public class StreamReader {
         } catch (final IOException | RuntimeException e) {
             if (e instanceof final ToolTimeoutException timeout) {
                 throw timeout;
+            }
+            if (e instanceof final TaskTerminatedException stopped) {
+                // The chat's Stop (see ToolDeadline#check): the run ends stopped, not a stream that can't be read.
+                throw stopped;
             }
             LOGGER.debug(() -> LogUtil.message("Unable to read stream {}: {}", streamId, e.getMessage()), e);
             throw couldNotRead(streamId, e.getMessage());

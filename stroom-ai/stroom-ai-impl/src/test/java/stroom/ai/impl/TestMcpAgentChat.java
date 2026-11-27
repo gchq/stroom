@@ -29,9 +29,11 @@ import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.ToolUserAction;
 import stroom.ai.impl.tools.chat.TaskListReminder;
 import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceArguments;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -91,6 +93,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1445,6 +1448,69 @@ class TestMcpAgentChat {
         assertThat(model.requests).hasSize(1);
         Mockito.verify(aiService).storeMessage(Mockito.eq(7), Mockito.eq(AiMessageType.TOOL_RESULT),
                 Mockito.contains("42 errors"));
+    }
+
+    @Test
+    void theChatsStopReachesABuiltInToolsDeadlineCheckAndHowFarItGotIsKeptInItsResult() {
+        // The chat's Stop interrupts nothing: a built-in tool's long loop sees it through ToolDeadline.check, as it
+        // sees an MCP client's cancel, and says how far it got.
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final dev.langchain4j.agent.tool.ToolSpecification screen = dev.langchain4j.agent.tool.ToolSpecification
+                .builder()
+                .name("compare_activity")
+                .description("built in")
+                .build();
+        final AtomicInteger scored = new AtomicInteger();
+        final StroomTool screenTool = new StroomTool() {
+            @Override
+            public AiToolCategory category() {
+                return AiToolCategory.CORE;
+            }
+
+            @Override
+            public ToolDefinition definition() {
+                return ToolDefinition.builder().name("compare_activity").description("built in").build();
+            }
+
+            @Override
+            public ToolResult execute(final ToolCall call, final ToolCallContext context) {
+                try {
+                    for (int person = 0; person < 9; person++) {
+                        ToolDeadline.check();
+                        scored.incrementAndGet();
+                        if (person == 2) {
+                            // The user stops the chat while the third person is scored.
+                            cancelled.set(true);
+                        }
+                    }
+                } catch (final TaskTerminatedException e) {
+                    throw new ToolStoppedException("Stopped after scoring " + scored.get() + " of 9 people: "
+                                                   + "nothing was ranked.");
+                }
+                return ToolResult.text("ranked everyone");
+            }
+        };
+        Mockito.when(builtInTools.toolMap()).thenReturn(Map.of(screen,
+                LangChain4jTools.executor(screenTool, ToolCalls.chatContexts()::forMemoryId)));
+        final StubToolCallingModel model = new StubToolCallingModel(
+                AiMessage.from(List.of(ToolExecutionRequest.builder()
+                        .id("1")
+                        .name("compare_activity")
+                        .arguments("{}")
+                        .build())),
+                AiMessage.from("never given"));
+
+        assertThatThrownBy(() -> agentChat.chat(model, null, 7, messages, McpToolset.EMPTY, 99, cancelled,
+                taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN))
+                .isInstanceOf(TaskTerminatedException.class);
+
+        // Stopped at the next check after the Stop, not run to the end.
+        assertThat(scored.get()).isEqualTo(3);
+        Mockito.verify(aiService).storeMessage(Mockito.eq(7), Mockito.eq(AiMessageType.TOOL_RESULT),
+                Mockito.contains("the user stopped the chat before it finished, so what it was running was "
+                                 + "stopped. Stopped after scoring 3 of 9 people: nothing was ranked."));
+        Mockito.verify(aiService, Mockito.never()).storeMessage(Mockito.eq(7),
+                Mockito.eq(AiMessageType.TOOL_RESULT), Mockito.contains("ranked everyone"));
     }
 
     @Test

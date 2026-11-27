@@ -49,6 +49,7 @@ import stroom.ai.impl.tools.sequence.KeyStreamJoin.RangeResult;
 import stroom.ai.impl.tools.sequence.KeyStreamJoin.StepRole;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.docref.DocRef;
@@ -538,14 +539,14 @@ public class KeyStreamSequence {
                 final List<KeyCount> rangeKeys = pushed < 0
                         ? List.of()
                         : inRange(pushedKeys, range.range(), kinds.getFirst());
-                futures.add(pool.submit(() -> {
+                futures.add(pool.submit(ToolDeadline.carried(() -> {
                     try {
                         return asUser(user, () -> runRange(call, streams, sides, untilSide, range, pushed, rangeKeys,
                                 comparator, budget));
                     } finally {
                         done.incrementAndGet();
                     }
-                }));
+                })));
             }
             final List<RangeResult> results = new ArrayList<>();
             for (final Future<RangeResult> future : futures) {

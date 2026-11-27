@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.query.AgentSearches;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.SearchProblems;
 import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.dashboard.shared.DashboardSearchResponse;
 import stroom.query.api.Column;
@@ -177,9 +178,10 @@ class IndexAggregates implements AggregateRunner {
         try {
             final List<Future<Slice>> futures = new ArrayList<>();
             for (final AggregateQuery query : queries) {
-                futures.add(pool.submit(() -> user == null
+                // Carried, so a check on the worker sees the call's stop (see ToolDeadline#carried).
+                futures.add(pool.submit(ToolDeadline.carried(() -> user == null
                         ? runOne(query, context)
-                        : securityContext.asUserResult(user, () -> runOne(query, context))));
+                        : securityContext.asUserResult(user, () -> runOne(query, context)))));
             }
             final List<Slice> slices = new ArrayList<>();
             for (final Future<Slice> future : futures) {

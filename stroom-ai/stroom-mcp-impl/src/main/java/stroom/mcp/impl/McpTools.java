@@ -30,11 +30,13 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCallGuard;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.config.common.UriFactory;
 import stroom.mcp.impl.tools.FormsRequired;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -213,6 +215,16 @@ class McpTools {
                 builder.structuredContent(result.structuredContent());
             }
             return builder.build();
+        } catch (final TaskTerminatedException e) {
+            // Stopped part way: the client cancelled the call (its thread interrupted), not a fault. A cancelled
+            // call isn't answered, but the text says how far it got, should it be.
+            LOGGER.debug(() -> LogUtil.message("Tool '{}' stopped in an MCP session of {}", name,
+                    session.owner().toDisplayString()));
+            audit(session, name, arguments, "Stopped", false);
+            return error("Stopped: the call was cancelled before it finished, so nothing it was working out is "
+                         + "complete." + (e instanceof final ToolStoppedException stopped
+                    ? " " + stopped.detail()
+                    : ""));
         } catch (final RuntimeException e) {
             LOGGER.warn(() -> LogUtil.message(
                     "Tool '{}' failed in an MCP session of {}",

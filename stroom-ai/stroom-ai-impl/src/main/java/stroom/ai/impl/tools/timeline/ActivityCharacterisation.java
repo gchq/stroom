@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.timeline.Leiden.Link;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Session;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
@@ -857,7 +858,8 @@ final class ActivityCharacterisation {
                     Thread.ofVirtual().name("ai-characterise-", 1).factory())) {
                 final List<Future<Map<String, Map<String, Object>>>> futures = new ArrayList<>();
                 for (final List<Item> batch : batches) {
-                    futures.add(executor.submit(() -> batch(batch, ids, profiles, settings, sideCalls, problems)));
+                    futures.add(executor.submit(ToolDeadline.carried(() -> batch(batch, ids, profiles, settings,
+                            sideCalls, problems))));
                 }
                 for (final Future<Map<String, Map<String, Object>>> future : futures) {
                     results.add(await(future));

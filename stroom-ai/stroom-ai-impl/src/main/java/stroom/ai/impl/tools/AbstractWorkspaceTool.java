@@ -19,6 +19,7 @@ package stroom.ai.impl.tools;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
 
@@ -56,8 +57,13 @@ public abstract class AbstractWorkspaceTool extends AbstractBuiltInTool {
             return ToolResult.text(onlyInAChat(definition().name()));
         }
         try {
+            // The run's Stop held for the thread whatever the call came by, so the tool's checks see it (see
+            // ToolDeadline#check).
             final ToolResult result = workspaces.withTimeLimit(timeLimit(request, context),
-                    () -> run(request, context));
+                    () -> context.runContext()
+                            .map(runContext -> ToolDeadline.stoppable(runContext.getCancelled(),
+                                    () -> run(request, context)))
+                            .orElseGet(() -> run(request, context)));
             return result.withResources(written(context));
         } catch (final WorkspaceException | ToolSessionException | ToolRefusal e) {
             // A refusal too, e.g. a form the user put aside by sending a message instead (McpElicitations).

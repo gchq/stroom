@@ -34,6 +34,9 @@ import org.mockito.Mockito;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,6 +67,40 @@ class TestToolCallContext {
         assertThat(context.timeLimit()).hasValue(limits.getToolTimeLimit().getDuration());
         assertThat(context.progress()).isSameAs(ToolProgress.NONE);
         assertThat(context.runContext()).isEmpty();
+    }
+
+    @Test
+    void aCallIsStoppedByItsRunsStopOrByItsServingThreadBeingInterruptedSeenFromAnyThread() {
+        final AtomicBoolean runStopped = new AtomicBoolean();
+        final ToolCallContext inRun = ToolCallContext.builder(ToolSession.chat(5))
+                .runContext(new ToolRunContext(null, null, runStopped::get))
+                .build();
+        // Over MCP a call is part of no run: an MCP client's cancel interrupts the thread serving it.
+        final ToolCallContext overMcp = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-1",
+                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A client"))).build();
+        final BooleanSupplier stopped = overMcp.stopped();
+
+        assertThat(inRun.stopped().getAsBoolean()).isFalse();
+        runStopped.set(true);
+        assertThat(inRun.stopped().getAsBoolean()).isTrue();
+
+        assertThat(stopped.getAsBoolean()).isFalse();
+        try {
+            Thread.currentThread().interrupt();
+            assertThat(stopped.getAsBoolean()).isTrue();
+            // A worker the call handed its stop to sees the serving thread's interrupt too (waited for without
+            // joining, as this thread is interrupted).
+            final AtomicReference<Boolean> seen = new AtomicReference<>();
+            Thread.ofVirtual().start(() -> seen.set(stopped.getAsBoolean()));
+            final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (seen.get() == null && System.nanoTime() < until) {
+                Thread.onSpinWait();
+            }
+            assertThat(seen.get()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(stopped.getAsBoolean()).isFalse();
     }
 
     @Test
