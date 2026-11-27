@@ -52,7 +52,9 @@ expected:
   tools_used: [read_annotation, propose_annotation]
   annotation:
     find: [akhan]
-    rows_from: events.csv
+    # The timeline's events.csv, or a table the model made from it in the timeline's folder (e.g. Thursday's rows
+    # filtered out with table's out), as a real analyst would.
+    rows_from: '^/outputs/timelines/akhan/'
     summary: true
     form: true
 reference:

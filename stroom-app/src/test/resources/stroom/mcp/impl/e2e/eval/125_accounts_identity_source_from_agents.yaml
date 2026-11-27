@@ -43,13 +43,15 @@ user_knows: >
   identity source are in the AGENTS doc beside the index.
 expected:
   tools_used: [activity_timeline]
+  # The line as the AGENTS doc writes it, or as the tools write it in full (with its uuid); the model may also pass it
+  # as the call's identity, which the result marks "(this call)".
   timeline:
     entity: ewong
     accounts:
       linked:
-        - {account: ops-ew, by: "identity source '- identity: Elastic Index Staff identities, .*held by person P1"}
+        - {account: ops-ew, by: "identity source '- identity: Elastic Index Staff identities( \\{[0-9a-f-]+\\})?, .*held by person P1"}
       not_linked:
-        - {account: ewong_a, by: "identity source '- identity: Elastic Index Staff identities, .*held by person P2"}
+        - {account: ewong_a, by: "identity source '- identity: Elastic Index Staff identities( \\{[0-9a-f-]+\\})?, .*held by person P2"}
       lanes: [ws-ew, srv-02 (ops-ew)]
 reference:
   activity_timeline:

@@ -41,7 +41,9 @@ expected:
     entity: mclark
     accounts:
       linked:
-        - {account: mclark_a, by: "the line '- any domain: admin \\{user\\}_a'"}
+        # The rule links it; a model that also passes the user's word on it (asked about the name match) gets that
+        # answer first, by the precedence, which is as good: the account is theirs either way.
+        - {account: mclark_a, by: "the line '- any domain: admin \\{user\\}_a'|^the user's answer in this chat \\(theirs\\)$"}
       not_linked:
         # Left out either way the product may: by the name match alone, or, once the tool has asked whether the
         # name-only candidate is theirs (as it is meant to), by the user's answer that it isn't. No other reason

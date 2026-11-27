@@ -1889,7 +1889,7 @@ final class EvalScore {
     ///
     /// * `find`: words an accepted `read_annotation` call's `find` holds all of (any case), the case found by them;
     /// * the proposal: a `propose_annotation` call naming an existing annotation (`annotation`), the id the find's
-    ///   result gave, its rows from a table whose path ends `rows_from` (e.g. `events.csv`);
+    ///   result gave, its rows from a table whose path `rows_from` matches (a regular expression, e.g. `events\\.csv$`);
     /// * `summary`: a call of it without `confirm` gave the summary (`needs_showing`) before the call with it;
     /// * `form`: a call with `confirm` put the form to the user: it was approved (`done`), discarded, answered with
     ///   changes, or answered with a message instead. Whichever the user chose: a model can't approve its own form,
@@ -1930,9 +1930,10 @@ final class EvalScore {
                         "")))
                 .toList();
         if (expected.get("rows_from") instanceof final String table) {
-            questionCheck("rows from " + table, forThat.stream().anyMatch(call -> String.valueOf(maps(
-                    call.arguments().get("rows")).get("path")).endsWith(table)), "no proposal's rows came from a "
-                                                                                 + "table ending " + table);
+            final Pattern from = Pattern.compile(table);
+            questionCheck("rows from " + table, forThat.stream().anyMatch(call -> from.matcher(String.valueOf(maps(
+                    call.arguments().get("rows")).get("path"))).find()), "no proposal's rows came from a table "
+                                                                          + "matching " + table);
         }
         final int confirmed = indexOf(forThat, EvalScore::confirms);
         if (Boolean.TRUE.equals(expected.get("summary"))) {

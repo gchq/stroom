@@ -2655,7 +2655,7 @@ class TestEvalScore {
                 "annotation", 99, "rows", Map.of("path", "/outputs/rows.csv"), "confirm", true), false,
                 "{\"status\":\"needs_showing\",\"hint\":\"The summary is shown again\"}"))));
         assertThat(guessed.summary()).contains("the proposal is for annotation 99, which the find didn't give")
-                .contains("no proposal's rows came from a table ending events.csv")
+                .contains("no proposal's rows came from a table matching events.csv")
                 .contains("no call without confirm gave the summary (needs_showing) before the form")
                 .contains("no call with confirm=true put the form");
     }
