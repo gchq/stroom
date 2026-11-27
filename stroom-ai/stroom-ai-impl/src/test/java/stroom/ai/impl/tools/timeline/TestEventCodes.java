@@ -123,7 +123,7 @@ class TestEventCodes {
                                     + "by, and their codes (EventType) couldn't be classified (no model: this "
                                     + "session has no model a tool can call)")
                 .contains("call again with the source's typeRoles, {\"<code>\": \"<role>\"}",
-                        "\"idle\" (the user went idle", "\"focus\" (a window",
+                        "\"idle\" (the user went idle", "\"focus\" (the user's attention moved",
                         "A code left out is an action of its own name.")
                 .contains("the commonest first: clipboard 127, focus 55, lock 11, unlock 11.")
                 .endsWith("offer them as an AGENTS doc's '## Event types' lines (- <code>: <role>) where the index is, "

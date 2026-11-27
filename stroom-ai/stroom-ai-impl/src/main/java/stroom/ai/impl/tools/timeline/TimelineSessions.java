@@ -490,8 +490,9 @@ final class TimelineSessions {
         FOCUS_WITHOUT_OPEN("focus_without_open", "applications focused whose window never opened in the period"),
         ENDED_BY_CAP("ended_by_cap", "intervals ended only by the cap (no event for its length), so their end is "
                                      + "uncertain"),
-        SOURCE_SILENCE("source_silence", "a source of window focus with no events on a host while another shows the "
-                                         + "user active there: likely dropped events, not idleness"),
+        SOURCE_SILENCE("source_silence", "a source of focus (where attention moved) with no events on a host while "
+                                         + "another shows the user active there: likely dropped events, not "
+                                         + "idleness"),
         OUT_OF_ORDER("out_of_order", "events out of time order in their stream beyond a minute"),
         FUTURE_DATED("future_dated", "events dated after the timeline was made"),
         CLOCK_DISAGREEMENT("clock_disagreement", "two sources disagreeing on a host's clock"),

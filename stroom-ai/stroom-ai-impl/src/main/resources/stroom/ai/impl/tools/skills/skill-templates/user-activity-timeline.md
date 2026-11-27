@@ -30,9 +30,10 @@ they were idle, and the events missing from the sources.
    {"tool": "activity_timeline", "arguments": {"entity": "{user}", "timeFrom": "now()-{days}d", "timeTo": "now()", "sources": "{sources}", "userField": "{user_field}", "view": "{detail}", "skill": "User activity timeline"}}
    ```
    Events with no roles take their type's role (the translation's catalogue, the AGENTS doc's `## Event types`, the
-   schema's element and Action), the Events XML read only for what the index doesn't map. A source that records window
-   focus is given its roles instead, as an object in sources with its index, fields and roles:
-   [[the source recording window focus, its fields and its focus role's conditions, or none]].
+   schema's element and Action), the Events XML read only for what the index doesn't map. A source that records where
+   attention moved (focus: a window, tab, application or control) is given its roles instead, as an object in sources
+   with its index, fields and roles:
+   [[the source recording focus, its fields and its focus role's conditions, or none]].
 2. Draw each view the result gives with gantt_chart, using the arguments it gives for that view; where it says a view
    is too dense for one chart, draw one day or one activity.
 3. Say what the data-quality flags found (unpaired starts and ends, idle starts with no end, a source silent while

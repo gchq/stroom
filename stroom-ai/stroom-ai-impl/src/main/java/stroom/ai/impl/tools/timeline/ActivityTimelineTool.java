@@ -453,8 +453,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .build();
         final ObjectSchema roles = ObjectSchema.builder()
                 .description("Optional: the source's roles, which override classifying its events (e.g. for "
-                             + "window focus, which the schema has no element for); each given only where the "
-                             + "source holds such events.")
+                             + "focus: attention moved to a window, tab, application or control until the next "
+                             + "focus, which the schema has no element for); each given only where the source "
+                             + "holds such events.")
                 .addProperty(Role.FOCUS.argName(), conditions)
                 .addProperty(Role.OPEN.argName(), conditions)
                 .addProperty(Role.CLOSE.argName(), conditions)
@@ -519,9 +520,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .description(ToolDescription.builder()
                         .general("Builds one user's (or entity's) activity timeline for a period from any Elastic "
                                  + "Index sources, in code. Two levels: detail spans (focus sessions where a source "
-                                 + "records window focus; pairs from a start to its end, e.g. a process's start "
-                                 + "and end, the schema's, a skill's, or inferred from the user's own events; "
-                                 + "spans bounded by a key, e.g. a session id; "
+                                 + "records where attention moved, e.g. window focus; pairs from a start to its "
+                                 + "end, e.g. a process's start and end, the schema's, a skill's, or inferred "
+                                 + "from the user's own events; spans bounded by a key, e.g. a session id; "
                                  + "activity periods, the actions in neither close in time, by host or source) and "
                                  + "activities rolled up from them (what the user was working on). Each source is "
                                  + "read once, each event counted once (by its raw stream and record, so a "

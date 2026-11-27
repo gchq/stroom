@@ -1489,7 +1489,9 @@ schema, and what it can't is captured iteratively in the site's skill.
   could be a focus without roles (the roles of event codes, `typeRoles` and Event chains had none), and an
   automatic source dropped the call's `process`, `title`, `window` and `text` fields, so focus sessions had no
   application and active time went by window title. Now `focus` is a role there (the codes' side call told what it
-  means: a window or application came to the front; its loss is ignore), an automatic source keeps those fields, and
+  means: attention moved to something, a window, tab, application or control, held until the next focus on that host;
+  its loss is ignore; decided by the user 2026-11-27, kept for its shape, not the endpoint example it came from), an
+  automatic source keeps those fields, and
   no pair or key span is inferred from a focus (the sessions' events). Not done: an XML source's own TypeIds (chat
   195's `Focus-Window`) aren't asked of the model as an index's codes are, so its focus is still an inferred pair
   unless a skill's Event chains or `typeRoles` say `focus` (a design question for the lead). The user going idle or
@@ -2217,6 +2219,11 @@ implications (`TimelineRole#impliesActivity`, the sessions' `isActivity`):
 | `active`, `idle` | attention: active from here, idle from here |
 | `period_start`, `period_end` | a period of its kind starts or ends; no activity |
 | `ignore` | nothing (left out) |
+
+`focus` is kept for its shape, which no other role has (decided by the user 2026-11-27): attention moved to
+something (a window, tab, application or control) and stays there until the next focus on that host, so a focus
+session says how long attention stayed, not only that the user was there; it implies the user is active, so a focus
+event counts as both. A transient, frequent signal (a mouse hover) is no focus: an action at most, and likely noise.
 
 **Kinds and keys** (`TimelinePeriod`). A period role has a kind: a fixed identifier (lower case, `[a-z0-9_]`, at
 most 40 characters), so periods can be searched, counted and compared. Well-known kinds, each with its default key:

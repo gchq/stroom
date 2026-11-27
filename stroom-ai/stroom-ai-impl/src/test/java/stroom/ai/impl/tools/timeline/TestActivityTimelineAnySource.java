@@ -917,8 +917,8 @@ class TestActivityTimelineAnySource {
                 chat(questions, model));
         final Map<String, Object> result = json(mcp(), arguments);
 
-        assertThat(instructions).singleElement().asString().contains("\"focus\" (a window or application came to "
-                                                                    + "the front");
+        assertThat(instructions).singleElement().asString().contains("\"focus\" (the user's attention moved to "
+                                                                    + "something");
         assertThat(questions.intros).singleElement().asString().contains("win-focus: focus");
         assertThat(result).containsEntry("session_count", 4L);
         assertThat((List<Map<String, Object>>) result.get("pairs"))

@@ -1805,8 +1805,8 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   and Receive keep a more telling leaf (a subject, a URL) first, then the destination (`TO_DESTINATION`); a Source or
   Destination device's name is never otherwise the object. The user and time always come from the
   index. Where the XML is gone or there is none: the element and Action fields; else the event codes, asked of the
-  model once (`EventCodes`, a side call of up to 100 codes, roles checked in code: active, idle, focus (a window or
-  application came to the front; its loss is ignore), open, close, action, ignore), confirmed in a chat form and
+  model once (`EventCodes`, a side call of up to 100 codes, roles checked in code: active, idle, focus (attention moved to
+  something, a window, tab, application or control, until the next focus on that host; its loss is ignore), open, close, action, ignore), confirmed in a chat form and
   kept per index (`/outputs/timelines/event-codes/<uuid>.json`, the user's workspace where there is one); over MCP
   used unconfirmed, not kept. Where nothing gives any of a source's codes a role (no model to ask, as over a client
   that doesn't sample, and no skill's or call's `typeRoles`), the call is refused with the source's codes and
