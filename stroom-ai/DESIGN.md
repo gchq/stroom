@@ -2624,6 +2624,20 @@ person decoration): where the person id is indexed, every account carrying it is
   to one person) and an orphan privileged account (a privileged shape, by a rule or a `never` line, with no person and
   no link: in the population screen).
 
+**12. Explainable on request** (decided by the user 2026-11-27). Asked how an account was flagged (or why one
+wasn't), the agent explains the method and the arithmetic from what the tools give, never from a guess; none of it is
+shown unless the user asks. (a) A bundled guide, `analytics.md`, of facts only: the score (a robust z, value less the
+baseline median over 1.4826 times the median absolute deviation), the threshold, the fewest baseline days,
+same-weekday baselines, change points, drift and rhythm, the rank rule (the top three different features), the
+guards and the defaults; read only when the user asks, never named in the server instructions, its constants held to
+the code's by a test. (b) Each finding's workings (baseline days counted, median, median absolute deviation,
+threshold, each guard checked and its outcome; for a ranked person the three features making the score) kept in its
+row and the JSON, not in the chat text. (c) `compare_activity`'s `explain` (a person and a feature): the baseline
+days with their values, the calculation step by step and each guard's outcome, from the cached aggregates, no new
+query; also why a person was not flagged. (d) The timeline's themes, runs and activities carry the spans and events
+they were made from and the model's one-line reason, in the files, shown when asked. With a `## Scoring` profile,
+each part names the profile and how it differs from the default.
+
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
   distinct objects under a prefix) in `compare_activity`'s aggregates; an excluded pattern whose volume, hour of day or
