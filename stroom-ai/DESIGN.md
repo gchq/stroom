@@ -3524,6 +3524,9 @@ an existing one, and the hand-written code that writes it, as the site's:
   call, as the XSLT already makes it), or the user says to drop it (`discard_hand_edit=true`). `check_xslt` takes
   `replaces` (the saved XSLT's uuid): what that XSLT already calls is a warning, not an error, and the code is still
   compiled.
+* **Promotion's drift check leaves it alone.** Where an index XSLT edited by hand calls such a function the plan's
+  code doesn't (`GeneratedDrift.planDrift`), the check says that hand-written code stays the site's and asks no plan
+  change for it (a plan can't hold it), and that it is never dropped; only an edit outside it is carried into the plan.
 * **Templates keep the mapping.** `propose_index_template` keeps an example's (an existing index's) `dense_vector`
   fields as mapped (dims, similarity, index options), though the plan doesn't write them, and never names a planned
   field after one (`FromExample.keepVectors`, `ExampleNames`); a plan field of the same name keeps the vector mapping

@@ -179,6 +179,28 @@ class TestGeneratedDrift {
     }
 
     @Test
+    void handWrittenVectorCodeStaysTheSitesWithNoPlanChangeAsked() {
+        // Before, a dense vector field's hand-written embeddings call was to be carried into the index plan, which
+        // can't hold it.
+        final FieldPlan plan = indexPlan();
+        final String code = plan.xslt();
+        final String description = XsltVersionHistory.withPending(KeptMapping.withMapping("", "index",
+                plan.toJson()), null, "pk", "Created", world.history.madeBy(), DAY, code);
+        final String edited = editByHand(code, METHOD, METHOD + "<array key=\"embedding\"><xsl:value-of "
+                                                       + "select=\"stroom:http-call('https://embed/api', '', "
+                                                       + "'application/json', EventDetail/View/Resource/URL, '')\""
+                                                       + "/></array>");
+
+        final String said = planDrift(plan, edited, description).orElseThrow();
+        assertThat(said).startsWith("its XSLT was edited by hand since the server saved it")
+                .contains("its hand-written code calling stroom:http-call() (such as a dense vector field's) stays "
+                          + "the site's: no change to the index plan is asked for it")
+                .contains("never dropped")
+                .doesNotContain("carry it into the index plan")
+                .contains("+ <array key=\"embedding\">");
+    }
+
+    @Test
     void anXsltSavedWithAMappingThatIsGoneIsSaid() {
         final DocRef ref = world.inBuild("acme-v1", XsltDoc.TYPE, "Acme");
         world.world.docs.put(ref.getUuid(), XsltDoc.builder().uuid(ref.getUuid()).name("Acme")

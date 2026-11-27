@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.generation.SourceTypeModule;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
+import stroom.ai.impl.tools.validation.XsltSafety;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.XsltDoc;
@@ -186,9 +187,21 @@ class GeneratedDrift {
                 ? ""
                 : " What differs (- what the plan generates, + the XSLT): " + String.join(" | ",
                         CodeDiff.diff(base, code));
-        return Optional.of("its XSLT was edited by hand since the server saved it, and differs from what its " + kind
-                           + " plan generates: " + HandEditGate.CARRY.get(kind) + ", as a save from the plan that "
-                           + "undoes the edit is refused." + differs);
+        final String said = "its XSLT was edited by hand since the server saved it, and differs from what its " + kind
+                            + " plan generates: ";
+        // Hand-written calls reaching outside Stroom (say an indexing XSLT's stroom:http-call() writing a dense vector
+        // field's embeddings) are code no plan holds: the site's, never dropped by a save (XsltSafety).
+        final List<String> outside = base == null
+                ? List.of()
+                : XsltSafety.outsideCallsDropped(base, code);
+        if (!outside.isEmpty()) {
+            return Optional.of(said + "its hand-written code calling " + String.join(", ", outside)
+                               + " (such as a dense vector field's) stays the site's: no change to the " + kind
+                               + " plan is asked for it, and it is never dropped (a save that would drop it is "
+                               + "refused). Only an edit outside that code is carried into the plan." + differs);
+        }
+        return Optional.of(said + HandEditGate.CARRY.get(kind) + ", as a save from the plan that undoes the edit is "
+                           + "refused." + differs);
     }
 
     /// The aggregated feed's modules an XSLT imports (its common module, and the helpers that imports), each edited by
