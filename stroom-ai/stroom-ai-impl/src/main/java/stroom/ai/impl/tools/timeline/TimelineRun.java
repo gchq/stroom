@@ -29,6 +29,7 @@ import stroom.query.api.TimeRange;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /// Everything one run of `activity_timeline` worked out, for its tables ([TimelineTables]) and its result
 /// ([TimelineResult]).
@@ -63,6 +64,8 @@ import java.util.Map;
 /// @param noise          The noise proposed and the exclusions applied ([TimelineNoise]).
 /// @param levels         The activities view's middle level ([ThematicSpans]); none for the detail view.
 /// @param keptFields     The fields kept with the events, as columns of `events.csv` ([TimelineKeptFields]).
+/// @param silences       The sources' silences told apart ([TimelineSilences]): targeted, an outage, or unchecked.
+/// @param skill          The skill in use's name, or null.
 record TimelineRun(String entity,
                    Period period,
                    long capMs,
@@ -88,7 +91,9 @@ record TimelineRun(String entity,
                    List<TimelinePeriods.Period> periods,
                    TimelineNoise.Outcome noise,
                    ThematicSpans.Levels levels,
-                   TimelineKeptFields.Kept keptFields) {
+                   TimelineKeptFields.Kept keptFields,
+                   List<TimelineSilences.Checked> silences,
+                   String skill) {
 
     /// @param source A source, by its place.
     /// @return Its name.
@@ -106,6 +111,11 @@ record TimelineRun(String entity,
     /// @return The title of the activities' lanes ([TimelineLaneTitles#activities]).
     String activityLaneTitle() {
         return TimelineLaneTitles.activities(lanes, zone.id());
+    }
+
+    /// @return What the sessions were worked out with, for wording times in the user's zone.
+    TimelineSessions.Options options() {
+        return new TimelineSessions.Options(capMs, period.toMs(), period.toMs(), zone.zone(), names(), Set.of());
     }
 
     /// @return The sources' names, by their places.

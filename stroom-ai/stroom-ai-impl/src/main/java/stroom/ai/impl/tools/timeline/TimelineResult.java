@@ -91,6 +91,11 @@ final class TimelineResult {
     static Map<String, Object> structured(final TimelineRun run, final Files files) {
         final Timeline timeline = run.timeline();
         final Map<String, Object> map = new LinkedHashMap<>();
+        // A partial timeline says so first, so it never reads as a whole one.
+        final List<String> incomplete = TimelineCompleteness.reasons(run);
+        if (!incomplete.isEmpty()) {
+            map.put("incomplete", Map.of("reasons", incomplete, "lead", TimelineCompleteness.lead(incomplete)));
+        }
         map.put("entity", run.entity());
         map.put("time", Map.of("from", TimelineTables.iso(run.period().fromMs()), "to",
                 TimelineTables.iso(run.period().toMs())));
@@ -218,6 +223,12 @@ final class TimelineResult {
                     "examples", flag.examples()));
         }
         map.put("data_quality", quality);
+        final List<String> silences = NullSafe.list(run.silences()).stream()
+                .map(silence -> TimelineSilences.said(silence, run.options()))
+                .toList();
+        if (!silences.isEmpty()) {
+            map.put("silences", silences);
+        }
         final Map<String, Object> written = new LinkedHashMap<>();
         written.put("sessions", files.sessions().toString());
         written.put("spans", files.spans().toString());
@@ -231,6 +242,7 @@ final class TimelineResult {
             written.put("items", files.items().toString());
         }
         written.put("periods", files.periods().toString());
+        written.put("findings", files.findings().toString());
         if (files.levelRows() > 0) {
             written.put("levels", files.levels().toString());
         }
@@ -559,17 +571,18 @@ final class TimelineResult {
                 ? files.levels()
                 : files.activities()).toString(), "bar_label", "activity".equals(run.lanes())
                 ? "activity_label"
-                : "day", run.entity() + ": activities by " + ("activity".equals(run.lanes())
+                : "day", TimelineCompleteness.title(run.entity() + ": activities by " + ("activity".equals(
+                run.lanes())
                 ? "activity"
-                : "day"));
+                : "day"), TimelineCompleteness.reasons(run)));
     }
 
     private static Map<String, Object> spansChart(final TimelineRun run, final Files files) {
         return chart(files.spans().toString(), "label", "source".equals(run.lanes())
                 ? "source"
-                : "lane", run.entity() + ": spans by " + ("source".equals(run.lanes())
+                : "lane", TimelineCompleteness.title(run.entity() + ": spans by " + ("source".equals(run.lanes())
                 ? "source"
-                : "host"));
+                : "host"), TimelineCompleteness.reasons(run)));
     }
 
     private static boolean isDense(final TimelineRun run, final Files files, final boolean activities) {
@@ -783,7 +796,10 @@ final class TimelineResult {
                            final String readyChart) {
         final ZoneId zoneId = run.zone().zone();
         final Timeline timeline = run.timeline();
-        final StringBuilder sb = new StringBuilder("Activity timeline of ").append(run.entity()).append(", ")
+        final StringBuilder sb = new StringBuilder();
+        NullSafe.consume(TimelineCompleteness.lead(TimelineCompleteness.reasons(run)), lead -> sb.append(lead)
+                .append("\n\n"));
+        sb.append("Activity timeline of ").append(run.entity()).append(", ")
                 .append(local(run.period().fromMs(), zoneId)).append(" to ").append(local(run.period().toMs(), zoneId))
                 .append(": ").append(spansText(run.built())).append(", ")
                 .append(run.built().actions().size()).append(" action(s) (").append(run.built().unattached())
@@ -891,6 +907,13 @@ final class TimelineResult {
                         .append(String.join("; ", flag.examples())).append('\n');
             }
         }
+        final List<TimelineSilences.Checked> silences = NullSafe.list(run.silences());
+        if (!silences.isEmpty()) {
+            sb.append("Silences told apart (only one on a single host while the source reported from others is a "
+                      + "finding):\n");
+            silences.forEach(silence -> sb.append("- ").append(TimelineSilences.said(silence, run.options()))
+                    .append('\n'));
+        }
         final Characterised characterised = run.characterised();
         if (characterised != null) {
             sb.append("\nWhat ").append(run.entity()).append(" was working on (labels are inferences from the "
@@ -917,7 +940,8 @@ final class TimelineResult {
                 .append(files.actions()).append(" (actions, with where each was attached), ").append(files.daily())
                 .append(" (per day), ").append(files.windows()).append(" (window lifetimes), ").append(files.events())
                 .append(" (the events, with their StreamId and EventId and how each was classified), ")
-                .append(files.quality()).append(" (data quality), ").append(files.periods()).append(" (periods)")
+                .append(files.quality()).append(" (data quality), ").append(files.findings())
+                .append(" (findings: a source silent on one host only), ").append(files.periods()).append(" (periods)")
                 .append(files.levelRows() > 0
                         ? ", " + files.levels() + " (every level of the activities view, each row's id and parent)"
                         : "").append(".\n").append(MEMBERSHIP).append('\n');
@@ -1074,8 +1098,14 @@ final class TimelineResult {
         final Map<String, Object> map = new LinkedHashMap<>();
         if (noise.applied().leftOut() > 0) {
             final List<Map<String, Object>> left = new ArrayList<>();
-            noise.applied().left().forEach((exclusion, count) -> left.add(Map.of("pattern", exclusion.said(),
-                    "events", count)));
+            noise.applied().left().forEach((exclusion, count) -> {
+                final Map<String, Object> pattern = new LinkedHashMap<>();
+                pattern.put("pattern", exclusion.said());
+                pattern.put("events", count);
+                NullSafe.consume(noise.applied().objects().get(exclusion), objects -> pattern.put(
+                        "distinct_objects", objects));
+                left.add(pattern);
+            });
             map.put("excluded", Map.of("events", noise.applied().leftOut(), "patterns", left, "kept_in",
                     noise.file()));
         }
@@ -1099,7 +1129,8 @@ final class TimelineResult {
         final StringBuilder sb = new StringBuilder();
         if (noise.applied().leftOut() > 0) {
             final List<String> left = new ArrayList<>();
-            noise.applied().left().forEach((exclusion, count) -> left.add(exclusion.said() + " " + count));
+            noise.applied().left().forEach((exclusion, count) -> left.add(exclusion.said() + " "
+                                                                           + noise.applied().leftText(exclusion)));
             sb.append("\nLeft out as noise (the user's choices kept for this chat in ").append(noise.file())
                     .append("; an ## Exclusions line names its AGENTS doc or skill): ")
                     .append(noise.applied().leftOut()).append(" event(s): ").append(String.join("; ", left))

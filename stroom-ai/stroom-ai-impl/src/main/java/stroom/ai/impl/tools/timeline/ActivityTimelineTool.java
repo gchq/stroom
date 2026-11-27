@@ -137,6 +137,7 @@ import jakarta.inject.Provider;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -543,7 +544,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                  + "time always the index's. Past the events cap "
                                  + "a day-by-day overview comes instead, to pick days. Omit sources to ask the user "
                                  + "which (over MCP: the AGENTS doc's ## Sources, else the indexes holding the "
-                                 + "user's events, at most 10). Data-quality flags for missing events. "
+                                 + "user's events, at most 10). Data-quality flags for missing events; a "
+                                 + "source silent on one host while reporting from others is a finding "
+                                 + "(findings.csv). A partial timeline leads 'Incomplete:'. "
                                  + "includeTargets adds what was done to the person, apart from their activity.")
                         .chatOnly(" Its tables draw as timelines with gantt_chart (dashboards group) as they are; "
                                   + "the result gives the arguments for the view.")
@@ -735,9 +738,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // Noise found in code before anything else is worked out, proposed to the user, and the exclusions they
         // agreed to (now or on an earlier run) applied in both views, before any span or model call.
         final TimelineNoise.Outcome noise = noise(request, context, workspace, classification, names, capMs,
-                writtenExclusions(context, sources, skill));
+                writtenExclusions(context, sources, skill, zone.zone()));
         final List<Event> kept = noise.applied().kept();
         final Timeline timeline = TimelineSessions.build(kept, options);
+        // Each silence told apart by one count of its source's events from other hosts: silent there only (a
+        // finding), or everywhere (an outage).
+        final List<TimelineSilences.Checked> silences = TimelineSilences.check(timeline.silences(), sources, options,
+                reach(context, deadline));
         final Map<String, Event> byId = new LinkedHashMap<>();
         kept.forEach(event -> byId.put(event.id(), event));
 
@@ -791,7 +798,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         field));
         final TimelineRun run = new TimelineRun(entity, period, capMs, sources, plan.notes(), plan.chosen(), read,
                 classification, xml.summary(), timeline, built, byId, inferred.borderline(), characterised, view,
-                lanes, learned, zone, ranges, targets, hostLanes, reading, described, noise, levels, keptFields);
+                lanes, learned, zone, ranges, targets, hostLanes, reading, described, noise, levels, keptFields,
+                silences, skill == null
+                        ? null
+                        : skill.name());
         final Files files = TimelineTables.write(workspace, folder, run);
         // So its tables can be written elsewhere later, as they are (propose_timeline_dashboard).
         TimelineSnapshot.of(run, now).write(workspace, folder);
@@ -806,6 +816,39 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? null
                 : readyChart(workspace, ready, zone);
         return ToolResult.text(TimelineResult.markdown(run, files, ready, chart)).withStructuredContent(structured);
+    }
+
+    // Counts a silent source's events from other hosts over its silence, everyone's, by ES|QL; null where ES|QL
+    // isn't there.
+    private TimelineSilences.Reach reach(final ToolCallContext context, final Instant deadline) {
+        final ElasticEsql esql = elasticEsqlProvider.get();
+        if (esql == null) {
+            return null;
+        }
+        return (source, host, fromMs, toMs) -> {
+            try {
+                final ElasticEsql.Result result = esql.query(new ElasticEsql.Request(source.doc(),
+                        TimelineSilences.esql(source.hostField(), host), TimelineSilences.filter(source),
+                        new TimeRange(null, Instant.ofEpochMilli(fromMs).toString(),
+                                Instant.ofEpochMilli(toMs + 1).toString()), 1,
+                        TimelineOverview.atLeastASecond(deadline), false, context.stopped()));
+                if (result == null || result.rows().isEmpty() || result.rows().getFirst().size() < 2) {
+                    return null;
+                }
+                final List<Object> row = result.rows().getFirst();
+                return row.get(0) instanceof final Number events && row.get(1) instanceof final Number hosts
+                        ? new TimelineSilences.Count(events.longValue(), hosts.longValue())
+                        : null;
+            } catch (final ElasticEsql.Refusal refusal) {
+                if (refusal.reason() == ElasticEsql.Reason.STOPPED) {
+                    throw new TaskTerminatedException();
+                }
+                LOGGER.debug("No count of {} from other hosts: {}", source.name(), refusal.getMessage());
+                return null;
+            } catch (final PermissionException e) {
+                return null;
+            }
+        };
     }
 
     // A chart drawn as gantt_chart draws it, or null if it can't be (gantt_chart then says why).
@@ -2561,25 +2604,28 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // Noise
 
     // The exclusions written in the AGENTS docs where each source's index is, and in the skill in use (for any
-    // source), applied with no form (decided by the user 2026-11-27).
+    // source), applied with no form (decided by the user 2026-11-27); each named with who last edited its doc and
+    // when, so who chose to hide the events stays in view.
     private List<TimelineNoise.Exclusion> writtenExclusions(final ToolCallContext context,
                                                             final List<Source> sources,
-                                                            final SkillInUse skill) {
+                                                            final SkillInUse skill,
+                                                            final ZoneId zone) {
+        final WrittenEdits edits = new WrittenEdits(doc -> documentAccess.read(doc, DocumentationDoc.class)
+                .map(read -> new WrittenEdits.Edit(read.getUpdateUser(), read.getUpdateTimeMs())), zone);
         final List<TimelineNoise.Exclusion> out = new ArrayList<>();
         for (final Source source : sources) {
             for (final InstructionRules.ExclusionRule rule : NullSafe.list(agentInstructions.exclusionsRuled(
                     context.session(), source.doc()))) {
-                out.add(TimelineNoise.Exclusion.written(source.name(), rule.type(), rule.object(), "the AGENTS doc "
-                                                                                                   + "in "
-                                                                                                   + rule.from()));
+                out.add(TimelineNoise.Exclusion.written(source.name(), rule.type(), rule.object(),
+                        edits.said("the AGENTS doc in " + rule.from(), rule.doc())));
             }
         }
         if (skill != null && skill.listed() != null) {
             final String section = skill.listed().skill().sections().get(
                     InstructionRules.EXCLUSIONS_SECTION.toLowerCase(Locale.ROOT));
+            final String where = edits.said("the skill '" + skill.name() + "'", skill.listed().doc());
             for (final InstructionRules.ExclusionRule rule : InstructionRules.exclusionsIn(section)) {
-                out.add(TimelineNoise.Exclusion.written(null, rule.type(), rule.object(), "the skill '"
-                                                                                          + skill.name() + "'"));
+                out.add(TimelineNoise.Exclusion.written(null, rule.type(), rule.object(), where));
             }
         }
         return out;
@@ -2616,7 +2662,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 decided);
         final Map<TimelineNoise.Exclusion, Integer> left = new LinkedHashMap<>(byWritten.left());
         left.putAll(byChoice.left());
-        return new TimelineNoise.Outcome(proposed, new TimelineNoise.Applied(byChoice.kept(), left),
+        final Map<TimelineNoise.Exclusion, Integer> objects = new LinkedHashMap<>(byWritten.objects());
+        objects.putAll(byChoice.objects());
+        return new TimelineNoise.Outcome(proposed, new TimelineNoise.Applied(byChoice.kept(), left, objects),
                 TimelineNoise.FILE, declined);
     }
 

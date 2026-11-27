@@ -46,6 +46,9 @@ import java.util.Optional;
 /// @param laneTitles    What each table's lanes are, by table ([TimelineDataConnection#SPANS],
 ///                      [TimelineDataConnection#ACTIVITIES]), e.g. `Device host name (host.name)`
 ///                      ([TimelineLaneTitles]); empty for a snapshot from before they were written.
+/// @param incomplete    Why the timeline is incomplete ([TimelineCompleteness]), each with how to complete it, for
+///                      whatever is made from it later (a skill's findings: their confidence at most medium, their
+///                      `why` naming it); empty if it is whole (or from before this was written).
 public record TimelineSnapshot(String entity,
                                long fromMs,
                                long toMs,
@@ -55,15 +58,42 @@ public record TimelineSnapshot(String entity,
                                List<String> sources,
                                boolean characterised,
                                long builtMs,
-                               Map<String, String> laneTitles) {
+                               Map<String, String> laneTitles,
+                               List<String> incomplete) {
 
     /// The file it is written to, in the timeline's folder.
     public static final String FILE = "timeline.json";
 
-    /// Copies the sources and the titles.
+    /// Copies the sources, the titles and the reasons.
     public TimelineSnapshot {
         sources = NullSafe.list(sources).stream().filter(NullSafe::isNonBlankString).toList();
         laneTitles = Map.copyOf(NullSafe.map(laneTitles));
+        incomplete = NullSafe.list(incomplete).stream().filter(NullSafe::isNonBlankString).toList();
+    }
+
+    /// A whole timeline's snapshot.
+    ///
+    /// @param entity        The user (or entity).
+    /// @param fromMs        The period's start.
+    /// @param toMs          The period's end.
+    /// @param zone          The user's zone.
+    /// @param view          The view asked for.
+    /// @param lanes         The lanes asked for, or null.
+    /// @param sources       The sources read.
+    /// @param characterised True if the activities were found.
+    /// @param builtMs       When it was built.
+    /// @param laneTitles    What each table's lanes are, by table.
+    public TimelineSnapshot(final String entity,
+                            final long fromMs,
+                            final long toMs,
+                            final String zone,
+                            final String view,
+                            final String lanes,
+                            final List<String> sources,
+                            final boolean characterised,
+                            final long builtMs,
+                            final Map<String, String> laneTitles) {
+        this(entity, fromMs, toMs, zone, view, lanes, sources, characterised, builtMs, laneTitles, List.of());
     }
 
     /// The snapshot of a run.
@@ -75,7 +105,8 @@ public record TimelineSnapshot(String entity,
         return new TimelineSnapshot(run.entity(), run.period().fromMs(), run.period().toMs(),
                 run.zone().zone().getId(), run.view().argName(), run.lanes(), run.names(),
                 run.characterised() != null, builtMs, Map.of(TimelineDataConnection.SPANS, run.spanLaneTitle(),
-                        TimelineDataConnection.ACTIVITIES, run.activityLaneTitle()));
+                        TimelineDataConnection.ACTIVITIES, run.activityLaneTitle()),
+                TimelineCompleteness.reasons(run));
     }
 
     /// Writes it to the timeline's folder.

@@ -102,6 +102,7 @@ class TestActivityTimelineTool {
     private final SkillCatalogue skillCatalogue = Mockito.mock(SkillCatalogue.class);
     private final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
     private final StreamProvenance streamProvenance = Mockito.mock(StreamProvenance.class);
+    private final ElasticEsql elasticEsql = Mockito.mock(ElasticEsql.class);
     private FakeTabWorkspace files;
     private ActivityTimelineTool tool;
     private List<Map<String, Object>> endpoint;
@@ -153,7 +154,7 @@ class TestActivityTimelineTool {
                     () -> Mockito.mock(DataSourceDocumentation.class)),
                 new TimelineSourceChoice(dataSourceAccess, () -> tabSnapshots, IndexDataChecks.allHoldData()),
                 () -> skillCatalogue, documentAccess,
-                agentInstructions, () -> Mockito.mock(ElasticEsql.class), () -> documentation, () -> streamProvenance,
+                agentInstructions, () -> elasticEsql, () -> documentation, () -> streamProvenance,
                 () -> Mockito.mock(IndexingTrace.class));
 
         windows("08:30", "4800");
@@ -218,6 +219,67 @@ class TestActivityTimelineTool {
                 .contains("idle_start_without_end,1,");
         assertThat((Map<String, Object>) result.get("gantt")).containsEntry("path",
                 FOLDER + ActivityTimelineTool.SESSIONS_FILE).containsEntry("lane", "host");
+    }
+
+    @Test
+    void aSourceSilentOnTheUsersHostWhileItReportsFromOthersIsAFindingAndOneSilentEverywhereAnOutage() {
+        // Unlocked at 11:55; the endpoint reports every two minutes to 12:20, then nothing until 14:00 while the
+        // proxy shows the user browsing from ws-01.
+        windows("11:55", "4801");
+        for (int minute = 0; minute <= 20; minute += 2) {
+            endpoint("jsmith", String.format("12:%02d", minute), "focus", "chrome.exe", "Page " + minute, null,
+                    null);
+        }
+        for (int minute = 25; minute < 120; minute += 5) {
+            proxy(String.format("%02d:%02d", 12 + minute / 60, minute % 60), "ws-01", "https://example.org/" + minute);
+        }
+        endpoint("jsmith", "14:00", "focus", "WINWORD.EXE", "Q3 Proposal.docx - Word", null, null);
+        final List<ElasticEsql.Request> counts = new ArrayList<>();
+        Mockito.when(elasticEsql.query(Mockito.argThat(request -> request != null
+                                                                && request.pipeline().contains("COUNT_DISTINCT"))))
+                .thenAnswer(invocation -> {
+                    counts.add(invocation.getArgument(0));
+                    return new ElasticEsql.Result("FROM x", "x", List.of(new ElasticEsql.Column("events", "long"),
+                            new ElasticEsql.Column("hosts", "long")), List.of(List.of(340L, 3L)), 1, 1, null, false,
+                            false, null, null, "9.5.3", List.of());
+                });
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeTo", "2026-11-10T15:00:00Z")));
+
+        // One count a silence, of the source's own events (its roles' conditions) from other hosts over it: the
+        // endpoint's here, and the proxy's (every five minutes from 12:25, so silent from 09:25 to then outside the
+        // lock, past ten of its usual gaps).
+        assertThat(counts).extracting(ElasticEsql.Request::index).containsExactlyInAnyOrder(ENDPOINT, PROXY);
+        assertThat(counts).filteredOn(request -> request.index().equals(ENDPOINT)).singleElement()
+                .satisfies(request -> {
+                    assertThat(request.pipeline()).contains("TO_LOWER(`Computer`) != \"ws-01\"");
+                    assertThat(String.valueOf(request.filter())).contains("Action = focus")
+                            .doesNotContain("url");
+                    assertThat(request.timeRange().getFrom()).isEqualTo("2026-11-10T12:20:00Z");
+                });
+        assertThat((List<String>) result.get("silences")).anySatisfy(silence -> assertThat(silence)
+                .startsWith("Endpoint on ws-01 from 2026-11-10T12:20 to ")
+                .contains("silent on this host only (it reported 340 events from 3 other host(s) then)"));
+        assertThat((Map<String, Object>) result.get("files")).containsEntry("findings", FOLDER + "findings.csv");
+        final List<String> findings = files.content(FOLDER + "findings.csv").orElseThrow().lines().toList();
+        assertThat(findings.getFirst()).isEqualTo("indicator,person,time,end,source,evidence,why,confidence,skill");
+        assertThat(findings).hasSize(3).anySatisfy(row -> assertThat(row)
+                .startsWith("targeted_silence,jsmith,2026-11-10T12:20:00Z,").contains(",Endpoint,").contains(",high,"));
+
+        // Silent on every host: an outage, a note in the data quality, no finding.
+        Mockito.reset(elasticEsql);
+        Mockito.when(elasticEsql.query(Mockito.argThat(request -> request != null
+                                                                && request.pipeline().contains("COUNT_DISTINCT"))))
+                .thenReturn(new ElasticEsql.Result("FROM x", "x", List.of(), List.of(List.of(0L, 0L)), 1, 1, null,
+                        false, false, null, null, "9.5.3", List.of()));
+        final Map<String, Object> outage = json(mcp(), arguments(Map.of("timeTo", "2026-11-10T15:00:00Z")));
+
+        assertThat((List<String>) outage.get("silences")).hasSize(2).allSatisfy(silence -> assertThat(silence)
+                .endsWith(": silent on every host, an outage of the source, not the person"));
+        // Its findings table the columns alone, so the earlier run's finding is gone.
+        assertThat(files.content(FOLDER + "findings.csv").orElseThrow().lines()).hasSize(1);
+        assertThat(files.content(FOLDER + ActivityTimelineTool.QUALITY_FILE).orElseThrow())
+                .contains("source_outage,1,\"a source silent on every host");
     }
 
     @Test

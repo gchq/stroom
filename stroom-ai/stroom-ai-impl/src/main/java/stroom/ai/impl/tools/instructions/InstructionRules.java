@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.catalogue.TimelinePeriod;
 import stroom.ai.impl.tools.catalogue.TimelineRole;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.instructions.AgentInstructions.InstructionDoc;
+import stroom.docref.DocRef;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -401,7 +402,7 @@ public final class InstructionRules {
         final List<ExclusionRule> out = new ArrayList<>();
         for (final InstructionDoc doc : NullSafe.list(applying)) {
             exclusionLines(doc.text()).forEach(line -> out.add(new ExclusionRule(line.type(), line.object(),
-                    doc.folder())));
+                    doc.folder(), doc.docRef())));
         }
         return out;
     }
@@ -829,7 +830,17 @@ public final class InstructionRules {
     /// @param type   The event type, as the timeline names it (its code or TypeId), compared whatever its case.
     /// @param object The object, exact, or a prefix where it ends `*`.
     /// @param from   The folder of the AGENTS doc that gives it; null for a skill's.
-    public record ExclusionRule(String type, String object, String from) {
+    /// @param doc    The AGENTS doc that gives it, so its last editor can be said; null for a skill's (or unknown).
+    public record ExclusionRule(String type, String object, String from, DocRef doc) {
+
+        /// A line with no doc known.
+        ///
+        /// @param type   The event type.
+        /// @param object The object, exact, or a prefix where it ends `*`.
+        /// @param from   The folder of the AGENTS doc that gives it; null for a skill's.
+        public ExclusionRule(final String type, final String object, final String from) {
+            this(type, object, from, null);
+        }
 
         /// @param eventType   An event's type.
         /// @param eventObject Its object, or null.

@@ -226,7 +226,7 @@ final class TimelineSpans {
                 examples.subList(0, Math.min(TimelineSessions.EXAMPLES, examples.size())))));
         allFlags.sort(Comparator.comparingInt(flag -> flag.name().ordinal()));
         final Timeline combined = new Timeline(sessions, timeline.windows(), forCharacterising,
-                daily(timeline.daily(), activitySessions, options.zone()), allFlags);
+                daily(timeline.daily(), activitySessions, options.zone()), allFlags, timeline.silences());
         return new Built(spans, combined, attached, uses);
     }
 

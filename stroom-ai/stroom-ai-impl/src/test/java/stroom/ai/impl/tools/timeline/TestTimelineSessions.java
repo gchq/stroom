@@ -252,6 +252,58 @@ class TestTimelineSessions {
     }
 
     @Test
+    void aSourceOfNoFocusThatUsuallyReportsFromAHostIsSilentPastItsOwnUsualGapThere() {
+        // The proxy reports from ws-01 every 5 minutes from 08:00 to 09:00, then nothing until 11:00, while the
+        // endpoint shows the user active there all along.
+        for (int minute = 0; minute <= 60; minute += 5) {
+            proxy("ws-01", at("08:00") + minute * 60_000L, "https://example.org/p" + minute);
+        }
+        for (int minute = 0; minute < 180; minute += 4) {
+            action("ws-01", "WINWORD.EXE", String.format("%02d:%02d", 8 + minute / 60, minute % 60), "save", null);
+        }
+        proxy("ws-01", at("11:00"), "https://example.org/back");
+
+        final Timeline timeline = build("12:00");
+
+        assertThat(timeline.silences()).singleElement().satisfies(silence -> {
+            assertThat(silence.source()).isEqualTo(PROXY);
+            assertThat(silence.host()).isEqualTo("ws-01");
+            assertThat(silence.fromMs()).isEqualTo(at("09:00"));
+            assertThat(silence.usualGapMs()).isEqualTo(5 * 60_000L);
+            assertThat(silence.showing()).containsExactly("Endpoint");
+            assertThat(silence.evidence()).hasSize(silence.events()).allMatch(ref -> ref.startsWith("e"));
+        });
+        assertThat(timeline.flags().stream().filter(flag -> flag.name() == FlagName.SOURCE_SILENCE).findFirst()
+                .orElseThrow().examples().getFirst()).startsWith("Proxy has no events on ws-01 from 2026-11-10T09:00")
+                .endsWith("(29 events; it usually reports there every 5 minutes)");
+    }
+
+    @Test
+    void aSilenceShorterThanTenOfTheSourcesUsualGapsIsntOneEvenPastTheCap() {
+        // Every 5 minutes, then 45 minutes without (past the 30-minute cap, short of ten 5-minute gaps).
+        for (int minute = 0; minute <= 60; minute += 5) {
+            proxy("ws-01", at("08:00") + minute * 60_000L, "https://example.org/p" + minute);
+        }
+        for (int minute = 0; minute < 120; minute += 4) {
+            action("ws-01", "WINWORD.EXE", String.format("%02d:%02d", 8 + minute / 60, minute % 60), "save", null);
+        }
+        proxy("ws-01", at("09:45"), "https://example.org/back");
+
+        assertThat(build("12:00").silences()).isEmpty();
+    }
+
+    @Test
+    void aSourcesUsualGapLeavesOutTheHostsIdleTimeAndNeedsTwoEvents() {
+        final List<long[]> idle = List.<long[]>of(new long[]{at("09:10"), at("09:50")});
+
+        // Gaps of 10, 10 and 50 minutes, the last less 40 idle: 10 minutes each.
+        assertThat(TimelineSessions.usualGap(List.of(at("08:50"), at("09:00"), at("09:10"), at("10:00")), idle))
+                .isEqualTo(10 * 60_000L);
+        assertThat(TimelineSessions.usualGap(List.of(at("09:00")), List.of())).isZero();
+        assertThat(TimelineSessions.usualGap(List.of(), List.of())).isZero();
+    }
+
+    @Test
     void anIdleEndBeforeAnyActivityIsThePeriodsStartNotAnUnpairedBound() {
         // A logon first thing: the user was idle since before the period, so nothing is missing.
         idle(Role.IDLE_END, "ws-01", "08:30");
@@ -262,7 +314,7 @@ class TestTimelineSessions {
     }
 
     @Test
-    void aLockedHostOrASourceThatReportsNoFocusIsNeverASilentSource() {
+    void aLockedHostOrASparseSourceThatReportsNoFocusIsNeverASilentSource() {
         focus("ws-01", "chrome.exe", "09:00", "News");
         proxy("ws-01", at("09:10"), "https://example.org/a");
         idle(Role.IDLE_START, "ws-01", "09:15");
@@ -272,8 +324,8 @@ class TestTimelineSessions {
         }
         idle(Role.IDLE_END, "ws-01", "10:15");
         focus("ws-01", "WINWORD.EXE", "10:16", "Report");
-        // The proxy has no events from 10:16 to 11:30 while the endpoint is active: it reports no focus, so is
-        // sparse by nature.
+        // The proxy has no events from 10:16 to 11:30 while the endpoint is active: it reports no focus and has too
+        // few events on the host for its usual gap there to be known, so it isn't expected to report.
         for (final String time : List.of("10:30", "10:45", "11:00", "11:15")) {
             action("ws-01", "WINWORD.EXE", time, "save", null);
         }

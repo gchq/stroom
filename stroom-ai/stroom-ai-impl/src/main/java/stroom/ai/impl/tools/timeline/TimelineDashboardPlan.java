@@ -20,6 +20,7 @@ import stroom.docref.DocRef;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
+import java.util.List;
 import java.util.Map;
 
 /// What a `create_timeline_dashboard` button writes, as kept in it (see [ProposeTimelineDashboardTool]): which
@@ -39,6 +40,8 @@ import java.util.Map;
 ///                    renames), or null to write a new one.
 /// @param laneTitle   What the lanes are, the chart's lane axis title and the table's lane column header (e.g.
 ///                    `Device host name (host.name)`), or null for the lane column's name.
+/// @param incomplete  Why the timeline is incomplete ([TimelineCompleteness]): the chart's title says so; empty if
+///                    it is whole.
 public record TimelineDashboardPlan(String entity,
                                     String table,
                                     String path,
@@ -49,11 +52,45 @@ public record TimelineDashboardPlan(String entity,
                                     String description,
                                     Map<String, String> mappings,
                                     DocRef replace,
-                                    String laneTitle) {
+                                    String laneTitle,
+                                    List<String> incomplete) {
 
-    /// Copies the mappings.
+    /// Copies the mappings and the reasons.
     public TimelineDashboardPlan {
         mappings = Map.copyOf(NullSafe.map(mappings));
+        incomplete = List.copyOf(NullSafe.list(incomplete));
+    }
+
+    /// A whole timeline's plan.
+    ///
+    /// @param entity      The user (or entity).
+    /// @param table       [TimelineDataConnection#SPANS] or [TimelineDataConnection#ACTIVITIES].
+    /// @param path        The table's path in the chat's workspace.
+    /// @param hash        The SHA-256 of the table's CSV when the button was offered, as hex.
+    /// @param rows        Its rows.
+    /// @param fromMs      The period's start.
+    /// @param toMs        The period's end.
+    /// @param description The Data Connection's description.
+    /// @param mappings    The column the timeline chart draws for each of its roles, by role id.
+    /// @param replace     The Data Connection it replaces, or null.
+    /// @param laneTitle   What the lanes are, or null.
+    public TimelineDashboardPlan(final String entity,
+                                 final String table,
+                                 final String path,
+                                 final String hash,
+                                 final int rows,
+                                 final long fromMs,
+                                 final long toMs,
+                                 final String description,
+                                 final Map<String, String> mappings,
+                                 final DocRef replace,
+                                 final String laneTitle) {
+        this(entity, table, path, hash, rows, fromMs, toMs, description, mappings, replace, laneTitle, List.of());
+    }
+
+    /// @return The chart's title: `Timeline`, marked where the timeline is incomplete.
+    public String chartTitle() {
+        return TimelineCompleteness.title("Timeline", incomplete);
     }
 
     /// @return It as JSON, as the button keeps it.

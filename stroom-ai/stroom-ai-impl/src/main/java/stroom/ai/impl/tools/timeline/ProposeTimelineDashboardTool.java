@@ -282,7 +282,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         final TimelineDashboardPlan plan = new TimelineDashboardPlan(snapshot.entity(), table, path.toString(),
                 ProposeCodeChangeTool.sha256(rows.csv()), rows.count(), snapshot.fromMs(), snapshot.toMs(),
                 TimelineDataConnection.description(snapshot, table), mappings, replace,
-                snapshot.laneTitles().get(table));
+                snapshot.laneTitles().get(table), snapshot.incomplete());
 
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("doc", ProposeCodeChangeTool.docRefMap(folder));

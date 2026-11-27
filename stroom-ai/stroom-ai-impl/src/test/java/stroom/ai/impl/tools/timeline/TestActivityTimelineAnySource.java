@@ -521,6 +521,68 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void aWrittenPrefixExclusionIsSaidWithItsDistinctObjectsAndWhoLastEditedItsDoc() {
+        week();
+        for (int i = 0; i < 240; i++) {
+            web(at("12:00") + i * 30_000L, "pat", "https://telemetry.example.net/ping?n=" + (i % 3));
+        }
+        final DocRef agents = new DocRef(DocumentationDoc.TYPE, "agents-uuid", "AGENTS");
+        Mockito.when(agentInstructions.exclusionsRuled(Mockito.any(), Mockito.eq(EVENTS))).thenReturn(List.of(
+                new InstructionRules.ExclusionRule("view", "https://telemetry.example.net/*", "/Indexes", agents)));
+        Mockito.when(documentAccess.read(agents, DocumentationDoc.class)).thenReturn(Optional.of(
+                new DocumentationDoc("agents-uuid", "AGENTS", null, null, Instant.parse("2026-11-20T09:00:00Z")
+                        .toEpochMilli(), null, "jdoe", null, "## Exclusions")));
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.get("excluded")).get("patterns"))
+                .singleElement().satisfies(pattern -> assertThat(pattern)
+                        .containsEntry("pattern", "Events: view at https://telemetry.example.net/* (the AGENTS doc in "
+                                                  + "/Indexes, last edited by jdoe on 2026-11-20)")
+                        .containsEntry("events", 240L)
+                        .containsEntry("distinct_objects", 3L));
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of()), false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
+        assertThat(text).contains("(the AGENTS doc in /Indexes, last edited by jdoe on 2026-11-20) 240 (3 distinct "
+                                  + "objects)");
+    }
+
+    @Test
+    void aTimelineWithAQuarterOfItsEventsUnclassifiedLeadsIncompleteAndItsChartsAndSnapshotSaySo() {
+        week();
+        // Six events whose XML is gone (retention), so nothing classifies them.
+        for (int i = 0; i < 6; i++) {
+            events.add(new LinkedHashMap<>(Map.of("EventTime", at("11:0" + i), "UserId", "pat", "HostName", "ws-09",
+                    "StreamId", STREAM, "EventId", 500L + i)));
+        }
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+
+        assertThat(result.keySet().iterator().next()).isEqualTo("incomplete");
+        assertThat(String.valueOf(((Map<String, Object>) result.get("incomplete")).get("lead")))
+                .startsWith("Incomplete: 6 of 17 events (35%) weren't classified (Events 6)");
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.get("view")).get("gantt_charts"))
+                .isNotEmpty().allSatisfy(chart -> assertThat(String.valueOf(chart.get("title")))
+                        .endsWith(" (incomplete)"));
+        assertThat(JsonUtil.readValue(files.content(FOLDER + TimelineSnapshot.FILE).orElseThrow(),
+                TimelineSnapshot.class).incomplete()).singleElement().asString().startsWith("6 of 17 events");
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of()), false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
+        assertThat(text).startsWith("Incomplete: 6 of 17 events");
+    }
+
+    @Test
+    void aWholeTimelineHasNoIncompleteLead() {
+        week();
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+
+        assertThat(result).doesNotContainKey("incomplete");
+        assertThat(JsonUtil.readValue(files.content(FOLDER + TimelineSnapshot.FILE).orElseThrow(),
+                TimelineSnapshot.class).incomplete()).isEmpty();
+    }
+
+    @Test
     void aSkillsExclusionsApplyToEverySource() {
         week();
         for (int i = 0; i < 240; i++) {

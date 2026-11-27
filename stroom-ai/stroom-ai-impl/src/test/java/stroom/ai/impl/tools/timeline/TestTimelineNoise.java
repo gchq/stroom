@@ -153,6 +153,44 @@ class TestTimelineNoise {
     }
 
     @Test
+    void aPrefixExclusionSaysHowManyDistinctObjectsItCoveredAndAnExactOneDoesnt() {
+        browsing();
+        heartbeat(5);
+        add(at("11:00"), 0, "View-Page", "ws-01", "https://news.example.org/0", Map.of());
+        final Exclusion prefix = Exclusion.written(null, "view-page", "https://news.example.org/*",
+                "the skill 'leavers', last edited by jdoe on 2026-11-20");
+        final Exclusion exact = Exclusion.written("Proxy", "Beacon-Ping", "https://telemetry.example.net/ping",
+                "the AGENTS doc in /Feeds");
+
+        final TimelineNoise.Applied applied = TimelineNoise.apply(events, classified, NAMES, List.of(prefix, exact));
+
+        // Eleven page views of ten pages under the prefix; the exact one is one object, so no count of objects.
+        assertThat(applied.left()).containsExactly(Map.entry(prefix, 11), Map.entry(exact, 5));
+        assertThat(applied.objects()).containsExactly(Map.entry(prefix, 10));
+        assertThat(applied.leftText(prefix)).isEqualTo("11 (10 distinct objects)");
+        assertThat(applied.leftText(exact)).isEqualTo("5");
+        assertThat(prefix.isPrefix()).isTrue();
+        assertThat(exact.isPrefix()).isFalse();
+        // The user's own choice is never a prefix, even with a star in its object.
+        assertThat(new Exclusion("Proxy", "View-Page", "https://x/*", true, "").isPrefix()).isFalse();
+        assertThat(prefix.said()).isEqualTo("view-page at https://news.example.org/* (the skill 'leavers', last "
+                                            + "edited by jdoe on 2026-11-20)");
+    }
+
+    @Test
+    void aPrefixCoveringOneObjectSaysItInTheSingular() {
+        heartbeat(3);
+        final Exclusion prefix = Exclusion.written("Proxy", "Beacon-Ping", "https://telemetry.example.net/*",
+                "the AGENTS doc in /Feeds");
+
+        final TimelineNoise.Applied applied = TimelineNoise.apply(events, classified, NAMES, List.of(prefix));
+
+        assertThat(applied.leftText(prefix)).isEqualTo("3 (1 distinct object)");
+        assertThat(new TimelineNoise.Applied(List.of(), Map.of()).objects()).isEmpty();
+        assertThat(new TimelineNoise.Applied(List.of(), Map.of(), null).leftText(prefix)).isEqualTo("0");
+    }
+
+    @Test
     void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
         heartbeat(120);
         browsing();

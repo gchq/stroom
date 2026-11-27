@@ -177,7 +177,7 @@ public final class TimelineDashboardConfig {
         components.add(ComponentConfig.builder()
                 .type("vis")
                 .id(CHART_ID)
-                .name("Timeline")
+                .name(plan.chartTitle())
                 .settings(new VisComponentSettings(CHART_TABLE_ID, visualisation, componentSettings(plan)))
                 .build());
         final long maxResults = Math.max(plan.rows(), DataConnectionDoc.DEFAULT_MAX_ROWS);

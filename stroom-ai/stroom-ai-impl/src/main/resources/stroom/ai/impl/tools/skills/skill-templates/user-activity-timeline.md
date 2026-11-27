@@ -38,7 +38,8 @@ they were idle, and the events missing from the sources.
    is too dense for one chart, draw one day or one activity.
 3. Say what the data-quality flags found (unpaired starts and ends, idle starts with no end, a source silent while
    another shows the user active, clocks that disagree): events may be missing, so say so rather than read a gap as
-   idleness.
+   idleness. A source silent on one host while it still reported from others is a finding (findings.csv); silent
+   everywhere, an outage of the source.
 4. Where the result lists borderline pairs, ask the user whether any is a real pair; where it offers to record what
    was learned in this skill's Event chains, ask the user, and if they agree record it as the result says.
 
@@ -54,6 +55,7 @@ Fields read with each event and written as columns of events.csv, so a measure p
 
 ## Output
 
-The timeline in the chat at the level asked for (the activities, each label marked as an inference with its
+Where the result leads with "Incomplete:", that first, with how to complete it. The timeline in the chat at the
+level asked for (the activities, each label marked as an inference with its
 evidence; the spans by host or source), the active time by application or place, and the data-quality flags with
 examples.

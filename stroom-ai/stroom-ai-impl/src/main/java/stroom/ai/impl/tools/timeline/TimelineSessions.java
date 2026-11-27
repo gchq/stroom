@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -71,6 +72,11 @@ final class TimelineSessions {
     static final int CLOCK_PAIRS = 3;
     /// The fewest events of other sources in a source's silence that say it may have dropped events.
     static final int SILENCE_EVENTS = 3;
+    /// The fewest events a source (other than one of focus) needs on a host for its usual gap there to be known, and
+    /// so for it to be expected to report from the host.
+    static final int CADENCE_EVENTS = 10;
+    /// How many of its usual gaps a source must be silent on a host for (and at least the cap) to be a silence.
+    static final int SILENCE_GAPS = 10;
     /// The examples kept of each flag.
     static final int EXAMPLES = 3;
     // The keys of the sessions as the hosts are walked, unique across timelines.
@@ -118,10 +124,11 @@ final class TimelineSessions {
         }
         final List<Action> actions = actions(sorted, attached, hostless, numbered);
         final List<Session> withActions = withActions(numbered, actions);
-        sourceSilence(byHost, withActions, options, flags);
+        final List<Silence> silences = sourceSilence(byHost, options, flags);
         outOfOrder(sorted, options, flags);
         clocks(byHost, options, flags);
-        return new Timeline(withActions, windows, actions, daily(withActions, options.zone()), flags.list());
+        return new Timeline(withActions, windows, actions, daily(withActions, options.zone()), flags.list(),
+                silences);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -188,12 +195,14 @@ final class TimelineSessions {
     // ------------------------------------------------------------------------------------------------
     // Data quality across sources
 
-    // A source with no events on a host for longer than the cap while other sources show the user active there
-    // (outside the host's idle periods): likely dropped events, not idleness.
-    private static void sourceSilence(final Map<String, List<Event>> byHost,
-                                      final List<Session> sessions,
-                                      final Options options,
-                                      final Flags flags) {
+    // A source with no events on a host for far longer than it usually goes there (its own cadence: the middle gap
+    // of its events on the host, and at least the cap) while other sources show the user active there (outside the
+    // host's idle periods): likely dropped events, not idleness (decided by the user 2026-11-27: any source that
+    // usually reports from the host, not only one recording focus).
+    private static List<Silence> sourceSilence(final Map<String, List<Event>> byHost,
+                                               final Options options,
+                                               final Flags flags) {
+        final List<Silence> silences = new ArrayList<>();
         for (final Map.Entry<String, List<Event>> host : byHost.entrySet()) {
             final List<Event> events = host.getValue();
             final List<long[]> idle = idlePeriods(events);
@@ -203,16 +212,22 @@ final class TimelineSessions {
                 continue;
             }
             for (final int source : sources) {
-                // Only a source that reports the window in focus on the host is expected to report while the user is
-                // active there, so only it can fall silent: others (idle starts and ends, web accesses, messages)
-                // are sparse by nature.
-                if (events.stream().noneMatch(event -> event.source() == source && event.role() == Role.FOCUS)) {
-                    continue;
-                }
                 final List<Long> times = events.stream()
                         .filter(event -> event.source() == source && isActivity(event.role()))
                         .map(Event::time)
                         .toList();
+                final boolean focus = events.stream()
+                        .anyMatch(event -> event.source() == source && event.role() == Role.FOCUS);
+                // A source of focus is expected to report while the user is active whatever its events; any other
+                // only once it has enough events on the host for its own cadence there to be known. With fewer, a
+                // source of focus is judged by the cap alone.
+                if (times.isEmpty() || (!focus && times.size() < CADENCE_EVENTS)) {
+                    continue;
+                }
+                final long usualGap = times.size() < CADENCE_EVENTS
+                        ? 0
+                        : usualGap(times, idle);
+                final long threshold = Math.max(options.capMs(), SILENCE_GAPS * usualGap);
                 final List<Event> others = events.stream()
                         .filter(event -> event.source() != source && isActivity(event.role())
                                          && !inAny(idle, event.time()))
@@ -225,33 +240,63 @@ final class TimelineSessions {
                 for (final long to : bounds) {
                     ToolDeadline.checkStop();
                     // The silence's time outside the host's idle periods: a lock isn't a source falling silent.
-                    if (to - from - idleWithin(idle, from, to) > options.capMs()) {
+                    if (to - from - idleWithin(idle, from, to) > threshold) {
                         final long start = from;
                         final List<Event> during = others.stream()
                                 .filter(event -> event.time() > start && event.time() < to)
                                 .toList();
                         if (during.size() >= SILENCE_EVENTS) {
-                            final Map<Integer, Integer> bySource = new TreeMap<>();
-                            during.forEach(event -> bySource.merge(event.source(), 1, Integer::sum));
-                            final List<String> showing = bySource.entrySet().stream()
-                                    .sorted((a, b) -> b.getValue().equals(a.getValue())
-                                            ? Integer.compare(a.getKey(), b.getKey())
-                                            : Integer.compare(b.getValue(), a.getValue()))
-                                    .map(entry -> options.sourceName(entry.getKey()))
-                                    .toList();
-                            flags.add(FlagName.SOURCE_SILENCE, options.sourceName(source) + " has no events on "
-                                                               + host.getKey() + " from " + options.at(start)
-                                                               + " to " + options.at(during.getLast().time())
-                                                               + ", while " + String.join(" and ", showing)
-                                                               + (showing.size() == 1
-                                    ? " shows"
-                                    : " show") + " the user active there (" + during.size() + " events)");
+                            final Silence silence = silence(options, source, host.getKey(), start, during,
+                                    threshold > options.capMs()
+                                            ? usualGap
+                                            : 0);
+                            silences.add(silence);
+                            flags.add(FlagName.SOURCE_SILENCE, silence.said(options));
                         }
                     }
                     from = Math.max(from, to);
                 }
             }
         }
+        return silences;
+    }
+
+    // A silence, with the sources showing the user active in it, the most events first.
+    private static Silence silence(final Options options,
+                                   final int source,
+                                   final String host,
+                                   final long start,
+                                   final List<Event> during,
+                                   final long usualGap) {
+        final Map<Integer, Integer> bySource = new TreeMap<>();
+        during.forEach(event -> bySource.merge(event.source(), 1, Integer::sum));
+        final List<String> showing = bySource.entrySet().stream()
+                .sorted((a, b) -> b.getValue().equals(a.getValue())
+                        ? Integer.compare(a.getKey(), b.getKey())
+                        : Integer.compare(b.getValue(), a.getValue()))
+                .map(entry -> options.sourceName(entry.getKey()))
+                .toList();
+        return new Silence(source, host, start, during.getLast().time(), during.size(), showing,
+                during.stream().map(Event::ref).limit(Silence.EVIDENCE).toList(), usualGap);
+    }
+
+    /// The middle of a source's gaps between its events on a host, each less the host's idle time within it: how
+    /// often it usually reports there.
+    ///
+    /// @param times Its activity events' times on the host, in order.
+    /// @param idle  The host's idle periods.
+    /// @return The middle gap in milliseconds; 0 with fewer than two events.
+    static long usualGap(final List<Long> times, final List<long[]> idle) {
+        if (times.size() < 2) {
+            return 0;
+        }
+        final List<Long> gaps = new ArrayList<>();
+        for (int i = 1; i < times.size(); i++) {
+            gaps.add(Math.max(0, times.get(i) - times.get(i - 1) - idleWithin(idle, times.get(i - 1),
+                    times.get(i))));
+        }
+        Collections.sort(gaps);
+        return gaps.get(gaps.size() / 2);
     }
 
     private static List<long[]> idlePeriods(final List<Event> events) {
@@ -499,9 +544,9 @@ final class TimelineSessions {
         FOCUS_WITHOUT_OPEN("focus_without_open", "applications focused whose window never opened in the period"),
         ENDED_BY_CAP("ended_by_cap", "intervals ended only by the cap (no event for its length), so their end is "
                                      + "uncertain"),
-        SOURCE_SILENCE("source_silence", "a source of focus (where attention moved) with no events on a host while "
-                                         + "another shows the user active there: likely dropped events, not "
-                                         + "idleness"),
+        SOURCE_SILENCE("source_silence", "a source that usually reports from a host with no events there, for far "
+                                         + "longer than its usual gap, while another shows the user active there: "
+                                         + "likely dropped events, not idleness"),
         OUT_OF_ORDER("out_of_order", "events out of time order in their stream beyond a minute"),
         FUTURE_DATED("future_dated", "events dated after the timeline was made"),
         CLOCK_DISAGREEMENT("clock_disagreement", "two sources disagreeing on a host's clock"),
@@ -753,11 +798,13 @@ final class TimelineSessions {
     /// @param actions  Every action, in time order, with where it was attached.
     /// @param daily    Each day's active time by host and application.
     /// @param flags    The data-quality flags with a count, in [FlagName] order.
+    /// @param silences The sources' silences on hosts the user was active on (each a [FlagName#SOURCE_SILENCE]).
     record Timeline(List<Session> sessions,
                     List<Window> windows,
                     List<Action> actions,
                     List<Daily> daily,
-                    List<Flag> flags) {
+                    List<Flag> flags,
+                    List<Silence> silences) {
 
         /// Copies the lists.
         Timeline {
@@ -766,6 +813,22 @@ final class TimelineSessions {
             actions = List.copyOf(actions);
             daily = List.copyOf(daily);
             flags = List.copyOf(flags);
+            silences = List.copyOf(NullSafe.list(silences));
+        }
+
+        /// With no silences.
+        ///
+        /// @param sessions The active intervals, in time order.
+        /// @param windows  The window lifetimes.
+        /// @param actions  Every action, in time order, with where it was attached.
+        /// @param daily    Each day's active time by host and application.
+        /// @param flags    The data-quality flags with a count, in [FlagName] order.
+        Timeline(final List<Session> sessions,
+                 final List<Window> windows,
+                 final List<Action> actions,
+                 final List<Daily> daily,
+                 final List<Flag> flags) {
+            this(sessions, windows, actions, daily, flags, List.of());
         }
 
         /// @return The actions in no session.
@@ -777,6 +840,51 @@ final class TimelineSessions {
         /// @return Its count; 0 if it wasn't raised.
         int count(final FlagName name) {
             return flags.stream().filter(flag -> flag.name() == name).mapToInt(Flag::count).sum();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A source silent on a host while other sources show the user active there.
+    ///
+    /// @param source   The silent source, by its place.
+    /// @param host     The host.
+    /// @param fromMs   Its last event before the silence (or its first event), epoch milliseconds.
+    /// @param toMs     The last of the other sources' events in it.
+    /// @param events   How many events of other sources fell in it.
+    /// @param showing  The other sources showing the user active, the most events first.
+    /// @param evidence Their events' `StreamId:EventId` (else ids), at most [#EVIDENCE].
+    /// @param usualGapMs The source's usual gap on the host, where the silence was judged by it (past the cap); else
+    ///                   0.
+    record Silence(int source,
+                   String host,
+                   long fromMs,
+                   long toMs,
+                   int events,
+                   List<String> showing,
+                   List<String> evidence,
+                   long usualGapMs) {
+
+        /// The most events of other sources kept as a silence's evidence.
+        static final int EVIDENCE = 50;
+
+        /// Copies the lists.
+        Silence {
+            showing = List.copyOf(showing);
+            evidence = List.copyOf(evidence);
+        }
+
+        /// @param options The sources' names and the user's zone.
+        /// @return It in words, as the data-quality flag's example.
+        String said(final Options options) {
+            return options.sourceName(source) + " has no events on " + host + " from " + options.at(fromMs) + " to "
+                   + options.at(toMs) + ", while " + String.join(" and ", showing) + (showing.size() == 1
+                    ? " shows"
+                    : " show") + " the user active there (" + events + " events" + (usualGapMs > 0
+                    ? "; it usually reports there every " + minutes(usualGapMs)
+                    : "") + ")";
         }
     }
 

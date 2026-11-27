@@ -151,7 +151,8 @@ public final class TimelineDataConnection {
     /// @return The description.
     public static String description(final TimelineSnapshot snapshot, final String table) {
         final ZoneId zone = zone(snapshot.zone());
-        return "A snapshot of " + snapshot.entity() + "'s activity timeline ("
+        return NullSafe.getOrElse(TimelineCompleteness.lead(snapshot.incomplete()), lead -> lead + " ", "")
+               + "A snapshot of " + snapshot.entity() + "'s activity timeline ("
                + (SPANS.equals(table)
                 ? "the detail spans: focus sessions, pairs and activity periods"
                 : "the activities rolled up from the spans, a row per activity per day")

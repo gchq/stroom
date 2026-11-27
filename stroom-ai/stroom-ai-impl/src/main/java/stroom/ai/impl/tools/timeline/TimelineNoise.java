@@ -167,6 +167,7 @@ final class TimelineNoise {
         }
         final List<Event> kept = new ArrayList<>();
         final Map<Exclusion, Integer> left = new LinkedHashMap<>();
+        final Map<Exclusion, Set<String>> objects = new LinkedHashMap<>();
         for (final Event event : events) {
             ToolDeadline.checkStop();
             final String source = name(names, event.source());
@@ -179,9 +180,14 @@ final class TimelineNoise {
                 kept.add(event);
             } else {
                 left.merge(match, 1, Integer::sum);
+                if (match.isPrefix()) {
+                    objects.computeIfAbsent(match, exclusion -> new HashSet<>()).add(event.object());
+                }
             }
         }
-        return new Applied(kept, left);
+        final Map<Exclusion, Integer> distinct = new LinkedHashMap<>();
+        objects.forEach((exclusion, seen) -> distinct.put(exclusion, seen.size()));
+        return new Applied(kept, left, distinct);
     }
 
     /// @param workspace The workspace they are kept in (the chat's), or null.
@@ -584,6 +590,11 @@ final class TimelineNoise {
                     : object.equals(eventObject));
         }
 
+        /// @return True if it is a written one's prefix (its object ending `*`), so it covers many objects.
+        boolean isPrefix() {
+            return writtenIn != null && object != null && object.endsWith("*");
+        }
+
         /// @return It in words, e.g. `Proxy: View at https://x/ping`, a written one's with where it is written.
         String said() {
             return (source == null
@@ -621,9 +632,37 @@ final class TimelineNoise {
 
     /// The exclusions applied.
     ///
-    /// @param kept The events kept.
-    /// @param left How many each exclusion left out.
-    record Applied(List<Event> kept, Map<Exclusion, Integer> left) {
+    /// @param kept    The events kept.
+    /// @param left    How many each exclusion left out.
+    /// @param objects How many distinct objects each prefix exclusion ([Exclusion#isPrefix]) covered.
+    record Applied(List<Event> kept, Map<Exclusion, Integer> left, Map<Exclusion, Integer> objects) {
+
+        /// Copies the objects' counts.
+        Applied {
+            objects = Map.copyOf(objects == null
+                    ? Map.of()
+                    : objects);
+        }
+
+        /// With no prefix exclusions.
+        ///
+        /// @param kept The events kept.
+        /// @param left How many each exclusion left out.
+        Applied(final List<Event> kept, final Map<Exclusion, Integer> left) {
+            this(kept, left, Map.of());
+        }
+
+        /// @param exclusion An exclusion applied.
+        /// @return What it left out in words, e.g. `340`, or `340 (12 distinct objects)` for a prefix.
+        String leftText(final Exclusion exclusion) {
+            final int count = left.getOrDefault(exclusion, 0);
+            final Integer distinct = objects.get(exclusion);
+            return distinct == null
+                    ? String.valueOf(count)
+                    : count + " (" + distinct + " distinct object" + (distinct == 1
+                    ? ""
+                    : "s") + ")";
+        }
 
         /// @return How many events were left out in all.
         int leftOut() {

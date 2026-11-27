@@ -221,6 +221,19 @@ final class TimelineTables {
             qualityRows.add(List.of(flag.name().key(), String.valueOf(flag.count()), flag.name().description(),
                     String.join(" | ", flag.examples())));
         }
+        // The silences that are outages, or couldn't be told apart, as notes beside the flags; the targeted ones
+        // are findings.
+        for (final TimelineSilences.Checked silence : NullSafe.list(run.silences())) {
+            if (silence.kind() != TimelineSilences.Kind.TARGETED) {
+                qualityRows.add(List.of(silence.kind() == TimelineSilences.Kind.OUTAGE
+                        ? TimelineSilences.OUTAGE
+                        : TimelineSessions.FlagName.SOURCE_SILENCE.key(), "1", silence.kind()
+                        == TimelineSilences.Kind.OUTAGE
+                        ? "a source silent on every host over a silence: an outage, not the person"
+                        : "a silence not told apart from an outage", TimelineSilences.said(silence,
+                        run.options())));
+            }
+        }
         final WorkspacePath qualityPath = path(folder, ActivityTimelineTool.QUALITY_FILE);
         writes.add(() -> ToolTables.write(workspace, qualityPath,
                 List.of("flag", "count", "what", "examples"), qualityRows,
@@ -324,13 +337,20 @@ final class TimelineTables {
                     List.of("item", "time", "source", "host", "session", "activity",
                     "how", "confidence", "reason"), itemRows, sourceDoc));
         }
+        // The targeted silences, as findings (indicators for an analyst to weigh), in the findings' columns; written
+        // with none too, so a re-run's never leaves an earlier run's in the folder.
+        final List<List<String>> findingRows = TimelineSilences.findings(run.silences(), run.entity(), run.skill(),
+                TimelineCompleteness.reasons(run), run.options());
+        final WorkspacePath findingsPath = path(folder, TimelineSilences.FILE);
+        writes.add(() -> ToolTables.write(workspace, findingsPath, TimelineSilences.COLUMNS, findingRows,
+                sourceDoc));
         ToolDeadline.checkStop();
         writes.forEach(Runnable::run);
         return new Files(sessionsPath, actionsPath, eventsPath, dailyPath, windowsPath, qualityPath, spansPath,
                 activitiesPath, itemsPath, periodsPath, levelsPath, levelRows.size(), spanRows.size(),
                 activityRows.size(),
                 distinct(spanRows, SPAN_LANE), distinct(activityRows, 2), distinct(activityRows, 1),
-                distinct(spanRows, SPAN_SOURCE));
+                distinct(spanRows, SPAN_SOURCE), findingsPath);
     }
 
     /// The activities rolled up from their spans: an activity's spans following each other within the idle cap,
@@ -754,6 +774,8 @@ final class TimelineTables {
     /// @param activityLanes  The activities' days.
     /// @param activityNames  The activities.
     /// @param sourceLanes    The detail spans' sources.
+    /// @param findings       The targeted silences' findings ([TimelineSilences]), the columns alone where there are
+    ///                       none.
     record Files(WorkspacePath sessions,
                  WorkspacePath actions,
                  WorkspacePath events,
@@ -771,7 +793,8 @@ final class TimelineTables {
                  int hostLanes,
                  int activityLanes,
                  int activityNames,
-                 int sourceLanes) {
+                 int sourceLanes,
+                 WorkspacePath findings) {
 
     }
 
