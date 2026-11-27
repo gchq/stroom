@@ -3533,7 +3533,8 @@ an existing one, and the hand-written code that writes it, as the site's:
   and is noted to need another name. An example read from an Elastic Index doc's field list keeps the dims,
   similarity and index options from the field's mapping parameters (`IndexExamples`). `TemplateCheck` checks a
   vector field as an array of numbers (text written into one blocks, as Elasticsearch would refuse it), and one the
-  stepped documents don't write is a note to keep it, not a change to drop it.
+  stepped documents don't write is a note to keep it, not a change to drop it. One mapped `index: false` is noted as
+  stored but not searchable by kNN, apart from the fields no search finds.
 * **Copies keep the search settings.** `copy_pipeline`'s new Elastic Index doc keeps the original's field settings
   (each vector field's embedding model, kNN count and rerank settings) and its older doc-level rerank settings.
 * **Surveys skip it.** An index survey (`read_document`, documenting an index) neither samples nor profiles a vector

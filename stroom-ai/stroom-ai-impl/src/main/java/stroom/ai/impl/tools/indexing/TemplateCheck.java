@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.generation.XmlParser;
 import stroom.ai.impl.tools.indexing.TemplateMappings.Mapping;
 import stroom.ai.impl.tools.sample.XmlTree;
 import stroom.ai.impl.tools.validation.CloseMatches;
+import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -222,10 +223,21 @@ public final class TemplateCheck {
         for (final String path : unmapped) {
             unmappedField(path, mapping.dynamicFor(path), expected, byComponent, ecs, blocking, changes, notes);
         }
-        final List<String> hidden = TemplateMappings.unsearchable(mappings, emitted.entrySet().stream()
+        final List<String> unindexed = TemplateMappings.unsearchable(mappings, emitted.entrySet().stream()
                 .filter(entry -> entry.getValue().stream().anyMatch(value -> !"object".equals(value.kind())))
                 .map(Map.Entry::getKey)
                 .toList());
+        // A dense vector field mapped index: false is still stored as a vector, only not searchable by kNN: said
+        // apart from the fields no search finds.
+        final List<String> vectors = unindexed.stream()
+                .filter(path -> FromExample.DENSE_VECTOR.equals(NullSafe.get(mapping.fields().get(path),
+                        spec -> spec.get("type"))))
+                .toList();
+        final List<String> hidden = unindexed.stream().filter(path -> !vectors.contains(path)).toList();
+        if (!vectors.isEmpty()) {
+            notes.add(ToolText.list(vectors) + ": dense_vector fields the template maps with index: false: stored, but "
+                      + "not searchable by kNN, so Stroom's semantic search of them finds nothing. Say so to the user");
+        }
         if (!hidden.isEmpty()) {
             notes.add(ToolText.list(hidden.subList(0, Math.min(20, hidden.size())))
                       + (hidden.size() > 20

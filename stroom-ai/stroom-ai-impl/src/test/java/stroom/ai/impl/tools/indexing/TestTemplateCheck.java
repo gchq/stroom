@@ -799,6 +799,24 @@ class TestTemplateCheck {
                 .isEqualTo("PUT _index_template/x\n{\"index_patterns\": [\"x*\"], \"priority\": 1}");
     }
 
+    // A dense vector field mapped index: false is stored, only not searchable by kNN (before: said to be
+    // unsearchable, as a keyword field is).
+    @Test
+    void aDenseVectorFieldNotIndexedIsSaidToBeStoredButNotSearchableByKnn() {
+        final String vector = "{\"StreamId\": {\"type\": \"long\"}, \"secret\": {\"type\": \"keyword\", "
+                              + "\"index\": false}, \"message\": {\"type\": \"dense_vector\", \"dims\": 3, "
+                              + "\"index\": false}}";
+        final Map<String, Object> said = compare(template(vector, "false", "ecs-acme-v2*"),
+                docs("<string key=\"secret\">s</string><array key=\"message\"><number>0.1</number>"
+                     + "<number>-0.5</number><number>1</number></array>"));
+        assertThat(said.get("compatible")).isEqualTo(true);
+        assertThat(strings(said, "notes"))
+                .anyMatch(n -> n.startsWith("['message']: ") && n.contains("dense_vector")
+                               && n.contains("stored, but not searchable by kNN") && !n.contains("unsearchable"))
+                .anyMatch(n -> n.startsWith("['secret']: ") && n.contains("not searchable"))
+                .noneMatch(n -> n.contains("message") && n.contains("can't be verification checks"));
+    }
+
     // The site's dense vector field (asked for by the user: hand-edited indexing pipelines write embeddings, which
     // the tools don't build): its mapping is the site's, and the numbers its own code writes fit it.
     @Test
