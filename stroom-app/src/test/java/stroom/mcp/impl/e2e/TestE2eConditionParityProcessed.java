@@ -104,10 +104,11 @@ class TestE2eConditionParityProcessed extends AbstractE2eTest {
         final Map<String, Object> unparsed = map(checkOf(checked), "unparsed");
         assertThat(unparsed).containsEntry("records", 2);
         assertThat(strings(unparsed, "why")).isNotEmpty().allSatisfy(why -> assertThat(why).contains("event"));
-        // The NUL's records uncatalogued; the bad escape's counted as unparsed: both go to the catch-all.
-        final long uncatalogued = number(map(checkOf(checked), "uncatalogued").get("records"))
-                                  + number(unparsed.get("records"));
-        assertThat(uncatalogued).isEqualTo(4);
+        // The NUL's records uncatalogued; the bad escape's counted as unparsed and, no type recognising them, among
+        // the uncatalogued too (held_values_unparsed, 2026-11-27): both go to the catch-all.
+        final Map<String, Object> uncatalogued = map(checkOf(checked), "uncatalogued");
+        assertThat(number(uncatalogued.get("records"))).isEqualTo(4);
+        assertThat(number(uncatalogued.get("held_values_unparsed"))).isEqualTo(2);
         confirmedCatalogue(build);
 
         // ### Processed through the draft's translation: as many of each event type as the check counted, the
@@ -134,7 +135,7 @@ class TestE2eConditionParityProcessed extends AbstractE2eTest {
                 .collect(Collectors.groupingBy(event -> textAt(event, "EventDetail/TypeId"), Collectors.counting()));
         assertThat(byType).isEqualTo(counts);
         assertThat(written.stream().filter(event -> at(event, "EventDetail/Unknown").isPresent()).count())
-                .as("the catch-all's").isEqualTo(uncatalogued);
+                .as("the catch-all's").isEqualTo(number(uncatalogued.get("records")));
     }
 
     // A JSON line: its time, user and the held `event` string.
