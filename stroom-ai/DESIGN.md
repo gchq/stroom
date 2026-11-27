@@ -2473,11 +2473,16 @@ A skill's Output names it; `check_skill` checks a skill writing findings writes 
 `table` (its `save`) write it. Findings are indicators for an analyst to weigh, never conclusions about a person:
 the column set has no verdict or score.
 
-**4. Evidence into a case** (`propose_annotation`). From a findings file (rows picked by a `where`) or given events:
-an annotation proposed under the user's approval, as other proposals are, its title and subject the skill's or the
-user's, its comment the findings' lines, its linked events the findings' evidence (Stroom's `CreateAnnotationRequest`
-links events by StreamId and EventId), an existing annotation added to by id. Annotations are the case system
-(decided 2026-11-24); nothing is written without the approval.
+**4. Evidence into a case** (`propose_annotation`). Any table the chat has (a query's or search's results, a
+`current_results` snapshot, a timeline's CSVs, a skill's `findings.csv`), whole or a subset of its rows and columns
+picked as `table` picks them (`where`, `select`, `limit`), added to an annotation as its table entry (Stroom's
+`AddAnnotationTable`: the columns and rows, as a dashboard's "add to annotation" adds them), and its backing events
+linked where the rows give them (`LinkEvents`, by StreamId and EventId: a row's `StreamId` and `EventId` columns, or a
+findings row's `evidence` list), the rows without either said (decided by the user 2026-11-27). To a new annotation
+(`CreateAnnotationRequest`: title, subject, status, assignee and comment the skill's or the user's) or an existing one
+by id; capped (at most 500 rows and 50 columns a table entry, 1,000 events linked a call, the rest said). Proposed
+under the user's approval, as other proposals are, the approval showing the annotation, the rows and the events to
+link; nothing is written without it. Annotations are the case system (decided 2026-11-24).
 
 **5. A skill per person** (`run_skill`), for each person in a table's column (e.g. `compare_activity`'s population
 screen's top N), run one of two ways by the skill (decided by the user 2026-11-27): a skill whose steps are all
