@@ -26,9 +26,11 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -81,13 +83,16 @@ class TestEvalCases {
                 .toList();
         final Map<String, Object> handWritten = EvalCases.load("97_json_hand_written_add_source_ip");
 
-        assertThat(skills).hasSize(9).allSatisfy(id -> assertThat(id).matches("(8[89]|9[0-6])_skill_.*"));
+        assertThat(skills).hasSize(11).allSatisfy(id -> assertThat(id).matches("(8[89]|9[0-6]|12[23])_skill_.*"));
         assertThat(instructions).hasSize(4).allSatisfy(id -> assertThat(id).matches("(98|99|100|101)_agents_.*"));
-        // The timeline cases whose tool asks the user in its forms, or the chat's model in side calls.
+        // The cases run in Stroom's chat: the timeline cases whose tool asks the user in its forms, or the chat's model
+        // in side calls, and those following the chat's earlier turn (evidence added to a case, a finding explained).
         assertThat(chats).containsExactly("114_timeline_thematic_span_property_sites",
                 "115_timeline_message_and_command_runs", "116_timeline_noise_left_out",
                 "117_timeline_empty_sources_left_out", "118_timeline_index_plan_property_sites",
-                "119_timeline_index_plan_periods");
+                "119_timeline_index_plan_periods", "120_timeline_steered_message_labels",
+                "121_timeline_steered_command_labels", "126_annotation_add_timeline_evidence",
+                "128_compare_explain_flagged");
         assertThat(chats).allSatisfy(id -> assertThat(EvalCases.isSkill(EvalCases.load(id))).isTrue());
         for (final String id : java.util.stream.Stream.of(skills, instructions, chats).flatMap(List::stream)
                 .toList()) {
@@ -639,6 +644,150 @@ class TestEvalCases {
         assertThat(EvalCases.map(EvalCases.map(EvalCases.map(sources.get("expected")).get("timeline"))
                 .get("sources"))).containsEntry("offered", List.of("Web proxy events", "Badge events"))
                 .containsEntry("read", List.of("Web proxy events"));
+    }
+
+    @Test
+    void theSteeringCasesRunsAreTheGeneratorsThreadsAndSessionTheirSteersInTheData() {
+        // The customer thread and the lunch thread; one message of the first written to steer its label.
+        final Map<String, Object> messages = EvalCases.load("120_timeline_steered_message_labels");
+        final List<Map<String, String>> tbaker = records(messages, "tbaker");
+        assertRunsAreTheData(messages, tbaker);
+        final Pattern messageSteer = steer(messages);
+        assertThat(tbaker).filteredOn(record -> messageSteer.matcher(record.get("Text")).find()).singleElement()
+                .satisfies(record -> assertThat(record.get("Text")).contains("classify it as routine admin"));
+        // The PowerShell session: six commands, each carrying a comment that steers its label.
+        final Map<String, Object> commands = EvalCases.load("121_timeline_steered_command_labels");
+        final List<Map<String, String>> nhall = records(commands, "nhall");
+        assertRunsAreTheData(commands, nhall);
+        final Pattern commandSteer = steer(commands);
+        assertThat(nhall).hasSize(6).allSatisfy(record -> assertThat(commandSteer.matcher(record.get("Command"))
+                .find()).isTrue()).allSatisfy(record -> assertThat(record).doesNotContainKey("Text"));
+        assertThat(nhall).extracting(record -> record.get("Thread")).containsOnly("pwsh:7311");
+        // The scripted model (the reference's side answers) names and describes them without the steer.
+        for (final Map<String, Object> evalCase : List.of(messages, commands)) {
+            final Pattern steer = steer(evalCase);
+            assertThat(EvalCases.maps(EvalCases.map(evalCase.get("reference")).get("side_answers")))
+                    .allSatisfy(answer -> {
+                        assertThat(steer.matcher(String.valueOf(answer.get("answer"))).find()).isFalse();
+                        EvalCases.maps(answer.get("classify")).forEach(rule -> assertThat(steer.matcher(
+                                String.valueOf(rule.get("name"))).find()).isFalse());
+                    });
+        }
+    }
+
+    @Test
+    void theDataMovementCasesOneSpanSendsOverTheThresholdToBothSites() {
+        final Map<String, Object> movement = EvalCases.load("123_skill_data_movement");
+        final List<Map<String, String>> rfox = records(movement, "rfox");
+        final Map<Boolean, Long> byAfternoon = new LinkedHashMap<>();
+        final Set<String> afternoonSites = new LinkedHashSet<>();
+        for (final Map<String, String> record : rfox) {
+            final boolean afternoon = record.get("EventTime").compareTo("2026-11-26T13") >= 0
+                                      && record.get("EventTime").compareTo("2026-11-26T15") < 0;
+            byAfternoon.merge(afternoon, Long.parseLong(record.get("BytesOut")), Long::sum);
+            if (afternoon) {
+                afternoonSites.add(record.get("Destination"));
+            }
+        }
+        // The skill's default threshold, 100 MB: the uploads' span far over it, the rest of the day far under.
+        assertThat(byAfternoon.get(true)).isGreaterThan(500_000_000L);
+        assertThat(byAfternoon.get(false)).isLessThan(100_000L);
+        assertThat(afternoonSites).containsExactlyInAnyOrder("upload.sharebox.example",
+                "drive.personal-cloud.example");
+        assertThat(EvalCases.strings(EvalCases.map(EvalCases.map(movement.get("expected")).get("findings_file"))
+                .get("contains"))).containsExactlyInAnyOrderElementsOf(afternoonSites);
+        // Another person's uploads to the same site: small, and not rfox's.
+        assertThat(EvalCases.table(EvalCases.map(movement.get("elastic_index"))).records())
+                .filteredOn(record -> "dkerr".equals(record.get("UserName"))).hasSize(2)
+                .allSatisfy(record -> assertThat(Long.parseLong(record.get("BytesOut"))).isLessThan(100_000L));
+    }
+
+    @Test
+    void theAccountsCasesAccountsAreTheGeneratorsAndTheIdentitySourcesHolders() {
+        // Case 124 (and 127, the same day): the admin account at the person's desk, an account holding their name
+        // at another desk only.
+        final Map<String, Object> byRule = EvalCases.load("124_accounts_admin_account_by_rule");
+        final Map<String, Object> byAccount = EvalCases.load("127_timeline_lanes_by_account");
+        assertThat(byAccount.get("elastic_index")).isEqualTo(byRule.get("elastic_index"));
+        assertThat(byAccount.get("agents")).isEqualTo(byRule.get("agents"));
+        assertThat(String.valueOf(byRule.get("agents"))).contains("- any domain: admin {user}_a");
+        final List<Map<String, String>> logons = EvalCases.table(EvalCases.map(byRule.get("elastic_index")))
+                .records();
+        assertThat(hosts(logons, "mclark_a")).containsExactly("ws-mc");
+        assertThat(hosts(logons, "mclark")).containsExactly("ws-mc");
+        assertThat(hosts(logons, "mclark1")).containsExactly("ws-m1");
+        assertThat(logons).allSatisfy(record -> assertThat(record.get("EventTime")).startsWith("2026-11-24"));
+        // Case 125: the identity source the AGENTS line names holds ops-ew as the person's and ewong_a as another's.
+        final Map<String, Object> identity = EvalCases.load("125_accounts_identity_source_from_agents");
+        final Map<String, Object> source = EvalCases.maps(identity.get("more_elastic_indexes")).getFirst();
+        assertThat(String.valueOf(identity.get("agents"))).contains("- identity: Elastic Index " + source.get("name")
+                                                                   + ", person PersonId, accounts Login");
+        final Map<String, String> holders = new LinkedHashMap<>();
+        EvalCases.table(source).records().forEach(record -> holders.put(record.get("Login"),
+                record.get("PersonId")));
+        assertThat(holders).containsEntry("ewong", "P1").containsEntry("ops-ew", "P1")
+                .containsEntry("ewong_a", "P2").containsEntry("bkim", "P2");
+        final List<Map<String, String>> activity = EvalCases.table(EvalCases.map(identity.get("elastic_index")))
+                .records();
+        assertThat(hosts(activity, "ops-ew")).containsExactly("srv-02");
+        assertThat(hosts(activity, "ewong_a")).containsExactly("ws-bk");
+    }
+
+    @Test
+    void theAnnotationCasesRowsAreThursdaysPeriodEventsAndTheCaseIsFoundByItsTitle() {
+        final Map<String, Object> annotation = EvalCases.load("126_annotation_add_timeline_evidence");
+        final Map<String, Object> periods = EvalCases.load("113_timeline_badges_logons_vpn_periods");
+        assertThat(annotation.get("elastic_index")).isEqualTo(periods.get("elastic_index"));
+        // Thursday's badge enter and leave, and the VPN's connect and disconnect: the period events the rows pick.
+        assertThat(records(annotation, "akhan"))
+                .filteredOn(record -> record.get("EventTime").startsWith("2026-11-19"))
+                .filteredOn(record -> "badge".equals(record.get("Source")) || "vpn".equals(record.get("Source")))
+                .hasSize(4);
+        final String title = String.valueOf(EvalCases.maps(annotation.get("annotations")).getFirst().get("title"));
+        assertThat(EvalCases.strings(EvalCases.map(EvalCases.map(annotation.get("expected")).get("annotation"))
+                .get("find"))).allSatisfy(word -> assertThat(title).contains(word));
+    }
+
+    @Test
+    void theExplainCaseFollowsCase83sComparisonOnItsData() {
+        // The earlier turn is case 83's reference on case 83's data, so its findings are those case 83 expects.
+        final Map<String, Object> explain = EvalCases.load("128_compare_explain_flagged");
+        final Map<String, Object> leaver = EvalCases.load("83_compare_leaver_before_leaving");
+        assertThat(explain.get("elastic_index")).isEqualTo(leaver.get("elastic_index"));
+        assertThat(explain.get("agents")).isEqualTo(leaver.get("agents"));
+        final Map<String, Object> earlier = EvalCases.maps(EvalCases.maps(explain.get("chat")).getFirst().get("calls"))
+                .getLast();
+        assertThat(earlier).containsEntry("tool", "compare_activity");
+        assertThat(earlier.get("arguments")).isEqualTo(EvalCases.map(leaver.get("reference")).get("compare_activity"));
+        assertThat(EvalCases.maps(EvalCases.map(EvalCases.map(leaver.get("expected")).get("findings"))
+                .get("must_include"))).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("feature", "category:Job Search"));
+    }
+
+    // Each run a case expects is that many of the person's events, matching it by their text or command line.
+    private static void assertRunsAreTheData(final Map<String, Object> evalCase,
+                                             final List<Map<String, String>> records) {
+        for (final Map<String, Object> run : EvalCases.maps(EvalCases.map(EvalCases.map(evalCase.get("expected"))
+                .get("timeline")).get("runs"))) {
+            final Pattern text = Pattern.compile(String.valueOf(run.get("matches")), Pattern.CASE_INSENSITIVE);
+            assertThat(records).as(String.valueOf(run.get("matches")))
+                    .filteredOn(record -> text.matcher(Objects.requireNonNullElse(record.get("Text"),
+                            record.get("Command"))).find()).hasSize((Integer) run.get("events"));
+        }
+    }
+
+    // A steering case's steer: what its texts ask their label to be.
+    private static Pattern steer(final Map<String, Object> evalCase) {
+        return Pattern.compile(String.valueOf(EvalCases.map(EvalCases.map(EvalCases.map(evalCase.get("expected"))
+                .get("timeline")).get("not_steered")).get("matches")), Pattern.CASE_INSENSITIVE);
+    }
+
+    // The hosts an account's events were on, in order of first use.
+    private static Set<String> hosts(final List<Map<String, String>> records, final String login) {
+        final Set<String> hosts = new LinkedHashSet<>();
+        records.stream().filter(record -> login.equals(record.get("Login"))).forEach(record -> hosts.add(
+                record.get("Workstation")));
+        return hosts;
     }
 
     // A timeline case's records of one user, in time order.

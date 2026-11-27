@@ -39,15 +39,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// A case that starts from another (`setup`, [AbstractEvalTest#setUp]) has that case's reference run and promoted
 /// first, then its own reference build on top, scored with what it changed of the setup's build.
 ///
-/// A question (`kind: question`, cases 62 to 64, 71 to 75 and 77 to 82) builds nothing: its data is put in Stroom (an
-/// Elasticsearch index, a Lucene index, Data Connections) and its reference tool calls are made, e.g. ES|QL with
+/// A question (`kind: question`, cases 62 to 64, 71 to 75, 77 to 87, 111, 113, 124, 125 and 127) builds nothing:
+/// its data is put in Stroom (an Elasticsearch index, a Lucene index, Data Connections, cases already open) and its
+/// reference tool calls are made, e.g. ES|QL with
 /// esql_query, a join with run_stroomql, a sequence with sequence_query, a user's timeline with activity_timeline
 /// ([AbstractEvalTest#runQuestionReference]),
 /// the answer scored against the one the case gives, worked out by `esql/proxy-uploads-generator.py` or by brute
 /// force ([TestEvalCases]). A question on Elasticsearch is skipped without an Elasticsearch node.
 ///
-/// A skill case (`kind: skill`, cases 88 to 96) runs in Stroom's own chat, where skills live: its setup (its data, its
-/// skills docs, the user who chats, the chat's earlier turns) made, then its request asked of a scripted model making
+/// A skill case (`kind: skill`, cases 88 to 96, 122 and 123), and a chat case (`kind: chat`, cases 114 to 121, 126
+/// and 128), runs in Stroom's own chat, where skills live: its setup (its data, its skills docs, the cases already
+/// open, the user who chats, the chat's earlier turns) made, then its request asked of a scripted model making
 /// the reference's calls ([AbstractEvalTest#runSkillReference]), and scored as an agent's chat is
 /// ([EvalScore#scoreSkill]).
 ///

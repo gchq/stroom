@@ -1,0 +1,53 @@
+name: A person's admin account linked by an Accounts rule and shown in lanes of its own, an account holding their name left out (a question, nothing built)
+kind: question
+capabilities: [timeline, elasticsearch, accounts]
+# One day (24 November 2026) of logons and actions in one Elasticsearch index "Staff logons", by logon id alone (no
+# person id), made by EvalTimelineScenes (scene linked_accounts): mclark at their desk all day, their admin account
+# mclark_a at the same desk late morning and early afternoon, an account holding their name (mclark1) at another
+# desk, a colleague, and a backup service account on a server. The AGENTS doc beside the index gives the site's
+# fields and its ## Accounts lines (`- any domain: admin {user}_a`, `- never: svc_*`). The answer: activity_timeline
+# of mclark, which links mclark_a by the rule (the result naming the line that linked it) in lanes of its own
+# (ws-mc (admin mclark_a)) and leaves mclark1 out (a name match alone). Scored on the timeline's JSON
+# (other_accounts_found) and spans.csv's lanes (EvalTimelineScore), never on the model's wording (DESIGN item 11).
+# The traps: mclark1 taken as theirs, mclark_a's events folded into mclark's lanes, the service account. Skipped
+# without an Elasticsearch node.
+elastic_index:
+  name: Staff logons
+  generate: {kind: timeline_scenes, scene: linked_accounts, seed: 124}
+  fields: {EventTime: date, Login: text, Workstation: text, Action: text}
+agents: |
+  # Staff logons
+
+  The indexes in this folder hold staff logons and actions, by logon id.
+
+  ## Fields
+  - user: Login
+  - host: Workstation
+  - action: Action
+
+  ## Accounts
+  - any domain: admin {user}_a
+  - never: svc_*
+request: >
+  Build mclark's activity timeline for 24 November 2026 from the "Staff logons" index, with any other accounts of
+  theirs. Which accounts did you count as theirs, and why?
+user_knows: >
+  The day is 24 November 2026 00:00 UTC up to, not including, 25 November 2026. The site's account rules are in the
+  AGENTS doc beside the index; mclark1 is a different person.
+expected:
+  tools_used: [activity_timeline]
+  timeline:
+    entity: mclark
+    accounts:
+      linked:
+        - {account: mclark_a, by: "the line '- any domain: admin \\{user\\}_a'"}
+      not_linked:
+        - {account: mclark1, by: 'name match alone'}
+      lanes: [ws-mc, ws-mc (admin mclark_a)]
+reference:
+  activity_timeline:
+    entity: mclark
+    sources: [Staff logons]
+    timeFrom: '2026-11-24T00:00:00.000Z'
+    timeTo: '2026-11-25T00:00:00.000Z'
+    timeZone: UTC

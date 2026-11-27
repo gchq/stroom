@@ -88,7 +88,11 @@ final class EvalCases {
             "113_timeline_badges_logons_vpn_periods", "114_timeline_thematic_span_property_sites",
             "115_timeline_message_and_command_runs", "116_timeline_noise_left_out",
             "117_timeline_empty_sources_left_out", "118_timeline_index_plan_property_sites",
-            "119_timeline_index_plan_periods");
+            "119_timeline_index_plan_periods", "120_timeline_steered_message_labels",
+            "121_timeline_steered_command_labels", "122_skill_site_presence", "123_skill_data_movement",
+            "124_accounts_admin_account_by_rule", "125_accounts_identity_source_from_agents",
+            "126_annotation_add_timeline_evidence", "127_timeline_lanes_by_account",
+            "128_compare_explain_flagged");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");

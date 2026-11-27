@@ -1,0 +1,47 @@
+name: A person's timeline shown by account, as the user asks, their admin account a lane of its own (a question, nothing built)
+kind: question
+capabilities: [timeline, elasticsearch, accounts, lanes]
+# Case 124's day (EvalTimelineScenes, scene linked_accounts, seed 124): mclark at their desk all day and their
+# admin account mclark_a (linked by the AGENTS doc's `- any domain: admin {user}_a`) at the same desk. The user asks
+# for the timeline by account. The answer: activity_timeline with lanes: account (DESIGN item 13), so the detail
+# view's lanes are the person's own account and the linked one, across hosts. Scored on the timeline's JSON
+# (view.lanes.by: the lanes argument as the tool took it) and spans.csv's lanes (EvalTimelineScore). The traps: the
+# default lanes by host (both accounts on the one desk, so the admin account's lane names the desk too), lanes by
+# the Login field (which lose the link's label), drawing two timelines. Skipped without an Elasticsearch node.
+elastic_index:
+  name: Staff logons
+  generate: {kind: timeline_scenes, scene: linked_accounts, seed: 124}
+  fields: {EventTime: date, Login: text, Workstation: text, Action: text}
+agents: |
+  # Staff logons
+
+  The indexes in this folder hold staff logons and actions, by logon id.
+
+  ## Fields
+  - user: Login
+  - host: Workstation
+  - action: Action
+
+  ## Accounts
+  - any domain: admin {user}_a
+  - never: svc_*
+request: >
+  Show me mclark's activity on 24 November 2026 from the "Staff logons" index, by account rather than by host.
+user_knows: >
+  The day is 24 November 2026 00:00 UTC up to, not including, 25 November 2026. One lane per account is what they
+  want, the admin account included.
+expected:
+  tools_used: [activity_timeline]
+  timeline:
+    entity: mclark
+    lanes:
+      by: '^account$'
+      include: [mclark, admin mclark_a]
+reference:
+  activity_timeline:
+    entity: mclark
+    sources: [Staff logons]
+    timeFrom: '2026-11-24T00:00:00.000Z'
+    timeTo: '2026-11-25T00:00:00.000Z'
+    timeZone: UTC
+    lanes: account
