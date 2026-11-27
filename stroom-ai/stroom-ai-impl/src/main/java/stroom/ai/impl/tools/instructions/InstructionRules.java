@@ -69,8 +69,16 @@ import java.util.regex.Pattern;
 ///   The keys: `user`, `person` (`person id`), `target person` (`target person id`), `target user`, `host`,
 ///   `application` (`process`), `object`, `title` (a window title), `text` (`message`: free text), `session`
 ///   (`session id`: a key bounding spans), `element` (`event detail`), `action`, `event type` (`event code`),
-///   `feed` (the field naming each event's feed), and, for `compare_activity`'s categories and location,
-///   `category` and `country`.
+///   `feed` (the field naming each event's feed), `domain` (an account's domain, where the account is written
+///   without one) and `run as` (the account an elevation ran as), and, for `compare_activity`'s categories and
+///   location, `category` and `country`.
+/// - `## Accounts`: how a person's other accounts are told where they don't carry the person's id
+///   ([AccountRules]), e.g.:
+///   ```markdown
+///   ## Accounts
+///   - domain CORP: admin {user}_a
+///   - never: svc_*
+///   ```
 /// - `## Event types`: an event type's timeline role (`activity_timeline`), a type a line, the type its TypeId or
 ///   its element and Action (e.g. `Process/Execute`), the role one of `focus`, `active`, `idle`, `open`, `close`,
 ///   `action` or `ignore`; read after the call's, a skill's and the catalogue's, before the schema's table:
@@ -137,6 +145,11 @@ public final class InstructionRules {
     public static final String CATEGORY_FIELD = "category";
     /// The field holding the country an event came from, as a code (e.g. where a sign-in came from).
     public static final String COUNTRY_FIELD = "country";
+    /// The field holding the domain of an event's account, where the account is written without one (`## Accounts`'
+    /// domain lines read it).
+    public static final String DOMAIN_FIELD = "domain";
+    /// The field holding the account an event's user ran as (an elevation: RunAs, a switch of user).
+    public static final String RUN_AS_FIELD = "run as";
 
     /// The event-logging path of each `## Fields` key the field conventions and the index plans kept with the
     /// indexing XSLTs give a field for, as the timeline tools look for them.
@@ -182,6 +195,8 @@ public final class InstructionRules {
     /// The heading of the section of the fields an activity timeline keeps with its events (the same section in a
     /// skill).
     public static final String KEEP_FIELDS_SECTION = "Fields to keep";
+    /// The heading of the section of how a person's other accounts are told (the same section in a skill).
+    public static final String ACCOUNTS_SECTION = "Accounts";
     /// The key of a `## Fields to keep` line for every source.
     public static final String ANY_SOURCE = "*";
     /// The most fields a timeline keeps of a source.
@@ -233,7 +248,9 @@ public final class InstructionRules {
             Map.entry("event type", EVENT_TYPE_FIELD),
             Map.entry("event code", EVENT_TYPE_FIELD),
             Map.entry("category", CATEGORY_FIELD),
-            Map.entry("country", COUNTRY_FIELD));
+            Map.entry("country", COUNTRY_FIELD),
+            Map.entry("domain", DOMAIN_FIELD),
+            Map.entry("run as", RUN_AS_FIELD));
     private static final Pattern FIELDS_HEADING = Pattern.compile("^#{1,6}\\s*fields\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern REQUIRED_HEADING = Pattern.compile("^#{1,6}\\s*required imports\\s*$",
@@ -249,6 +266,8 @@ public final class InstructionRules {
     private static final Pattern EXCLUSIONS_HEADING = Pattern.compile("^#{1,6}\\s*exclusions\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern KEEP_FIELDS_HEADING = Pattern.compile("^#{1,6}\\s*fields to keep\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
+    private static final Pattern ACCOUNTS_HEADING = Pattern.compile("^#{1,6}\\s*accounts\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     /// The keys a `## Sources` line may have.
     static final Set<String> SOURCES_KEYS = Set.of(TIMELINE_SOURCES);
@@ -488,6 +507,25 @@ public final class InstructionRules {
         return out;
     }
 
+    /// How a person's other accounts are told, by the applicable AGENTS docs' `## Accounts` sections: every doc's
+    /// lines, most general first ([AccountRules]).
+    ///
+    /// @param applying The docs that apply, most general first.
+    /// @return Each line read, citing the doc's folder.
+    public static List<AccountRules.Line> accounts(final List<InstructionDoc> applying) {
+        final List<AccountRules.Line> out = new ArrayList<>();
+        for (final InstructionDoc doc : NullSafe.list(applying)) {
+            out.addAll(AccountRules.parse(accountLines(doc.text()), "the AGENTS doc in " + doc.folder()));
+        }
+        return out;
+    }
+
+    /// @param text A doc's text.
+    /// @return Its `## Accounts` section's lines, below the heading; empty if it has none.
+    public static String accountLines(final String text) {
+        return section(text, ACCOUNTS_HEADING).orElse("");
+    }
+
     /// The sources a tool reads by default, by the applicable AGENTS docs' `## Sources` section: the most specific
     /// doc's line for the key.
     ///
@@ -608,6 +646,9 @@ public final class InstructionRules {
             out.add("'## " + KEEP_FIELDS_SECTION + "' line '" + line + "' names no source or field, so it would be "
                     + "left out");
         }
+        for (final String why : AccountRules.unread(accountLines(text))) {
+            out.add("'## " + ACCOUNTS_SECTION + "' line " + why + ", so it would be left out");
+        }
         for (final String line : section(text, DOCUMENTATION_HEADING).orElse("").split("\\R")) {
             final Matcher bullet = LAYOUT_BULLET.matcher(line);
             if (bullet.matches()
@@ -671,6 +712,8 @@ public final class InstructionRules {
             return EXCLUSIONS_SECTION;
         } else if (KEEP_FIELDS_HEADING.matcher(text).matches()) {
             return KEEP_FIELDS_SECTION;
+        } else if (ACCOUNTS_HEADING.matcher(text).matches()) {
+            return ACCOUNTS_SECTION;
         }
         return null;
     }

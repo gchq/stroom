@@ -391,6 +391,33 @@ class TestInstructionChecks {
     }
 
     @Test
+    void accountsLinesTheToolsCantReadAreProblemsAndTheRestPass() {
+        final String text = """
+                ## Accounts
+                - domain CORP: admin {user}_a
+                - any domain: {user}-ops
+                - never: svc_*
+                - not linked: jsmith_a
+                - linked: jdoe-ops to jdoe
+                - domain CORP: admin
+                - owner: jsmith
+                Prose is fine.
+                """;
+
+        final List<Finding> findings = InstructionChecks.check(null, text, Facts.NONE, false);
+
+        assertThat(findings).extracting(Finding::rule, Finding::kind).containsExactly(
+                tuple("unknown_accounts_line", Kind.PROBLEM),
+                tuple("unknown_accounts_line", Kind.PROBLEM));
+        assertThat(findings).extracting(Finding::message).containsExactly(
+                "'## Accounts' line '- domain CORP: admin': 'admin' has no {user} (a shape is an optional label and "
+                + "the account's text around {user}), so the tools leave it out.",
+                "'## Accounts' line '- owner: jsmith' names no key the tools know (domain <domain>, any domain, "
+                + "never, not linked, linked), so the tools leave it out.");
+        assertThat(findings.getFirst().fix()).startsWith("write '- domain <domain>: <label> <shape>'");
+    }
+
+    @Test
     void closestIsOnlyAClearNearMatch() {
         assertThat(InstructionChecks.closest("indexng", Set.of("indexing", "translation"))).containsExactly(
                 "indexing");

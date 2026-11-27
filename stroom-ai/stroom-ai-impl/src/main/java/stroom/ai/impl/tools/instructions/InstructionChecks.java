@@ -266,6 +266,10 @@ public final class InstructionChecks {
                 keptFieldsLine(line, scope, findings);
                 continue;
             }
+            if (InstructionRules.ACCOUNTS_SECTION.equals(name)) {
+                accountsLine(line, findings);
+                continue;
+            }
             final Matcher bullet = InstructionRules.BULLET.matcher(line);
             if (!bullet.matches()) {
                 continue;
@@ -310,6 +314,20 @@ public final class InstructionChecks {
                                                           + "the timeline leaves it out.",
                 "write the event type and the object (a prefix ending *); a whole type is an '## "
                 + InstructionRules.EVENT_TYPES_SECTION + "' line's ignore.", List.of(), List.of()));
+    }
+
+    // An `## Accounts` line: a domain's (or any domain's) shapes, a never line's globs, or an exception.
+    private static void accountsLine(final String line, final List<Finding> findings) {
+        final String why = AccountRules.problem(line);
+        if (why == null) {
+            return;
+        }
+        findings.add(Finding.problem("unknown_accounts_line", "'## " + InstructionRules.ACCOUNTS_SECTION + "' line "
+                                                              + why + ", so the tools leave it out.",
+                "write '- domain <domain>: <label> <shape>' (the shape holding " + AccountRules.USER + " once), '- "
+                + AccountRules.ANY_DOMAIN + ": ...', '- " + AccountRules.NEVER + ": <glob>', '- "
+                + AccountRules.NOT_LINKED + ": <account>' or '- " + AccountRules.LINKED + ": <account> to "
+                + "<account>'.", List.of(), List.of()));
     }
 
     // A `## Fields to keep` line: a source (an index where the doc applies, or *) and fields it has, at most
@@ -830,6 +848,9 @@ public final class InstructionChecks {
         }
         if (InstructionRules.KEEP_FIELDS_SECTION.equals(section)) {
             return !InstructionRules.keptFieldsIn(line).isEmpty();
+        }
+        if (InstructionRules.ACCOUNTS_SECTION.equals(section)) {
+            return !AccountRules.parse(line, null).isEmpty();
         }
         final Matcher bullet = InstructionRules.BULLET.matcher(line);
         return bullet.matches() && InstructionRules.keysOf(section)

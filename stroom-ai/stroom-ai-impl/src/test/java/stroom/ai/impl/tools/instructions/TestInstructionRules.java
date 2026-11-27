@@ -160,9 +160,9 @@ class TestInstructionRules {
 
         assertThat(InstructionRules.problems(text)).singleElement().asString()
                 .startsWith("'## Fields' line '- colour: Red' names none the tools know (action, application, "
-                            + "category, country, element, event code, event detail, event type, feed, host, "
-                            + "message, object, person, person id, process, session, session id, target person, "
-                            + "target person id, target user, text, title, user, window title)");
+                            + "category, country, domain, element, event code, event detail, event type, feed, "
+                            + "host, message, object, person, person id, process, run as, session, session id, "
+                            + "target person, target person id, target user, text, title, user, window title)");
         assertThat(InstructionRules.fieldProblems(text, Set.of("Initiator.Id", "HostName")))
                 .containsExactly("'## Fields' line for user names no field the data sources where the doc applies "
                                  + "have (Initiator.ID)");

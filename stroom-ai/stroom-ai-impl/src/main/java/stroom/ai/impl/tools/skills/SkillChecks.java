@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolSchema.EnumSchema;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.skills.SkillDoc.ExampleCall;
 import stroom.ai.impl.tools.skills.SkillDoc.Parameter;
@@ -72,6 +73,8 @@ final class SkillChecks {
                                              + "path in the index plan of the pipelines feeding it.";
     /// A skill's section of the fields its timeline keeps, as its sections are keyed.
     static final String KEEP_FIELDS = InstructionRules.KEEP_FIELDS_SECTION.toLowerCase(Locale.ROOT);
+    /// A skill's section of how a person's other accounts are told, as its sections are keyed.
+    static final String ACCOUNTS = InstructionRules.ACCOUNTS_SECTION.toLowerCase(Locale.ROOT);
     /// The tool a timeline skill's steps call, whose fields its Event chains are checked by.
     static final String TIMELINE_TOOL = "activity_timeline";
     /// The most data sources named like a missing one that its fix gives.
@@ -118,6 +121,7 @@ final class SkillChecks {
         usage(skill, facts, findings);
         eventChains(skill, facts, findings);
         keptFields(skill, facts, findings);
+        accounts(skill, findings);
         timelineReads(skill, facts, findings);
         findingsWritten(skill, findings);
         findings.sort(Comparator.comparing(Finding::kind));
@@ -224,6 +228,21 @@ final class SkillChecks {
         for (final String problem : facts.eventChains(usable, TimelineChainCheck.GivenFields.of(timelineCalls))) {
             findings.add(Finding.problem("event_chains", problem, "Correct the entry, or remove it so the timeline "
                                                                   + "infers the pair again."));
+        }
+    }
+
+    // A skill's Accounts: each line one the tools read (a domain's shapes, a never line, an exception).
+    private static void accounts(final Skill skill, final List<Finding> findings) {
+        final String section = skill.sections().get(ACCOUNTS);
+        if (section == null) {
+            return;
+        }
+        for (final String why : AccountRules.unread(section)) {
+            findings.add(Finding.problem("accounts", "Accounts line " + why + ", so the tools leave it out.",
+                    "Write '- domain <domain>: <label> <shape>' (the shape holding " + AccountRules.USER
+                    + " once), '- " + AccountRules.ANY_DOMAIN + ": ...', '- " + AccountRules.NEVER + ": <glob>', '- "
+                    + AccountRules.NOT_LINKED + ": <account>' or '- " + AccountRules.LINKED + ": <account> to "
+                    + "<account>'."));
         }
     }
 

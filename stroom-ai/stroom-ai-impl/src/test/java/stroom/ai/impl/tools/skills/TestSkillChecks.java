@@ -127,6 +127,33 @@ class TestSkillChecks {
     }
 
     @Test
+    void aSkillsAccountsLinesTheToolsCantReadAreProblems() {
+        final Skill skill = SkillDoc.parse("""
+                # Privileged use
+
+                Looks at one person's admin accounts.
+
+                ## Steps
+
+                1. Build it.
+
+                ## Accounts
+
+                - domain CORP: admin {user}_a
+                - never: svc_*
+                - domain CORP: {user}{user}
+                """).skills().getFirst();
+
+        final List<Finding> findings = SkillChecks.check(skill, null, SkillTestFacts.permissive()).stream()
+                .filter(finding -> "accounts".equals(finding.rule()))
+                .toList();
+
+        assertThat(findings).extracting(Finding::message).containsExactly(
+                "Accounts line '- domain CORP: {user}{user}': '{user}{user}' has {user} more than once, so the "
+                + "tools leave it out.");
+    }
+
+    @Test
     void aSkillsFieldsToKeepAreCheckedForTheirSourcesAndTheFieldsTheyHave() {
         final Skill skill = SkillDoc.parse("""
                 # User activity timeline
