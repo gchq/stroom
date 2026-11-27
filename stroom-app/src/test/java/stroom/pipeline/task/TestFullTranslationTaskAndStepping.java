@@ -33,20 +33,20 @@ class TestFullTranslationTaskAndStepping extends TranslationTest {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TestFullTranslationTaskAndStepping.class);
 
-    // A ThreadLocal where every sibling uses a static AtomicBoolean: this is the only setup flag shared
-    // across two classes (TestSkeletonSweptStepping extends this one). It relies on the harness running
-    // each class on its own worker thread; if both ever shared a thread the subclass would skip setup and
-    // fail loudly on missing data (StroomIntegrationTest also throws on an uncleaned test change).
-    private static final ThreadLocal<Boolean> DONE_SETUP = ThreadLocal.withInitial(() -> false);
+    // The class that the content was set up for, as this flag is shared with TestSkeletonSweptStepping, which
+    // extends this one. Both classes run on the same thread when Gradle gives them the same test JVM, and the
+    // database is cleared after each class, so the second class must set up again rather than see a flag that
+    // the first one set.
+    private static final ThreadLocal<Class<?>> SET_UP_FOR = new ThreadLocal<>();
 
     @BeforeEach
     void setup() {
-        if (!DONE_SETUP.get()) {
+        if (SET_UP_FOR.get() != getClass()) {
             // Import all the schemas/pipes/xslts/etc.
             importConfig();
             // Some of the tests rely on ref data lookups so ensure all ref data is loaded first
             loadAllRefData();
-            DONE_SETUP.set(true);
+            SET_UP_FOR.set(getClass());
         }
     }
 
