@@ -18,6 +18,7 @@ package stroom.search.elastic;
 
 import stroom.ai.api.ElasticAggregatePages;
 import stroom.ai.api.ElasticClusterTests;
+import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.api.ElasticEql;
 import stroom.ai.api.ElasticEsql;
 import stroom.ai.api.ElasticIndexPresence;
@@ -28,6 +29,7 @@ import stroom.query.api.datasource.DataSourceProvider;
 import stroom.query.common.v2.IndexFieldProvider;
 import stroom.query.common.v2.SearchProvider;
 import stroom.search.elastic.esql.ElasticAggregatePagesService;
+import stroom.search.elastic.esql.ElasticDocumentPagesService;
 import stroom.search.elastic.esql.ElasticEqlService;
 import stroom.search.elastic.esql.ElasticEsqlService;
 import stroom.search.elastic.esql.ElasticKeyStreamsService;
@@ -67,6 +69,7 @@ public class ElasticSearchModule extends AbstractModule {
         bind(ElasticEql.class).to(ElasticEqlService.class);
         bind(ElasticKeyStreams.class).to(ElasticKeyStreamsService.class);
         bind(ElasticAggregatePages.class).to(ElasticAggregatePagesService.class);
+        bind(ElasticDocumentPages.class).to(ElasticDocumentPagesService.class);
 
         SuggestionsServiceBinder.create(binder())
                 .bind(ElasticIndexDoc.TYPE, ElasticSuggestionsQueryHandler.class);

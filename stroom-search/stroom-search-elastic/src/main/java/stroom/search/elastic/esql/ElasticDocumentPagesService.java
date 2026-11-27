@@ -1,0 +1,357 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.search.elastic.esql;
+
+import stroom.ai.api.ElasticAggregatePages;
+import stroom.ai.api.ElasticDocumentPages;
+import stroom.ai.api.ElasticEql;
+import stroom.search.elastic.ElasticClientCache;
+import stroom.search.elastic.ElasticClusterStore;
+import stroom.search.elastic.ElasticIndexStore;
+import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.security.api.SecurityContext;
+import stroom.util.shared.NullSafe;
+
+import jakarta.inject.Inject;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/// Reads the documents of an Elastic Index document a page at a time ([ElasticDocumentPages]), as the user: Use on
+/// the document is checked on every call, as for a search, and each call runs with the cluster's connection.
+/// Additive: nothing else in Stroom uses it.
+///
+/// A page is a search with no scoring: its matches as filters (a match inside a nested field a `nested` query on the
+/// innermost nested path holding it, each value a case-insensitive `term`), its range a `range` filter, its source
+/// limited to the fields asked for, sorted by the sort fields and paged by `search_after`. It is sent, waited for in
+/// slices, stopped and cancelled as [ElasticAggregatePagesService] sends a page of aggregates.
+public class ElasticDocumentPagesService implements ElasticDocumentPages {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String NESTED_TYPE = "nested";
+    // One document: one cluster; a time field only where a read needs it, checked here.
+    private static final ElasticDocs.Rules RULES = new ElasticDocs.Rules(null,
+            "documents are read from one cluster", null);
+
+    private final SecurityContext securityContext;
+    private final ElasticIndexStore elasticIndexStore;
+    private final ElasticClusterStore elasticClusterStore;
+    private final ElasticClientCache elasticClientCache;
+
+    /// @param securityContext     Checks Use on the index doc, and reads the docs it needs.
+    /// @param elasticIndexStore   Reads the index doc.
+    /// @param elasticClusterStore Reads its cluster doc.
+    /// @param elasticClientCache  Gives a client for the cluster's connection.
+    @Inject
+    public ElasticDocumentPagesService(final SecurityContext securityContext,
+                                       final ElasticIndexStore elasticIndexStore,
+                                       final ElasticClusterStore elasticClusterStore,
+                                       final ElasticClientCache elasticClientCache) {
+        this.securityContext = securityContext;
+        this.elasticIndexStore = elasticIndexStore;
+        this.elasticClusterStore = elasticClusterStore;
+        this.elasticClientCache = elasticClientCache;
+    }
+
+    @Override
+    public Page page(final PageRequest request) {
+        Objects.requireNonNull(request, "request");
+        if (request.index() == null) {
+            throw new Refusal(Reason.INVALID, "No Elastic Index was given");
+        }
+        final ElasticDocs.Checked docs = ElasticDocs.check(securityContext, elasticIndexStore, elasticClusterStore,
+                List.of(request.index()), RULES, (problem, message, names) -> new Refusal(reason(problem), message,
+                        names));
+        final ElasticIndexDoc indexDoc = docs.first();
+        final ObjectNode body = body(indexDoc, ElasticEqlService.fields(indexDoc),
+                ElasticKeyStreamsService.timeField(indexDoc), request);
+        final Instant deadline = request.timeLimit() == null
+                ? null
+                : Instant.now().plus(request.timeLimit());
+        return securityContext.useAsReadResult(() -> elasticClientCache.contextResult(
+                docs.cluster().getConnection(), client -> {
+                    final JsonNode response;
+                    try {
+                        response = ElasticAggregatePagesService.send(client, ElasticKeyStreamsService.indexPath(
+                                docs.indexNames().getFirst()) + "/_search", body, deadline, request.timeLimit(),
+                                request.stopped());
+                    } catch (final ElasticAggregatePages.Refusal refusal) {
+                        throw refused(refusal);
+                    }
+                    return page(response, request.size(), body.toString());
+                }));
+    }
+
+    /// The body of a page: no scoring, the matches and range as filters, the source limited to the fields, sorted,
+    /// after the position given.
+    ///
+    /// @param indexDoc  The document.
+    /// @param mapping   Its fields by name; empty where its mapping isn't known.
+    /// @param timeField Its time field, or null.
+    /// @param request   The page asked for.
+    /// @return The body.
+    /// @throws Refusal if the request can't be read.
+    static ObjectNode body(final ElasticIndexDoc indexDoc,
+                           final Map<String, ElasticEql.Field> mapping,
+                           final String timeField,
+                           final PageRequest request) {
+        if (request.fields().isEmpty()) {
+            throw new Refusal(Reason.INVALID, "No field was given: a page gives at least one of each document");
+        }
+        if (request.sort().isEmpty()) {
+            throw new Refusal(Reason.INVALID, "No sort field was given: a page is read in order");
+        }
+        final ArrayNode filters = MAPPER.createArrayNode();
+        for (final Match match : request.matches()) {
+            filters.add(match(indexDoc, mapping, match));
+        }
+        if (request.range() != null && (request.range().from() != null || request.range().to() != null)) {
+            filters.add(range(indexDoc, mapping, timeField, request.range()));
+        }
+        final ArrayNode includes = MAPPER.createArrayNode();
+        for (final String field : request.fields()) {
+            if (NullSafe.isBlankString(field)) {
+                throw new Refusal(Reason.INVALID, "A field to give has no name");
+            }
+            checkKnown(indexDoc, mapping, field, true);
+            includes.add(field);
+        }
+        final ArrayNode sort = MAPPER.createArrayNode();
+        for (final Sort one : request.sort()) {
+            final String field = one == null
+                    ? null
+                    : NullSafe.nonBlankStringElse(one.field(), timeField);
+            if (field == null) {
+                throw new Refusal(Reason.INVALID, "Elastic Index '" + indexDoc.getName() + "' has no time field to "
+                                                  + "sort by");
+            }
+            checkKnown(indexDoc, mapping, field, false);
+            final ObjectNode order = MAPPER.createObjectNode();
+            order.put("order", one.descending()
+                    ? "desc"
+                    : "asc");
+            final ObjectNode on = MAPPER.createObjectNode();
+            on.set(field, order);
+            sort.add(on);
+        }
+        final ObjectNode bool = MAPPER.createObjectNode();
+        bool.set("filter", filters);
+        final ObjectNode query = MAPPER.createObjectNode();
+        query.set("bool", bool);
+        final ObjectNode source = MAPPER.createObjectNode();
+        source.set("includes", includes);
+        final ObjectNode body = MAPPER.createObjectNode();
+        body.put("size", Math.clamp(request.size(), 1, MAX_PAGE));
+        body.put("track_total_hits", false);
+        body.set("query", query);
+        body.set("_source", source);
+        body.set("sort", sort);
+        if (request.after() != null && !request.after().isEmpty()) {
+            if (request.after().size() != request.sort().size()) {
+                throw new Refusal(Reason.INVALID, "The position has " + request.after().size() + " values, not one "
+                                                  + "a sort field (" + request.sort().size() + ")");
+            }
+            body.set("search_after", MAPPER.valueToTree(request.after()));
+        }
+        return body;
+    }
+
+    /// Reads a page from a search's answer.
+    ///
+    /// @param response Elasticsearch's answer.
+    /// @param size     The page's size asked for: a page with fewer documents is the last.
+    /// @param query    The body sent.
+    /// @return The page; its `after` the last document's sort values, null where the page isn't full.
+    static Page page(final JsonNode response, final int size, final String query) {
+        final List<Hit> hits = new ArrayList<>();
+        List<Object> after = null;
+        for (final JsonNode hit : response.path("hits").path("hits")) {
+            final Map<String, Object> source = new LinkedHashMap<>();
+            hit.path("_source").properties().forEach(entry -> source.put(entry.getKey(), value(entry.getValue())));
+            hits.add(new Hit(hit.path("_id").asString(""), source));
+            final List<Object> sortValues = new ArrayList<>();
+            hit.path("sort").forEach(value -> sortValues.add(value(value)));
+            after = sortValues;
+        }
+        return new Page(hits, hits.size() < Math.clamp(size, 1, MAX_PAGE)
+                ? null
+                : after, query, response.path("took").asLong(0));
+    }
+
+    // A match's filter: any value, whatever its case, in a nested query where the field is nested.
+    private static ObjectNode match(final ElasticIndexDoc indexDoc,
+                                    final Map<String, ElasticEql.Field> mapping,
+                                    final Match match) {
+        if (match == null || NullSafe.isBlankString(match.field())) {
+            throw new Refusal(Reason.INVALID, "A match has no field");
+        }
+        final String field = match.field();
+        checkKnown(indexDoc, mapping, field, false);
+        final List<String> values = match.values().stream().filter(NullSafe::isNonBlankString).distinct().toList();
+        if (values.isEmpty()) {
+            throw new Refusal(Reason.INVALID, "The match on '" + field + "' has no values", List.of(field));
+        }
+        if (values.size() > MAX_VALUES) {
+            throw new Refusal(Reason.INVALID, "The match on '" + field + "' has " + values.size() + " values: at "
+                                              + "most " + MAX_VALUES + " may be given at once", List.of(field));
+        }
+        final ArrayNode should = MAPPER.createArrayNode();
+        for (final String value : values) {
+            final ObjectNode term = MAPPER.createObjectNode();
+            term.put("value", value);
+            term.put("case_insensitive", true);
+            final ObjectNode on = MAPPER.createObjectNode();
+            on.set(field, term);
+            final ObjectNode wrapped = MAPPER.createObjectNode();
+            wrapped.set("term", on);
+            should.add(wrapped);
+        }
+        final ObjectNode bool = MAPPER.createObjectNode();
+        bool.set("should", should);
+        bool.put("minimum_should_match", 1);
+        final ObjectNode any = MAPPER.createObjectNode();
+        any.set("bool", bool);
+        final String path = nestedPath(mapping, field);
+        if (path == null) {
+            return any;
+        }
+        final ObjectNode nested = MAPPER.createObjectNode();
+        nested.put("path", path);
+        nested.set("query", any);
+        final ObjectNode out = MAPPER.createObjectNode();
+        out.set("nested", nested);
+        return out;
+    }
+
+    private static ObjectNode range(final ElasticIndexDoc indexDoc,
+                                    final Map<String, ElasticEql.Field> mapping,
+                                    final String timeField,
+                                    final Range range) {
+        final String field = NullSafe.nonBlankStringElse(range.field(), timeField);
+        if (field == null) {
+            throw new Refusal(Reason.INVALID, "Elastic Index '" + indexDoc.getName() + "' has no time field for "
+                                              + "the range");
+        }
+        checkKnown(indexDoc, mapping, field, false);
+        if (range.from() != null && range.to() != null && !range.from().isBefore(range.to())) {
+            throw new Refusal(Reason.INVALID, "The range's start (" + range.from() + ") is not before its end ("
+                                              + range.to() + ")");
+        }
+        final ObjectNode bounds = MAPPER.createObjectNode();
+        if (range.from() != null) {
+            bounds.put("gte", range.from().toEpochMilli());
+        }
+        if (range.to() != null) {
+            bounds.put("lt", range.to().toEpochMilli());
+        }
+        bounds.put("format", "epoch_millis");
+        final ObjectNode on = MAPPER.createObjectNode();
+        on.set(field, bounds);
+        final ObjectNode out = MAPPER.createObjectNode();
+        out.set("range", on);
+        return out;
+    }
+
+    /// @param mapping The fields by name.
+    /// @param field   A field.
+    /// @return The innermost nested field holding it (e.g. `Persona.Accounts` of `Persona.Accounts.Name`), or null
+    /// if none does.
+    static String nestedPath(final Map<String, ElasticEql.Field> mapping, final String field) {
+        String path = null;
+        for (final ElasticEql.Field known : mapping.values()) {
+            final String name = known.name();
+            if (NESTED_TYPE.equals(known.nativeType()) && field.startsWith(name + ".")
+                && (path == null || name.length() > path.length())) {
+                path = name;
+            }
+        }
+        return path;
+    }
+
+    // Refuses a field the mapping doesn't hold, where the mapping is known; an object or nested field holding others
+    // counts where `container` is true.
+    private static void checkKnown(final ElasticIndexDoc indexDoc,
+                                   final Map<String, ElasticEql.Field> mapping,
+                                   final String field,
+                                   final boolean container) {
+        if (mapping.isEmpty() || mapping.containsKey(field)) {
+            return;
+        }
+        if (container && mapping.keySet().stream().anyMatch(name -> name.startsWith(field + "."))) {
+            return;
+        }
+        throw new Refusal(Reason.UNKNOWN_FIELD, "'" + field + "' is not a field of Elastic Index '"
+                                                + indexDoc.getName() + "'", List.of(field));
+    }
+
+    private static Object value(final JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        } else if (node.isObject()) {
+            final Map<String, Object> out = new LinkedHashMap<>();
+            node.properties().forEach(entry -> out.put(entry.getKey(), value(entry.getValue())));
+            return out;
+        } else if (node.isArray()) {
+            final List<Object> out = new ArrayList<>();
+            node.forEach(item -> out.add(value(item)));
+            return out;
+        } else if (node.isIntegralNumber()) {
+            return node.canConvertToLong()
+                    ? (Object) node.longValue()
+                    : node.asString();
+        } else if (node.isFloatingPointNumber()) {
+            return node.doubleValue();
+        } else if (node.isBoolean()) {
+            return node.booleanValue();
+        }
+        return node.asString();
+    }
+
+    private static Reason reason(final ElasticDocs.Problem problem) {
+        return switch (problem) {
+            case NOT_FOUND -> Reason.NOT_FOUND;
+            case NOT_QUERYABLE -> Reason.NOT_QUERYABLE;
+            // Never with one document and no time field needed.
+            case NO_TIME_FIELD, DIFFERENT_CLUSTERS, DIFFERENT_TIME_FIELDS -> Reason.INVALID;
+        };
+    }
+
+    // The aggregate reader's refusal of a send, as this reader's.
+    private static Refusal refused(final ElasticAggregatePages.Refusal refusal) {
+        final Reason reason = switch (refusal.reason()) {
+            case TIMEOUT -> Reason.TIMEOUT;
+            case STOPPED -> Reason.STOPPED;
+            case CLUSTER_BUSY -> Reason.CLUSTER_BUSY;
+            case TOO_MUCH_MEMORY -> Reason.TOO_MUCH_MEMORY;
+            case REFUSED -> Reason.REFUSED;
+            case UNKNOWN_FIELD -> Reason.UNKNOWN_FIELD;
+            case NOT_FOUND -> Reason.NOT_FOUND;
+            case NOT_QUERYABLE -> Reason.NOT_QUERYABLE;
+            case CLUSTER_ERROR -> Reason.CLUSTER_ERROR;
+            default -> Reason.INVALID;
+        };
+        return new Refusal(reason, refusal.getMessage(), refusal.names());
+    }
+}

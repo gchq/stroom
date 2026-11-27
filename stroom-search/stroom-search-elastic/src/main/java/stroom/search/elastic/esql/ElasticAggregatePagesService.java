@@ -725,9 +725,18 @@ public class ElasticAggregatePagesService implements ElasticAggregatePages {
                 : Instant.now().plus(timeLimit);
     }
 
-    // Sends a search, waiting until the deadline at most, in slices between which it asks whether the caller has
-    // stopped it; a search stopped, or still running at the deadline, is cancelled.
-    private static JsonNode send(final ElasticsearchClient client,
+    /// Sends a search, waiting until the deadline at most, in slices between which it asks whether the caller has
+    /// stopped it; a search stopped, or still running at the deadline, is cancelled.
+    ///
+    /// @param client    The cluster's client.
+    /// @param path      The search's path, e.g. `/users/_search`.
+    /// @param body      Its body.
+    /// @param deadline  When it must end, or null for never.
+    /// @param timeLimit Its time limit, as a timeout says it; or null.
+    /// @param stopped   True once the caller wants it stopped.
+    /// @return Elasticsearch's answer.
+    /// @throws Refusal saying why it failed, was stopped or timed out.
+    static JsonNode send(final ElasticsearchClient client,
                                  final String path,
                                  final ObjectNode body,
                                  final Instant deadline,
