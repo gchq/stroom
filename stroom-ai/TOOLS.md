@@ -2232,8 +2232,9 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
 * **Multi-valued fields and whole objects (2026-11-27)**: a kept field an event holds several values of
   (`TimelineReader.all`: every value the key streams give, a nested field's leaf taken from its objects) has its
   values joined with `, ` in its cell, each value's `\` written `\\` and `,` written `\,` (`JoinedValues`; user
-  2026-11-27, was ` | `), and a `<field>_count` column (`kept_fields.multi_valued` says so, the values unordered as
-  the index holds them; `table`'s `split` gives a row a value); lanes by such a field draw a span in each of its values' lanes, one
+  2026-11-27, was ` | `), and a `<field>_count` column (`kept_fields.multi_valued` says so, the values in the order
+  the index gives them, which for Elasticsearch is a document's own order, a repeated value kept; `table`'s `split`
+  gives a row a value); lanes by such a field draw a span in each of its values' lanes, one
   `spans.csv` row a lane with the same span id (`TimelineLanes.lanes`, cross with a pair's other part), said in the
   lanes' notes. A kept field naming an object or array of objects (a nested or object field, or a dotted prefix of
   the index's fields) is not a column: `TimelineWholeFields` reads it from each kept event's `_source` by the

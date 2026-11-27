@@ -307,7 +307,8 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));
         final Map<String, Object> kept = map(timeline, "kept_fields");
         assertThat(strings(kept, "multi_valued")).hasSize(4).allSatisfy(note -> assertThat(note)
-                .contains("joined with ', ' in its cell (a comma in a value written \\,"));
+                .contains("joined with ', ' in its cell (a comma in a value written \\,",
+                        "Elasticsearch gives a document's own order, a repeated value kept"));
         assertThat(map(kept, "whole")).containsEntry("fields", List.of("Resources"));
         final String folderPath = "/outputs/timelines/pat/";
         final List<Map<String, String>> events = csv(read(folderPath + "events.csv"));

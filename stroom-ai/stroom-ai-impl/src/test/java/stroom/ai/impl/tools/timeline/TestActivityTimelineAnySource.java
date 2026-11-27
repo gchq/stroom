@@ -678,7 +678,9 @@ class TestActivityTimelineAnySource {
         assertThat(((Map<String, Object>) result.get("kept_fields")).get("multi_valued")).asString()
                 .contains("url is multi-valued: an event's values are joined with ', ' in its cell (a comma in a "
                           + "value written \\, and a backslash \\\\; table split gives a row a value), counted "
-                          + "in url_count");
+                          + "in url_count (in the order the index gives them; Elasticsearch gives a document's "
+                          + "own order, a repeated value kept)")
+                .doesNotContain("unordered");
         final List<Map<String, String>> rows = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)
                 .orElseThrow());
         assertThat(rows.getFirst()).containsKeys("url", "url_count");

@@ -1254,7 +1254,8 @@ final class TimelineResult {
                 out.add(column + " is multi-valued: an event's values are joined with '"
                         + JoinedValues.SEPARATOR + "' in its cell (a comma in a value written \\, and a backslash "
                         + "\\\\; table split gives a row a value), counted in " + column
-                        + TimelineKeptFields.COUNT_SUFFIX + " (unordered, as the index holds them).");
+                        + TimelineKeptFields.COUNT_SUFFIX + " (in the order the index gives them; Elasticsearch "
+                        + "gives a document's own order, a repeated value kept).");
             }
         }
         return out;
