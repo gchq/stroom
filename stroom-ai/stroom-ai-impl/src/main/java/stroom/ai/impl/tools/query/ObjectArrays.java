@@ -99,9 +99,14 @@ public class ObjectArrays {
                 : path));
         final Page page;
         try {
-            page = documents.page(new PageRequest(index, List.of(), null, List.copyOf(tops),
-                    List.of(new Sort(ElasticDocumentPages.DOC_ORDER, false)), null, SAMPLE_DOCUMENTS, SAMPLE_TIME,
-                    stopped));
+            page = documents.page(PageRequest.builder()
+                    .index(index)
+                    .fields(List.copyOf(tops))
+                    .sort(List.of(new Sort(ElasticDocumentPages.DOC_ORDER, false)))
+                    .size(SAMPLE_DOCUMENTS)
+                    .timeLimit(SAMPLE_TIME)
+                    .stopped(stopped)
+                    .build());
         } catch (final ElasticDocumentPages.Refusal | PermissionException e) {
             LOGGER.debug("No sample read of {}: {}", index, e.getMessage());
             return new Shape(arrays, -1, e.getMessage(), objects);

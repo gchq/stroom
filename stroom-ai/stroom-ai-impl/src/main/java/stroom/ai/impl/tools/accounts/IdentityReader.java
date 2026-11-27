@@ -160,9 +160,15 @@ public final class IdentityReader {
         final List<Row> rows = new ArrayList<>();
         if (line.dumps()) {
             // Every dump holds everyone: the latest at or before the end, and those before it, newest first.
-            final Page page = documents.page(new PageRequest(doc, List.of(), new Range(line.timeField(), null,
-                    before), fields, List.of(new Sort(line.timeField(), true)), null, MAX_DUMPS + 1, timeLimit,
-                    stopped));
+            final Page page = documents.page(PageRequest.builder()
+                    .index(doc)
+                    .range(new Range(line.timeField(), null, before))
+                    .fields(fields)
+                    .sort(List.of(new Sort(line.timeField(), true)))
+                    .size(MAX_DUMPS + 1)
+                    .timeLimit(timeLimit)
+                    .stopped(stopped)
+                    .build());
             final List<Hit> hits = page.hits();
             if (hits.size() > MAX_DUMPS) {
                 notes.add("Only the " + MAX_DUMPS + " latest dumps were read: when a person or an account first "
@@ -184,8 +190,16 @@ public final class IdentityReader {
         }
         List<Object> after = null;
         do {
-            final Page page = documents.page(new PageRequest(doc, matches, null, fields,
-                    List.of(new Sort(line.path(line.personField()), false)), after, PAGE, timeLimit, stopped));
+            final Page page = documents.page(PageRequest.builder()
+                    .index(doc)
+                    .matches(matches)
+                    .fields(fields)
+                    .sort(List.of(new Sort(line.path(line.personField()), false)))
+                    .after(after)
+                    .size(PAGE)
+                    .timeLimit(timeLimit)
+                    .stopped(stopped)
+                    .build());
             page.hits().forEach(hit -> rows.addAll(rows(line, hit.source())));
             after = page.after();
         } while (after != null && rows.size() < MAX_ROWS);

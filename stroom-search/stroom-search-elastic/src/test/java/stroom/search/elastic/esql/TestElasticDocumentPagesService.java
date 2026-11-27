@@ -142,9 +142,15 @@ class TestElasticDocumentPagesService {
     void aMatchInsideANestedFieldIsANestedQueryOnItsInnermostPathEachValueCaseInsensitive() {
         stubSearch(EMPTY);
 
-        service.page(new PageRequest(PEOPLE, List.of(new Match("Persona.Accounts.Name", List.of("jsmith",
-                "CORP\\jsmith")), new Match("Status", List.of("active"))), null, List.of("Persona"),
-                List.of(new Sort("Persona.Id", false)), null, 50, Duration.ofSeconds(5), null));
+        service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .matches(List.of(new Match("Persona.Accounts.Name", List.of("jsmith", "CORP\\jsmith")),
+                        new Match("Status", List.of("active"))))
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(50)
+                .timeLimit(Duration.ofSeconds(5))
+                .build());
 
         final JsonNode body = onlyBody();
         final JsonNode filters = body.path("query").path("bool").path("filter");
@@ -169,8 +175,14 @@ class TestElasticDocumentPagesService {
         stubSearch(EMPTY);
         final Instant to = Instant.parse("2026-05-30T00:00:00Z");
 
-        service.page(new PageRequest(PEOPLE, List.of(), new Range(null, null, to), List.of("Persona", "DumpTime"),
-                List.of(new Sort(null, true)), List.of(1780000000000L), 5_000, null, null));
+        service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .range(new Range(null, null, to))
+                .fields(List.of("Persona", "DumpTime"))
+                .sort(List.of(new Sort(null, true)))
+                .after(List.of(1780000000000L))
+                .size(5_000)
+                .build());
 
         final JsonNode body = onlyBody();
         assertThat(body.path("query").path("bool").path("filter").toString()).isEqualTo(
@@ -187,9 +199,13 @@ class TestElasticDocumentPagesService {
                 {"took": 1, "hits": {"hits": [
                   {"_index": "people-2026", "_id": "a", "_source": {"Persona": {"Id": "P1"}}, "sort": [0]}]}}""");
 
-        final Page page = service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
-                List.of(new Sort(ElasticDocumentPages.DOC_ORDER, false)), null, 10, null, null, List.of("a", "b",
-                "a", " ")));
+        final Page page = service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort(ElasticDocumentPages.DOC_ORDER, false)))
+                .size(10)
+                .ids(List.of("a", "b", "a", " "))
+                .build());
 
         final JsonNode body = onlyBody();
         assertThat(body.path("query").path("bool").path("filter").toString())
@@ -200,11 +216,20 @@ class TestElasticDocumentPagesService {
 
     @Test
     void tooManyOrOnlyBlankIdsAreRefused() {
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
-                List.of(new Sort(null, false)), null, 10, null, null, List.of(" "))), Reason.INVALID);
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
-                List.of(new Sort(null, false)), null, 10, null, null, IntStream.range(0, 1_001)
-                .mapToObj(String::valueOf).toList())), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort(null, false)))
+                .size(10)
+                .ids(List.of(" "))
+                .build()), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort(null, false)))
+                .size(10)
+                .ids(IntStream.range(0, 1_001).mapToObj(String::valueOf).toList())
+                .build()), Reason.INVALID);
         ELASTIC.verify(0, WireMock.postRequestedFor(WireMock.anyUrl()));
     }
 
@@ -327,24 +352,57 @@ class TestElasticDocumentPagesService {
 
     @Test
     void badRequestsAreRefusedBeforeAnythingIsSent() {
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of(),
-                List.of(new Sort("Persona.Id", false)), null, 10, null, null)), Reason.INVALID);
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"), List.of(),
-                null, 10, null, null)), Reason.INVALID);
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(new Match("Persona.Id", List.of())), null,
-                List.of("Persona"), List.of(new Sort("Persona.Id", false)), null, 10, null, null)), Reason.INVALID);
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(new Match("Persona.Id",
-                IntStream.range(0, 1_001).mapToObj(String::valueOf).toList())), null,
-                List.of("Persona"), List.of(new Sort("Persona.Id", false)), null, 10, null, null)), Reason.INVALID);
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(new Match("Nope", List.of("x"))), null,
-                List.of("Persona"), List.of(new Sort("Persona.Id", false)), null, 10, null, null)),
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .build()), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .size(10)
+                .build()), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .matches(List.of(new Match("Persona.Id", List.of())))
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .build()), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .matches(List.of(new Match("Persona.Id", IntStream.range(0, 1_001).mapToObj(String::valueOf).toList())))
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .build()), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .matches(List.of(new Match("Nope", List.of("x"))))
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .build()),
                 Reason.UNKNOWN_FIELD);
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Nope"),
-                List.of(new Sort("Persona.Id", false)), null, 10, null, null)), Reason.UNKNOWN_FIELD);
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
-                List.of(new Sort("Persona.Id", false)), List.of("a", "b"), 10, null, null)), Reason.INVALID);
-        assertRefused(() -> service.page(new PageRequest(null, List.of(), null, List.of("Persona"),
-                List.of(new Sort("Persona.Id", false)), null, 10, null, null)), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Nope"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .build()), Reason.UNKNOWN_FIELD);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .after(List.of("a", "b"))
+                .size(10)
+                .build()), Reason.INVALID);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(null)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .build()), Reason.INVALID);
         ELASTIC.verify(0, WireMock.postRequestedFor(WireMock.anyUrl()));
     }
 
@@ -362,13 +420,24 @@ class TestElasticDocumentPagesService {
             stop.set(true);
         }).start();
 
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
-                List.of(new Sort("Persona.Id", false)), null, 10, Duration.ofSeconds(30), stop::get)),
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .timeLimit(Duration.ofSeconds(30))
+                .stopped(stop::get)
+                .build()),
                 Reason.STOPPED);
 
         ELASTIC.resetRequests();
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
-                List.of(new Sort("Persona.Id", false)), null, 10, null, () -> true)), Reason.STOPPED);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .stopped(() -> true)
+                .build()), Reason.STOPPED);
         ELASTIC.verify(0, WireMock.postRequestedFor(WireMock.anyUrl()));
     }
 
@@ -376,8 +445,13 @@ class TestElasticDocumentPagesService {
     void aReadPastItsTimeLimitTimesOutAndElasticsearchsRefusalIsInItsWords() {
         ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(PEOPLE_SEARCH))
                 .willReturn(ElasticWireMock.elasticResponse(200, EMPTY).withFixedDelay(3_000)));
-        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
-                List.of(new Sort("Persona.Id", false)), null, 10, Duration.ofMillis(400), null)), Reason.TIMEOUT);
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .timeLimit(Duration.ofMillis(400))
+                .build()), Reason.TIMEOUT);
 
         ELASTIC.resetAll();
         ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(PEOPLE_SEARCH))
@@ -391,8 +465,12 @@ class TestElasticDocumentPagesService {
         when(securityContext.hasDocumentPermission(PEOPLE, DocumentPermission.USE)).thenReturn(false);
         assertThatThrownBy(() -> service.page(request(10))).isInstanceOf(PermissionException.class);
 
-        assertRefused(() -> service.page(new PageRequest(new DocRef(ElasticIndexDoc.TYPE, "gone", "Gone"),
-                List.of(), null, List.of("Persona"), List.of(new Sort("Persona.Id", false)), null, 10, null, null)),
+        assertRefused(() -> service.page(PageRequest.builder()
+                .index(new DocRef(ElasticIndexDoc.TYPE, "gone", "Gone"))
+                .fields(List.of("Persona"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(10)
+                .build()),
                 Reason.NOT_FOUND);
         ELASTIC.verify(0, WireMock.postRequestedFor(WireMock.anyUrl()));
     }
@@ -400,8 +478,12 @@ class TestElasticDocumentPagesService {
     // --------------------------------------------------------------------------------
 
     private static PageRequest request(final int size) {
-        return new PageRequest(PEOPLE, List.of(), null, List.of("Persona", "Status"),
-                List.of(new Sort("Persona.Id", false)), null, size, null, null);
+        return PageRequest.builder()
+                .index(PEOPLE)
+                .fields(List.of("Persona", "Status"))
+                .sort(List.of(new Sort("Persona.Id", false)))
+                .size(size)
+                .build();
     }
 
     private static void assertRefused(final ThrowingCallable call, final Reason reason) {

@@ -208,27 +208,107 @@ public interface ElasticDocumentPages {
                     : stopped;
         }
 
-        /// A page of any documents.
-        ///
-        /// @param index     The Elastic Index document.
-        /// @param matches   What the documents must hold.
-        /// @param range     A range the documents must be in, or null for none.
-        /// @param fields    The fields of each document's source to give.
-        /// @param sort      The order.
-        /// @param after     The sort values the page starts after, or null for the first.
-        /// @param size      The most documents.
-        /// @param timeLimit How long the page may take, or null for none.
-        /// @param stopped   True once the caller wants the read stopped; null for never.
-        public PageRequest(final DocRef index,
-                           final List<Match> matches,
-                           final Range range,
-                           final List<String> fields,
-                           final List<Sort> sort,
-                           final List<Object> after,
-                           final int size,
-                           final Duration timeLimit,
-                           final BooleanSupplier stopped) {
-            this(index, matches, range, fields, sort, after, size, timeLimit, stopped, null);
+        /// @return A builder for a page of any documents, the first, of no documents, with no range, time limit
+        ///         or stop.
+        public static Builder builder() {
+            return new Builder();
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        /// Builds a [PageRequest]; each value starts empty (null, 0 or an empty list).
+        public static final class Builder {
+
+            private DocRef index;
+            private List<Match> matches = List.of();
+            private Range range;
+            private List<String> fields = List.of();
+            private List<Sort> sort = List.of();
+            private List<Object> after;
+            private int size;
+            private Duration timeLimit;
+            private BooleanSupplier stopped;
+            private List<String> ids = List.of();
+
+            private Builder() {
+            }
+
+            /// @param index The Elastic Index document.
+            /// @return This builder.
+            public Builder index(final DocRef index) {
+                this.index = index;
+                return this;
+            }
+
+            /// @param matches What the documents must hold; empty for every document.
+            /// @return This builder.
+            public Builder matches(final List<Match> matches) {
+                this.matches = matches;
+                return this;
+            }
+
+            /// @param range A range the documents must be in, or null for none.
+            /// @return This builder.
+            public Builder range(final Range range) {
+                this.range = range;
+                return this;
+            }
+
+            /// @param fields The fields of each document's source to give.
+            /// @return This builder.
+            public Builder fields(final List<String> fields) {
+                this.fields = fields;
+                return this;
+            }
+
+            /// @param sort The order.
+            /// @return This builder.
+            public Builder sort(final List<Sort> sort) {
+                this.sort = sort;
+                return this;
+            }
+
+            /// @param after The sort values the page starts after, or null for the first.
+            /// @return This builder.
+            public Builder after(final List<Object> after) {
+                this.after = after;
+                return this;
+            }
+
+            /// @param size The most documents.
+            /// @return This builder.
+            public Builder size(final int size) {
+                this.size = size;
+                return this;
+            }
+
+            /// @param timeLimit How long the page may take, or null for none.
+            /// @return This builder.
+            public Builder timeLimit(final Duration timeLimit) {
+                this.timeLimit = timeLimit;
+                return this;
+            }
+
+            /// @param stopped True once the caller wants the read stopped; null for never.
+            /// @return This builder.
+            public Builder stopped(final BooleanSupplier stopped) {
+                this.stopped = stopped;
+                return this;
+            }
+
+            /// @param ids The documents' ids the page is limited to; empty for any.
+            /// @return This builder.
+            public Builder ids(final List<String> ids) {
+                this.ids = ids;
+                return this;
+            }
+
+            /// @return The page to read.
+            public PageRequest build() {
+                return new PageRequest(index, matches, range, fields, sort, after, size, timeLimit, stopped, ids);
+            }
         }
     }
 

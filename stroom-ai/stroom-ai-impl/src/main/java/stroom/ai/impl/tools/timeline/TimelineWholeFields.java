@@ -209,9 +209,15 @@ final class TimelineWholeFields {
         for (int start = 0; start < ids.size(); start += ElasticDocumentPages.MAX_PAGE) {
             ToolDeadline.checkStop();
             final List<String> chunk = ids.subList(start, Math.min(ids.size(), start + ElasticDocumentPages.MAX_PAGE));
-            final Page page = documents.page(new PageRequest(source.doc(), List.of(), null, fields,
-                    List.of(new Sort(ElasticDocumentPages.DOC_ORDER, false)), null, chunk.size(), timeLeft(deadline),
-                    stopped, chunk));
+            final Page page = documents.page(PageRequest.builder()
+                    .index(source.doc())
+                    .fields(fields)
+                    .sort(List.of(new Sort(ElasticDocumentPages.DOC_ORDER, false)))
+                    .size(chunk.size())
+                    .timeLimit(timeLeft(deadline))
+                    .stopped(stopped)
+                    .ids(chunk)
+                    .build());
             for (final Hit hit : page == null
                     ? List.<Hit>of()
                     : page.hits()) {
