@@ -2484,6 +2484,14 @@ by id; capped (at most 500 rows and 50 columns a table entry, 1,000 events linke
 under the user's approval, as other proposals are, the approval showing the annotation, the rows and the events to
 link; nothing is written without it. Annotations are the case system (decided 2026-11-24).
 
+  **Adding to an existing annotation** (confirmed by the user 2026-11-27): its rows go in as a new table entry
+  (earlier ones untouched), its events linked (those already linked skipped and said), with any comment, in one
+  approval that names the annotation (its id, title and status); refused, saying why, without edit permission on it
+  (Stroom's own check). **Finding it** (decided by the user 2026-11-27): `read_annotation` also finds the
+  annotations the user can see by title, subject, status or assignee (Stroom's `FindAnnotationRequest`), so "add
+  this to the jsmith leaver case" is found by its words, the model confirming which is meant (asking where several
+  match) before proposing the change.
+
   **Reviewing and commenting** (decided by the user 2026-11-27). A read-only `read_annotation` gives an annotation
   the user can view: its title, subject, status, assignee, description and tags, and its entries in order, each
   comment with its author and time, each table entry's columns and row count (its rows read as a table, to pick from
