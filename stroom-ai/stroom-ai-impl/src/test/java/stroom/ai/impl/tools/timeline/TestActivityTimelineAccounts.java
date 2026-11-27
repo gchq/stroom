@@ -204,7 +204,7 @@ class TestActivityTimelineAccounts {
         assertThat((List<Map<String, Object>>) found.get("not_linked")).anySatisfy(one -> assertThat(one)
                 .containsEntry("account", "svc_jsmith")
                 .containsEntry("by", "the line '- never: svc_*' (the AGENTS doc in /Indexes): never a person's own"));
-        assertThat((List<String>) result.get("hosts")).contains("srv-07 (adm-jsmith@corp.example, admin)");
+        assertThat((List<String>) result.get("hosts")).contains("srv-07 (admin adm-jsmith@corp.example)");
     }
 
     @Test

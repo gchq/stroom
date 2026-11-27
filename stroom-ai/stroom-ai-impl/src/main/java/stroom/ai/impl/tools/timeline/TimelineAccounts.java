@@ -283,11 +283,13 @@ final class TimelineAccounts {
 
     /// @param decision A linked account's decision.
     /// @param host     An event's host, or null.
-    /// @return The lane the account's event is drawn in: its host with the account, or the account alone.
+    /// @return The lane the account's event is drawn in: its host with the account (after its label, e.g.
+    /// `ws-01 (admin jsmith_a)`), or the account alone.
     static String lane(final Decision decision, final String host) {
+        // No comma, so the lane is one plain value of a CSV.
         final String account = decision.label() == null
                 ? decision.account()
-                : decision.account() + ", " + decision.label();
+                : decision.label() + " " + decision.account();
         return NullSafe.isBlankString(host)
                 ? account
                 : host + " (" + account + ")";
