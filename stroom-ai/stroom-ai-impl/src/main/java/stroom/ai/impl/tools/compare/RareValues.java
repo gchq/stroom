@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.compare.AggregateQuery.Kind;
 import stroom.ai.impl.tools.compare.AggregateQuery.Metric;
 import stroom.ai.impl.tools.compare.AggregateQuery.Source;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
@@ -180,6 +181,7 @@ final class RareValues {
         final int threshold = threshold(population);
         final List<Value> all = new ArrayList<>();
         for (final Map<String, String> row : table.rows()) {
+            ToolDeadline.checkStop();
             final String value = NullSafe.trim(row.get(AggregateQuery.groupColumn(0)));
             final Instant first = ActivityProfiles.instant(row.get(ActivityProfiles.FIRST));
             final Instant last = ActivityProfiles.instant(row.get(ActivityProfiles.LAST));
@@ -270,6 +272,7 @@ final class RareValues {
                            final BiPredicate<String, Instant> explained) {
         final Map<String, List<Holder>> byValue = new LinkedHashMap<>();
         for (final Map<String, String> row : holders.rows()) {
+            ToolDeadline.checkStop();
             final String value = NullSafe.trim(row.get(AggregateQuery.groupColumn(0)));
             final String who = NullSafe.trim(row.get(AggregateQuery.groupColumn(1)));
             final Instant first = ActivityProfiles.instant(row.get(ActivityProfiles.FIRST));
@@ -284,6 +287,7 @@ final class RareValues {
         }
         final List<Held> held = new ArrayList<>();
         for (final Value value : picked.values()) {
+            ToolDeadline.checkStop();
             final List<Holder> own = byValue.getOrDefault(value.value(), List.of()).stream()
                     .sorted(Comparator.comparing(Holder::first).thenComparing(Holder::person))
                     .toList();
@@ -316,6 +320,7 @@ final class RareValues {
         final Map<String, List<String>> newFor = new LinkedHashMap<>();
         for (final Held one : held) {
             for (final Holder holder : one.holders()) {
+                ToolDeadline.checkStop();
                 if (holder.isNew()) {
                     newFor.computeIfAbsent(holder.person(), k -> new ArrayList<>()).add(one.value().value() + " ("
                             + holder.first().atZone(zone).toLocalDate() + ", held by " + one.value().people()

@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.compare.ActivityProfiles.Population;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Seen;
 import stroom.ai.impl.tools.compare.ActivityStatistics.Score;
 import stroom.ai.impl.tools.compare.ActivityStatistics.Shift;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.shared.NullSafe;
 
 import java.time.DayOfWeek;
@@ -109,6 +110,7 @@ final class ActivityScoring {
         // Everyone else's events per person each day: the person's own left out, so their change can't make it.
         final Map<LocalDate, Double> population = new TreeMap<>();
         for (final LocalDate date : dates) {
+            ToolDeadline.checkStop();
             final Population p = data.population().get(date);
             final Day own = data.days().get(date);
             final double ownEvents = own == null
@@ -217,6 +219,7 @@ final class ActivityScoring {
         }
         final Map<String, Map<LocalDate, Integer>> novel = novel(spec, data);
         for (final LocalDate date : dates) {
+            ToolDeadline.checkStop();
             if (status.get(date) != Status.SCORED) {
                 continue;
             }
@@ -270,6 +273,7 @@ final class ActivityScoring {
         for (final Map.Entry<String, List<Seen>> field : data.seen().entrySet()) {
             final Map<LocalDate, Integer> byDay = new TreeMap<>();
             for (final Seen seen : field.getValue()) {
+                ToolDeadline.checkStop();
                 final LocalDate first = ZonedDateTime.ofInstant(seen.first(), spec.zone()).toLocalDate();
                 if (!first.isBefore(burnedIn)) {
                     byDay.merge(first, 1, Integer::sum);
@@ -287,6 +291,7 @@ final class ActivityScoring {
                                              final Map<LocalDate, Double> population) {
         final List<Finding> findings = new ArrayList<>();
         for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
+            ToolDeadline.checkStop();
             final Map<LocalDate, Double> series = feature.getValue();
             for (LocalDate date = spec.windowFrom(); date.isBefore(spec.windowTo()); date = date.plusDays(1)) {
                 final Double value = series.get(date);
@@ -403,6 +408,7 @@ final class ActivityScoring {
         final List<Finding> findings = new ArrayList<>();
         boolean tooFew = false;
         for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
+            ToolDeadline.checkStop();
             // A field the feature reads held over only part of the source's days: scored over those days alone
             // (decided by the user, 2026-11-25: distinct destinations rising from nothing where the field starts
             // being held is no finding).
@@ -425,6 +431,7 @@ final class ActivityScoring {
                     .mapToDouble(Double::doubleValue)
                     .toArray();
             for (final Block window : windows) {
+                ToolDeadline.checkStop();
                 final Double v = value.apply(window);
                 if (v == null) {
                     continue;
@@ -723,6 +730,7 @@ final class ActivityScoring {
         final Optional<Dated> sourceShift = dated(population, CHANGE_MIN_WEEKS);
         final List<Finding> findings = new ArrayList<>();
         for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
+            ToolDeadline.checkStop();
             final Optional<Dated> shift = dated(feature.getValue(), CHANGE_MIN_WEEKS);
             if (shift.isEmpty() || shift.get().shift().score() < Z_THRESHOLD
                 || !lasting(feature.getKey(), shift.get().shift())) {
@@ -842,6 +850,7 @@ final class ActivityScoring {
     private static List<Finding> drifts(final SourceData data, final Map<String, Map<LocalDate, Double>> features) {
         final List<Finding> findings = new ArrayList<>();
         for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
+            ToolDeadline.checkStop();
             final SortedMap<YearMonth, List<Double>> byMonth = new TreeMap<>();
             feature.getValue().forEach((date, value) -> byMonth.computeIfAbsent(YearMonth.from(date),
                     k -> new ArrayList<>()).add(value));
@@ -1122,6 +1131,7 @@ final class ActivityScoring {
             }
             final Map<String, Double> values = new LinkedHashMap<>();
             for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
+                ToolDeadline.checkStop();
                 final Double value = aggregate(feature.getKey(), feature.getValue(), month);
                 if (value != null) {
                     values.put(feature.getKey(), value);
@@ -1156,6 +1166,7 @@ final class ActivityScoring {
                     .sorted(Comparator.comparing(Seen::first).thenComparing(Seen::value))
                     .toList();
             for (final Seen seen : ordered) {
+                ToolDeadline.checkStop();
                 final LocalDate first = ZonedDateTime.ofInstant(seen.first(), spec.zone()).toLocalDate();
                 final LocalDate last = ZonedDateTime.ofInstant(seen.last(), spec.zone()).toLocalDate();
                 if (!first.isBefore(spec.windowFrom()) && !first.isBefore(burnedIn)) {

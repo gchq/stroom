@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.timeline.PairInference.Candidate;
 import stroom.ai.impl.tools.timeline.PairInference.Inferred;
 import stroom.ai.impl.tools.timeline.PairInference.Typed;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
@@ -198,6 +199,18 @@ class TestPairInference {
 
         assertThat(PairInference.evaluate(events, "Tun-Ascend", "Tun-Recede", "Tunnel/Id").share()).isEqualTo(1.0);
         assertThat(PairInference.evaluate(events, "Nothing", "Else", null)).isNull();
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
+        for (int key = 1; key <= 20; key++) {
+            add("Tun-Ascend", key * 100 * MINUTE, "Tunnel/Id", "t" + key);
+            add("Tun-Recede", key * 100 * MINUTE + MINUTE, "Tunnel/Id", "t" + key);
+            add("Link-Up", key * 100 * MINUTE + 2 * MINUTE, "Link/Id", "l" + key);
+            add("Link-Down", key * 100 * MINUTE + 3 * MINUTE, "Link/Id", "l" + key);
+        }
+
+        StopSignals.assertStopsMidway(() -> () -> PairInference.infer(events, List.of()));
     }
 
     private Typed typed(final String type, final long time, final Map<String, String> keys) {

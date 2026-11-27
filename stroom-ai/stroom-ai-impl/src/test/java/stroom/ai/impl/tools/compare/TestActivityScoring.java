@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.compare.ActivityScoring.Spec;
 import stroom.ai.impl.tools.compare.ActivityScoring.Status;
 import stroom.ai.impl.tools.compare.ActivityScoring.Unit;
 import stroom.ai.impl.tools.compare.ActivityScoring.Values;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
@@ -640,6 +641,17 @@ class TestActivityScoring {
             }
         }
         return fixtures;
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheScoringPartWay() {
+        final CompareFixtures fixtures = background(ZONE, BASE_FROM, WINDOW_TO, 1.0);
+        fixtures.workdays("p1", BASE_FROM, WINDOW_TO, 9, 17, date -> date.isBefore(STEP)
+                ? 5
+                : 20, date -> Map.of());
+        final ActivityScoring.SourceData data = fixtures.data("p1", NO_FIELDS, BASE_FROM, WINDOW_TO, List.of());
+
+        StopSignals.assertStopsMidway(() -> () -> ActivityScoring.score(spec(Unit.WEEK), data));
     }
 
     private static Spec spec(final Unit unit) {

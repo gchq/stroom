@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
@@ -167,6 +168,7 @@ final class ThematicSpans {
             lane.sort(Comparator.comparingLong(Span::start).thenComparingInt(Span::number));
             final List<Group> groups = new ArrayList<>();
             for (final Span span : lane) {
+                ToolDeadline.checkStop();
                 final Facts facts = facts(span, titles.getOrDefault(span.id(), List.of()), events, classified);
                 Group joined = null;
                 String shared = null;
@@ -296,6 +298,7 @@ final class ThematicSpans {
             for (final Map.Entry<String, List<Event>> entry : byThread.entrySet()) {
                 List<Event> run = new ArrayList<>();
                 for (final Event event : entry.getValue()) {
+                    ToolDeadline.checkStop();
                     if (!run.isEmpty() && event.time() - run.getLast().time() > capMs) {
                         addRun(out, run, key, entry.getKey(), names);
                         run = new ArrayList<>();
@@ -382,6 +385,7 @@ final class ThematicSpans {
         final Map<String, List<Object>> byLane = new LinkedHashMap<>();
         final Set<Unit> seen = new LinkedHashSet<>();
         for (final Span span : finest.stream().sorted(Comparator.comparingLong(Span::start)).toList()) {
+            ToolDeadline.checkStop();
             final Unit unit = unitOfSpan.get(span.id());
             if (unit == null) {
                 byLane.computeIfAbsent(span.lane(), lane -> new ArrayList<>()).add(span);
@@ -394,6 +398,7 @@ final class ThematicSpans {
             List<Object> chain = new ArrayList<>();
             long end = Long.MIN_VALUE;
             for (final Object member : lane) {
+                ToolDeadline.checkStop();
                 final long start = member instanceof final Span span
                         ? span.start()
                         : ((Unit) member).start();
@@ -412,6 +417,7 @@ final class ThematicSpans {
         chains.forEach(chain -> questions.add(chain.question()));
         final Map<String, Unit> runsById = new LinkedHashMap<>();
         for (final Unit run : runs) {
+            ToolDeadline.checkStop();
             runsById.put(run.id(), run);
             questions.add(runQuestion(run, events));
         }
@@ -419,6 +425,7 @@ final class ThematicSpans {
         int calls = 0;
         String note = null;
         for (int from = 0; from < questions.size(); from += BATCH) {
+            ToolDeadline.checkStop();
             final List<Map<String, Object>> batch = questions.subList(from, Math.min(questions.size(),
                     from + BATCH));
             final String data = JsonUtil.writeValueAsString(batch, false);
@@ -455,6 +462,7 @@ final class ThematicSpans {
         final Set<String> absorbed = new LinkedHashSet<>();
         int made = 0;
         for (final Chain chain : chains) {
+            ToolDeadline.checkStop();
             final Map<String, Object> answer = answers.get(chain.id());
             final String description = answer == null
                     ? null
@@ -471,6 +479,7 @@ final class ThematicSpans {
         }
         merged.stream().filter(unit -> !absorbed.contains(unit.id())).forEach(out::add);
         for (final Unit run : runsById.values()) {
+            ToolDeadline.checkStop();
             final Map<String, Object> answer = answers.get(run.id());
             final List<Unit> described = answer == null
                     ? null

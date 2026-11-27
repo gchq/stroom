@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
@@ -106,6 +107,7 @@ final class TimelineNoise {
         final Map<String, List<Event>> byPattern = new LinkedHashMap<>();
         final Map<String, String[]> patterns = new HashMap<>();
         for (final Event event : sorted) {
+            ToolDeadline.checkStop();
             if (event.role() != Role.ACTION && event.role() != Role.OPEN && event.role() != Role.CLOSE) {
                 continue;
             }
@@ -117,6 +119,7 @@ final class TimelineNoise {
         }
         final List<Noise> found = new ArrayList<>();
         for (final Map.Entry<String, List<Event>> entry : byPattern.entrySet()) {
+            ToolDeadline.checkStop();
             final String[] pattern = patterns.get(entry.getKey());
             final List<Event> group = entry.getValue();
             // Where much of a type is at one object (a heartbeat URL), the type there first, so the person's own
@@ -165,6 +168,7 @@ final class TimelineNoise {
         final List<Event> kept = new ArrayList<>();
         final Map<Exclusion, Integer> left = new LinkedHashMap<>();
         for (final Event event : events) {
+            ToolDeadline.checkStop();
             final String source = name(names, event.source());
             final String type = typeOf(event, classified.get(event.id()));
             final Exclusion match = agreed.stream()
@@ -445,6 +449,7 @@ final class TimelineNoise {
                     .toArray();
             int alone = 0;
             for (final Event event : group) {
+                ToolDeadline.checkStop();
                 final long[] focus = focusByHost.getOrDefault(Objects.requireNonNullElse(event.host(), ""),
                         new long[0]);
                 if (!within(focus, event.time() - capMs, event.time() + ATTENTION_MS)

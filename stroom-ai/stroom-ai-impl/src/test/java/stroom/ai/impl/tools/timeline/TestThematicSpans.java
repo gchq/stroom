@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+import stroom.ai.impl.workspace.StopSignals;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
@@ -187,6 +188,17 @@ class TestThematicSpans {
         assertThat(levels.rejected()).isZero();
         assertThat(asked.getFirst().system()).contains("at most " + ThematicSpans.MAX_DESCRIPTION_CHARS
                                                        + " characters");
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
+        for (int i = 0; i < 10; i++) {
+            web(String.format("09:%02d", i * 5), String.format("09:%02d", i * 5 + 3),
+                    "https://site" + (i % 3) + ".example.com/" + i, Map.of());
+            message(String.format("10:%02d", i), "budget", "Q3 budget line " + i);
+        }
+
+        StopSignals.assertStopsMidway(() -> () -> build(ModelSideCalls.NONE));
     }
 
     // ------------------------------------------------------------------------------------------------

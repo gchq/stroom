@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.workspace.ToolDeadline;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -67,6 +69,7 @@ public final class Leiden {
         int[] membership = identity(names.size());
         int[] community = identity(names.size());
         for (int level = 0; level < MAX_LEVELS; level++) {
+            ToolDeadline.checkStop();
             final double[] degree = new double[graph.size()];
             double twiceTotal = 0;
             for (int i = 0; i < graph.size(); i++) {
@@ -183,6 +186,7 @@ public final class Leiden {
         // Read from its head, as removing from a long queue's front is slow.
         for (int head = 0; head < queue.size(); head++) {
             final int i = queue.get(head);
+            ToolDeadline.checkStop();
             queued[i] = false;
             final int own = community[i];
             final Map<Integer, Double> toCommunity = new TreeMap<>();
@@ -244,6 +248,7 @@ public final class Leiden {
         for (final Map.Entry<Integer, List<Integer>> cluster : members.entrySet()) {
             final double total = clusterTotal.get(cluster.getKey());
             for (final int v : cluster.getValue()) {
+                ToolDeadline.checkStop();
                 if (!alone[v] || outside[v] < degree[v] * (total - degree[v]) / twiceTotal) {
                     continue;
                 }

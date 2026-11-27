@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Built;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
@@ -367,6 +368,24 @@ class TestTimelineSpans {
         assertThat(TimelineSpans.objectLabel("C:\\Users\\j\\Q3 Proposal.docx")).isEqualTo("Q3 Proposal.docx");
         assertThat(TimelineSpans.objectLabel("Budget meeting")).isEqualTo("Budget meeting");
         assertThat(TimelineSpans.objectLabel(" ")).isNull();
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
+        for (int minute = 0; minute < 40; minute++) {
+            final String time = String.format("09:%02d", minute);
+            process(time, minute % 2 == 0
+                    ? "Execute"
+                    : "Terminate", String.valueOf(minute / 2), "app" + (minute / 2) + ".exe");
+            web(time, "https://example.com/" + minute);
+        }
+        final Options options = new Options(CAP, PERIOD_END, PERIOD_END, ZoneOffset.UTC, List.of("Endpoint",
+                "Messages"), Set.of());
+        // The sessions worked out first, so the stop lands in the spans' own work.
+        final Timeline timeline = TimelineSessions.build(events, options);
+
+        StopSignals.assertStopsMidway(() -> () -> TimelineSpans.build(timeline, events, classified, PairRule.SCHEMA,
+                List.of(), options));
     }
 
     // ------------------------------------------------------------------------------------------------

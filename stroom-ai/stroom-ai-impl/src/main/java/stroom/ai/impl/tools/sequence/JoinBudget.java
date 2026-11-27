@@ -66,6 +66,22 @@ public final class JoinBudget {
         return reached.get() != null;
     }
 
+    /// A cheap check of the user's stop alone, for the merge's in-memory work between pages (a key at a time): the
+    /// caps and the time limit are asked before each page ([#check()]).
+    ///
+    /// @return True if the user stopped the call, so the merge ends.
+    public boolean stopNow() {
+        if (reached.get() == Limit.STOPPED) {
+            return true;
+        }
+        if (stopped.getAsBoolean()) {
+            // The user's stop outranks a cap reached first: the join is given up on, not given as cut short.
+            reached.set(Limit.STOPPED);
+            return true;
+        }
+        return false;
+    }
+
     /// @param count Rows just read.
     void readRows(final long count) {
         rows.addAndGet(count);

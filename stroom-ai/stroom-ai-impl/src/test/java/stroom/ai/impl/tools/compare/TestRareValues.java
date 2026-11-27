@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
 import stroom.ai.impl.tools.compare.RareValues.Held;
 import stroom.ai.impl.tools.compare.RareValues.Picked;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
@@ -217,6 +218,24 @@ class TestRareValues {
         assertThat(holders.groups()).containsExactly("destination.domain", "user.id");
         assertThat(holders.filters()).containsEntry("destination.domain", List.of("a", "b"))
                 .containsEntry("process.name", List.of("powershell.exe"));
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
+        final List<Map<String, String>> rows = new ArrayList<>();
+        final List<Map<String, String>> holding = new ArrayList<>();
+        final Map<String, Instant> firstActive = new LinkedHashMap<>();
+        for (int i = 0; i < 30; i++) {
+            rows.add(value("site" + i + ".example", 1, IN_WINDOW));
+            holding.add(holder("site" + i + ".example", "p" + i, IN_WINDOW));
+            firstActive.put("p" + i, BEFORE);
+        }
+        final Picked picked = RareValues.pick("destination.domain", 200, table(rows));
+        final Table holders = new Table(holding, false, 1, List.of(), "q");
+
+        StopSignals.assertStopsMidway(() -> () -> RareValues.pick("destination.domain", 200, table(rows)));
+        StopSignals.assertStopsMidway(() -> () -> RareValues.held(picked, holders, WINDOW, firstActive,
+                (who, time) -> false));
     }
 
     private static Table table(final List<Map<String, String>> rows) {

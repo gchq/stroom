@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Options;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Session;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
@@ -130,12 +131,14 @@ final class TimelineSpans {
         // The actions in no focus session, as candidates for pairs (by label) and activity periods.
         final Map<String, Action> loose = new LinkedHashMap<>();
         for (final Action action : timeline.actions()) {
+            ToolDeadline.checkStop();
             if (action.session() == 0 && !consumed.contains(action.event().id())) {
                 loose.put(action.event().id(), action);
             }
         }
         final Map<String, Draft> inPair = new HashMap<>();
         for (final Action action : loose.values()) {
+            ToolDeadline.checkStop();
             final Event event = action.event();
             final String lane = lane(event, options);
             final String label = label(event, classified.get(event.id()));
@@ -158,6 +161,7 @@ final class TimelineSpans {
         final Map<String, Event> eventsById = new HashMap<>();
         events.forEach(event -> eventsById.putIfAbsent(event.id(), event));
         for (final Session session : timeline.sessions()) {
+            ToolDeadline.checkStop();
             spans.add(new Span(session.number(), Kind.FOCUS, session.start(), session.end(), NullSafe.string(
                     session.process()), session.host(), session.host(), sourcesOf(session, events, options),
                     session.eventIds(), "focus", session.startMark() != null
@@ -201,6 +205,7 @@ final class TimelineSpans {
         final List<Action> attached = new ArrayList<>();
         final List<Action> forCharacterising = new ArrayList<>();
         for (final Action action : timeline.actions()) {
+            ToolDeadline.checkStop();
             final String id = action.event().id();
             if (attachedTo.containsKey(id)) {
                 final Action inActivity = new Action(action.event(), attachedTo.get(id), By.ACTIVITY);
@@ -241,6 +246,7 @@ final class TimelineSpans {
         int unpairedEnds = 0;
         final List<Event> used = new ArrayList<>();
         for (final Event event : sorted) {
+            ToolDeadline.checkStop();
             final Classified c = classified.get(event.id());
             if (c == null || consumed.contains(event.id())
                 || (rule.source() >= 0 && rule.source() != event.source())) {
@@ -359,8 +365,10 @@ final class TimelineSpans {
         }
         final KeySpans.Idle idle = new KeySpans.Idle(sorted.stream().map(Event::time).toList(), options.capMs());
         for (final KeySpans.KeyRule key : keys) {
+            ToolDeadline.checkStop();
             final Map<String, List<Event>> byValue = new LinkedHashMap<>();
             for (final Event event : sorted) {
+                ToolDeadline.checkStop();
                 final Classified c = classified.get(event.id());
                 // A focus is the focus sessions'.
                 final String value = c == null || event.source() != key.source() || event.role() == Role.FOCUS
@@ -372,6 +380,7 @@ final class TimelineSpans {
                 }
             }
             for (final List<Event> group : byValue.values()) {
+                ToolDeadline.checkStop();
                 final String value = classified.get(group.getFirst().id()).keys().get(key.path());
                 int at = 0;
                 for (final List<Long> run : idle.runs(group.stream().map(Event::time).toList())) {
@@ -407,6 +416,7 @@ final class TimelineSpans {
         final String lane = lane(start, options);
         long last = start.time();
         for (final Event event : sorted) {
+            ToolDeadline.checkStop();
             if (event.time() <= start.time() || !lane(event, options).equals(lane)) {
                 continue;
             }
@@ -446,6 +456,7 @@ final class TimelineSpans {
         final Set<Integer> oneApplication = oneApplication(sorted);
         // An idle start (a lock, a logoff) on the lane's host ends its period.
         for (final Event event : sorted) {
+            ToolDeadline.checkStop();
             if (event.role() == Role.IDLE_START && event.host() != null && byLane.containsKey(event.host())) {
                 byLane.get(event.host()).add(event);
             }
@@ -457,6 +468,7 @@ final class TimelineSpans {
             Draft current = null;
             long last = 0;
             for (final Event event : events) {
+                ToolDeadline.checkStop();
                 if (event.role() == Role.IDLE_START) {
                     if (current != null) {
                         current.end = event.time();
@@ -711,6 +723,7 @@ final class TimelineSpans {
             total[1] += daily.sessions();
         }
         for (final Session session : sessions) {
+            ToolDeadline.checkStop();
             long from = session.start();
             boolean first = true;
             do {

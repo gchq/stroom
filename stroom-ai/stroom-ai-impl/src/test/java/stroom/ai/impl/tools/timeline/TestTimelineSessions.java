@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Options;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Session;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
@@ -347,6 +348,18 @@ class TestTimelineSessions {
         assertThat(timeline.sessions().getFirst().end()).isEqualTo(at("09:30"));
         assertThat(timeline.sessions().getFirst().eventIds()).hasSize(1);
         assertThat(timeline.actions()).isEmpty();
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
+        for (int minute = 0; minute < 50; minute++) {
+            final String time = String.format("09:%02d", minute);
+            focus("ws-0" + (minute % 3), "WINWORD.EXE", time, "Report " + minute);
+            action("ws-0" + (minute % 3), "WINWORD.EXE", time, "clipboard copy", "Report " + minute);
+            actionNoHost(time, "web access", "https://example.com/" + minute);
+        }
+
+        StopSignals.assertStopsMidway(() -> () -> build("12:00"));
     }
 
     private Timeline build(final String end) {

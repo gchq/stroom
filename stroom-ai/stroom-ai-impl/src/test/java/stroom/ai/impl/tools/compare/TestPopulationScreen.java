@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.compare.ActivityScoring.Spec;
 import stroom.ai.impl.tools.compare.ActivityScoring.Unit;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
 import stroom.ai.impl.tools.compare.PopulationScreen.Ranking;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
@@ -296,6 +297,16 @@ class TestPopulationScreen {
                     : after) + (date.getDayOfMonth() % 3) * 0.1);
         }
         return Map.of("events", events);
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheRankingPartWay() {
+        final Map<String, List<Finding>> findings = new LinkedHashMap<>();
+        for (int i = 0; i < 20; i++) {
+            findings.put("p" + i, List.of(week("events", 10 + i), week("sum:bytes", 5 + i)));
+        }
+
+        StopSignals.assertStopsMidway(() -> () -> PopulationScreen.ranked(findings, WINDOW_FROM, Map.of()));
     }
 
     private static Finding week(final String feature, final double score) {

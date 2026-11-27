@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Window;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.shared.NullSafe;
 
@@ -99,6 +100,9 @@ final class TimelineTables {
                 ? run.sources().getFirst().doc().getUuid()
                 : null;
         final Characterised characterised = run.characterised();
+        // Every table's rows are made before any is written, checking the call's stop as they are, so a stop
+        // leaves the folder's tables as they were rather than some of this run's beside some of the last.
+        final List<Runnable> writes = new ArrayList<>();
         final Map<String, String> labels = new LinkedHashMap<>();
         if (characterised != null) {
             characterised.activities().forEach(activity -> labels.put(activity.id(), activity.label()));
@@ -106,6 +110,7 @@ final class TimelineTables {
 
         final List<List<String>> sessionRows = new ArrayList<>();
         for (final Session session : run.timeline().sessions()) {
+            ToolDeadline.checkStop();
             final String activity = activityOf(characterised, session.id());
             sessionRows.add(List.of(session.id(), NullSafe.string(session.host()), NullSafe.string(session.process()),
                     iso(session.start()), iso(session.end()), minutes(session.activeMs()),
@@ -116,12 +121,13 @@ final class TimelineTables {
                             : labels.getOrDefault(activity, activity)));
         }
         final WorkspacePath sessionsPath = path(folder, ActivityTimelineTool.SESSIONS_FILE);
-        ToolTables.write(workspace, sessionsPath, List.of("session", "host", "process", "start", "end",
+        writes.add(() -> ToolTables.write(workspace, sessionsPath, List.of("session", "host", "process", "start", "end",
                 "active_minutes", "titles", "actions", "start_mark", "end_mark", "ended_by", "activity",
-                "activity_label"), sessionRows, sourceDoc);
+                "activity_label"), sessionRows, sourceDoc));
 
         final List<List<String>> actionRows = new ArrayList<>();
         for (final Action action : run.built().actions()) {
+            ToolDeadline.checkStop();
             final Event event = action.event();
             actionRows.add(List.of(iso(event.time()), NullSafe.string(event.host()), NullSafe.string(event.process()),
                     NullSafe.string(event.kind()), NullSafe.string(event.object()), action.session() == 0
@@ -140,14 +146,16 @@ final class TimelineTables {
                     NullSafe.string(event.eventId()), TimelineTargets.TARGET));
         }
         final WorkspacePath actionsPath = path(folder, ActivityTimelineTool.ACTIONS_FILE);
-        ToolTables.write(workspace, actionsPath, List.of("time", "host", "process", "kind", "object", "session", "by",
-                "source", "StreamId", "EventId", "role"), actionRows, sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, actionsPath,
+                List.of("time", "host", "process", "kind", "object", "session", "by",
+                "source", "StreamId", "EventId", "role"), actionRows, sourceDoc));
 
         final Membership membership = Membership.of(run, characterised);
         final List<List<String>> eventRows = new ArrayList<>();
         for (final Event event : run.byId().values().stream()
                 .sorted(Comparator.comparingLong(Event::time))
                 .toList()) {
+            ToolDeadline.checkStop();
             final Classified c = run.classification().byId().get(event.id());
             final List<String> eventRow = new ArrayList<>(List.of(iso(event.time()), run.sourceName(event.source()),
                     event.role().argName(),
@@ -165,7 +173,7 @@ final class TimelineTables {
         final List<String> eventColumns = new ArrayList<>(List.of("time", "source", "role", "kind", "host",
                 "process", "title", "object", "StreamId", "EventId", "type", "classified_by"));
         eventColumns.addAll(MEMBERSHIP_COLUMNS);
-        ToolTables.write(workspace, eventsPath, eventColumns, eventRows, sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, eventsPath, eventColumns, eventRows, sourceDoc));
 
         final List<List<String>> dailyRows = new ArrayList<>();
         for (final Daily daily : run.built().combined().daily()) {
@@ -173,8 +181,9 @@ final class TimelineTables {
                     minutes(daily.activeMs()), String.valueOf(daily.sessions())));
         }
         final WorkspacePath dailyPath = path(folder, ActivityTimelineTool.DAILY_FILE);
-        ToolTables.write(workspace, dailyPath, List.of("day", "host", "process", "active_minutes", "sessions"),
-                dailyRows, sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, dailyPath,
+                List.of("day", "host", "process", "active_minutes", "sessions"),
+                dailyRows, sourceDoc));
 
         final List<List<String>> windowRows = new ArrayList<>();
         for (final Window window : run.timeline().windows()) {
@@ -186,8 +195,9 @@ final class TimelineTables {
                             : iso(window.closed())));
         }
         final WorkspacePath windowsPath = path(folder, ActivityTimelineTool.WINDOWS_FILE);
-        ToolTables.write(workspace, windowsPath, List.of("host", "process", "window", "opened", "closed"), windowRows,
-                sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, windowsPath,
+                List.of("host", "process", "window", "opened", "closed"), windowRows,
+                sourceDoc));
 
         final List<List<String>> qualityRows = new ArrayList<>();
         for (final Flag flag : run.built().combined().flags()) {
@@ -195,11 +205,13 @@ final class TimelineTables {
                     String.join(" | ", flag.examples())));
         }
         final WorkspacePath qualityPath = path(folder, ActivityTimelineTool.QUALITY_FILE);
-        ToolTables.write(workspace, qualityPath, List.of("flag", "count", "what", "examples"), qualityRows,
-                sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, qualityPath,
+                List.of("flag", "count", "what", "examples"), qualityRows,
+                sourceDoc));
 
         final List<List<String>> spanRows = new ArrayList<>();
         for (final Span span : run.built().spans()) {
+            ToolDeadline.checkStop();
             final String activity = activityOf(characterised, span);
             spanRows.add(List.of(span.id(), iso(span.start()), iso(span.end()), span.shownLabel(), span.action(),
                     span.lane(), span.kind().key(), activity, activity.isEmpty()
@@ -223,7 +235,7 @@ final class TimelineTables {
                     NullSafe.string(period.endEvent())));
         }
         final WorkspacePath spansPath = path(folder, ActivityTimelineTool.SPANS_FILE);
-        ToolTables.write(workspace, spansPath, SPAN_COLUMNS, spanRows, sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, spansPath, SPAN_COLUMNS, spanRows, sourceDoc));
 
         final List<ActivityRow> rolledUp = new ArrayList<>(characterised == null
                 ? List.of()
@@ -235,6 +247,7 @@ final class TimelineTables {
         }
         final List<List<String>> activityRows = new ArrayList<>();
         for (final ActivityRow row : rolledUp) {
+            ToolDeadline.checkStop();
             // A minor part's marker ends as it starts (gantt_chart and the dashboard's timeline chart both draw such
             // a row as a marker; the dashboard's leaves out a row with no end), with its own bar label; the
             // activity's label still names its lane and colour.
@@ -247,13 +260,13 @@ final class TimelineTables {
                     NullSafe.string(row.endEvent()), row.barLabel()));
         }
         final WorkspacePath activitiesPath = path(folder, ActivityTimelineTool.ACTIVITIES_FILE);
-        ToolTables.write(workspace, activitiesPath, ACTIVITY_COLUMNS, activityRows, sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, activitiesPath, ACTIVITY_COLUMNS, activityRows, sourceDoc));
 
         final List<List<String>> levelRows = characterised == null
                 ? List.of()
                 : levelRows(run, rolledUp, membership, labels);
         final WorkspacePath levelsPath = path(folder, ActivityTimelineTool.LEVELS_FILE);
-        ToolTables.write(workspace, levelsPath, LEVEL_COLUMNS, levelRows, sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, levelsPath, LEVEL_COLUMNS, levelRows, sourceDoc));
 
         final List<List<String>> periodRows = new ArrayList<>();
         for (final TimelinePeriods.Period period : NullSafe.list(run.periods())) {
@@ -264,12 +277,13 @@ final class TimelineTables {
                     NullSafe.string(period.startEvent()), NullSafe.string(period.endEvent())));
         }
         final WorkspacePath periodsPath = path(folder, ActivityTimelineTool.PERIODS_FILE);
-        ToolTables.write(workspace, periodsPath, PERIOD_COLUMNS, periodRows, sourceDoc);
+        writes.add(() -> ToolTables.write(workspace, periodsPath, PERIOD_COLUMNS, periodRows, sourceDoc));
 
         WorkspacePath itemsPath = null;
         if (characterised != null) {
             final List<List<String>> itemRows = new ArrayList<>();
             for (final ActivityCharacterisation.Item item : characterised.allItems()) {
+                ToolDeadline.checkStop();
                 final Placement placement = item.id().startsWith("s") && characterised.sessions()
                         .containsKey(item.id())
                         ? characterised.sessions().get(item.id())
@@ -287,10 +301,14 @@ final class TimelineTables {
                                 ? ""
                                 : NullSafe.string(placement.reason())));
             }
-            itemsPath = path(folder, ActivityTimelineTool.ITEMS_FILE);
-            ToolTables.write(workspace, itemsPath, List.of("item", "time", "source", "host", "session", "activity",
-                    "how", "confidence", "reason"), itemRows, sourceDoc);
+            final WorkspacePath items = path(folder, ActivityTimelineTool.ITEMS_FILE);
+            itemsPath = items;
+            writes.add(() -> ToolTables.write(workspace, items,
+                    List.of("item", "time", "source", "host", "session", "activity",
+                    "how", "confidence", "reason"), itemRows, sourceDoc));
         }
+        ToolDeadline.checkStop();
+        writes.forEach(Runnable::run);
         return new Files(sessionsPath, actionsPath, eventsPath, dailyPath, windowsPath, qualityPath, spansPath,
                 activitiesPath, itemsPath, periodsPath, levelsPath, levelRows.size(), spanRows.size(),
                 activityRows.size(),
@@ -315,6 +333,7 @@ final class TimelineTables {
                                     final ZoneId zone) {
         final Map<String, List<Span>> byActivity = new LinkedHashMap<>();
         for (final Span span : spans) {
+            ToolDeadline.checkStop();
             final String activity = activityOf(characterised, span);
             // A session's pair (a logon to its logoff) holds the activities, so it isn't one's.
             if (activity.startsWith("a") && (span.kind() != Kind.PAIR || span.isItem())) {
@@ -485,6 +504,7 @@ final class TimelineTables {
         run.built().spans().forEach(span -> spansById.put(span.id(), span));
         final List<List<String>> rows = new ArrayList<>();
         for (final ActivityRow row : rolledUp) {
+            ToolDeadline.checkStop();
             final int events = row.activity().startsWith("pr")
                     ? NullSafe.list(run.periods()).stream().filter(period -> period.id().equals(row.activity()))
                     .mapToInt(period -> period.eventIds().size()).sum()
@@ -517,6 +537,7 @@ final class TimelineTables {
                     ""));
         }
         for (final Span span : run.built().spans()) {
+            ToolDeadline.checkStop();
             if (!ThematicSpans.isFinest(span)) {
                 continue;
             }
@@ -762,6 +783,7 @@ final class TimelineTables {
             final Membership membership = new Membership(NullSafe.list(run.periods()));
             final Map<String, Span> byId = new HashMap<>();
             for (final Span span : run.built().spans()) {
+                ToolDeadline.checkStop();
                 byId.put(span.id(), span);
                 span.eventIds().forEach(id -> membership.spans.computeIfAbsent(id, k -> new ArrayList<>())
                         .add(span.id()));
@@ -782,6 +804,7 @@ final class TimelineTables {
                     ? ThematicSpans.Levels.NONE
                     : run.levels();
             for (final ThematicSpans.Unit unit : levels.units()) {
+                ToolDeadline.checkStop();
                 final List<String> events = new ArrayList<>();
                 final Map<String, Integer> votes = new LinkedHashMap<>();
                 if (ThematicSpans.Unit.RUN.equals(unit.kind())) {

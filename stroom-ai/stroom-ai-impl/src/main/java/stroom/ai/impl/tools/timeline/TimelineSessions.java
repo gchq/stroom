@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.workspace.ToolDeadline;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -98,6 +100,7 @@ final class TimelineSessions {
         final List<Event> hostless = new ArrayList<>();
         final Map<String, List<Event>> byHost = new TreeMap<>();
         for (final Event event : sorted) {
+            ToolDeadline.checkStop();
             if (event.host() == null && event.role() == Role.ACTION) {
                 hostless.add(event);
             } else {
@@ -135,6 +138,7 @@ final class TimelineSessions {
         hostless.forEach(event -> hostlessIds.add(event.id()));
         final List<Action> actions = new ArrayList<>();
         for (final Event event : sorted) {
+            ToolDeadline.checkStop();
             if (event.role() != Role.ACTION) {
                 continue;
             }
@@ -168,6 +172,7 @@ final class TimelineSessions {
         final Map<Integer, Map<String, Integer>> kinds = new HashMap<>();
         final Map<Integer, List<String>> ids = new HashMap<>();
         for (final Action action : actions) {
+            ToolDeadline.checkStop();
             if (action.session() > 0) {
                 kinds.computeIfAbsent(action.session(), number -> new TreeMap<>())
                         .merge(Objects.requireNonNullElse(action.event().kind(), "action"), 1, Integer::sum);
@@ -218,6 +223,7 @@ final class TimelineSessions {
                 }
                 long from = times.getFirst();
                 for (final long to : bounds) {
+                    ToolDeadline.checkStop();
                     // The silence's time outside the host's idle periods: a lock isn't a source falling silent.
                     if (to - from - idleWithin(idle, from, to) > options.capMs()) {
                         final long start = from;
@@ -289,6 +295,7 @@ final class TimelineSessions {
     private static void outOfOrder(final List<Event> sorted, final Options options, final Flags flags) {
         final Map<String, List<Event>> byStream = new LinkedHashMap<>();
         for (final Event event : sorted) {
+            ToolDeadline.checkStop();
             if (event.time() > options.nowMs() + FUTURE_MS) {
                 flags.add(FlagName.FUTURE_DATED, options.sourceName(event.source()) + " event " + event.ref()
                                                  + " at " + options.at(event.time()));
@@ -323,6 +330,7 @@ final class TimelineSessions {
                     .toList();
             for (int i = 0; i < named.size(); i++) {
                 final Event a = named.get(i);
+                ToolDeadline.checkStop();
                 for (int j = i + 1; j < named.size(); j++) {
                     final Event b = named.get(j);
                     if (b.time() - a.time() > SAME_OBJECT_MS) {
@@ -391,6 +399,7 @@ final class TimelineSessions {
     private static List<Daily> daily(final List<Session> sessions, final ZoneId zone) {
         final Map<String, long[]> totals = new TreeMap<>();
         for (final Session session : sessions) {
+            ToolDeadline.checkStop();
             long from = session.start();
             while (from < session.end()) {
                 final LocalDate day = Instant.ofEpochMilli(from).atZone(zone).toLocalDate();
@@ -851,6 +860,7 @@ final class TimelineSessions {
 
         void walk(final List<Event> events) {
             for (final Event event : events) {
+                ToolDeadline.checkStop();
                 if (current != null && event.time() - current.lastActivity > options.capMs()) {
                     end(current.lastActivity + options.capMs(), "cap");
                 }

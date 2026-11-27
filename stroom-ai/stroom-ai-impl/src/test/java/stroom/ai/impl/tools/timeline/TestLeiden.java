@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.timeline.Leiden.Link;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
@@ -94,6 +95,25 @@ class TestLeiden {
         assertThat(clusters[0] != clusters[2] || clusters[1] == clusters[0]).isTrue();
         assertThat(clusters[1] != clusters[3] || clusters[2] == clusters[1]).isTrue();
         assertThat(clusters).containsExactly(0, 0, 1, 1);
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
+        final List<String> names = new ArrayList<>();
+        final List<Link> links = new ArrayList<>();
+        for (int group = 0; group < 10; group++) {
+            final List<String> members = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                members.add("n" + group + "-" + i);
+            }
+            names.addAll(members);
+            links.addAll(clique(members.toArray(String[]::new)));
+            if (group > 0) {
+                links.add(new Link("n" + (group - 1) + "-0", "n" + group + "-0", 1));
+            }
+        }
+
+        StopSignals.assertStopsMidway(() -> () -> Leiden.clusters(names, links));
     }
 
     private static List<Link> clique(final String... members) {

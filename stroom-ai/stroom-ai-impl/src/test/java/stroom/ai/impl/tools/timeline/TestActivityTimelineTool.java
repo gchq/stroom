@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -50,6 +51,7 @@ import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
@@ -66,8 +68,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// `activity_timeline` through the tool over [InMemoryKeyStreams]: one user's events of three sources read as the
 /// streaming join reads a side (a terms condition for the user, a transform where a source writes them with a
@@ -454,6 +458,76 @@ class TestActivityTimelineTool {
         assertThat(text(mcp(), Map.of("entity", "jsmith", "sources", List.of(endpointSource(false)),
                 "timeFrom", "2026-11-10", "timeTo", "2026-11-10")))
                 .doesNotContain("timeTo must be after timeFrom", "isn't a time");
+    }
+
+    @Test
+    void aStopFromTheChatWhileTheSessionsAreWorkedOutEndsTheTimelineAsStoppedWithNothingWritten() {
+        final AtomicInteger inSessions = new AtomicInteger();
+        final BooleanSupplier stop = () -> calledFrom(TimelineSessions.class) && inSessions.incrementAndGet() > 3;
+
+        assertThatThrownBy(() -> text(chatStopping(stop), arguments(Map.of())))
+                .isInstanceOf(TaskTerminatedException.class);
+        // Stopped at the check after the Stop, never a timeline of some of the events.
+        assertThat(inSessions.get()).isEqualTo(4);
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SESSIONS_FILE)).isEmpty();
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelWhileTheTablesAreMadeWritesNoneOfThem() {
+        // The run's Stop, part way through the tables' rows.
+        final AtomicInteger inTables = new AtomicInteger();
+        final BooleanSupplier stop = () -> calledFrom(TimelineTables.class) && inTables.incrementAndGet() > 3;
+
+        assertThatThrownBy(() -> text(chatStopping(stop), arguments(Map.of())))
+                .isInstanceOf(TaskTerminatedException.class);
+        assertThat(inTables.get()).isEqualTo(4);
+        assertNoTables();
+
+        // The serving thread interrupted part way through them, as an MCP client's cancel interrupts it.
+        final AtomicInteger counted = new AtomicInteger();
+        final BooleanSupplier interrupting = () -> {
+            if (calledFrom(TimelineTables.class) && counted.incrementAndGet() == 3) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        };
+        try {
+            assertThatThrownBy(() -> text(chatStopping(interrupting), arguments(Map.of())))
+                    .isInstanceOf(TaskTerminatedException.class);
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(counted.get()).isEqualTo(3);
+        assertNoTables();
+
+        // Not stopped, every table is written.
+        text(chatStopping(() -> false), arguments(Map.of()));
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SESSIONS_FILE)).isPresent();
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)).isPresent();
+    }
+
+    private void assertNoTables() {
+        for (final String file : List.of(ActivityTimelineTool.SESSIONS_FILE, ActivityTimelineTool.ACTIONS_FILE,
+                ActivityTimelineTool.EVENTS_FILE, ActivityTimelineTool.SPANS_FILE,
+                ActivityTimelineTool.PERIODS_FILE)) {
+            assertThat(files.content(FOLDER + file)).as(file).isEmpty();
+        }
+    }
+
+    // True if the stop is asked from within a class's code.
+    private static boolean calledFrom(final Class<?> type) {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
+                frame.getClassName().equals(type.getName())));
+    }
+
+    private ToolCallContext chatStopping(final BooleanSupplier stopped) {
+        return ToolCallContext.builder(ToolSession.chat(CHAT))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(UserQuestions.NONE)
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .sideCalls(ModelSideCalls.NONE)
+                .runContext(new ToolRunContext(null, null, stopped))
+                .build();
     }
 
     // ------------------------------------------------------------------------------------------------

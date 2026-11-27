@@ -98,6 +98,11 @@ final class KeyStreamJoin {
             if (min == null || ended(steps, current, opener, closer, bounded)) {
                 break;
             }
+            // The user's stop, between keys as well as pages: what the range found so far is the join's to give
+            // up on (see KeyStreamSequence), not a part answer.
+            if (budget.stopNow()) {
+                break;
+            }
             budget.mergedKey();
             final List<KeyGroup> atKey = new ArrayList<>();
             for (int i = 0; i < n; i++) {

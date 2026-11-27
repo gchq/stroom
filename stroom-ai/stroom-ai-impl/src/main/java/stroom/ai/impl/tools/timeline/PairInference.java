@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -75,6 +76,7 @@ final class PairInference {
         final List<Candidate> clear = new ArrayList<>();
         final List<Candidate> borderline = new ArrayList<>();
         for (final Map.Entry<Integer, List<Typed>> source : bySource.entrySet()) {
+            ToolDeadline.checkStop();
             final Set<String> taken = new HashSet<>();
             for (final PairRule rule : known) {
                 if (rule.source() < 0 || rule.source() == source.getKey()) {
@@ -133,6 +135,7 @@ final class PairInference {
     private static List<Candidate> candidates(final int source, final List<Typed> events, final Set<String> taken) {
         final Map<String, List<Typed>> byType = new LinkedHashMap<>();
         for (final Typed event : events) {
+            ToolDeadline.checkStop();
             // An event of a type in a pair already (by its TypeId, or by its element and Action, as the schema's
             // pairs name them) isn't paired again.
             if (event.type() != null && !taken.contains(lower(event.type()))
@@ -151,6 +154,7 @@ final class PairInference {
         final List<Candidate> out = new ArrayList<>();
         for (int i = 0; i < types.size(); i++) {
             for (int j = i + 1; j < types.size(); j++) {
+                ToolDeadline.checkStop();
                 final String x = types.get(i);
                 final String y = types.get(j);
                 final List<String> shared = new ArrayList<>(paths.get(x));
@@ -207,6 +211,7 @@ final class PairInference {
         a.forEach(event -> NullSafe.consume(event.keys().get(path), inA::add));
         boolean shared = false;
         for (final Typed event : b) {
+            ToolDeadline.checkStop();
             if (inA.contains(event.keys().get(path))) {
                 shared = true;
                 break;
@@ -250,12 +255,14 @@ final class PairInference {
                                      final List<Typed> b) {
         final Map<String, List<Typed>> byKey = new LinkedHashMap<>();
         for (final Typed event : a) {
+            ToolDeadline.checkStop();
             final String key = key(event, by);
             if (key != null) {
                 byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(event);
             }
         }
         for (final Typed event : b) {
+            ToolDeadline.checkStop();
             final String key = key(event, by);
             if (key != null) {
                 byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(event);
@@ -265,6 +272,7 @@ final class PairInference {
         int alternating = 0;
         final List<Long> gaps = new ArrayList<>();
         for (final List<Typed> group : byKey.values()) {
+            ToolDeadline.checkStop();
             if (group.size() < 2) {
                 continue;
             }

@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.timeline.TimelineNoise.Noise;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.StopSignals;
 import stroom.ai.impl.workspace.WorkspacePath;
 
 import org.junit.jupiter.api.Test;
@@ -149,6 +150,16 @@ class TestTimelineNoise {
         // One the user kept leaves nothing out.
         assertThat(TimelineNoise.apply(events, classified, NAMES, List.of(new Exclusion("Proxy", "Beacon-Ping",
                 null, false, ""))).leftOut()).isZero();
+    }
+
+    @Test
+    void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
+        heartbeat(120);
+        browsing();
+        final List<Exclusion> agreed = List.of(new Exclusion("Proxy", "Beacon-Ping", null, true, "agreed"));
+
+        StopSignals.assertStopsMidway(() -> () -> TimelineNoise.find(events, classified, NAMES, List.of(), CAP));
+        StopSignals.assertStopsMidway(() -> () -> TimelineNoise.apply(events, classified, NAMES, agreed));
     }
 
     // A beacon every 30 seconds to one URL, with no title.

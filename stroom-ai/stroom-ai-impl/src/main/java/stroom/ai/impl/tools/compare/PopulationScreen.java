@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.compare.AggregateQuery.Kind;
 import stroom.ai.impl.tools.compare.AggregateQuery.Metric;
 import stroom.ai.impl.tools.compare.AggregateQuery.Source;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
@@ -222,6 +223,7 @@ final class PopulationScreen {
         final Map<String, List<Map<String, String>>> rows = new LinkedHashMap<>();
         final String personColumn = AggregateQuery.groupColumn(0);
         for (final Map<String, String> row : table.rows()) {
+            ToolDeadline.checkStop();
             final String who = NullSafe.trim(row.get(personColumn));
             if (who.isEmpty()) {
                 continue;
@@ -277,6 +279,7 @@ final class PopulationScreen {
             return daily;
         }
         for (final Map<String, String> row : table.rows()) {
+            ToolDeadline.checkStop();
             final String category = NullSafe.trim(row.get(AggregateQuery.groupColumn(0)));
             final LocalDate date = date(row.get(AggregateQuery.BUCKET_COLUMN));
             if (category.isEmpty() || date == null || ActivityCategories.OTHER.equalsIgnoreCase(category)) {
@@ -302,6 +305,7 @@ final class PopulationScreen {
         daily.forEach((who, table) -> {
             final SortedMap<LocalDate, Double> days = new TreeMap<>();
             for (final Map<String, String> row : table.rows()) {
+                ToolDeadline.checkStop();
                 final LocalDate date = date(row.get(AggregateQuery.BUCKET_COLUMN));
                 if (date != null) {
                     days.merge(date, ActivityProfiles.number(row.get(ActivityProfiles.EVENTS)), Double::sum);
@@ -311,6 +315,7 @@ final class PopulationScreen {
         });
         final Map<String, PeerData> peers = new LinkedHashMap<>();
         for (final String who : daily.keySet()) {
+            ToolDeadline.checkStop();
             final String group = groupOf.get(who);
             if (NullSafe.isBlankString(group)) {
                 continue;
@@ -414,12 +419,14 @@ final class PopulationScreen {
         int earlier = 0;
         int absent = 0;
         for (final Map.Entry<String, List<Finding>> person : findings.entrySet()) {
+            ToolDeadline.checkStop();
             final Set<String> stepped = new LinkedHashSet<>();
             person.getValue().stream()
                     .filter(finding -> isEarlierChange(finding, windowFrom))
                     .forEach(finding -> stepped.add(finding.source() + "|" + finding.feature()));
             final List<Finding> own = new ArrayList<>();
             for (final Finding finding : person.getValue()) {
+                ToolDeadline.checkStop();
                 if (finding.sourceWide()) {
                     continue;
                 }
@@ -785,6 +792,7 @@ final class PopulationScreen {
             double total = 0;
             int days = 0;
             for (LocalDate date = from; date.isBefore(to); date = date.plusDays(1)) {
+                ToolDeadline.checkStop();
                 final double[] sum = sums.get(date);
                 if (sum == null) {
                     continue;

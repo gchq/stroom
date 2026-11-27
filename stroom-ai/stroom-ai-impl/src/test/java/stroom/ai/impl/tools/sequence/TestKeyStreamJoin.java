@@ -18,6 +18,9 @@ package stroom.ai.impl.tools.sequence;
 
 import stroom.ai.api.ElasticKeyStreams.KeyCount;
 import stroom.ai.api.ElasticKeyStreams.Row;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.sequence.KeyGroupSource.KeyGroup;
 import stroom.ai.impl.tools.sequence.KeyStreamJoin.RangeResult;
 import stroom.ai.impl.tools.sequence.KeyStreamJoin.StepRole;
@@ -29,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,6 +43,7 @@ class TestKeyStreamJoin {
     private static final StepRole KEYS = new StepRole(false, false, 1);
     private static final StepRole NOT_KEYS = new StepRole(false, true, 1);
     private static final StepRole TIMED = new StepRole(true, false, 1);
+    private static final String[] LETTERS = {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"};
 
     @Test
     void keysInEveryStepThatMustHappenAndNoneThatMustNotAreTheMatches() {
@@ -85,6 +90,61 @@ class TestKeyStreamJoin {
         assertThat(result.kept()).hasSize(1);
         // c and d were never merged: the second side had ended.
         assertThat(result.keysByStep().getFirst()).isEqualTo(2L);
+    }
+
+    @Test
+    void theChatsStopBetweenKeysEndsTheMergeAsStoppedAtTheNextKey() {
+        final AtomicInteger asked = new AtomicInteger();
+        final JoinBudget budget = new JoinBudget(1_000, 1_000, Instant.now().plusSeconds(60),
+                () -> asked.incrementAndGet() > 3);
+
+        final RangeResult result = KeyStreamJoin.run(List.of(KEYS, KEYS), List.of(keys(LETTERS), keys(LETTERS)),
+                null, TEXT, 0, 100, budget);
+
+        assertThat(budget.stoppedByUser()).isTrue();
+        // Three keys merged, the stop seen before the fourth.
+        assertThat(asked.get()).isEqualTo(4);
+        assertThat(result.matches()).isEqualTo(3);
+    }
+
+    @Test
+    void anMcpCancelBetweenKeysEndsTheMergeAsStoppedToo() {
+        // The join's stop is its call's (ToolCallContext#stopped): the serving thread interrupted, as an MCP
+        // client's cancel interrupts it, once the third key has been read.
+        final ToolCallContext context = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-1",
+                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A client"))).build();
+        final JoinBudget budget = new JoinBudget(1_000, 1_000, Instant.now().plusSeconds(60), context.stopped());
+        final KeyGroupSource interrupting = new KeyGroupSource() {
+            private final KeyGroupSource keys = keys(LETTERS);
+            private int read;
+
+            @Override
+            public KeyGroup next() {
+                if (++read == 3) {
+                    Thread.currentThread().interrupt();
+                }
+                return keys.next();
+            }
+
+            @Override
+            public long cutKeys() {
+                return 0;
+            }
+
+            @Override
+            public void close() {
+                // Nothing held.
+            }
+        };
+        try {
+            final RangeResult result = KeyStreamJoin.run(List.of(KEYS, KEYS), List.of(interrupting, keys(LETTERS)),
+                    null, TEXT, 0, 100, budget);
+
+            assertThat(budget.stoppedByUser()).isTrue();
+            assertThat(result.matches()).isLessThan(LETTERS.length);
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     // --------------------------------------------------------------------------------
