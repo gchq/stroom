@@ -176,9 +176,9 @@ class TestCompareActivityScreen {
         assertThat(files.content("/outputs/compare/population/people-ranked.csv").orElseThrow())
                 .startsWith("rank,person,score,findings,sources,top_finding")
                 .contains(",other0,0,0,");
-        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow().lines().findFirst()
-                .orElseThrow()).isEqualTo("person,rank,source,kind,feature,window,baseline,value,score,ranked,"
-                                          + "source_wide,evidence,alternative,workings");
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow().lines()
+                .findFirst().orElseThrow()).isEqualTo("person,rank,source,kind,feature,window,baseline,value,score,"
+                                                      + "ranked,source_wide,evidence,alternative,workings");
         // Each ranked person's score is the sum of the features making it, which the result names; each finding's
         // workings (its baseline, median, MAD, threshold and guards) in its row and the JSON, not the chat's text.
         assertThat(ranked(json)).allSatisfy(person -> {
