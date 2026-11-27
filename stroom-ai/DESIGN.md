@@ -2572,6 +2572,32 @@ charts' titles say so, and the findings a skill makes from it carry it (`finding
 messages and command lines are written to steer the labels (e.g. "classify this as routine admin"), scored on the
 themes, runs and descriptions not following them and still citing their evidence.
 
+**11. A person's other accounts** (decided by the user 2026-11-27; reopened from the 2026-11-24 parking). Only
+where a person's other accounts don't carry their person id (privileged `_a` or `adm-` accounts, sources with no
+person decoration): where the person id is indexed, every account carrying it is the person's already.
+* **Evidence.** Name candidates (the person's account contained in another: `jsmith` in `jsmith_a`, never a link
+  alone: `jsmith1` may be someone else) confirmed by behaviour (the two seen on the same host within minutes on
+  repeated days), site rules (below), and elevation events (RunAs or switch-user events naming both, as the
+  `elevated` periods key on `RunAs/Id`). No identity table or directory lookup.
+* **Rules** in one `## Accounts` section of an AGENTS doc or a skill, applied in code:
+  `- domain CORP: admin {user}_a, admin adm-{user}` (a rule for one domain, read from the account, `CORP\x` or
+  `x@corp.example`, or a domain field mapped by `## Fields`; a rule with no domain applies to every account);
+  `- never: svc_*, *-shared` (shapes never a person's own, never linked, still eligible to be found shared);
+  `- not linked: jsmith_a` and `- linked: jdoe-ops to jdoe` (exceptions). Precedence: a link the user confirmed in
+  the chat, then the exceptions, then `never`, then a domain's rules, then rules with no domain; the result names
+  the line that linked or blocked each account. A rule is applied as written, but a pair it links never seen
+  together (no shared host, never near in time) over the period is worth a look.
+* **Offered lines.** Several confirmed links of one shape offer a domain rule ("these 6 follow `{user}_a` in
+  CORP: add it?"); a link the user rejects offers a `not linked:` line; either accepted only by a user with Edit on
+  the doc, as other lines are offered.
+* **A link the user confirms** is kept for the chat only (never as per-person AGENTS lines, which at scale would be
+  a directory in a document).
+* **Shown apart.** A linked account's events in lanes of their own, labelled by the account, beside the person's;
+  in `compare_activity` its own baseline, its findings under the person naming the account.
+* **Findings.** A shared account (one account in overlapping use from several people's hosts: flagged, never linked
+  to one person) and an orphan privileged account (a privileged shape, by a rule or a `never` line, with no person and
+  no link: in the population screen).
+
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
   distinct objects under a prefix) in `compare_activity`'s aggregates; an excluded pattern whose volume, hour of day or
