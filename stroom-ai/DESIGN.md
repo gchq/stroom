@@ -2638,6 +2638,15 @@ query; also why a person was not flagged. (d) The timeline's themes, runs and ac
 they were made from and the model's one-line reason, in the files, shown when asked. With a `## Scoring` profile,
 each part names the profile and how it differs from the default.
 
+**13. Lanes the user chooses** (decided by the user 2026-11-27). The detail view's lanes, `host` (default) and
+`source` as now, also by `account` (the person's own and each linked one, across hosts), `combined` (one lane, each
+bar's label naming its host, source and account), a pair (e.g. `host+account`), or any field: an indexed field (read
+in the one scan, as kept fields are) or an Events XML value (said first to mean reading each event's XML, within its
+cap and the View Data check, and asked before it is read). The user decides; the agent recommends one, with its count
+of values in the period and the share of events that have one (a few values, most events covered, fitting the
+question), and the user agrees or picks another. The timeline dashboard takes the same choice. The activities view
+keeps `day` and `activity` only.
+
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
   distinct objects under a prefix) in `compare_activity`'s aggregates; an excluded pattern whose volume, hour of day or
