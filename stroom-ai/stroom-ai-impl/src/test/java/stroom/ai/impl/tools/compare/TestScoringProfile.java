@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.compare.ActivityScoring.Spec;
 import stroom.ai.impl.tools.compare.ActivityScoring.Unit;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
 import stroom.ai.impl.tools.instructions.ScoringPolicy;
+import stroom.ai.impl.tools.timeline.EventChains;
 
 import org.junit.jupiter.api.Test;
 
@@ -299,6 +300,21 @@ class TestScoringProfile {
         assertThat(weighted.ranked()).extracting(PopulationScreen.Ranked::person).containsExactly("late", "busy");
         assertThat(weighted.ranked().getFirst().score()).isEqualTo(12);
         assertThat(over.ranked()).extracting(PopulationScreen.Ranked::person).containsExactly("busy");
+    }
+
+    @Test
+    void aSingleDaysCompletedChainRanksOnItsOwnWhereADaysCountDoesnt() {
+        final String chain = EventChains.parse("- Endpoint: chain collect -> upload within 1h").chains().getFirst()
+                .feature();
+        final Map<String, List<Finding>> findings = new LinkedHashMap<>();
+        findings.put("chainer", List.of(new Finding("Endpoint", chain, "2026-05-12", 0, 1, ActivityScoring.MAX_Z,
+                "One chain", "A routine task.", Kind.DAY)));
+        findings.put("busy", List.of(new Finding("Endpoint", ActivityScoring.EVENTS, "2026-05-12", 5, 50,
+                ActivityScoring.MAX_Z, "Events up", "A deadline.", Kind.DAY)));
+
+        final PopulationScreen.Ranking ranking = PopulationScreen.ranked(findings, WINDOW_FROM, Map.of());
+
+        assertThat(ranking.ranked()).extracting(PopulationScreen.Ranked::person).containsExactly("chainer");
     }
 
     private static Map<String, String> hourRow(final Instant hour, final int events) {

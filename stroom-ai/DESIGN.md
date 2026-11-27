@@ -2700,7 +2700,9 @@ each index's steps pre-filtered by day from that index's own `roles` pages and i
 from it, with the same pre-filter and caps an index, the events merged by person (`ScreenChains.PersonKeys`: the
 person id where an index holds one; else the person of an account, by the identity source in force, then an
 `## Accounts` `linked:` line, then a naming rule's shape, then the account's own name without its domain) before
-the chain is matched in time order. Its feature is the first step's index's, scored under that source; an index it
+the chain is matched in time order. A single day with a completed chain ranks on its own in the screen (decided by
+the user 2026-11-27): an exception, for chain features only, to the rule leaving one-off day counts out of the
+ranking (`PopulationScreen`'s day volume), past the threshold as any feature. Its feature is the first step's index's, scored under that source; an index it
 names that isn't screened, isn't an Elastic Index or has no event types leaves it uncounted, said. The identity
 source is now read before the screen's scoring (it was read after) so the merge can use it. `check_skill` checks
 each step's index.

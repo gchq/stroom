@@ -103,7 +103,8 @@ of day (the first or last activity) needs the least time change instead.
 A person's score is the sum of their largest scores of ranked features different features (a source and a feature
 counted once, whatever its kind); the people ranked are listed, the rest are in the people file. Not ranked: a
 source-wide or population-wide finding; a window with no activity at all (an absence); a day's count (a day ranks
-only by when its activity was, outside every baseline day's hours); a category the person already used; a lasting
+only by when its activity was, outside every baseline day's hours; a day's completed staging chains are the
+exception, ranked on their own past the threshold); a category the person already used; a lasting
 change dated before the window, with its drift.
 
 ## Defaults

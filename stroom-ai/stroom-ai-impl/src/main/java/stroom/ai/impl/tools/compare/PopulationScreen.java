@@ -434,7 +434,7 @@ final class PopulationScreen {
     /// (and [#MIN_COMMON]) have over overlapping days, the population's (everyone's browsing stepping up together); a
     /// window with no activity at all, an absence (leave not given); a day's count (one-off busy days are everyone's:
     /// a day is ranked by when its activity was, and only outside the hours of every day of their baseline in the
-    /// source); a category the person already used (only one new to them is
+    /// source), except a day's completed staging chains, ranked on their own; a category the person already used (only one new to them is
     /// ranked); and a lasting change dated before the window,
     /// with a drift of the same feature (that step), their new normal by the window.
     ///
@@ -617,10 +617,12 @@ final class PopulationScreen {
     }
 
     // A day's count against the same weekdays (one-off busy days are everyone's): a screen ranks a day only by
-    // when its activity was (a night's), and counts by the week and month.
+    // when its activity was (a night's), and counts by the week and month. A day with a completed staging chain is
+    // the exception (decided by the user 2026-11-27): one chain is an indicator on its own, so it ranks as any
+    // finding past the threshold.
     private static boolean isDayVolume(final Finding finding) {
         return finding.kind() == ActivityScoring.Kind.DAY && !finding.feature().equals(ActivityScoring.FIRST)
-               && !finding.feature().equals(ActivityScoring.LAST);
+               && !finding.feature().equals(ActivityScoring.LAST) && !ScreenChains.isChain(finding.feature());
     }
 
     /// A person's hours in one source's baseline: their earliest first and latest last activity of any day, in

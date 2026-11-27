@@ -2465,7 +2465,8 @@ the first event's day to give as `baselineFrom` (eval 111, Haiku, 2026-11-26).
 Ranking rules (`PopulationScreen`): re-baselined from a person's own lasting change point (28+ days into the
 baseline, 56+ days before the window: a role change); not ranked: a finding shared by everyone else's data, one
 that 25% of people (and at least 3) have over overlapping days, an empty window, a day's count (days rank only by a
-first or last time over 60 minutes outside every baseline day), a rise in a category already used, change points
+first or last time over 60 minutes outside every baseline day; a single day's completed staging chain, `chain:`,
+ranks on its own past the threshold, 2026-11-27), a rise in a category already used, change points
 before the window. Leave and exceptions may name a person id. `where` (EQUALS or IN) limits what is screened, the
 daily volume staying unfiltered for coverage; `rare` (a keyword field) reports values held by at most max(3, 1% of
 the people screened), new for a person if first held in the window (`RareValues`; a new finding kind `rare`): a field
