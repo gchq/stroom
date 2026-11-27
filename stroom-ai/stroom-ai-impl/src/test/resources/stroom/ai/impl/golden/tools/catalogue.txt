@@ -202,6 +202,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "enum" : [ "as_needed", "each" ],
       "type" : "string"
     },
+    "identity" : {
+      "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says (one offered isn't used unasked).",
+      "type" : "string"
+    },
     "idleCap" : {
       "description" : "How long with no event on a host ends an interval, e.g. 30m (default the setting, 30 minutes).",
       "type" : "string"
@@ -992,6 +996,10 @@ Compares one person's activity in a window with their own baseline, from index a
       "properties" : { },
       "required" : [ ],
       "type" : "object"
+    },
+    "identity" : {
+      "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says.",
+      "type" : "string"
     },
     "includeTargets" : {
       "description" : "Also score what was done to the person (their target fields), as its own findings group, never in their volume, rhythm, breadth or peers (default false).",
