@@ -315,10 +315,17 @@ class TestProposeSkillTool {
     }
 
     private void appliedInChat(final String before, final String after) {
-        final UserActionRecord applied = new UserActionRecord("apply-skills-change-1",
-                UserActions.APPLY_DOCUMENTATION_CHANGE, "label", null, null, null, SKILLS, after, List.of(), 0L,
-                UserActionRecord.Status.DONE, "Applied, not saved", null, new UserActionRecord.CodeChange(null,
-                null, before, ProposeCodeChangeTool.sha256(before), null, 1, 1));
+        final UserActionRecord applied = UserActionRecord.builder()
+                .id("apply-skills-change-1")
+                .action(UserActions.APPLY_DOCUMENTATION_CHANGE)
+                .label("label")
+                .doc(SKILLS)
+                .request(after)
+                .status(UserActionRecord.Status.DONE)
+                .outcome("Applied, not saved")
+                .codeChange(new UserActionRecord.CodeChange(null, null, before, ProposeCodeChangeTool.sha256(before),
+                        null, 1, 1))
+                .build();
         Mockito.when(aiService.getMessages(CHAT)).thenReturn(List.of(message(AiMessageType.TOOL_RESULT,
                 JsonUtil.writeValueAsString(new ToolResultRecord("c", ProposeSkillTool.NAME, false, "Shown", null,
                         0, 0, List.of(applied))))));

@@ -303,10 +303,11 @@ public class UserActions {
                     after.add(truncate(text.strip(), MAX_AFTER_CHARS));
                 }
             }
-            result.add(new UserActionRecord(record.id(), record.action(), record.label(), record.details(),
-                    record.warning(), record.filterId(), record.doc(), record.request(), List.copyOf(after),
-                    record.expiresMs(), Status.PENDING, null, record.name(), record.codeChange(),
-                    record.dashboardChange(), record.newDashboard()));
+            result.add(record.copy()
+                    .after(List.copyOf(after))
+                    .status(Status.PENDING)
+                    .outcome(null)
+                    .build());
         }
         return List.copyOf(result);
     }
@@ -365,10 +366,18 @@ public class UserActions {
                 ? null
                 : "This pipeline is not tagged '" + MCP_GENERATED_TAG
                   + "', so it was not made by Stroom AI's build tools.";
-        return Optional.of(new UserActionRecord(id, enable
-                ? ENABLE_PROCESSOR_FILTER
-                : DISABLE_PROCESSOR_FILTER, label, describe(filter), warning, filterId, pipeline, null, List.of(),
-                expiresMs, Status.PENDING, null));
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(enable
+                        ? ENABLE_PROCESSOR_FILTER
+                        : DISABLE_PROCESSOR_FILTER)
+                .label(label)
+                .details(describe(filter))
+                .warning(warning)
+                .filterId(filterId)
+                .doc(pipeline)
+                .expiresMs(expiresMs)
+                .build());
     }
 
     private Optional<UserActionRecord> openDocument(final String id, final Map<?, ?> map, final long expiresMs) {
@@ -376,9 +385,13 @@ public class UserActions {
         if (named == null) {
             return Optional.empty();
         }
-        return lookup.find(named).map(doc -> new UserActionRecord(id, OPEN_DOCUMENT,
-                "Open " + doc.getType() + " '" + doc.getName() + "'", null, null, null, doc, null, List.of(),
-                expiresMs, Status.PENDING, null));
+        return lookup.find(named).map(doc -> UserActionRecord.builder()
+                .id(id)
+                .action(OPEN_DOCUMENT)
+                .label("Open " + doc.getType() + " '" + doc.getName() + "'")
+                .doc(doc)
+                .expiresMs(expiresMs)
+                .build());
     }
 
     /// A button that opens Stroom's New Query dialog with the suggested name, for a query the user may run: its
@@ -395,13 +408,19 @@ public class UserActions {
             return Optional.empty();
         }
         final String description = NullSafe.get(string(map.get("description")), String::strip);
-        return Optional.of(new UserActionRecord(id, CREATE_QUERY, "Create query '" + name + "', reading "
-                                                                  + dataSource.getType() + " '"
-                                                                  + dataSource.getName() + "'",
-                NullSafe.isBlankString(description)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(CREATE_QUERY)
+                .label("Create query '" + name + "', reading " + dataSource.getType() + " '"
+                       + dataSource.getName() + "'")
+                .details(NullSafe.isBlankString(description)
                         ? null
-                        : truncate(description, MAX_DETAILS_CHARS),
-                null, null, dataSource, query, List.of(), expiresMs, Status.PENDING, null, name));
+                        : truncate(description, MAX_DETAILS_CHARS))
+                .doc(dataSource)
+                .request(query)
+                .expiresMs(expiresMs)
+                .name(name)
+                .build());
     }
 
     /// A button that opens Stroom's New Dashboard dialog with the suggested name, for a dashboard built from a query
@@ -438,12 +457,19 @@ public class UserActions {
                              + (preview
                 ? " and a data preview"
                 : "");
-        return Optional.of(new UserActionRecord(id, CREATE_DASHBOARD, label,
-                NullSafe.isBlankString(description)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(CREATE_DASHBOARD)
+                .label(label)
+                .details(NullSafe.isBlankString(description)
                         ? null
-                        : truncate(description, MAX_DETAILS_CHARS),
-                null, null, dataSource, query, List.of(), expiresMs, Status.PENDING, null, name, null, null,
-                new UserActionRecord.NewDashboard(queryType, preview, List.copyOf(outline))));
+                        : truncate(description, MAX_DETAILS_CHARS))
+                .doc(dataSource)
+                .request(query)
+                .expiresMs(expiresMs)
+                .name(name)
+                .newDashboard(new UserActionRecord.NewDashboard(queryType, preview, List.copyOf(outline)))
+                .build());
     }
 
     /// A button that opens Stroom's New Visualisation dialog with the suggested name, for a chart planned for a
@@ -491,11 +517,18 @@ public class UserActions {
                         ? "and show it with query '" + target.getName() + "'"
                         : "and add it to dashboard '" + target.getName() + "', drawing table '" + plan.table()
                           + "'");
-        return Optional.of(new UserActionRecord(id, CREATE_VISUALISATION, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(CREATE_VISUALISATION)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, target, plan.toJson(), List.of(), expiresMs, Status.PENDING, null, name));
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(target)
+                .request(plan.toJson())
+                .expiresMs(expiresMs)
+                .name(name)
+                .build());
     }
 
     /// A button that shows what a search extraction proposed for a dashboard table the user may see would write, for
@@ -542,11 +575,18 @@ public class UserActions {
                   + dashboard.getName() + "', " + (existing == null
                         ? "extracting "
                         : "in place of pipeline '" + existing + "', with ") + fields;
-        return Optional.of(new UserActionRecord(id, action, truncate(label, MAX_DETAILS_CHARS),
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(action)
+                .label(truncate(label, MAX_DETAILS_CHARS))
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, dashboard, plan.toJson(), List.of(), expiresMs, Status.PENDING, null, name));
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(dashboard)
+                .request(plan.toJson())
+                .expiresMs(expiresMs)
+                .name(name)
+                .build());
     }
 
     /// A button that creates several charts planned for a dashboard's tables, in one folder the user picks, for a
@@ -594,12 +634,17 @@ public class UserActions {
         final String summary = NullSafe.get(string(map.get("summary")), String::strip);
         final String label = "Create " + kept.size() + " visualisations (" + String.join(", ", kinds)
                              + ") and add them to dashboard '" + target.getName() + "'";
-        return Optional.of(new UserActionRecord(id, CREATE_VISUALISATIONS, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(CREATE_VISUALISATIONS)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, target, JsonUtil.writeValueAsString(kept, false), List.of(), expiresMs,
-                Status.PENDING, null, null));
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(target)
+                .request(JsonUtil.writeValueAsString(kept, false))
+                .expiresMs(expiresMs)
+                .build());
     }
 
     /// A button that opens a review of a change to a stepping element's code, for an element whose document exists
@@ -630,14 +675,20 @@ public class UserActions {
                              + "−" + Objects.requireNonNullElse(removed, 0) + " lines";
         final String label = "Change to " + doc.getType() + " '" + doc.getName() + "' (element '" + element
                              + "' of pipeline '" + pipeline.getName() + "'): " + lines;
-        return Optional.of(new UserActionRecord(id, APPLY_CODE_CHANGE, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(APPLY_CODE_CHANGE)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, doc, proposed, List.of(), expiresMs, Status.PENDING, null, null,
-                new UserActionRecord.CodeChange(pipeline, element, base, baseHash.toLowerCase(Locale.ROOT),
-                        string(map.get("snapshot_hash")), Objects.requireNonNullElse(added, 0),
-                        Objects.requireNonNullElse(removed, 0))));
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(doc)
+                .request(proposed)
+                .expiresMs(expiresMs)
+                .codeChange(new UserActionRecord.CodeChange(pipeline, element, base,
+                        baseHash.toLowerCase(Locale.ROOT), string(map.get("snapshot_hash")),
+                        Objects.requireNonNullElse(added, 0), Objects.requireNonNullElse(removed, 0)))
+                .build());
     }
 
     /// A button that puts a revised query in the editor of the user's open Query, for a Query that exists and the
@@ -663,14 +714,20 @@ public class UserActions {
         final String summary = NullSafe.get(string(map.get("summary")), String::strip);
         final String label = "Change to Query '" + doc.getName() + "': +" + Objects.requireNonNullElse(added, 0)
                              + " −" + Objects.requireNonNullElse(removed, 0) + " lines";
-        return Optional.of(new UserActionRecord(id, APPLY_QUERY_CHANGE, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(APPLY_QUERY_CHANGE)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, doc, proposed, List.of(), expiresMs, Status.PENDING, null, null,
-                new UserActionRecord.CodeChange(null, null, base, baseHash.toLowerCase(Locale.ROOT),
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(doc)
+                .request(proposed)
+                .expiresMs(expiresMs)
+                .codeChange(new UserActionRecord.CodeChange(null, null, base, baseHash.toLowerCase(Locale.ROOT),
                         string(map.get("snapshot_hash")), Objects.requireNonNullElse(added, 0),
-                        Objects.requireNonNullElse(removed, 0))));
+                        Objects.requireNonNullElse(removed, 0)))
+                .build());
     }
 
     /// A button that opens a review of a change to the Documentation tab of a document that exists and the user may
@@ -699,14 +756,20 @@ public class UserActions {
         final String label = "Change the documentation of " + doc.getType() + " '" + doc.getName() + "': +"
                              + Objects.requireNonNullElse(added, 0) + " −" + Objects.requireNonNullElse(removed, 0)
                              + " lines";
-        return Optional.of(new UserActionRecord(id, APPLY_DOCUMENTATION_CHANGE, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(APPLY_DOCUMENTATION_CHANGE)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, doc, proposed, List.of(), expiresMs, Status.PENDING, null, null,
-                new UserActionRecord.CodeChange(null, null, base, baseHash.toLowerCase(Locale.ROOT),
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(doc)
+                .request(proposed)
+                .expiresMs(expiresMs)
+                .codeChange(new UserActionRecord.CodeChange(null, null, base, baseHash.toLowerCase(Locale.ROOT),
                         string(map.get("snapshot_hash")), Objects.requireNonNullElse(added, 0),
-                        Objects.requireNonNullElse(removed, 0))));
+                        Objects.requireNonNullElse(removed, 0)))
+                .build());
     }
 
     /// A button that writes a timeline the chat built as a CSV Data Connection, with its chart, in a folder the user
@@ -741,12 +804,19 @@ public class UserActions {
                              + " and its timeline chart in folder '" + folder.getName()
                              + "', then create a dashboard of them";
         final String summary = NullSafe.get(string(map.get("summary")), String::strip);
-        return Optional.of(new UserActionRecord(id, CREATE_TIMELINE_DASHBOARD, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(CREATE_TIMELINE_DASHBOARD)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                "It holds " + plan.entity() + "'s activity: anyone who can view the folder can read it.", null,
-                folder, plan.toJson(), List.of(), expiresMs, Status.PENDING, null, name));
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .warning("It holds " + plan.entity() + "'s activity: anyone who can view the folder can read it.")
+                .doc(folder)
+                .request(plan.toJson())
+                .expiresMs(expiresMs)
+                .name(name)
+                .build());
     }
 
     /// A button that opens a review of a standing instructions doc proposed for a folder the user may view that has
@@ -776,15 +846,22 @@ public class UserActions {
                 ? "Create skills (" + SkillDoc.DOC_NAME + ")"
                 : "Create standing instructions (" + AgentInstructions.DOC_NAME + ")") + " in folder '"
                              + folder.getName() + "': +" + Objects.requireNonNullElse(added, 0) + " lines";
-        return Optional.of(new UserActionRecord(id, CREATE_INSTRUCTIONS, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(CREATE_INSTRUCTIONS)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, folder, proposed, List.of(), expiresMs, Status.PENDING, null, skills
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(folder)
+                .request(proposed)
+                .expiresMs(expiresMs)
+                .name(skills
                         ? SkillDoc.DOC_NAME
-                        : null,
-                new UserActionRecord.CodeChange(null, null, "", EMPTY_HASH, null,
-                        Objects.requireNonNullElse(added, 0), 0)));
+                        : null)
+                .codeChange(new UserActionRecord.CodeChange(null, null, "", EMPTY_HASH, null,
+                        Objects.requireNonNullElse(added, 0), 0))
+                .build());
     }
 
     /// A button that applies a change to a table on a dashboard the user may view, while the dashboard still has the
@@ -830,15 +907,21 @@ public class UserActions {
         final String summary = NullSafe.get(string(map.get("summary")), String::strip);
         final String label = "Change to table '" + component + "' on dashboard '" + dashboard.getName() + "': "
                              + changes.size() + " change(s)";
-        return Optional.of(new UserActionRecord(id, APPLY_DASHBOARD_CHANGE, label,
-                NullSafe.isBlankString(summary)
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(APPLY_DASHBOARD_CHANGE)
+                .label(label)
+                .details(NullSafe.isBlankString(summary)
                         ? null
-                        : truncate(summary, MAX_DETAILS_CHARS),
-                null, null, dashboard, null, List.of(), expiresMs, Status.PENDING, null, null, null,
-                new UserActionRecord.DashboardChange(component, componentId, snapshotHash.toLowerCase(Locale.ROOT),
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .doc(dashboard)
+                .expiresMs(expiresMs)
+                .dashboardChange(new UserActionRecord.DashboardChange(component, componentId,
+                        snapshotHash.toLowerCase(Locale.ROOT),
                         lookup.canEdit(dashboard),
                         changes.stream().map(DashboardChanges.Change::toMap).toList(),
-                        described, charts)));
+                        described, charts))
+                .build());
     }
 
     // The charts whose Visualisations a dashboard change gives their current settings, as Stroom finds them (the
@@ -901,9 +984,13 @@ public class UserActions {
                                                       .lines().findFirst().orElse(""), MAX_LOGGED_CHARS)));
             return Optional.empty();
         }
-        return Optional.of(new UserActionRecord(id, ELASTICSEARCH_REQUEST,
-                "Elasticsearch request, for the cluster admin to run", null, null, null, null, request.strip(),
-                List.of(), expiresMs, Status.PENDING, null));
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(ELASTICSEARCH_REQUEST)
+                .label("Elasticsearch request, for the cluster admin to run")
+                .request(request.strip())
+                .expiresMs(expiresMs)
+                .build());
     }
 
     /// @return Why the request cannot be shown, or null if it can.

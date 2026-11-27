@@ -62,85 +62,41 @@ public record UserActionRecord(String id,
                                DashboardChange dashboardChange,
                                NewDashboard newDashboard) {
 
-    /// An action that is not a proposed new dashboard.
-    public UserActionRecord(final String id,
-                            final String action,
-                            final String label,
-                            final String details,
-                            final String warning,
-                            final Integer filterId,
-                            final DocRef doc,
-                            final String request,
-                            final List<String> after,
-                            final long expiresMs,
-                            final Status status,
-                            final String outcome,
-                            final String name,
-                            final CodeChange codeChange,
-                            final DashboardChange dashboardChange) {
-        this(id, action, label, details, warning, filterId, doc, request, after, expiresMs, status, outcome, name,
-                codeChange, dashboardChange, null);
+    /// @return A builder with no values set: no details, warning, filter, document, request, name or proposed
+    /// change, nothing to do first, expiring at 0, pending, with no outcome.
+    public static Builder builder() {
+        return new Builder();
     }
 
-    /// An action that is not a proposed dashboard change.
-    public UserActionRecord(final String id,
-                            final String action,
-                            final String label,
-                            final String details,
-                            final String warning,
-                            final Integer filterId,
-                            final DocRef doc,
-                            final String request,
-                            final List<String> after,
-                            final long expiresMs,
-                            final Status status,
-                            final String outcome,
-                            final String name,
-                            final CodeChange codeChange) {
-        this(id, action, label, details, warning, filterId, doc, request, after, expiresMs, status, outcome, name,
-                codeChange, null);
-    }
-
-    /// An action that creates nothing, so suggests no name.
-    public UserActionRecord(final String id,
-                            final String action,
-                            final String label,
-                            final String details,
-                            final String warning,
-                            final Integer filterId,
-                            final DocRef doc,
-                            final String request,
-                            final List<String> after,
-                            final long expiresMs,
-                            final Status status,
-                            final String outcome) {
-        this(id, action, label, details, warning, filterId, doc, request, after, expiresMs, status, outcome, null);
-    }
-
-    /// An action that is not a proposed code change.
-    public UserActionRecord(final String id,
-                            final String action,
-                            final String label,
-                            final String details,
-                            final String warning,
-                            final Integer filterId,
-                            final DocRef doc,
-                            final String request,
-                            final List<String> after,
-                            final long expiresMs,
-                            final Status status,
-                            final String outcome,
-                            final String name) {
-        this(id, action, label, details, warning, filterId, doc, request, after, expiresMs, status, outcome, name,
-                null);
+    /// @return A builder holding this action's values, to derive another action from it.
+    public Builder copy() {
+        return new Builder()
+                .id(id)
+                .action(action)
+                .label(label)
+                .details(details)
+                .warning(warning)
+                .filterId(filterId)
+                .doc(doc)
+                .request(request)
+                .after(after)
+                .expiresMs(expiresMs)
+                .status(status)
+                .outcome(outcome)
+                .name(name)
+                .codeChange(codeChange)
+                .dashboardChange(dashboardChange)
+                .newDashboard(newDashboard);
     }
 
     /// @param status  The new status.
     /// @param outcome What happened.
     /// @return This action with the status and outcome changed.
     public UserActionRecord withStatus(final Status status, final String outcome) {
-        return new UserActionRecord(id, action, label, details, warning, filterId, doc, request, after, expiresMs,
-                status, outcome, name, codeChange, dashboardChange, newDashboard);
+        return copy()
+                .status(status)
+                .outcome(outcome)
+                .build();
     }
 
     /// A change to a stepping element's code that the agent proposed, which the user can review and apply to the
@@ -206,5 +162,151 @@ public record UserActionRecord(String id,
         PENDING,
         DONE,
         FAILED
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Builds a [UserActionRecord], with each value as its component of the same name.
+    public static final class Builder {
+
+        private String id;
+        private String action;
+        private String label;
+        private String details;
+        private String warning;
+        private Integer filterId;
+        private DocRef doc;
+        private String request;
+        private List<String> after = List.of();
+        private long expiresMs;
+        private Status status = Status.PENDING;
+        private String outcome;
+        private String name;
+        private CodeChange codeChange;
+        private DashboardChange dashboardChange;
+        private NewDashboard newDashboard;
+
+        private Builder() {
+        }
+
+        /// @param id The server's id for the action.
+        /// @return This builder.
+        public Builder id(final String id) {
+            this.id = id;
+            return this;
+        }
+
+        /// @param action What the button does.
+        /// @return This builder.
+        public Builder action(final String action) {
+            this.action = action;
+            return this;
+        }
+
+        /// @param label The button's text.
+        /// @return This builder.
+        public Builder label(final String label) {
+            this.label = label;
+            return this;
+        }
+
+        /// @param details What Stroom knows about what the button affects, or null.
+        /// @return This builder.
+        public Builder details(final String details) {
+            this.details = details;
+            return this;
+        }
+
+        /// @param warning Something the user should know before they click, or null.
+        /// @return This builder.
+        public Builder warning(final String warning) {
+            this.warning = warning;
+            return this;
+        }
+
+        /// @param filterId The processor filter, or null.
+        /// @return This builder.
+        public Builder filterId(final Integer filterId) {
+            this.filterId = filterId;
+            return this;
+        }
+
+        /// @param doc The document the action is about, or null.
+        /// @return This builder.
+        public Builder doc(final DocRef doc) {
+            this.doc = doc;
+            return this;
+        }
+
+        /// @param request The request, query or proposed code, or null.
+        /// @return This builder.
+        public Builder request(final String request) {
+            this.request = request;
+            return this;
+        }
+
+        /// @param after What should be done first.
+        /// @return This builder.
+        public Builder after(final List<String> after) {
+            this.after = after;
+            return this;
+        }
+
+        /// @param expiresMs When the button stops working.
+        /// @return This builder.
+        public Builder expiresMs(final long expiresMs) {
+            this.expiresMs = expiresMs;
+            return this;
+        }
+
+        /// @param status Whether the button has been used.
+        /// @return This builder.
+        public Builder status(final Status status) {
+            this.status = status;
+            return this;
+        }
+
+        /// @param outcome What happened when it was used, or null.
+        /// @return This builder.
+        public Builder outcome(final String outcome) {
+            this.outcome = outcome;
+            return this;
+        }
+
+        /// @param name The name suggested for a document to create, or null.
+        /// @return This builder.
+        public Builder name(final String name) {
+            this.name = name;
+            return this;
+        }
+
+        /// @param codeChange The proposed code change, or null.
+        /// @return This builder.
+        public Builder codeChange(final CodeChange codeChange) {
+            this.codeChange = codeChange;
+            return this;
+        }
+
+        /// @param dashboardChange The proposed dashboard change, or null.
+        /// @return This builder.
+        public Builder dashboardChange(final DashboardChange dashboardChange) {
+            this.dashboardChange = dashboardChange;
+            return this;
+        }
+
+        /// @param newDashboard The proposed new dashboard, or null.
+        /// @return This builder.
+        public Builder newDashboard(final NewDashboard newDashboard) {
+            this.newDashboard = newDashboard;
+            return this;
+        }
+
+        /// @return The action.
+        public UserActionRecord build() {
+            return new UserActionRecord(id, action, label, details, warning, filterId, doc, request, after,
+                    expiresMs, status, outcome, name, codeChange, dashboardChange, newDashboard);
+        }
     }
 }

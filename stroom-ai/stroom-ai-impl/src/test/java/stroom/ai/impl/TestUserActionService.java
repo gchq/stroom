@@ -180,8 +180,13 @@ class TestUserActionService {
 
     @Test
     void openingADocumentGivesItToTheBrowser() {
-        storeResult(new UserActionRecord("open", UserActions.OPEN_DOCUMENT, "Open Pipeline 'Acme-Events'", null,
-                null, null, PIPELINE, null, List.of(), Long.MAX_VALUE, Status.PENDING, null));
+        storeResult(UserActionRecord.builder()
+                .id("open")
+                .action(UserActions.OPEN_DOCUMENT)
+                .label("Open Pipeline 'Acme-Events'")
+                .doc(PIPELINE)
+                .expiresMs(Long.MAX_VALUE)
+                .build());
 
         final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "open");
 
@@ -191,8 +196,13 @@ class TestUserActionService {
 
     @Test
     void elasticsearchRequestsAreNeverRun() {
-        storeResult(new UserActionRecord("drop", UserActions.ELASTICSEARCH_REQUEST, "Elasticsearch request", null,
-                null, null, null, "DELETE ecs-acme-v1", List.of(), Long.MAX_VALUE, Status.PENDING, null));
+        storeResult(UserActionRecord.builder()
+                .id("drop")
+                .action(UserActions.ELASTICSEARCH_REQUEST)
+                .label("Elasticsearch request")
+                .request("DELETE ecs-acme-v1")
+                .expiresMs(Long.MAX_VALUE)
+                .build());
 
         assertThat(service.doUserAction(CHAT, MESSAGE, "drop").isDone()).isFalse();
     }
@@ -335,9 +345,15 @@ class TestUserActionService {
     }
 
     private static UserActionRecord timelineDashboard(final DocRef folder, final TimelineDashboardPlan plan) {
-        return new UserActionRecord("t1", UserActions.CREATE_TIMELINE_DASHBOARD, "Write Data Connection", null,
-                null, null, folder, plan.toJson(), List.of(), Long.MAX_VALUE, Status.PENDING, null,
-                "Timeline jsmith (spans)");
+        return UserActionRecord.builder()
+                .id("t1")
+                .action(UserActions.CREATE_TIMELINE_DASHBOARD)
+                .label("Write Data Connection")
+                .doc(folder)
+                .request(plan.toJson())
+                .expiresMs(Long.MAX_VALUE)
+                .name("Timeline jsmith (spans)")
+                .build();
     }
 
     @Test
@@ -625,8 +641,9 @@ class TestUserActionService {
     @Test
     void anExpiredExtractionsButtonWritesNothing() {
         final UserActionRecord action = extraction();
-        storeResult(new UserActionRecord(action.id(), action.action(), action.label(), null, null, null,
-                action.doc(), action.request(), List.of(), 1L, Status.PENDING, null, action.name(), null, null));
+        storeResult(action.copy()
+                .expiresMs(1L)
+                .build());
 
         assertThat(service.writeExtraction(CHAT, MESSAGE, "extract-1", new AiWriteExtractionRequest("x", null,
                 null, "h")).getMessage()).contains("has expired");
@@ -681,9 +698,15 @@ class TestUserActionService {
                 .thenReturn(new ExtractionActions.Written(pipeline, new DocRef("XSLT", "x2", "New"), "[]"));
         // Offered together for the same extraction: change in place, or a new child.
         final UserActionRecord change = change();
-        final UserActionRecord create = new UserActionRecord("create-1", UserActions.CREATE_EXTRACTION_PIPELINE,
-                "Create", null, null, null, DASHBOARD, change.request(), List.of(), Long.MAX_VALUE, Status.PENDING,
-                null, "New", null, null);
+        final UserActionRecord create = UserActionRecord.builder()
+                .id("create-1")
+                .action(UserActions.CREATE_EXTRACTION_PIPELINE)
+                .label("Create")
+                .doc(DASHBOARD)
+                .request(change.request())
+                .expiresMs(Long.MAX_VALUE)
+                .name("New")
+                .build();
         final String json = JsonUtil.writeValueAsString(new ToolResultRecord("c1", "propose_extraction_pipeline",
                 false, "offered", null, 7, 1, List.of(change, create)), false);
         Mockito.when(aiDao.getMessagesSince(CHAT, MESSAGE - 1)).thenReturn(List.of(
@@ -801,9 +824,15 @@ class TestUserActionService {
         final DocRef query = new DocRef("Query", "7c1d3c2e-8f4a-4b9c-a1d2-3e4f5a6b7c8d", "Twitter tweets");
         Mockito.when(lookup.find(query)).thenReturn(Optional.of(query));
         Mockito.when(lookup.canEdit(query)).thenReturn(true);
-        storeResult(new UserActionRecord("query-1", UserActions.APPLY_QUERY_CHANGE, "Change to Query", null, null,
-                null, query, "from v\nselect a, b", List.of(), Long.MAX_VALUE, Status.PENDING, null, null,
-                new UserActionRecord.CodeChange(null, null, "from v\nselect a", "0".repeat(64), "h", 1, 1)));
+        storeResult(UserActionRecord.builder()
+                .id("query-1")
+                .action(UserActions.APPLY_QUERY_CHANGE)
+                .label("Change to Query")
+                .doc(query)
+                .request("from v\nselect a, b")
+                .expiresMs(Long.MAX_VALUE)
+                .codeChange(new UserActionRecord.CodeChange(null, null, "from v\nselect a", "0".repeat(64), "h", 1, 1))
+                .build());
 
         final AiUserActionResult applied = service.doUserAction(CHAT, MESSAGE, "query-1");
 
@@ -818,16 +847,30 @@ class TestUserActionService {
 
         // Without Edit, it isn't applied.
         Mockito.when(lookup.canEdit(query)).thenReturn(false);
-        storeResult(new UserActionRecord("query-1", UserActions.APPLY_QUERY_CHANGE, "Change to Query", null, null,
-                null, query, "from v\nselect a, b", List.of(), Long.MAX_VALUE, Status.PENDING, null, null,
-                new UserActionRecord.CodeChange(null, null, "from v\nselect a", "0".repeat(64), "h", 1, 1)));
+        storeResult(UserActionRecord.builder()
+                .id("query-1")
+                .action(UserActions.APPLY_QUERY_CHANGE)
+                .label("Change to Query")
+                .doc(query)
+                .request("from v\nselect a, b")
+                .expiresMs(Long.MAX_VALUE)
+                .codeChange(new UserActionRecord.CodeChange(null, null, "from v\nselect a", "0".repeat(64), "h", 1, 1))
+                .build());
         assertThat(service.doUserAction(CHAT, MESSAGE, "query-1").isDone()).isFalse();
 
         // Once applied, it can be undone.
         Mockito.when(lookup.canEdit(query)).thenReturn(true);
-        storeResult(new UserActionRecord("query-1", UserActions.APPLY_QUERY_CHANGE, "Change to Query", null, null,
-                null, query, "from v\nselect a, b", List.of(), Long.MAX_VALUE, Status.DONE, "Applied, not saved",
-                null, new UserActionRecord.CodeChange(null, null, "from v\nselect a", "0".repeat(64), "h", 1, 1)));
+        storeResult(UserActionRecord.builder()
+                .id("query-1")
+                .action(UserActions.APPLY_QUERY_CHANGE)
+                .label("Change to Query")
+                .doc(query)
+                .request("from v\nselect a, b")
+                .expiresMs(Long.MAX_VALUE)
+                .status(Status.DONE)
+                .outcome("Applied, not saved")
+                .codeChange(new UserActionRecord.CodeChange(null, null, "from v\nselect a", "0".repeat(64), "h", 1, 1))
+                .build());
         assertThat(service.undoUserAction(CHAT, MESSAGE, "query-1").isDone()).isTrue();
     }
 
@@ -1133,16 +1176,28 @@ class TestUserActionService {
     }
 
     private static UserActionRecord createVisualisation(final DocRef dashboard) {
-        return new UserActionRecord("v1", UserActions.CREATE_VISUALISATION,
-                "Create visualisation 'Chat user connections'", null, null, null, dashboard,
-                "{\"kind\":\"graph\"}", List.of(), Long.MAX_VALUE, Status.PENDING, null, "Chat user connections");
+        return UserActionRecord.builder()
+                .id("v1")
+                .action(UserActions.CREATE_VISUALISATION)
+                .label("Create visualisation 'Chat user connections'")
+                .doc(dashboard)
+                .request("{\"kind\":\"graph\"}")
+                .expiresMs(Long.MAX_VALUE)
+                .name("Chat user connections")
+                .build();
     }
 
     private static UserActionRecord createDashboard(final String query) {
-        return new UserActionRecord("d1", UserActions.CREATE_DASHBOARD, "Create dashboard 'Windows users'", null,
-                null, null, new DocRef("View", "v", "V"), query, List.of(), Long.MAX_VALUE, Status.PENDING, null,
-                "Windows users", null, null, new UserActionRecord.NewDashboard(DashboardBuilder.CLASSIC, true,
-                List.of()));
+        return UserActionRecord.builder()
+                .id("d1")
+                .action(UserActions.CREATE_DASHBOARD)
+                .label("Create dashboard 'Windows users'")
+                .doc(new DocRef("View", "v", "V"))
+                .request(query)
+                .expiresMs(Long.MAX_VALUE)
+                .name("Windows users")
+                .newDashboard(new UserActionRecord.NewDashboard(DashboardBuilder.CLASSIC, true, List.of()))
+                .build();
     }
 
     private String storeResult(final UserActionRecord action) {
@@ -1154,17 +1209,29 @@ class TestUserActionService {
     }
 
     private static UserActionRecord enable(final Status status, final long expiresMs) {
-        return new UserActionRecord("enable-31", UserActions.ENABLE_PROCESSOR_FILTER,
-                "Enable processor filter 31 on pipeline 'Acme-Events'", null, null, 31, PIPELINE, null, List.of(),
-                expiresMs, status, null);
+        return UserActionRecord.builder()
+                .id("enable-31")
+                .action(UserActions.ENABLE_PROCESSOR_FILTER)
+                .label("Enable processor filter 31 on pipeline 'Acme-Events'")
+                .filterId(31)
+                .doc(PIPELINE)
+                .expiresMs(expiresMs)
+                .status(status)
+                .build();
     }
 
     private static UserActionRecord extraction() {
         final ExtractionPlan plan = new ExtractionPlan("Events", "table-1", new ExtractionPlan.Sample(7, 1),
                 List.of(new ExtractionField("UserId", "EventSource/User/Id", null)), List.of());
-        return new UserActionRecord("extract-1", UserActions.CREATE_EXTRACTION_PIPELINE,
-                "Create extraction pipeline 'Logons extraction'", null, null, null, DASHBOARD, plan.toJson(),
-                List.of(), Long.MAX_VALUE, Status.PENDING, null, "Logons extraction", null, null);
+        return UserActionRecord.builder()
+                .id("extract-1")
+                .action(UserActions.CREATE_EXTRACTION_PIPELINE)
+                .label("Create extraction pipeline 'Logons extraction'")
+                .doc(DASHBOARD)
+                .request(plan.toJson())
+                .expiresMs(Long.MAX_VALUE)
+                .name("Logons extraction")
+                .build();
     }
 
     private static UserActionRecord change() {
@@ -1172,50 +1239,94 @@ class TestUserActionService {
                 List.of(new ExtractionField("UserId", "EventSource/User/Id", null)), List.of(),
                 new ExtractionPlan.Existing(new DocRef("Pipeline", "p1", "Logons extraction"), "xsltFilter",
                         new DocRef("XSLT", "x1", "Logons extraction"), "0".repeat(64)));
-        return new UserActionRecord("change-1", UserActions.CHANGE_EXTRACTION_PIPELINE,
-                "Change extraction pipeline 'Logons extraction'", null, null, null, DASHBOARD, plan.toJson(),
-                List.of(), Long.MAX_VALUE, Status.PENDING, null, "Logons extraction", null, null);
+        return UserActionRecord.builder()
+                .id("change-1")
+                .action(UserActions.CHANGE_EXTRACTION_PIPELINE)
+                .label("Change extraction pipeline 'Logons extraction'")
+                .doc(DASHBOARD)
+                .request(plan.toJson())
+                .expiresMs(Long.MAX_VALUE)
+                .name("Logons extraction")
+                .build();
     }
 
     private static UserActionRecord createQuery(final String query) {
-        return new UserActionRecord("q1", UserActions.CREATE_QUERY, "Create query 'Windows users'", null, null,
-                null, null, query, List.of(), Long.MAX_VALUE, Status.PENDING, null, "Windows users");
+        return UserActionRecord.builder()
+                .id("q1")
+                .action(UserActions.CREATE_QUERY)
+                .label("Create query 'Windows users'")
+                .request(query)
+                .expiresMs(Long.MAX_VALUE)
+                .name("Windows users")
+                .build();
     }
 
     private static UserActionRecord codeChange(final Status status) {
-        return new UserActionRecord("code-1", UserActions.APPLY_CODE_CHANGE, "Change to XSLT 'Event translation'",
-                "Lower-cases the user name.", null, null, XSLT, "<b/>\n<c/>", List.of(), Long.MAX_VALUE, status, null,
-                null, new UserActionRecord.CodeChange(PIPELINE, "xsltFilter", "<a/>", "0".repeat(64), "h", 2, 1));
+        return UserActionRecord.builder()
+                .id("code-1")
+                .action(UserActions.APPLY_CODE_CHANGE)
+                .label("Change to XSLT 'Event translation'")
+                .details("Lower-cases the user name.")
+                .doc(XSLT)
+                .request("<b/>\n<c/>")
+                .expiresMs(Long.MAX_VALUE)
+                .status(status)
+                .codeChange(new UserActionRecord.CodeChange(PIPELINE, "xsltFilter", "<a/>", "0".repeat(64), "h", 2, 1))
+                .build();
     }
 
     private static UserActionRecord codeChange(final Status status, final String base, final String proposed) {
-        return new UserActionRecord("code-1", UserActions.APPLY_CODE_CHANGE, "Change to XSLT 'Event translation'",
-                null, null, null, XSLT, proposed, List.of(), Long.MAX_VALUE, status, null, null,
-                new UserActionRecord.CodeChange(PIPELINE, "xsltFilter", base, "0".repeat(64), "h", 1, 2));
+        return UserActionRecord.builder()
+                .id("code-1")
+                .action(UserActions.APPLY_CODE_CHANGE)
+                .label("Change to XSLT 'Event translation'")
+                .doc(XSLT)
+                .request(proposed)
+                .expiresMs(Long.MAX_VALUE)
+                .status(status)
+                .codeChange(new UserActionRecord.CodeChange(PIPELINE, "xsltFilter", base, "0".repeat(64), "h", 1, 2))
+                .build();
     }
 
     // A documentation change, proposed against the attached tab's text (with the snapshot's hash) or, with no
     // snapshot hash, against the documentation as saved.
     private static UserActionRecord documentationChange(final Status status, final String snapshotHash) {
-        return new UserActionRecord("docs-1", UserActions.APPLY_DOCUMENTATION_CHANGE,
-                "Change the documentation of Dashboard 'Logons': +1 −1 lines", null, null, null, DASHBOARD,
-                "New text", List.of(), Long.MAX_VALUE, status, null, null,
-                new UserActionRecord.CodeChange(null, null, "Old text", UserActionService.sha256("Old text"),
-                        snapshotHash, 1, 1));
+        return UserActionRecord.builder()
+                .id("docs-1")
+                .action(UserActions.APPLY_DOCUMENTATION_CHANGE)
+                .label("Change the documentation of Dashboard 'Logons': +1 −1 lines")
+                .doc(DASHBOARD)
+                .request("New text")
+                .expiresMs(Long.MAX_VALUE)
+                .status(status)
+                .codeChange(new UserActionRecord.CodeChange(null, null, "Old text",
+                        UserActionService.sha256("Old text"), snapshotHash, 1, 1))
+                .build();
     }
 
     private static UserActionRecord newInstructions() {
-        return new UserActionRecord("instructions-1", UserActions.CREATE_INSTRUCTIONS,
-                "Create standing instructions (AGENTS) in folder 'Acme': +3 lines", null, null, null, FOLDER,
-                INSTRUCTIONS, List.of(), Long.MAX_VALUE, Status.PENDING, null, null,
-                new UserActionRecord.CodeChange(null, null, "", UserActionService.sha256(""), null, 3, 0));
+        return UserActionRecord.builder()
+                .id("instructions-1")
+                .action(UserActions.CREATE_INSTRUCTIONS)
+                .label("Create standing instructions (AGENTS) in folder 'Acme': +3 lines")
+                .doc(FOLDER)
+                .request(INSTRUCTIONS)
+                .expiresMs(Long.MAX_VALUE)
+                .codeChange(new UserActionRecord.CodeChange(null, null, "", UserActionService.sha256(""), null, 3, 0))
+                .build();
     }
 
     private static UserActionRecord newSkills() {
-        return new UserActionRecord("skills-1", UserActions.CREATE_INSTRUCTIONS,
-                "Create skills (SKILLS) in folder 'Acme': +3 lines", null, null, null, FOLDER,
-                INSTRUCTIONS, List.of(), Long.MAX_VALUE, Status.PENDING, null, "SKILLS",
-                new UserActionRecord.CodeChange(null, null, "", UserActionService.sha256(""), null, 3, 0));
+        return UserActionRecord.builder()
+                .id("skills-1")
+                .action(UserActions.CREATE_INSTRUCTIONS)
+                .label("Create skills (SKILLS) in folder 'Acme': +3 lines")
+                .doc(FOLDER)
+                .request(INSTRUCTIONS)
+                .expiresMs(Long.MAX_VALUE)
+                .name("SKILLS")
+                .codeChange(new UserActionRecord.CodeChange(null, null, "", UserActionService.sha256(""), null, 3, 0))
+                .build();
     }
 
     private static UserActionRecord dashboardChange() {
@@ -1223,12 +1334,16 @@ class TestUserActionService {
     }
 
     private static UserActionRecord dashboardChange(final List<DocRef> charts) {
-        return new UserActionRecord("dash-1", UserActions.APPLY_DASHBOARD_CHANGE,
-                "Change to table 'Events' on dashboard 'Logons': 1 change(s)", null, null, null, DASHBOARD, null,
-                List.of(), Long.MAX_VALUE, Status.PENDING, null, null, null,
-                new UserActionRecord.DashboardChange("Events", "table-1", "abc", true,
+        return UserActionRecord.builder()
+                .id("dash-1")
+                .action(UserActions.APPLY_DASHBOARD_CHANGE)
+                .label("Change to table 'Events' on dashboard 'Logons': 1 change(s)")
+                .doc(DASHBOARD)
+                .expiresMs(Long.MAX_VALUE)
+                .dashboardChange(new UserActionRecord.DashboardChange("Events", "table-1", "abc", true,
                         List.of(Map.of("op", "group", "column", "EventType", "level", 1)),
-                        List.of("Group by 'EventType' (level 1)"), charts));
+                        List.of("Group by 'EventType' (level 1)"), charts))
+                .build();
     }
 
     private static ProcessorFilter filter(final boolean enabled) {

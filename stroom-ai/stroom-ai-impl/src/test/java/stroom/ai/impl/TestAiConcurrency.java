@@ -132,10 +132,14 @@ class TestAiConcurrency {
     void aButtonClickedInSeveralTabsAtOnceIsDoneOnce() throws Exception {
         final AiChatMessage message = aiDao.storeMessage(chat.getId(), AiMessageType.TOOL_RESULT,
                 JsonUtil.writeValueAsString(new ToolResultRecord("c1", "s__create_filter", false, "created", null, 7,
-                        1, List.of(new UserActionRecord("enable-31", UserActions.ENABLE_PROCESSOR_FILTER,
-                                "Enable processor filter 31", null, null, 31,
-                                new DocRef("Pipeline", PIPELINE_UUID, "Acme-Events"), null, List.of(),
-                                Long.MAX_VALUE, Status.PENDING, null))), false));
+                        1, List.of(UserActionRecord.builder()
+                                .id("enable-31")
+                                .action(UserActions.ENABLE_PROCESSOR_FILTER)
+                                .label("Enable processor filter 31")
+                                .filterId(31)
+                                .doc(new DocRef("Pipeline", PIPELINE_UUID, "Acme-Events"))
+                                .expiresMs(Long.MAX_VALUE)
+                                .build())), false));
         final UserActionLookup lookup = Mockito.mock(UserActionLookup.class);
         Mockito.when(lookup.filter(31)).thenReturn(Optional.of(ProcessorFilter.builder()
                 .id(31)
