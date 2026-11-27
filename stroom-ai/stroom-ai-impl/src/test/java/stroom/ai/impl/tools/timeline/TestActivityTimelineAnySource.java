@@ -66,6 +66,7 @@ import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
+import stroom.util.time.StroomDuration;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,6 +77,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -103,6 +105,8 @@ class TestActivityTimelineAnySource {
     private static final DocRef FLAT = new DocRef(ElasticIndexDoc.TYPE, "flat-uuid", "Flat");
     private static final DocRef SKILLS = new DocRef(DocumentationDoc.TYPE, "skills-uuid", "SKILLS");
     private static final String FOLDER = "/outputs/timelines/pat/";
+    // The query time limit of a call whose reading is to stop at it.
+    private static final Duration QUERY_TIME_LIMIT = Duration.ofMillis(500);
     private static final String EVENTS_HINT = "If logons are written with a domain or as an email in 'Events', and "
                                               + "the user says so, give logonForms [strip_domain] (slower: a script "
                                               + "runs over every event in the period), or the exact forms in "
@@ -112,6 +116,8 @@ class TestActivityTimelineAnySource {
     Path tempDir;
 
     private final InMemoryKeyStreams streams = new InMemoryKeyStreams();
+    // What the tool reads its events through: the in-memory streams, unless a test slows them.
+    private ElasticKeyStreams keyStreams = streams;
     private final ElasticEsql elasticEsql = Mockito.mock(ElasticEsql.class);
     private final DataSourceAccess dataSourceAccess = Mockito.mock(DataSourceAccess.class);
     private final QueryService queryService = Mockito.mock(QueryService.class);
@@ -193,7 +199,7 @@ class TestActivityTimelineAnySource {
                     }
                     return new TimelineEventXml.Read(read, missing, 0, 0, true);
                 });
-        tool = new ActivityTimelineTool(files.workspace(), () -> streams, dataSourceAccess, () -> queryService,
+        tool = new ActivityTimelineTool(files.workspace(), () -> keyStreams, dataSourceAccess, () -> queryService,
                 Mockito.mock(AiAuditLog.class), eventXml, new TimelineFields(agentInstructions, dataSourceAccess,
                 Optional.empty(), () -> plans),
                 new TimelineSourceChoice(dataSourceAccess, () -> Mockito.mock(TabSnapshots.class),
@@ -583,6 +589,26 @@ class TestActivityTimelineAnySource {
         assertThat(result).doesNotContainKey("incomplete");
         assertThat(JsonUtil.readValue(files.content(FOLDER + TimelineSnapshot.FILE).orElseThrow(),
                 TimelineSnapshot.class).incomplete()).isEmpty();
+    }
+
+    @Test
+    void aTimelineWhoseReadingStoppedAtTheTimeLimitLeadsIncomplete() {
+        week();
+        // Each page of events takes longer than the call's whole time limit, so reading stops after the first.
+        keyStreams = new SlowKeyStreams(streams, QUERY_TIME_LIMIT.toMillis() * 2);
+
+        final Map<String, Object> result = json(withQueryTimeLimit(), arguments(Map.of()));
+
+        assertThat(result.keySet().iterator().next()).isEqualTo("incomplete");
+        assertThat(String.valueOf(((Map<String, Object>) result.get("incomplete")).get("lead")))
+                .startsWith("Incomplete: ")
+                .contains("not every event of the period was read (reading stopped at the time limit: narrow the "
+                          + "period, or the sources' roles)");
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.get("view")).get("gantt_charts"))
+                .allSatisfy(chart -> assertThat(String.valueOf(chart.get("title"))).endsWith(" (incomplete)"));
+        assertThat(JsonUtil.readValue(files.content(FOLDER + TimelineSnapshot.FILE).orElseThrow(),
+                TimelineSnapshot.class).incomplete()).anySatisfy(reason -> assertThat(reason)
+                .contains("reading stopped at the time limit"));
     }
 
     @Test
@@ -2116,6 +2142,17 @@ class TestActivityTimelineAnySource {
                 .build();
     }
 
+    // An MCP call whose queries may take at most QUERY_TIME_LIMIT.
+    private ToolCallContext withQueryTimeLimit() {
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A client")))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(UserQuestions.NONE)
+                .limits(SessionLimits.lookedUp(() -> new AiWorkspaceConfig(null, null, null, null, null, null,
+                        StroomDuration.ofMillis(QUERY_TIME_LIMIT.toMillis()), null, null, null, null, null, null)))
+                .build();
+    }
+
     private ToolCallContext mcp() {
         return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-1",
                         new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A client")))
@@ -2204,6 +2241,49 @@ class TestActivityTimelineAnySource {
                 }
             });
             return new ElicitResult(ElicitResult.Action.ACCEPT, content);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Key streams whose every page of events takes a while to come.
+    private record SlowKeyStreams(ElasticKeyStreams delegate, long pageMs) implements ElasticKeyStreams {
+
+        @Override
+        public Target target(final List<DocRef> indexes) {
+            return delegate.target(indexes);
+        }
+
+        @Override
+        public KeyPage keyPage(final KeyRequest request) {
+            return delegate.keyPage(request);
+        }
+
+        @Override
+        public Scan openScan(final ScanRequest request) {
+            return delegate.openScan(request);
+        }
+
+        @Override
+        public ScanPage scanPage(final NextPage request) {
+            try {
+                Thread.sleep(pageMs);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return delegate.scanPage(request);
+        }
+
+        @Override
+        public void close(final Scan scan) {
+            delegate.close(scan);
+        }
+
+        @Override
+        public Sample sampleKeys(final SampleRequest request) {
+            return delegate.sampleKeys(request);
         }
     }
 }
