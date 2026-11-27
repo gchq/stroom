@@ -267,6 +267,13 @@ public final class InstructionRules {
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern KEEP_FIELDS_HEADING = Pattern.compile("^#{1,6}\\s*fields to keep\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
+    /// Why an AGENTS doc's `## Scoring` section is left out: it is a skill's only (decided by the user 2026-11-27).
+    public static final String SCORING_IN_AGENTS_DOC = "'## Scoring' is a skill's section (what compare_activity "
+                                                       + "scores and how it ranks when the skill runs), so an "
+                                                       + "AGENTS doc's is left out";
+    // A skill's section only: pointed out where an AGENTS doc has one.
+    private static final Pattern SCORING_HEADING = Pattern.compile("^#{1,6}\\s*scoring\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern ACCOUNTS_HEADING = Pattern.compile("^#{1,6}\\s*accounts\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     /// The keys a `## Sources` line may have.
@@ -667,6 +674,9 @@ public final class InstructionRules {
         for (final String why : AccountRules.unread(accountLines(text))) {
             out.add("'## " + ACCOUNTS_SECTION + "' line " + why + ", so it would be left out");
         }
+        if (SCORING_HEADING.matcher(NullSafe.string(text)).find()) {
+            out.add(SCORING_IN_AGENTS_DOC);
+        }
         for (final String line : section(text, DOCUMENTATION_HEADING).orElse("").split("\\R")) {
             final Matcher bullet = LAYOUT_BULLET.matcher(line);
             if (bullet.matches()
@@ -734,6 +744,12 @@ public final class InstructionRules {
             return ACCOUNTS_SECTION;
         }
         return null;
+    }
+
+    /// @param line A line of a doc.
+    /// @return True if it is a `## Scoring` heading, a skill's section only.
+    static boolean isScoringHeading(final String line) {
+        return SCORING_HEADING.matcher(NullSafe.string(line)).matches();
     }
 
     /// @param line A line of a doc.

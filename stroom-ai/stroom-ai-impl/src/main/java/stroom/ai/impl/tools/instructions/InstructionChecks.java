@@ -108,6 +108,12 @@ public final class InstructionChecks {
             }
         }
         repeatedKeys(fieldLines, findings);
+        for (final String line : lines) {
+            if (InstructionRules.isScoringHeading(line)) {
+                findings.add(Finding.problem("scoring_section", InstructionRules.SCORING_IN_AGENTS_DOC + ".",
+                        "move it to the skill whose runs it is for (propose_skill).", List.of(), List.of()));
+            }
+        }
         if (at != null) {
             generalDocs(fieldLines, at, scope, findings);
             plans(at, text, fieldLines, scope, findings);

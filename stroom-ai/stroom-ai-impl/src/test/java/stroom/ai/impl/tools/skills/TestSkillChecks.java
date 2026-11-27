@@ -129,6 +129,70 @@ class TestSkillChecks {
     }
 
     @Test
+    void aSkillsScoringLinesTheToolsCantReadOrThatTurnAGuardOffAreProblems() {
+        final Skill skill = SkillDoc.parse("""
+                # Leaver review
+
+                Reviews a leaver.
+
+                ## Steps
+
+                1. Compare:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"skill": "Leaver review", "person": "p1"}}
+                   ```
+
+                ## Scoring
+
+                - threshold: 2
+                - features: volume, rhythm
+                - leave: off
+                """).skills().getFirst();
+
+        final List<Finding> findings = SkillChecks.check(skill, null, SkillTestFacts.permissive()).stream()
+                .filter(finding -> "scoring".equals(finding.rule()))
+                .toList();
+
+        assertThat(findings).extracting(Finding::message).containsExactly(
+                "Scoring line '- threshold: 2' is under the least threshold of 2.5 (chance departures would read as "
+                + "indicators): give 2.5 or more, so compare_activity leaves it out.",
+                "Scoring line '- leave: off' would change a guard (leave): the guards (leave, data gaps, quiet runs, "
+                + "source-wide change, population-wide change, coverage, exclusions watched) always apply and a "
+                + "skill only adds to them, so compare_activity leaves it out.");
+        assertThat(findings).allSatisfy(finding -> assertThat(finding.kind()).isEqualTo(Kind.PROBLEM));
+        assertThat(findings.getFirst().fix()).contains("'- threshold: <z>' (at least 2.5)");
+    }
+
+    @Test
+    void aSkillWithScoringWhoseCompareStepDoesntNameItIsAProblem() {
+        final Skill skill = SkillDoc.parse("""
+                # Leaver review
+
+                Reviews a leaver.
+
+                ## Steps
+
+                1. Compare:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"person": "p1"}}
+                   ```
+
+                ## Scoring
+
+                - threshold: 4.5
+                """).skills().getFirst();
+
+        final List<Finding> findings = SkillChecks.check(skill, null, SkillTestFacts.permissive()).stream()
+                .filter(finding -> "scoring".equals(finding.rule()))
+                .toList();
+
+        assertThat(findings).singleElement().satisfies(finding -> {
+            assertThat(finding.message()).contains("doesn't name the skill");
+            assertThat(finding.fix()).isEqualTo("Add \"skill\": \"Leaver review\" to each compare_activity call.");
+        });
+    }
+
+    @Test
     void aSkillsAccountsLinesTheToolsCantReadAreProblems() {
         final Skill skill = SkillDoc.parse("""
                 # Privileged use

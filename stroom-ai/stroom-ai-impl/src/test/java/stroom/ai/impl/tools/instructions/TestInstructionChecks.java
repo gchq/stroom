@@ -391,6 +391,19 @@ class TestInstructionChecks {
     }
 
     @Test
+    void aScoringSectionIsASkillsSoAnAgentsDocsIsAProblem() {
+        final List<Finding> findings = InstructionChecks.check(null, "## Scoring\n- threshold: 4.5\n", Facts.NONE,
+                false);
+
+        assertThat(findings).extracting(Finding::rule, Finding::kind).containsExactly(tuple("scoring_section",
+                Kind.PROBLEM));
+        assertThat(findings.getFirst().message()).startsWith("'## Scoring' is a skill's section");
+        assertThat(findings.getFirst().fix()).contains("propose_skill");
+        assertThat(InstructionRules.problems("## Scoring\n- threshold: 4.5\n")).containsExactly(
+                InstructionRules.SCORING_IN_AGENTS_DOC);
+    }
+
+    @Test
     void accountsLinesTheToolsCantReadAreProblemsAndTheRestPass() {
         final String text = """
                 ## Accounts

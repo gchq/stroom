@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.IdentityIndexes;
 import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
+import stroom.ai.impl.tools.instructions.ScoringPolicy;
 import stroom.ai.impl.tools.skills.SkillDoc.ExampleCall;
 import stroom.ai.impl.tools.skills.SkillDoc.Parameter;
 import stroom.ai.impl.tools.skills.SkillDoc.Skill;
@@ -77,6 +78,10 @@ final class SkillChecks {
     static final String KEEP_FIELDS = InstructionRules.KEEP_FIELDS_SECTION.toLowerCase(Locale.ROOT);
     /// A skill's section of how a person's other accounts are told, as its sections are keyed.
     static final String ACCOUNTS = InstructionRules.ACCOUNTS_SECTION.toLowerCase(Locale.ROOT);
+    /// The tool whose scoring a skill's `## Scoring` sets.
+    static final String COMPARE_TOOL = "compare_activity";
+    /// The compare_activity argument naming the skill being run.
+    static final String COMPARE_SKILL_ARG = "skill";
     /// The tool a timeline skill's steps call, whose fields its Event chains are checked by.
     static final String TIMELINE_TOOL = "activity_timeline";
     /// The most data sources named like a missing one that its fix gives.
@@ -124,6 +129,7 @@ final class SkillChecks {
         eventChains(skill, facts, findings);
         keptFields(skill, facts, findings);
         accounts(skill, facts, findings);
+        scoring(skill, findings);
         timelineReads(skill, facts, findings);
         findingsWritten(skill, findings);
         findings.sort(Comparator.comparing(Finding::kind));
@@ -264,6 +270,32 @@ final class SkillChecks {
                     ? "write it in full, so it keeps working if the index is renamed or another takes its name"
                     : String.join("; ", resolved.notes())) + ".",
                     "Write it as '" + resolved.offered() + "'."));
+        }
+    }
+
+    // A skill's Scoring: each line one compare_activity reads (features, weights, threshold, window, extra, working
+    // hours, exception, rank, peers), none turning a guard off; and its compare_activity steps naming the skill, so
+    // the policy is applied.
+    private static void scoring(final Skill skill, final List<Finding> findings) {
+        final String section = skill.sections().get(ScoringPolicy.SECTION);
+        if (section == null) {
+            return;
+        }
+        for (final String why : ScoringPolicy.unread(section)) {
+            findings.add(Finding.problem("scoring", "Scoring line " + why + ", so compare_activity leaves it out.",
+                    "Write '- features: <groups>' (" + String.join(", ", ScoringPolicy.FEATURES) + "), '- weight "
+                    + "<group>: <n>', '- threshold: <z>' (at least " + ScoringPolicy.MIN_THRESHOLD + "), '- "
+                    + "window: <n> days against <m>', '- extra: <field>:<value>', '- working hours: <days> "
+                    + "<from>-<to>', '- exception: <from>..<to>: <reason>', '- rank: top <n> features' or 'any "
+                    + "over <z>', or '- peers: <field>'; the guards can't be changed."));
+        }
+        final boolean named = skill.calls().stream()
+                .filter(call -> call.problem() == null && COMPARE_TOOL.equals(call.tool()))
+                .allMatch(call -> call.arguments().get(COMPARE_SKILL_ARG) != null);
+        if (!named) {
+            findings.add(Finding.problem("scoring", "A compare_activity step doesn't name the skill, so it scores "
+                                                    + "under the default, not this Scoring.",
+                    "Add \"" + COMPARE_SKILL_ARG + "\": \"" + skill.name() + "\" to each compare_activity call."));
         }
     }
 
