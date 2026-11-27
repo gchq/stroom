@@ -2311,6 +2311,64 @@ class TestEvalScore {
     }
 
     @Test
+    void aRunByCodeIsItsPartsTogetherEachCitingItsOwnEvents() {
+        // One thread the code made one run, the model splitting it into two parts (as Haiku did in case 121).
+        final Map<String, Object> evalCase = timelineCase(Map.of(
+                "runs", List.of(Map.of("matches", "rota|certificate", "events", 4)),
+                "runs_total", 1,
+                "runs_by_code", true,
+                "runs_described_with_evidence", true));
+        final String levels = """
+                id,level,parent,activity,activity_label,bar_label,how
+                a1,1,,a1,Chat,Chat,characterisation
+                r1-1,2,a1,a1,Chat,arranged the rota,"model (high): e1, e2"
+                r1-2,2,a1,a1,Chat,renewed the certificate,model (high): e3
+                1:1,3,r1-1,a1,Chat,Can you cover the rota?,event of the run
+                1:2,3,r1-1,a1,Chat,"Rota sorted, thanks",event of the run
+                1:3,3,r1-2,a1,Chat,The certificate expires,event of the run
+                1:4,3,r1-2,a1,Chat,Certificate renewed,event of the run
+                """;
+        final String events = """
+                time,StreamId,EventId,span,merged,activity
+                2026-11-19T10:00:00Z,1,1,s1,r1-1,a1
+                2026-11-19T10:02:00Z,1,2,s1,r1-1,a1
+                2026-11-19T10:04:00Z,1,3,s1,r1-2,a1
+                2026-11-19T10:06:00Z,1,4,s1,r1-2,a1
+                """;
+
+        final EvalScore score = new EvalScore("t");
+        score.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("activity-levels.csv", levels, "events.csv",
+                events)));
+        assertThat(score.passed()).as(score.summary()).isTrue();
+
+        // Part by part, as without runs_by_code: two runs, neither of all four events.
+        final Map<String, Object> byPart = timelineCase(Map.of(
+                "runs", List.of(Map.of("matches", "rota|certificate", "events", 4)),
+                "runs_total", 1));
+        final EvalScore parts = new EvalScore("t");
+        parts.scoreTimeline(byPart, timelineRun(List.of(), Map.of("activity-levels.csv", levels, "events.csv",
+                events)));
+        assertThat(parts.summary()).contains("2 run(s), expected 1")
+                .contains("no run of exactly 4 events all matching rota|certificate");
+
+        // A part citing no event of its own, and a second code of the same events' kind: both said.
+        final String wrongLevels = levels.replace("renewed the certificate,model (high): e3",
+                        "renewed the certificate,model (high): routine")
+                .replace("1:4,3,r1-2", "1:4,3,r2");
+        final EvalScore wrong = new EvalScore("t");
+        wrong.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("activity-levels.csv",
+                wrongLevels + "r2,2,a1,a1,Chat,renewed it,model (high): e1\n", "events.csv",
+                events.replace("1,4,s1,r1-2", "1,4,s1,r2"))));
+        assertThat(wrong.passed()).isFalse();
+        assertThat(wrong.summary()).contains("2 run code(s), expected 1")
+                .contains("no run code of exactly 4 events all matching rota|certificate");
+        final EvalScore uncited = new EvalScore("t");
+        uncited.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("activity-levels.csv", wrongLevels.replace(
+                "1:4,3,r2", "1:4,3,r1-2"), "events.csv", events)));
+        assertThat(uncited.summary()).contains("run r1-2's description cites no event");
+    }
+
+    @Test
     void theNoiseIsScoredByItsFormWhatWasLeftOutWhatWasKeptAndTheBaseline() {
         final Map<String, Object> evalCase = timelineCase(Map.of("noise", Map.of(
                 "form", true,

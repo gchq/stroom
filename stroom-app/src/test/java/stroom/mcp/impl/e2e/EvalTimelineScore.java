@@ -62,8 +62,10 @@ import java.util.regex.Pattern;
 ///   all match `matches`; with `runs_total`, how many runs there are in all; `runs_described_with_evidence: true`
 ///   when each run matched was described by the model (`how` from `model`) citing only events of its own (the `e<n>`
 ///   ids of its `how`, the n-th event of the run code made, which a split shares among its parts);
-///   `runs_under_activity: true` when each run's parent is the activity it is in (not a period, not none); and
-///   `runs_parent_rows: true` when each run's parent is also a level-1 row of the table;
+///   `runs_under_activity: true` when each run's parent is the activity it is in (not a period, not none);
+///   `runs_parent_rows: true` when each run's parent is also a level-1 row of the table; and `runs_by_code: true`
+///   when a run is matched, and counted in `runs_total`, by the run code made (`r1`) with the parts the model split
+///   it into (`r1-1`, `r1-2`) together, each part then checked as a run is;
 /// * `noise`: `form`, one form asking which patterns to leave out (its field `exclude`), accepted with every pattern
 ///   it proposed; `excluded_at_least`, each accepted `activity_timeline` call from it on saying it left out at least
 ///   so many events as noise; `remembered`, a later call of the turn (if any) asking nothing and leaving them out
@@ -443,9 +445,16 @@ final class EvalTimelineScore {
         final List<Map<String, String>> runs = levels.stream()
                 .filter(row -> "2".equals(row.get("level")) && String.valueOf(row.get("id")).startsWith("r"))
                 .toList();
+        // Each run as matched: a row; or, by code, the parts a run code made was split into, together.
+        final boolean byCode = Boolean.TRUE.equals(expected.get("runs_by_code"));
+        final Map<String, List<Map<String, String>>> units = new LinkedHashMap<>();
+        runs.forEach(row -> units.computeIfAbsent(byCode
+                ? code(row.get("id"))
+                : row.get("id"), id -> new ArrayList<>()).add(row));
         if (expected.get("runs_total") instanceof final Number total) {
-            checks.check("runs in all", runs.size() == total.intValue(), runs.size() + " run(s), expected " + total
-                                                                         + ": " + runsText(runs));
+            checks.check("runs in all", units.size() == total.intValue(), units.size() + (byCode
+                    ? " run code(s)"
+                    : " run(s)") + ", expected " + total + ": " + runsText(runs));
         }
         final Map<String, String> texts = new LinkedHashMap<>();
         levels.stream().filter(row -> "3".equals(row.get("level"))).forEach(row -> texts.put(row.get("id"),
@@ -461,42 +470,68 @@ final class EvalTimelineScore {
         for (final Map<String, Object> run : wanted) {
             final Pattern matches = Pattern.compile(String.valueOf(run.get("matches")), Pattern.CASE_INSENSITIVE);
             final int count = ((Number) run.get("events")).intValue();
-            Map<String, String> found = null;
-            for (final Map<String, String> row : runs) {
-                final Set<String> members = members(row.get("id"), 2, events);
-                if (!used.contains(row.get("id")) && members.size() == count && members.stream()
+            Map.Entry<String, List<Map<String, String>>> found = null;
+            for (final Map.Entry<String, List<Map<String, String>>> unit : units.entrySet()) {
+                final Set<String> members = new LinkedHashSet<>();
+                unit.getValue().forEach(row -> members.addAll(members(row.get("id"), 2, events)));
+                if (!used.contains(unit.getKey()) && members.size() == count && members.stream()
                         .allMatch(member -> matches.matcher(Objects.requireNonNullElse(texts.get(member), ""))
                                 .find())) {
-                    found = row;
+                    found = unit;
                     break;
                 }
             }
-            checks.check("run of " + run.get("matches"), found != null, "no run of exactly " + count
+            final String what = byCode
+                    ? "run code"
+                    : "run";
+            checks.check("run of " + run.get("matches"), found != null, "no " + what + " of exactly " + count
                                                                         + " events all matching "
                                                                         + run.get("matches") + ": "
                                                                         + runsText(runs));
             if (found == null) {
                 continue;
             }
-            used.add(found.get("id"));
-            if (evidence) {
-                final String problem = citesOwn(found, runs, events);
-                checks.check("run of " + run.get("matches") + " cites its events", problem == null, problem);
-            }
-            if (underActivity) {
-                final String parent = Objects.requireNonNullElse(found.get("parent"), "");
-                checks.check("run of " + run.get("matches") + " under an activity", !parent.isEmpty()
-                                                                                    && !parent.startsWith("pr")
-                                                                                    && parent.equals(
-                        found.get("activity")) && !NO_ACTIVITY.equals(found.get("activity_label")),
-                        "run " + found.get("id") + "'s parent is '" + parent + "', not an activity");
-            }
-            if (parentRows) {
-                checks.check("run of " + run.get("matches") + "'s parent a row", activities.contains(
-                        found.get("parent")), "run " + found.get("id") + "'s parent '" + found.get("parent")
-                                              + "' is no level-1 row (" + activities + ")");
+            used.add(found.getKey());
+            for (final Map<String, String> part : found.getValue()) {
+                scoreRun(run, part, runs, events, activities, evidence, underActivity, parentRows, checks);
             }
         }
+    }
+
+    // A run matched (or a part of one, by code): its evidence and parent, as the case asks.
+    private static void scoreRun(final Map<String, Object> run,
+                                 final Map<String, String> found,
+                                 final List<Map<String, String>> runs,
+                                 final List<Map<String, String>> events,
+                                 final Set<String> activities,
+                                 final boolean evidence,
+                                 final boolean underActivity,
+                                 final boolean parentRows,
+                                 final Checks checks) {
+        if (evidence) {
+            final String problem = citesOwn(found, runs, events);
+            checks.check("run of " + run.get("matches") + " cites its events", problem == null, problem);
+        }
+        if (underActivity) {
+            final String parent = Objects.requireNonNullElse(found.get("parent"), "");
+            checks.check("run of " + run.get("matches") + " under an activity", !parent.isEmpty()
+                                                                                && !parent.startsWith("pr")
+                                                                                && parent.equals(
+                    found.get("activity")) && !NO_ACTIVITY.equals(found.get("activity_label")),
+                    "run " + found.get("id") + "'s parent is '" + parent + "', not an activity");
+        }
+        if (parentRows) {
+            checks.check("run of " + run.get("matches") + "'s parent a row", activities.contains(
+                    found.get("parent")), "run " + found.get("id") + "'s parent '" + found.get("parent")
+                                          + "' is no level-1 row (" + activities + ")");
+        }
+    }
+
+    // The run code made that a run is (r1) or is a part of (r1-2).
+    private static String code(final String id) {
+        return id.contains("-")
+                ? id.substring(0, id.indexOf('-'))
+                : id;
     }
 
     // Null if a run was described by the model citing only events of its own, else what is wrong.
@@ -508,9 +543,7 @@ final class EvalTimelineScore {
             return "run " + run.get("id") + " wasn't described by the model (how: " + how + ")";
         }
         final String id = run.get("id");
-        final String code = id.contains("-")
-                ? id.substring(0, id.indexOf('-'))
-                : id;
+        final String code = code(id);
         // The run code made: its parts' events, in time order, as the model was given them.
         final List<Map<String, String>> whole = new ArrayList<>();
         for (final Map<String, String> part : runs) {
