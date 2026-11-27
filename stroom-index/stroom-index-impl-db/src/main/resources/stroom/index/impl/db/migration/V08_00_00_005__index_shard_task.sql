@@ -39,15 +39,17 @@ CREATE TABLE IF NOT EXISTS index_shard_task (
     update_time_ms  bigint NOT NULL,
     PRIMARY KEY (task_id, index_shard_id),
     KEY index_shard_task_shard_writer (index_shard_id, writer_id, state),
-    KEY index_shard_task_shard_stream (index_shard_id, stream_id),
     KEY index_shard_task_state_update_time (state, update_time_ms),
     CONSTRAINT index_shard_task_fk_index_shard_id
         FOREIGN KEY (index_shard_id) REFERENCES index_shard (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Records that the documents of a stream must be deleted from an index shard, whichever task indexed
--- them. There is one row for each shard and stream. The row goes once the deletion has been committed.
+-- Records that what a processor task indexed into an index shard must be deleted. Only that task's
+-- documents go, found by the internal __task_id__ field that every document a task indexes carries, so
+-- another task's copy of the same stream stays. There is one row for each shard and task. The row goes
+-- once the deletion has been committed.
 --
+-- stream_id is the stream the task indexed, which is deleted along with the task id, and logged.
 -- writer_id is null while the deletion is waiting. It is set to the opening of the shard that has
 -- deleted the documents but not yet committed, and cleared again if that writer is lost or the
 -- deletion is asked for again.
@@ -55,11 +57,12 @@ CREATE TABLE IF NOT EXISTS index_shard_task (
 -- that was asked for and deleted again while it ran.
 CREATE TABLE IF NOT EXISTS index_shard_purge (
     index_shard_id  bigint NOT NULL,
+    task_id         bigint NOT NULL,
     stream_id       bigint NOT NULL,
     writer_id       varchar(255) DEFAULT NULL,
     version         int NOT NULL,
     create_time_ms  bigint NOT NULL,
-    PRIMARY KEY (index_shard_id, stream_id),
+    PRIMARY KEY (index_shard_id, task_id),
     KEY index_shard_purge_create_time (create_time_ms),
     CONSTRAINT index_shard_purge_fk_index_shard_id
         FOREIGN KEY (index_shard_id) REFERENCES index_shard (id) ON DELETE CASCADE

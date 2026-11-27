@@ -72,15 +72,14 @@ class TestIndexShardTaskListener {
     }
 
     @Test
-    void testHeld_triedAgainIfTheDatabaseCantBeReached() {
-        Mockito.when(taskDao.markWritten(TASK, RUN))
-                .thenThrow(new RuntimeException("no database"))
-                .thenReturn(1);
+    void testHeld_databaseCantBeReached_triedOnceAndLeftToTheJob() {
+        Mockito.when(taskDao.markWritten(TASK, RUN)).thenThrow(new RuntimeException("no database"));
 
+        // Not thrown, and no waiting on the processor's thread to try again.
         listener.held(task);
 
-        Mockito.verify(taskDao, Mockito.times(2)).markWritten(TASK, RUN);
-        Mockito.verify(completion).check(List.of(TASK));
+        Mockito.verify(taskDao, Mockito.times(1)).markWritten(TASK, RUN);
+        Mockito.verify(completion, Mockito.never()).check(any());
     }
 
     @Test

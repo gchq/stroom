@@ -38,13 +38,6 @@ public interface IndexShardTaskDao {
     /// @return The rows.
     List<IndexShardTaskRow> findByTask(long taskId);
 
-    /// Gets the rows that any task has for a stream in a shard.
-    ///
-    /// @param indexShardId The id of the shard.
-    /// @param streamId     The id of the stream.
-    /// @return The rows.
-    List<IndexShardTaskRow> findByShardAndStream(long indexShardId, long streamId);
-
     /// Adds a row for a run that is about to write to a shard, in the *writing* state.
     ///
     /// @param taskId       The id of the processor task.
@@ -114,7 +107,7 @@ public interface IndexShardTaskDao {
     /// @return The number of rows removed.
     int deleteRun(long taskId, int run);
 
-    /// Turns rows into purges of their streams from their shards, in one transaction. Each row is removed
+    /// Turns rows into purges of their tasks' documents from their shards, in one transaction. Each row is removed
     /// and its purge asked for only if the row is unchanged since it was read, so a row that another node
     /// has taken over or turned into a purge already is left alone.
     ///

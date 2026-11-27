@@ -24,6 +24,7 @@ import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeType;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.mock.MockNodeInfo;
 import stroom.security.mock.MockSecurityContext;
@@ -222,6 +223,35 @@ class TestIndexShardWriterCacheImpl {
 
         Mockito.verify(indexShardDao).resetAfterRestart(
                 SHARD, new MockNodeInfo().getThisNodeName(), INSTANCE_ID, null);
+    }
+
+    @Test
+    void testOpen_shardOfAnOlderLuceneVersion_isOnlyRead() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)
+                .copy()
+                .indexVersion(LuceneVersion.LUCENE_5_5_3.getDisplayValue())
+                .build()));
+
+        assertThatThrownBy(() -> writerCache.getOrOpenWriter(SHARD)).hasMessageContaining("is only read");
+
+        // Not claimed, opened or marked as opening.
+        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+    }
+
+    @Test
+    void testPrune_shardOfAnOlderLuceneVersion_isNotOpenedButNoLongerLookedAt() {
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
+                .thenReturn(List.of(createShard(VolumeType.SHARED)
+                        .copy()
+                        .indexVersion(LuceneVersion.LUCENE_5_5_3.getDisplayValue())
+                        .build()));
+
+        writerCache.pruneReplacedCommits();
+
+        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
     }
 
     @Test

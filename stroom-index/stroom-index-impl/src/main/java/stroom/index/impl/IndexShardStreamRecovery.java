@@ -47,6 +47,9 @@ public class IndexShardStreamRecovery {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexShardStreamRecovery.class);
 
+    // Why rows of a run that has been replaced are turned into purges, for the log.
+    private static final String REASON_REPLACED = "its run has been replaced";
+
     static final String REASON_DOCUMENTS_LOST = "Documents it indexed were lost before they were committed";
 
     // The most rows, tasks or shards looked at in one go.
@@ -163,7 +166,7 @@ public class IndexShardStreamRecovery {
                     && heldProcessorTaskService.putBack(taskId, state.runCount(), REASON_DOCUMENTS_LOST)) {
                     LOGGER.info("Put back processor task {} as documents it indexed were lost", taskId);
                 }
-                toPurges(rows, row -> row.run() < state.runCount());
+                toPurges(rows, row -> row.run() < state.runCount(), REASON_REPLACED);
             });
             lost = taskDao.findLost(lost.getLast(), BATCH_SIZE);
         }
@@ -214,9 +217,9 @@ public class IndexShardStreamRecovery {
                 rows.stream()
                         .filter(row -> row.run() == state.runCount())
                         .forEach(taskDao::delete);
-                toPurges(rows, row -> row.run() < state.runCount());
+                toPurges(rows, row -> row.run() < state.runCount(), REASON_REPLACED);
             }
-            case ABORTED -> toPurges(rows, row -> true);
+            case ABORTED -> toPurges(rows, row -> true, "it has been aborted");
             case DELETED -> {
                 // A task deleted unfinished has what it indexed purged. One that completed has no row left that
                 // is not committed, as completed tasks become deleted with their filter.
@@ -225,14 +228,14 @@ public class IndexShardStreamRecovery {
                         .anyMatch(row -> row.run() == latestRun
                                          && !IndexShardTaskState.COMMITTED.equals(row.state()));
                 if (unfinished) {
-                    toPurges(rows, row -> true);
+                    toPurges(rows, row -> true, "it has been deleted unfinished");
                 } else {
                     rows.stream().filter(row -> row.run() == latestRun).forEach(taskDao::delete);
-                    toPurges(rows, row -> row.run() < latestRun);
+                    toPurges(rows, row -> row.run() < latestRun, REASON_REPLACED);
                 }
             }
             // Rows of runs that have been replaced. Those of the task's latest run are left to that run.
-            default -> toPurges(rows, row -> row.run() < state.runCount());
+            default -> toPurges(rows, row -> row.run() < state.runCount(), REASON_REPLACED);
         }
     }
 
@@ -283,7 +286,7 @@ public class IndexShardStreamRecovery {
                     oldHeld.size(), WARN_AFTER));
         }
         if (oldPurges) {
-            LOGGER.warn(() -> LogUtil.message("{} streams are waiting to be purged from index shards, the oldest "
+            LOGGER.warn(() -> LogUtil.message("{} purges are waiting to be done in index shards, the oldest "
                                               + "for {}. Check that the shards can be written to.",
                     purgeDao.count(), Duration.ofMillis(dbNowMs - oldestPurgeMs.get())));
         }
@@ -292,10 +295,12 @@ public class IndexShardStreamRecovery {
         }
     }
 
-    private void toPurges(final List<IndexShardTaskRow> rows, final Predicate<IndexShardTaskRow> filter) {
+    private void toPurges(final List<IndexShardTaskRow> rows,
+                          final Predicate<IndexShardTaskRow> filter,
+                          final String reason) {
         final List<IndexShardTaskRow> selected = rows.stream().filter(filter).toList();
         if (!selected.isEmpty()) {
-            taskDao.toPurges(selected);
+            IndexShardPurger.logRequested(taskDao.toPurges(selected), reason);
         }
     }
 

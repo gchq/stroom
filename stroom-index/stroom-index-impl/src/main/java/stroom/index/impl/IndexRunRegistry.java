@@ -32,11 +32,22 @@ public class IndexRunRegistry {
     private final Set<TaskIndexRunTracker> runs = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<>()));
 
-    /// Adds a run that has started.
+    /// Adds a run that has started, unless the same run of the task is already here, which happens only when a
+    /// pipeline has more than one indexing filter. Two trackers of one run would share its rows, and either
+    /// could remove a row the other relies on.
     ///
     /// @param run The run.
-    void add(final TaskIndexRunTracker run) {
-        runs.add(run);
+    /// @return False if the same run of the task was already here, so the run was not added.
+    boolean add(final TaskIndexRunTracker run) {
+        synchronized (runs) {
+            final boolean present = runs.stream()
+                    .anyMatch(other -> other.getTaskId() == run.getTaskId() && other.getRun() == run.getRun());
+            if (present) {
+                return false;
+            }
+            runs.add(run);
+            return true;
+        }
     }
 
     /// Takes out the run of a task that has ended.
@@ -47,15 +58,15 @@ public class IndexRunRegistry {
         runs.removeIf(tracker -> tracker.getTaskId() == taskId && tracker.getRun() == run);
     }
 
-    /// Finds the runs that have written a stream to a shard.
+    /// Finds the runs of a task that have written to a shard.
     ///
     /// @param indexShardId The id of the shard.
-    /// @param streamId     The id of the stream.
+    /// @param taskId       The id of the task.
     /// @return The runs.
-    List<TaskIndexRunTracker> findWriting(final long indexShardId, final long streamId) {
+    List<TaskIndexRunTracker> findWriting(final long indexShardId, final long taskId) {
         synchronized (runs) {
             return runs.stream()
-                    .filter(run -> run.getStreamId() == streamId && run.hasWrittenTo(indexShardId))
+                    .filter(run -> run.getTaskId() == taskId && run.hasWrittenTo(indexShardId))
                     .toList();
         }
     }

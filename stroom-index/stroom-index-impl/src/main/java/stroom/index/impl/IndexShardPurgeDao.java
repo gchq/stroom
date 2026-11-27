@@ -19,34 +19,37 @@ package stroom.index.impl;
 import java.util.List;
 import java.util.Optional;
 
-/// Reads and writes `index_shard_purge`, the streams waiting to be deleted from index shards. A purge is
-/// removed once a writer has deleted the stream and committed, by [IndexShardTaskDao#markCommitted].
+/// Reads and writes `index_shard_purge`, what tasks indexed that is waiting to be deleted from index shards. A
+/// purge is removed once a writer has deleted the task's documents and committed, by
+/// [IndexShardTaskDao#markCommitted].
 public interface IndexShardPurgeDao {
 
-    /// Gets the purge of a stream from a shard.
+    /// Gets the purge of a task's documents from a shard.
     ///
     /// @param indexShardId The id of the shard.
-    /// @param streamId     The id of the stream.
+    /// @param taskId       The id of the task.
     /// @return The purge, if there is one.
-    Optional<IndexShardPurge> fetch(long indexShardId, long streamId);
+    Optional<IndexShardPurge> fetch(long indexShardId, long taskId);
 
     /// Gets every purge of a shard.
     ///
     /// @param indexShardId The id of the shard.
-    /// @return The purges, in order of stream.
+    /// @return The purges, in order of task.
     List<IndexShardPurge> findByShard(long indexShardId);
 
-    /// Asks for a stream to be deleted from a shard. A purge that has been deleted but not committed is made
-    /// to wait again, so that it is done again.
+    /// Asks for what a task indexed to be deleted from a shard. A purge that has been deleted but not committed
+    /// is made to wait again, so that it is done again.
     ///
     /// @param indexShardId The id of the shard.
-    /// @param streamId     The id of the stream.
-    void request(long indexShardId, long streamId);
+    /// @param taskId       The id of the task.
+    /// @param streamId     The id of the stream the task indexed.
+    void request(long indexShardId, long taskId, long streamId);
 
-    /// Records that a writer has deleted a stream, if the purge is still as it was when read and is waiting.
+    /// Records that a writer has deleted a task's documents, if the purge is still as it was when read and is
+    /// waiting.
     ///
     /// @param expected The purge as it was read.
-    /// @param writerId The writer that deleted the stream.
+    /// @param writerId The writer that deleted the documents.
     /// @return The purge as changed, or empty if it had changed since it was read or has gone.
     Optional<IndexShardPurge> markDeleted(IndexShardPurge expected, String writerId);
 

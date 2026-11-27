@@ -126,7 +126,7 @@ public class IndexShardTask extends TableImpl<IndexShardTaskRecord> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.INDEX_SHARD_TASK_INDEX_SHARD_TASK_SHARD_STREAM, Indexes.INDEX_SHARD_TASK_INDEX_SHARD_TASK_SHARD_WRITER, Indexes.INDEX_SHARD_TASK_INDEX_SHARD_TASK_STATE_UPDATE_TIME);
+        return Arrays.asList(Indexes.INDEX_SHARD_TASK_INDEX_SHARD_TASK_SHARD_WRITER, Indexes.INDEX_SHARD_TASK_INDEX_SHARD_TASK_STATE_UPDATE_TIME);
     }
 
     @Override

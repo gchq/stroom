@@ -47,11 +47,11 @@ class IndexShardPurgeDaoImpl implements IndexShardPurgeDao {
     }
 
     @Override
-    public Optional<IndexShardPurge> fetch(final long indexShardId, final long streamId) {
+    public Optional<IndexShardPurge> fetch(final long indexShardId, final long taskId) {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                         .selectFrom(INDEX_SHARD_PURGE)
                         .where(INDEX_SHARD_PURGE.INDEX_SHARD_ID.eq(indexShardId))
-                        .and(INDEX_SHARD_PURGE.STREAM_ID.eq(streamId))
+                        .and(INDEX_SHARD_PURGE.TASK_ID.eq(taskId))
                         .fetchOptional())
                 .map(IndexShardPurgeDaoImpl::toPurge);
     }
@@ -61,36 +61,40 @@ class IndexShardPurgeDaoImpl implements IndexShardPurgeDao {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                         .selectFrom(INDEX_SHARD_PURGE)
                         .where(INDEX_SHARD_PURGE.INDEX_SHARD_ID.eq(indexShardId))
-                        .orderBy(INDEX_SHARD_PURGE.STREAM_ID)
+                        .orderBy(INDEX_SHARD_PURGE.TASK_ID)
                         .fetch())
                 .map(IndexShardPurgeDaoImpl::toPurge);
     }
 
     @Override
-    public void request(final long indexShardId, final long streamId) {
-        JooqUtil.context(indexDbConnProvider, context ->
-                request(context, indexShardId, streamId, context.select(DbTime.NOW_MS).fetchOne(DbTime.NOW_MS)));
+    public void request(final long indexShardId, final long taskId, final long streamId) {
+        JooqUtil.context(indexDbConnProvider, context -> request(
+                context, indexShardId, taskId, streamId, context.select(DbTime.NOW_MS).fetchOne(DbTime.NOW_MS)));
     }
 
-    /// Asks for a stream to be deleted from a shard, as [#request(long, long)] does, within a transaction
-    /// that is already open. Shared with the task rows, which ask for purges in their own transactions.
+    /// Asks for what a task indexed to be deleted from a shard, as [#request(long, long, long)] does, within a
+    /// transaction that is already open. Shared with the task rows, which ask for purges in their own
+    /// transactions.
     ///
     /// @param context      The open context.
     /// @param indexShardId The id of the shard.
-    /// @param streamId     The id of the stream.
+    /// @param taskId       The id of the task.
+    /// @param streamId     The id of the stream the task indexed.
     /// @param nowMs        The time now, in database time, recorded if the purge is new.
     static void request(final DSLContext context,
                         final long indexShardId,
+                        final long taskId,
                         final long streamId,
                         final long nowMs) {
         context.insertInto(INDEX_SHARD_PURGE)
                 .set(INDEX_SHARD_PURGE.INDEX_SHARD_ID, indexShardId)
+                .set(INDEX_SHARD_PURGE.TASK_ID, taskId)
                 .set(INDEX_SHARD_PURGE.STREAM_ID, streamId)
                 .setNull(INDEX_SHARD_PURGE.WRITER_ID)
                 .set(INDEX_SHARD_PURGE.VERSION, 1)
                 .set(INDEX_SHARD_PURGE.CREATE_TIME_MS, nowMs)
                 .onDuplicateKeyUpdate()
-                // Done again, even if a writer has deleted the stream but not yet committed, as a run may
+                // Done again, even if a writer has deleted the documents but not yet committed, as a run may
                 // have written to the shard since.
                 .setNull(INDEX_SHARD_PURGE.WRITER_ID)
                 .set(INDEX_SHARD_PURGE.VERSION, INDEX_SHARD_PURGE.VERSION.plus(1))
@@ -105,7 +109,7 @@ class IndexShardPurgeDaoImpl implements IndexShardPurgeDao {
                 .set(INDEX_SHARD_PURGE.WRITER_ID, writerId)
                 .set(INDEX_SHARD_PURGE.VERSION, INDEX_SHARD_PURGE.VERSION.plus(1))
                 .where(INDEX_SHARD_PURGE.INDEX_SHARD_ID.eq(expected.indexShardId()))
-                .and(INDEX_SHARD_PURGE.STREAM_ID.eq(expected.streamId()))
+                .and(INDEX_SHARD_PURGE.TASK_ID.eq(expected.taskId()))
                 .and(INDEX_SHARD_PURGE.VERSION.eq(expected.version()))
                 .and(INDEX_SHARD_PURGE.WRITER_ID.isNull())
                 .execute());
@@ -114,6 +118,7 @@ class IndexShardPurgeDaoImpl implements IndexShardPurgeDao {
         }
         return Optional.of(new IndexShardPurge(
                 expected.indexShardId(),
+                expected.taskId(),
                 expected.streamId(),
                 writerId,
                 expected.version() + 1,
@@ -180,6 +185,7 @@ class IndexShardPurgeDaoImpl implements IndexShardPurgeDao {
     private static IndexShardPurge toPurge(final IndexShardPurgeRecord record) {
         return new IndexShardPurge(
                 record.getIndexShardId(),
+                record.getTaskId(),
                 record.getStreamId(),
                 record.getWriterId(),
                 record.getVersion(),

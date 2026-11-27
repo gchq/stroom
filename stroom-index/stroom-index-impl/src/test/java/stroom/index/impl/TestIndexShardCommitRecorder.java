@@ -57,8 +57,8 @@ class TestIndexShardCommitRecorder {
     void testCommit_listedBeforeAndMarkedAfter() {
         final IndexShardTaskRow row = new IndexShardTaskRow(
                 10, SHARD, 100, 1, WRITER, IndexShardTaskState.WRITTEN, 0);
-        final IndexShardPurge ours = new IndexShardPurge(SHARD, 200, WRITER, 2, 0);
-        final IndexShardPurge waiting = new IndexShardPurge(SHARD, 201, null, 1, 0);
+        final IndexShardPurge ours = new IndexShardPurge(SHARD, 300, 200, WRITER, 2, 0);
+        final IndexShardPurge waiting = new IndexShardPurge(SHARD, 301, 201, null, 1, 0);
         Mockito.when(taskDao.findWritten(SHARD, WRITER)).thenReturn(List.of(row));
         Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(ours, waiting));
         Mockito.when(taskDao.markCommitted(SHARD, WRITER, List.of(row), List.of(ours))).thenReturn(true);

@@ -81,7 +81,6 @@ class TestIndexShardTaskDaoImpl {
         assertThat(row.state()).isEqualTo(IndexShardTaskState.WRITING);
         assertThat(taskDao.fetch(task, shard)).contains(row);
         assertThat(taskDao.findByTask(task)).containsExactly(row);
-        assertThat(taskDao.findByShardAndStream(shard, STREAM)).containsExactly(row);
         assertThat(row.updateTimeMs()).isCloseTo(taskDao.getDatabaseTimeMs(), Offset.offset(60_000L));
 
         // One row for each task and shard.
@@ -168,18 +167,18 @@ class TestIndexShardTaskDaoImpl {
         final IndexShardTaskRow endedDuringCommit = written(insert(shard, 1, WRITER_A));
         final IndexShardTaskRow rerun = taskDao.update(takenOver, 2, WRITER_A, IndexShardTaskState.WRITING)
                 .orElseThrow();
-        purgeDao.request(shard, askedAgain.streamId());
-        purgeDao.request(shard, deletedAgain.streamId());
-        purgeDao.markDeleted(purgeDao.fetch(shard, deletedAgain.streamId()).orElseThrow(), WRITER_A);
+        purgeDao.request(shard, askedAgain.taskId(), STREAM);
+        purgeDao.request(shard, deletedAgain.taskId(), STREAM);
+        purgeDao.markDeleted(purgeDao.fetch(shard, deletedAgain.taskId()).orElseThrow(), WRITER_A);
 
         assertThat(taskDao.markCommitted(shard, WRITER_A, rows, purges)).isTrue();
 
         assertThat(state(listed)).isEqualTo(IndexShardTaskState.COMMITTED);
         assertThat(state(endedDuringCommit)).isEqualTo(IndexShardTaskState.WRITTEN);
         assertThat(taskDao.fetch(rerun.taskId(), shard)).contains(rerun);
-        assertThat(purgeDao.fetch(shard, purge.streamId())).isEmpty();
-        assertThat(purgeDao.fetch(shard, askedAgain.streamId())).isPresent();
-        assertThat(purgeDao.fetch(shard, deletedAgain.streamId())).isPresent();
+        assertThat(purgeDao.fetch(shard, purge.taskId())).isEmpty();
+        assertThat(purgeDao.fetch(shard, askedAgain.taskId())).isPresent();
+        assertThat(purgeDao.fetch(shard, deletedAgain.taskId())).isPresent();
     }
 
     @Test
@@ -194,7 +193,7 @@ class TestIndexShardTaskDaoImpl {
         assertThat(taskDao.markCommitted(shard, WRITER_A, List.of(row), List.of(purge))).isFalse();
 
         assertThat(state(row)).isEqualTo(IndexShardTaskState.WRITTEN);
-        assertThat(purgeDao.fetch(shard, purge.streamId())).isPresent();
+        assertThat(purgeDao.fetch(shard, purge.taskId())).isPresent();
 
         // Nor once nothing has the shard open.
         shards.setWriter(shard, null);
@@ -245,15 +244,15 @@ class TestIndexShardTaskDaoImpl {
         final IndexShardTaskRow stale = insert(shard, 1, WRITER_A);
         final IndexShardTaskRow takenOver = taskDao.update(stale, 2, WRITER_B, IndexShardTaskState.WRITING)
                 .orElseThrow();
-        // A purge of the stream that a writer had already deleted but not committed.
-        final IndexShardPurge deleted = deletedPurge(shard, STREAM, WRITER_A);
+        // A purge of the task that a writer had already deleted but not committed.
+        final IndexShardPurge deleted = deletedPurge(shard, row.taskId(), WRITER_A);
 
         assertThat(taskDao.toPurges(List.of(row, stale))).containsExactly(row);
 
         assertThat(taskDao.fetch(row.taskId(), shard)).isEmpty();
         assertThat(taskDao.fetch(stale.taskId(), shard)).contains(takenOver);
-        // Waiting again, as the run may have written more since the stream was deleted.
-        final IndexShardPurge purge = purgeDao.fetch(shard, STREAM).orElseThrow();
+        // Waiting again, as the run may have written more since the task's documents were deleted.
+        final IndexShardPurge purge = purgeDao.fetch(shard, row.taskId()).orElseThrow();
         assertThat(purge.isWaiting()).isTrue();
         assertThat(purge.version()).isGreaterThan(deleted.version());
         assertThat(taskDao.toPurges(List.of())).isEmpty();
@@ -329,7 +328,7 @@ class TestIndexShardTaskDaoImpl {
     void testRowsAndPurgesGoWithTheirShard() {
         final long shard = shards.createCommittedShard(tempDir);
         final IndexShardTaskRow row = insert(shard, 1, WRITER_A);
-        purgeDao.request(shard, STREAM);
+        purgeDao.request(shard, row.taskId(), STREAM);
 
         shards.deleteRow(shard);
 
@@ -359,7 +358,7 @@ class TestIndexShardTaskDaoImpl {
         final IndexShardTaskRow written = written(insert(shard, 1, WRITER_A));
         final IndexShardTaskRow otherWriters = written(insert(shard, 1, WRITER_B));
         final IndexShardPurge purge = deletedPurge(shard, 1, WRITER_A);
-        purgeDao.request(shard, 2);
+        purgeDao.request(shard, 2, STREAM);
 
         final Optional<Set<Long>> taskIds = indexShardDao.closeWriter(shard, WRITER_A, null, null, true);
 
@@ -368,7 +367,7 @@ class TestIndexShardTaskDaoImpl {
         assertThat(state(writing)).isEqualTo(IndexShardTaskState.COMMITTED);
         assertThat(state(written)).isEqualTo(IndexShardTaskState.COMMITTED);
         assertThat(state(otherWriters)).isEqualTo(IndexShardTaskState.WRITTEN);
-        assertThat(purgeDao.fetch(shard, purge.streamId())).isEmpty();
+        assertThat(purgeDao.fetch(shard, purge.taskId())).isEmpty();
         assertThat(purgeDao.fetch(shard, 2)).isPresent();
         assertThat(indexShardDao.fetch(shard).orElseThrow().getStatus()).isEqualTo(IndexShardStatus.CLOSED);
         // Nothing has it open, so the other writer's row has lost its documents.
@@ -452,9 +451,9 @@ class TestIndexShardTaskDaoImpl {
         return taskDao.update(row, row.run(), row.writerId(), IndexShardTaskState.WRITTEN).orElseThrow();
     }
 
-    private IndexShardPurge deletedPurge(final long shard, final long streamId, final String writerId) {
-        purgeDao.request(shard, streamId);
-        return purgeDao.markDeleted(purgeDao.fetch(shard, streamId).orElseThrow(), writerId).orElseThrow();
+    private IndexShardPurge deletedPurge(final long shard, final long taskId, final String writerId) {
+        purgeDao.request(shard, taskId, STREAM);
+        return purgeDao.markDeleted(purgeDao.fetch(shard, taskId).orElseThrow(), writerId).orElseThrow();
     }
 
     private IndexShardTaskState state(final IndexShardTaskRow row) {

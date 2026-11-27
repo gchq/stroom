@@ -16,16 +16,19 @@
 
 package stroom.index.impl;
 
-/// A row of `index_shard_purge`, which says that the documents of a stream must be deleted from an index
-/// shard, whichever task indexed them.
+/// A row of `index_shard_purge`, which says that what a processor task indexed into an index shard must be
+/// deleted. Only that task's documents go, found by the internal fields every document a task indexes carries,
+/// so another task's copy of the same stream stays.
 ///
 /// @param indexShardId The id of the shard.
-/// @param streamId     The id of the stream.
+/// @param taskId       The id of the task whose documents are to go.
+/// @param streamId     The id of the stream the task indexed.
 /// @param writerId     The opening of the shard that has deleted the documents but not yet committed, or null
 ///                     while the purge is waiting.
 /// @param version      Goes up with every change to the row.
 /// @param createTimeMs When the purge was first asked for, in database time.
 public record IndexShardPurge(long indexShardId,
+                              long taskId,
                               long streamId,
                               String writerId,
                               int version,

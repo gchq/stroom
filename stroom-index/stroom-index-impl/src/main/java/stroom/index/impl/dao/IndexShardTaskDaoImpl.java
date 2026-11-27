@@ -81,17 +81,6 @@ class IndexShardTaskDaoImpl implements IndexShardTaskDao {
     }
 
     @Override
-    public List<IndexShardTaskRow> findByShardAndStream(final long indexShardId, final long streamId) {
-        return JooqUtil.contextResult(indexDbConnProvider, context -> context
-                        .selectFrom(INDEX_SHARD_TASK)
-                        .where(INDEX_SHARD_TASK.INDEX_SHARD_ID.eq(indexShardId))
-                        .and(INDEX_SHARD_TASK.STREAM_ID.eq(streamId))
-                        .orderBy(INDEX_SHARD_TASK.TASK_ID)
-                        .fetch())
-                .map(IndexShardTaskDaoImpl::toRow);
-    }
-
-    @Override
     public Optional<IndexShardTaskRow> insertWriting(final long taskId,
                                                      final long indexShardId,
                                                      final long streamId,
@@ -222,12 +211,12 @@ class IndexShardTaskDaoImpl implements IndexShardTaskDao {
             for (final List<IndexShardPurge> batch : batches(purges)) {
                 final List<Row2<Long, Integer>> versions = batch
                         .stream()
-                        .map(purge -> DSL.row(purge.streamId(), purge.version()))
+                        .map(purge -> DSL.row(purge.taskId(), purge.version()))
                         .toList();
                 context.deleteFrom(INDEX_SHARD_PURGE)
                         .where(INDEX_SHARD_PURGE.INDEX_SHARD_ID.eq(indexShardId))
                         .and(INDEX_SHARD_PURGE.WRITER_ID.eq(writerId))
-                        .and(DSL.row(INDEX_SHARD_PURGE.STREAM_ID, INDEX_SHARD_PURGE.VERSION).in(versions))
+                        .and(DSL.row(INDEX_SHARD_PURGE.TASK_ID, INDEX_SHARD_PURGE.VERSION).in(versions))
                         .execute();
             }
             return true;
@@ -269,7 +258,8 @@ class IndexShardTaskDaoImpl implements IndexShardTaskDao {
                         .where(isUnchanged(row))
                         .execute();
                 if (deleted > 0) {
-                    IndexShardPurgeDaoImpl.request(context, row.indexShardId(), row.streamId(), nowMs);
+                    IndexShardPurgeDaoImpl.request(
+                            context, row.indexShardId(), row.taskId(), row.streamId(), nowMs);
                     purged.add(row);
                 }
             }

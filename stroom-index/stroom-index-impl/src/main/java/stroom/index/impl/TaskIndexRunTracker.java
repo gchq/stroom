@@ -76,7 +76,8 @@ class TaskIndexRunTracker implements IndexRunTracker {
     /// @param securityContext          Runs the database calls as the processing user.
     /// @param task                     The task, on the run being tracked.
     /// @param runIndexing              Told when documents of the run are lost.
-    /// @param purger                   Purges the task's stream from a shard before the run writes to it.
+    /// @param purger                   Purges what earlier runs of the task indexed into a shard before the run
+    ///                                 writes to it.
     TaskIndexRunTracker(final IndexShardTaskDao taskDao,
                         final HeldProcessorTaskService heldProcessorTaskService,
                         final SecurityContext securityContext,
@@ -138,7 +139,7 @@ class TaskIndexRunTracker implements IndexRunTracker {
                 checkStillThisRuns();
                 // Looked for only once the row is saved, as a purge made in between would otherwise later
                 // delete what this run writes.
-                purger.purgeBeforeWriting(indexShardId, streamId, taskId, writer);
+                purger.purgeBeforeWriting(indexShardId, taskId, writer);
             } catch (final RuntimeException e) {
                 // Nothing is given to the writer, so the row must not say that it was. Left, it might later
                 // become a purge that deletes what the run that replaced this one wrote.
@@ -156,14 +157,31 @@ class TaskIndexRunTracker implements IndexRunTracker {
     /// Stops the run adding any more documents, as it has been replaced, and waits for any it is adding now.
     /// It waits only for a document being given to a writer, never for the run itself, nor for a run that is
     /// still saving its row, which looks at the stop once it has.
-    void stop() {
+    ///
+    /// @return False if it gave up waiting, as a document was still being given to a writer, which might then
+    /// go in after a purge had deleted the run's documents.
+    boolean stop() {
+        return stop(STOP_WAIT_MS);
+    }
+
+    /// Stops the run, as [#stop()] does, waiting at most the time given.
+    ///
+    /// @param waitMs The longest to wait for a document being given to a writer.
+    /// @return False if it gave up waiting.
+    boolean stop(final long waitMs) {
         stopped = true;
-        final long giveUpAtMs = System.currentTimeMillis() + STOP_WAIT_MS;
-        while (adding.get() > 0 && !saving && System.currentTimeMillis() < giveUpAtMs) {
+        final long giveUpAtMs = System.currentTimeMillis() + waitMs;
+        while (adding.get() > 0 && !saving) {
+            if (System.currentTimeMillis() >= giveUpAtMs) {
+                LOGGER.warn("Stopped run {} of processor task {} as it has been replaced, but gave up waiting "
+                            + "for a document it is adding", run, taskId);
+                return false;
+            }
             // Sleeps rather than spins, as the caller may hold the writer's lock for a while.
             LockSupport.parkNanos(STOP_POLL_NANOS);
         }
         LOGGER.info("Stopped run {} of processor task {} as it has been replaced", run, taskId);
+        return true;
     }
 
     /// Gets the id of the task this is a run of.
@@ -178,13 +196,6 @@ class TaskIndexRunTracker implements IndexRunTracker {
     /// @return The run count.
     int getRun() {
         return run;
-    }
-
-    /// Gets the id of the stream the run indexes.
-    ///
-    /// @return The id.
-    long getStreamId() {
-        return streamId;
     }
 
     /// Says whether the run has saved a row for a shard. Takes no lock, so that a purge holding a writer's
@@ -224,9 +235,11 @@ class TaskIndexRunTracker implements IndexRunTracker {
         } else if (existing.run() < run) {
             // Left by an earlier run that was not turned into a purge before this run started, e.g. as it was
             // still going. What it wrote must go, and this run's row replaces it.
-            if (taskDao.toPurges(List.of(existing)).isEmpty()) {
+            final List<IndexShardTaskRow> purged = taskDao.toPurges(List.of(existing));
+            if (purged.isEmpty()) {
                 return Optional.empty();
             }
+            IndexShardPurger.logRequested(purged, "its run " + existing.run() + " has been replaced by run " + run);
             return taskDao.insertWriting(taskId, existing.indexShardId(), streamId, run, writerId)
                     .map(row -> new Saved(row, null, false));
         } else if (existing.writerId().equals(writerId)) {

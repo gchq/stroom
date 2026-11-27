@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -115,7 +116,7 @@ class TestTaskIndexRunTracker {
 
         Mockito.verify(taskDao).delete(row(RUN, WRITER, IndexShardTaskState.WRITING));
         assertThat(tracker.hasWrittenTo(SHARD)).isFalse();
-        Mockito.verify(purger, Mockito.never()).purgeBeforeWriting(anyLong(), anyLong(), anyLong(), any());
+        Mockito.verify(purger, Mockito.never()).purgeBeforeWriting(anyLong(), anyLong(), any());
     }
 
     @Test
@@ -126,7 +127,7 @@ class TestTaskIndexRunTracker {
         Mockito.when(taskDao.update(committed, RUN, WRITER, IndexShardTaskState.WRITING))
                 .thenReturn(Optional.of(writing));
         Mockito.doThrow(new WriterClosingException("closing"))
-                .when(purger).purgeBeforeWriting(SHARD, STREAM, TASK, writer);
+                .when(purger).purgeBeforeWriting(SHARD, TASK, writer);
 
         assertThatThrownBy(() -> tracker.beforeAdd(SHARD, writer)).isInstanceOf(WriterClosingException.class);
 
@@ -134,7 +135,7 @@ class TestTaskIndexRunTracker {
         assertThat(tracker.hasWrittenTo(SHARD)).isFalse();
         // The next writer saves it again.
         Mockito.when(taskDao.fetch(TASK, SHARD)).thenReturn(Optional.empty());
-        Mockito.doNothing().when(purger).purgeBeforeWriting(SHARD, STREAM, TASK, otherWriter);
+        Mockito.doNothing().when(purger).purgeBeforeWriting(SHARD, TASK, otherWriter);
         tracker.beforeAdd(SHARD, otherWriter);
         Mockito.verify(taskDao).insertWriting(TASK, SHARD, STREAM, RUN, OTHER_WRITER);
     }
@@ -238,11 +239,11 @@ class TestTaskIndexRunTracker {
         final InOrder inOrder = Mockito.inOrder(taskDao, heldProcessorTaskService, purger);
         inOrder.verify(taskDao).insertWriting(TASK, SHARD, STREAM, RUN, WRITER);
         inOrder.verify(heldProcessorTaskService).getStates(List.of(TASK));
-        inOrder.verify(purger).purgeBeforeWriting(SHARD, STREAM, TASK, writer);
+        inOrder.verify(purger).purgeBeforeWriting(SHARD, TASK, writer);
         // Only once for each shard and writer.
         tracker.added(SHARD, WRITER);
         tracker.beforeAdd(SHARD, writer);
-        Mockito.verify(purger, Mockito.times(1)).purgeBeforeWriting(anyLong(), anyLong(), anyLong(), any());
+        Mockito.verify(purger, Mockito.times(1)).purgeBeforeWriting(anyLong(), anyLong(), any());
     }
 
     @Test
@@ -272,6 +273,36 @@ class TestTaskIndexRunTracker {
     }
 
     @Test
+    void testStop_documentGoesInWhileWaiting_saysItStopped() throws Exception {
+        tracker.beforeAdd(SHARD, writer);
+        final AtomicBoolean stoppedInTime = new AtomicBoolean();
+        final Thread stopper = new Thread(() -> stoppedInTime.set(tracker.stop()));
+        stopper.start();
+        stopper.join(200);
+
+        tracker.added(SHARD, WRITER);
+
+        stopper.join(10_000);
+        assertThat(stoppedInTime).isTrue();
+    }
+
+    @Test
+    void testStop_givesUpWaitingForADocument_saysSoAndTheRunAddsNothingMore() {
+        tracker.beforeAdd(SHARD, writer);
+
+        // Still being added when the wait ends, so a purge must not yet delete what the run wrote.
+        assertThat(tracker.stop(50)).isFalse();
+
+        tracker.added(SHARD, WRITER);
+        assertThatThrownBy(() -> tracker.beforeAdd(SHARD, writer)).isInstanceOf(RunStoppedException.class);
+    }
+
+    @Test
+    void testStop_nothingBeingAdded_saysItStopped() {
+        assertThat(tracker.stop(50)).isTrue();
+    }
+
+    @Test
     void testStop_whileTheRunIsSavingItsRow_doesNotWaitAndTheRunAddsNothing() throws Exception {
         // The run is held up saving its row, e.g. waiting for the writer a purge holds while it stops the run.
         final CountDownLatch saving = new CountDownLatch(1);
@@ -280,7 +311,7 @@ class TestTaskIndexRunTracker {
             saving.countDown();
             release.await();
             return null;
-        }).when(purger).purgeBeforeWriting(anyLong(), anyLong(), anyLong(), any());
+        }).when(purger).purgeBeforeWriting(anyLong(), anyLong(), any());
         final Thread runThread = new Thread(() -> {
             try {
                 tracker.beforeAdd(SHARD, writer);
@@ -340,7 +371,6 @@ class TestTaskIndexRunTracker {
         assertThat(tracker.hasWrittenTo(SHARD)).isTrue();
         assertThat(tracker.getTaskId()).isEqualTo(TASK);
         assertThat(tracker.getRun()).isEqualTo(RUN);
-        assertThat(tracker.getStreamId()).isEqualTo(STREAM);
     }
 
     private static IndexShardWriter writer(final String writerId) {

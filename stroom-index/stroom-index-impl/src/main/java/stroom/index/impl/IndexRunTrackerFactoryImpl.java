@@ -36,7 +36,7 @@ class IndexRunTrackerFactoryImpl implements IndexRunTrackerFactory {
     /// @param taskDao                  Reads and writes the runs' rows.
     /// @param heldProcessorTaskService Reads the status of the tasks.
     /// @param securityContext          Records as the processing user.
-    /// @param purger                   Purges a stream before a run first writes it to a shard.
+    /// @param purger                   Purges a task's documents before a run of it first writes to a shard.
     /// @param runRegistry              Holds the runs on this node, so that replaced ones can be stopped.
     @Inject
     IndexRunTrackerFactoryImpl(final IndexShardTaskDao taskDao,
@@ -55,7 +55,11 @@ class IndexRunTrackerFactoryImpl implements IndexRunTrackerFactory {
     public IndexRunTracker create(final ProcessorTask task, final RunIndexing runIndexing) {
         final TaskIndexRunTracker tracker = new TaskIndexRunTracker(
                 taskDao, heldProcessorTaskService, securityContext, task, runIndexing, purger);
-        runRegistry.add(tracker);
+        if (!runRegistry.add(tracker)) {
+            throw new IllegalStateException("Pipeline has more than one indexing filter, so run "
+                                            + task.getRunCount() + " of processor task " + task.getId()
+                                            + " can not be indexed");
+        }
         return tracker;
     }
 }

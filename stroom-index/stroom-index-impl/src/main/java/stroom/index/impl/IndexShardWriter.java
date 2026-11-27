@@ -16,9 +16,9 @@
 
 package stroom.index.impl;
 
+import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
 
-import java.util.Collection;
 import java.util.function.BooleanSupplier;
 
 public interface IndexShardWriter {
@@ -48,15 +48,17 @@ public interface IndexShardWriter {
     /// @param writerId The id.
     void setWriterId(String writerId);
 
-    /// Deletes every document of the given streams from the shard. Not committed until the writer next
-    /// commits. Lucene applies a delete only to the documents added before it, so documents added afterwards
-    /// are kept.
+    /// Deletes every document that a processor task indexed from a stream, found by the internal fields
+    /// [IndexConstants#INTERNAL_STREAM_ID] and [IndexConstants#INTERNAL_TASK_ID]. Another task's documents of
+    /// the same stream are kept. Not committed until the writer next commits. Lucene applies a delete only to
+    /// the documents added before it, so documents added afterwards are kept.
     ///
-    /// @param streamIds The ids of the streams.
+    /// @param streamId The id of the stream the task indexed.
+    /// @param taskId   The id of the task.
     /// @throws IndexException          If the writer can't delete, e.g. as it has lost its lease.
     /// @throws WriterClosingException If the writer is closed or closing, which leaves the shard fine.
-    default void deleteStreams(final Collection<Long> streamIds) throws IndexException {
-        throw new IndexException("This index shard writer can't delete streams");
+    default void deleteTaskDocuments(final long streamId, final long taskId) throws IndexException {
+        throw new IndexException("This index shard writer can't delete documents");
     }
 
     /// Gives the writer something to tell about each commit it makes while it is open.

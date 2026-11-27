@@ -61,6 +61,11 @@ public class IndexShardPurge extends TableImpl<IndexShardPurgeRecord> {
     public final TableField<IndexShardPurgeRecord, Long> INDEX_SHARD_ID = createField(DSL.name("index_shard_id"), SQLDataType.BIGINT.nullable(false), this, "");
 
     /**
+     * The column <code>stroom.index_shard_purge.task_id</code>.
+     */
+    public final TableField<IndexShardPurgeRecord, Long> TASK_ID = createField(DSL.name("task_id"), SQLDataType.BIGINT.nullable(false), this, "");
+
+    /**
      * The column <code>stroom.index_shard_purge.stream_id</code>.
      */
     public final TableField<IndexShardPurgeRecord, Long> STREAM_ID = createField(DSL.name("stream_id"), SQLDataType.BIGINT.nullable(false), this, "");

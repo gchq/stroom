@@ -42,8 +42,33 @@ class TestIndexWriterConfig {
         assertThat(create(StroomDuration.ofMinutes(1), StroomDuration.ofSeconds(1)).isValidShardLease()).isTrue();
     }
 
+    @Test
+    void testValidShardLease_renewedNoMoreOftenThanItLasts() {
+        // It would lapse between renewals.
+        assertThat(create(StroomDuration.ofSeconds(30), StroomDuration.ofSeconds(30)).isValidShardLease())
+                .isFalse();
+        assertThat(create(StroomDuration.ofSeconds(30), StroomDuration.ofSeconds(31)).isValidShardLease())
+                .isFalse();
+        assertThat(create(StroomDuration.ofSeconds(30), StroomDuration.ofSeconds(29)).isValidShardLease())
+                .isTrue();
+    }
+
+    @Test
+    void testValidShardLease_takeoverGraceNegative() {
+        assertThat(create(StroomDuration.ofMinutes(1), StroomDuration.ofSeconds(10), StroomDuration.ofSeconds(-1))
+                .isValidShardLease()).isFalse();
+        assertThat(create(StroomDuration.ofMinutes(1), StroomDuration.ofSeconds(10), StroomDuration.ZERO)
+                .isValidShardLease()).isTrue();
+    }
+
     private static IndexWriterConfig create(final StroomDuration leaseDuration,
                                             final StroomDuration renewInterval) {
+        return create(leaseDuration, renewInterval, null);
+    }
+
+    private static IndexWriterConfig create(final StroomDuration leaseDuration,
+                                            final StroomDuration renewInterval,
+                                            final StroomDuration takeoverGrace) {
         return new IndexWriterConfig(
                 null,
                 null,
@@ -52,6 +77,6 @@ class TestIndexWriterConfig {
                 null,
                 leaseDuration,
                 renewInterval,
-                null);
+                takeoverGrace);
     }
 }

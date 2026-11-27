@@ -64,6 +64,20 @@ class TestIndexRun {
 
         Mockito.verify(indexer).addDocument(KEY, document, IndexRunTracker.NONE);
         Mockito.verify(factory, Mockito.never()).create(any(), any());
+        // No task, so nothing could ever purge it.
+        assertThat(document.getStreamId()).isNull();
+        assertThat(document.getTaskId()).isNull();
+    }
+
+    @Test
+    void testRunOfATask_documentCarriesItsStreamAndTask() {
+        final IndexRun indexRun = IndexRun.start(holder, factory);
+
+        indexRun.addDocument(indexer, KEY, document);
+
+        // So that a purge can delete only what this task indexed.
+        assertThat(document.getStreamId()).isEqualTo(100L);
+        assertThat(document.getTaskId()).isEqualTo(10L);
     }
 
     @Test

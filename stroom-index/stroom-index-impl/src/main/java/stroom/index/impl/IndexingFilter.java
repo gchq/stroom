@@ -18,6 +18,7 @@ package stroom.index.impl;
 
 import stroom.docref.DocRef;
 import stroom.index.shared.AllPartition;
+import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.index.shared.Partition;
@@ -128,7 +129,13 @@ class IndexingFilter extends AbstractXMLFilter {
     @Override
     public void startProcessing() {
         try {
-            indexRun = IndexRun.start(streamProcessorHolder, indexRunTrackerFactory);
+            try {
+                indexRun = IndexRun.start(streamProcessorHolder, indexRunTrackerFactory);
+            } catch (final IllegalStateException e) {
+                // A second indexing filter in the pipeline, which would share the run's rows with the first.
+                log(Severity.FATAL_ERROR, e.getMessage(), e);
+                throw LoggedException.wrap(e);
+            }
             if (indexRef == null) {
                 log(Severity.FATAL_ERROR, "Index has not been set", null);
                 throw LoggedException.create("Index has not been set");
@@ -188,7 +195,10 @@ class IndexingFilter extends AbstractXMLFilter {
                 if (!name.isEmpty() && !value.isEmpty()) {
                     // See if we can get this field.
                     final IndexField indexField = indexFieldCache.get(indexRef, name);
-                    if (indexField != null) {
+                    if (IndexConstants.isInternalFieldName(name)) {
+                        log(Severity.WARNING, "The field name '" + name
+                                              + "' is reserved for Stroom's own use, so is not indexed", null);
+                    } else if (indexField != null) {
                         // Index the current content if we are to store or index
                         // this field.
                         if (indexField.isIndexed() || indexField.isStored()) {

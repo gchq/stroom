@@ -57,6 +57,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -76,6 +77,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private static final ThreadPool THREAD_POOL = new ThreadPoolImpl("Index Shard Writer Cache", 3);
     // How long a close keeps trying to reach the database before it gives up.
     private static final Duration CLOSE_RETRY_LIMIT = Duration.ofMinutes(5);
+    // How long shutdown waits for the closes whose recording is being tried again.
+    private static final Duration SHUTDOWN_PENDING_CLOSE_WAIT = Duration.ofMinutes(1);
     // The most closed shards to remove replaced commits from in one run.
     private static final int PRUNE_BATCH_SIZE = 100;
 
@@ -202,6 +205,25 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         return writer;
     }
 
+    // Shards of older Lucene versions, e.g. 5.5.3, are only read. Nothing writes, purges or prunes them, as
+    // only shards of the current version are ever written to by tasks.
+    private static boolean isWritable(final IndexShard indexShard) {
+        try {
+            return LuceneVersionUtil.CURRENT_LUCENE_VERSION.equals(
+                    LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion()));
+        } catch (final RuntimeException e) {
+            // A version that is not supported at all.
+            return false;
+        }
+    }
+
+    private static void checkWritable(final IndexShard indexShard) {
+        if (!isWritable(indexShard)) {
+            throw new IndexException("Unable to open index shard " + indexShard.getId() + " for writing as its "
+                                     + "Lucene version, " + indexShard.getIndexVersion() + ", is only read");
+        }
+    }
+
     private IndexShardWriter openWriter(final long indexShardId) {
         LOGGER.debug(() -> "Opening " + indexShardId);
         if (pendingCloses.containsKey(indexShardId)) {
@@ -218,6 +240,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
             // Get the index fields.
             final IndexShard indexShard = optional.get();
+            checkWritable(indexShard);
             final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE,
                     indexShard.getIndexUuid()));
 
@@ -485,6 +508,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     private void pruneReplacedCommits(final IndexShard indexShard) {
         final long indexShardId = indexShard.getId();
+        if (!isWritable(indexShard)) {
+            // Only read, so nothing has written to it to leave replaced commits.
+            indexShardDao.clearPruneCommitsTime(indexShardId);
+            return;
+        }
         // Under the same lock as opening and closing a writer for the shard.
         openShards.compute(indexShardId, (k, openWriter) -> {
             // The shard is unleased, so any node may prune it, but only one at a time, and not while
@@ -744,24 +772,36 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     closeOrphanedWriters();
                     cache.clear();
 
-                    // Report on closing progress.
+                    // Report on closing progress. Closes whose recording is being tried again are waited for only
+                    // a while, as the database may be down for longer.
+                    final long giveUpPendingAtMs = System.currentTimeMillis() + SHUTDOWN_PENDING_CLOSE_WAIT.toMillis();
                     if (!openShards.isEmpty() || !pendingCloses.isEmpty()) {
                         // Create a scheduled executor for us to continually log index shard writer action progress.
                         try (final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor()) {
                             // Start logging action progress.
                             executor.scheduleAtFixedRate(() ->
-                                            LOGGER.info(() ->
-                                                    "Waiting for " + openShards.size() + " index shards to close"),
+                                            LOGGER.info(() -> "Waiting for " + openShards.size()
+                                                              + " index shards to close and the closes of "
+                                                              + pendingCloses.size() + " to be recorded"),
                                     10,
                                     10,
                                     TimeUnit.SECONDS);
 
-                            while (!openShards.isEmpty() || !pendingCloses.isEmpty()) {
+                            while (!openShards.isEmpty()
+                                   || (!pendingCloses.isEmpty() && System.currentTimeMillis() < giveUpPendingAtMs)) {
                                 ThreadUtil.sleep(500);
                             }
                             // Shut down the progress logging executor.
                             executor.shutdown();
                         }
+                    }
+                    closeRetryExecutor.shutdownNow();
+                    if (!pendingCloses.isEmpty()) {
+                        // The shards stay marked open, so the node resets them as it starts, and what their
+                        // writers had is then found to be lost and indexed again.
+                        LOGGER.warn(() -> LogUtil.message("Gave up recording the close of index shards {} as the "
+                                                          + "database could not be reached",
+                                new TreeSet<>(pendingCloses.keySet())));
                     }
                     // Every writer has closed and given up its lease, so there is nothing left to renew.
                     // Renewal must carry on until then or a slow close could lose its lease part way.

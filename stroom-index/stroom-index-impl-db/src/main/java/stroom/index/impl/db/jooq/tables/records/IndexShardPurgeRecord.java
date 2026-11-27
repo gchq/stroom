@@ -33,59 +33,73 @@ public class IndexShardPurgeRecord extends UpdatableRecordImpl<IndexShardPurgeRe
     }
 
     /**
+     * Setter for <code>stroom.index_shard_purge.task_id</code>.
+     */
+    public void setTaskId(Long value) {
+        set(1, value);
+    }
+
+    /**
+     * Getter for <code>stroom.index_shard_purge.task_id</code>.
+     */
+    public Long getTaskId() {
+        return (Long) get(1);
+    }
+
+    /**
      * Setter for <code>stroom.index_shard_purge.stream_id</code>.
      */
     public void setStreamId(Long value) {
-        set(1, value);
+        set(2, value);
     }
 
     /**
      * Getter for <code>stroom.index_shard_purge.stream_id</code>.
      */
     public Long getStreamId() {
-        return (Long) get(1);
+        return (Long) get(2);
     }
 
     /**
      * Setter for <code>stroom.index_shard_purge.writer_id</code>.
      */
     public void setWriterId(String value) {
-        set(2, value);
+        set(3, value);
     }
 
     /**
      * Getter for <code>stroom.index_shard_purge.writer_id</code>.
      */
     public String getWriterId() {
-        return (String) get(2);
+        return (String) get(3);
     }
 
     /**
      * Setter for <code>stroom.index_shard_purge.version</code>.
      */
     public void setVersion(Integer value) {
-        set(3, value);
+        set(4, value);
     }
 
     /**
      * Getter for <code>stroom.index_shard_purge.version</code>.
      */
     public Integer getVersion() {
-        return (Integer) get(3);
+        return (Integer) get(4);
     }
 
     /**
      * Setter for <code>stroom.index_shard_purge.create_time_ms</code>.
      */
     public void setCreateTimeMs(Long value) {
-        set(4, value);
+        set(5, value);
     }
 
     /**
      * Getter for <code>stroom.index_shard_purge.create_time_ms</code>.
      */
     public Long getCreateTimeMs() {
-        return (Long) get(4);
+        return (Long) get(5);
     }
 
     // -------------------------------------------------------------------------
@@ -111,10 +125,11 @@ public class IndexShardPurgeRecord extends UpdatableRecordImpl<IndexShardPurgeRe
     /**
      * Create a detached, initialised IndexShardPurgeRecord
      */
-    public IndexShardPurgeRecord(Long indexShardId, Long streamId, String writerId, Integer version, Long createTimeMs) {
+    public IndexShardPurgeRecord(Long indexShardId, Long taskId, Long streamId, String writerId, Integer version, Long createTimeMs) {
         super(IndexShardPurge.INDEX_SHARD_PURGE);
 
         setIndexShardId(indexShardId);
+        setTaskId(taskId);
         setStreamId(streamId);
         setWriterId(writerId);
         setVersion(version);

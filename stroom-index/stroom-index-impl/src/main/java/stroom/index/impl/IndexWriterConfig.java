@@ -178,21 +178,27 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     }
 
     /// Says whether the lease settings are usable. Too short a lease would have every node renew its leases
-    /// with the database all the time, and no lease would ever be trusted.
+    /// with the database all the time, and no lease would ever be trusted. A lease renewed no more often than
+    /// it lasts would lapse between renewals, and every writer would keep throwing away what it had not
+    /// committed.
     ///
     /// @return True if they are.
     @SuppressWarnings("unused") // Used by jakarta.validation
     @JsonIgnore
     @ValidationMethod(message = "shardLeaseDuration must be at least " + MIN_SHARD_LEASE_DURATION_SECONDS
-                                + " seconds and shardLeaseRenewInterval at least "
-                                + MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS + " second")
+                                + " seconds, shardLeaseRenewInterval at least "
+                                + MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS + " second and shorter than "
+                                + "shardLeaseDuration, and shardLeaseTakeoverGrace not negative")
     @Valid
     // Seems to be ignored if not prefixed with 'is'
     public boolean isValidShardLease() {
         return shardLeaseDuration != null
                && shardLeaseRenewInterval != null
+               && shardLeaseTakeoverGrace != null
                && shardLeaseDuration.toMillis() >= MIN_SHARD_LEASE_DURATION_SECONDS * 1000L
-               && shardLeaseRenewInterval.toMillis() >= MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS * 1000L;
+               && shardLeaseRenewInterval.toMillis() >= MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS * 1000L
+               && shardLeaseRenewInterval.toMillis() < shardLeaseDuration.toMillis()
+               && shardLeaseTakeoverGrace.toMillis() >= 0;
     }
 
     @Override

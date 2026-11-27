@@ -50,7 +50,9 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Predicate;
@@ -86,8 +88,8 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
     private ProcessorTaskAvailability processorTaskAvailability;
     @Inject
     private IndexShardPurgeDao indexShardPurgeDao;
-    // The streams of the tasks that have been run.
-    private final List<Long> streamIds = new ArrayList<>();
+    // The stream of each task that has been run.
+    private final Map<Long, Long> streamIdsByTask = new HashMap<>();
     @Inject
     private Provider<ProcessorConfig> processorConfigProvider;
 
@@ -173,13 +175,38 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         assertThat(countCommittedDocuments()).isPositive();
 
         // As when a task that wrote these shards has been aborted since.
-        indexShardDao.find(FindIndexShardCriteria.matchAll()).forEach(indexShard ->
-                streamIds.forEach(streamId -> indexShardPurgeDao.request(indexShard.getId(), streamId)));
+        requestPurges(streamIdsByTask);
         indexShardStreamRecovery.exec();
 
         assertThat(countCommittedDocuments()).isZero();
         indexShardDao.find(FindIndexShardCriteria.matchAll()).forEach(indexShard ->
                 assertThat(indexShardPurgeDao.findByShard(indexShard.getId())).isEmpty());
+    }
+
+    @Test
+    void testPurgeOfAnotherTaskOfTheSameStream_leavesTheseDocuments() {
+        final List<Long> taskIds = indexTheStream();
+        indexShardWriterCache.shutdown();
+        awaitStatus(taskIds, TaskStatus.COMPLETE);
+        final long documentCount = countCommittedDocuments();
+        assertThat(documentCount).isPositive();
+
+        // As when another task that indexed the same streams, e.g. to reprocess them, is aborted.
+        final Map<Long, Long> otherTasks = new HashMap<>();
+        streamIdsByTask.forEach((taskId, streamId) -> otherTasks.put(taskId + 1_000_000, streamId));
+        requestPurges(otherTasks);
+        indexShardStreamRecovery.exec();
+
+        // Only what that task indexed goes, which is nothing here.
+        assertThat(countCommittedDocuments()).isEqualTo(documentCount);
+        indexShardDao.find(FindIndexShardCriteria.matchAll()).forEach(indexShard ->
+                assertThat(indexShardPurgeDao.findByShard(indexShard.getId())).isEmpty());
+    }
+
+    private void requestPurges(final Map<Long, Long> streamIdsByTask) {
+        indexShardDao.find(FindIndexShardCriteria.matchAll()).forEach(indexShard ->
+                streamIdsByTask.forEach((taskId, streamId) ->
+                        indexShardPurgeDao.request(indexShard.getId(), taskId, streamId)));
     }
 
     // Translates the data, then indexes it, and returns the ids of the indexing tasks.
@@ -200,7 +227,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
             for (final ProcessorTask task : tasks) {
                 commonTranslationTestHelper.process(task);
                 taskIds.add(task.getId());
-                streamIds.add(task.getMetaId());
+                streamIdsByTask.put(task.getId(), task.getMetaId());
             }
             tasks = processorTaskTestHelper.assignTasks(1);
         }

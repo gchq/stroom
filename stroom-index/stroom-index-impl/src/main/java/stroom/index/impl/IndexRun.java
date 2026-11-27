@@ -28,11 +28,19 @@ class IndexRun {
 
     private final IndexRunTracker tracker;
     private final RunIndexing runIndexing;
+    // The task's stream and id, which every document it indexes carries, or null if no task is being run.
+    private final Long streamId;
+    private final Long taskId;
     private boolean held;
 
-    private IndexRun(final IndexRunTracker tracker, final RunIndexing runIndexing) {
+    private IndexRun(final IndexRunTracker tracker,
+                     final RunIndexing runIndexing,
+                     final Long streamId,
+                     final Long taskId) {
         this.tracker = tracker;
         this.runIndexing = runIndexing;
+        this.streamId = streamId;
+        this.taskId = taskId;
     }
 
     /// Starts the record keeping for the run the pipeline is part of, if it is a run of a processor task.
@@ -48,17 +56,21 @@ class IndexRun {
                 ? null
                 : holder.getRunIndexing();
         if (task == null || runIndexing == null || task.getMetaId() == null) {
-            return new IndexRun(IndexRunTracker.NONE, null);
+            return new IndexRun(IndexRunTracker.NONE, null, null, null);
         }
-        return new IndexRun(factory.create(task, runIndexing), runIndexing);
+        return new IndexRun(factory.create(task, runIndexing), runIndexing, task.getMetaId(), task.getId());
     }
 
-    /// Adds a document to the index, and says how it went.
+    /// Adds a document to the index, and says how it went. A document of a task carries the task's stream and
+    /// id, so that a purge can delete only what the task indexed.
     ///
     /// @param indexer  Adds the document.
     /// @param key      Says which index and partition.
     /// @param document The document.
     void addDocument(final Indexer indexer, final IndexShardKey key, final IndexDocument document) {
+        if (taskId != null) {
+            document.setIndexedBy(streamId, taskId);
+        }
         try {
             indexer.addDocument(key, document, tracker);
         } catch (final RunStoppedException e) {

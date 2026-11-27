@@ -31,6 +31,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 
 class TestIndexShardPurger {
 
@@ -54,135 +55,144 @@ class TestIndexShardPurger {
         runRegistry = new IndexRunRegistry();
         writer = Mockito.mock(IndexShardWriter.class);
         Mockito.when(writer.getWriterId()).thenReturn(WRITER);
-        Mockito.when(taskDao.findByShardAndStream(SHARD, STREAM)).thenReturn(List.of());
-        Mockito.when(purgeDao.fetch(SHARD, STREAM)).thenReturn(Optional.empty());
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.empty());
         Mockito.when(purgeDao.markDeleted(any(), any())).thenAnswer(invocation -> Optional.of(
                 invocation.<IndexShardPurge>getArgument(0)));
         purger = new IndexShardPurger(purgeDao, taskDao, heldProcessorTaskService, runRegistry);
     }
 
     @Test
-    void testBeforeWriting_staleRowsOfOtherTasksBecomePurgesFirst() {
-        final IndexShardTaskRow aborted = row(20, 1, IndexShardTaskState.COMMITTED);
-        final IndexShardTaskRow deletedUnfinished = row(21, 1, IndexShardTaskState.WRITTEN);
-        final IndexShardTaskRow deletedFinished = row(22, 1, IndexShardTaskState.COMMITTED);
-        final IndexShardTaskRow replaced = row(23, 1, IndexShardTaskState.WRITING);
-        final IndexShardTaskRow live = row(24, 2, IndexShardTaskState.WRITING);
-        final IndexShardTaskRow own = row(OWN_TASK, 1, IndexShardTaskState.WRITING);
-        Mockito.when(taskDao.findByShardAndStream(SHARD, STREAM)).thenReturn(
-                List.of(aborted, deletedUnfinished, deletedFinished, replaced, live, own));
-        Mockito.when(heldProcessorTaskService.getStates(any())).thenReturn(Map.of(
-                20L, state(20, TaskStatus.ABORTED, 1),
-                21L, state(21, TaskStatus.DELETED, 0),
-                22L, state(22, TaskStatus.DELETED, 0),
-                23L, state(23, TaskStatus.PROCESSING, 2),
-                24L, state(24, TaskStatus.PROCESSING, 2)));
+    void testBeforeWriting_onlyItsOwnTasksPurgeIsLookedAt() {
+        purger.purgeBeforeWriting(SHARD, OWN_TASK, writer);
 
-        purger.purgeBeforeWriting(SHARD, STREAM, OWN_TASK, writer);
-
-        Mockito.verify(taskDao).toPurges(List.of(aborted, deletedUnfinished, replaced));
+        // Purges of other tasks can't delete what this run writes, so are left to the commit and the sweep.
+        Mockito.verify(purgeDao).fetch(SHARD, OWN_TASK);
+        Mockito.verify(purgeDao, Mockito.never()).findByShard(anyLong());
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(anyLong(), anyLong());
+        Mockito.verifyNoInteractions(taskDao);
     }
 
     @Test
     void testBeforeWriting_waitingPurgeIsDoneAndRecorded() {
-        final IndexShardPurge waiting = new IndexShardPurge(SHARD, STREAM, null, 1, 0);
-        Mockito.when(purgeDao.fetch(SHARD, STREAM)).thenReturn(Optional.of(waiting));
+        final IndexShardPurge waiting = purge(OWN_TASK, null, 1);
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.of(waiting));
 
-        purger.purgeBeforeWriting(SHARD, STREAM, OWN_TASK, writer);
+        purger.purgeBeforeWriting(SHARD, OWN_TASK, writer);
 
         final InOrder inOrder = Mockito.inOrder(writer, purgeDao);
-        inOrder.verify(writer).deleteStreams(List.of(STREAM));
+        inOrder.verify(writer).deleteTaskDocuments(STREAM, OWN_TASK);
         inOrder.verify(purgeDao).markDeleted(waiting, WRITER);
     }
 
     @Test
     void testBeforeWriting_purgeNotRecorded_nothingMayBeAdded() {
-        Mockito.when(purgeDao.fetch(SHARD, STREAM))
-                .thenReturn(Optional.of(new IndexShardPurge(SHARD, STREAM, null, 1, 0)));
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.of(purge(OWN_TASK, null, 1)));
         Mockito.doReturn(Optional.empty()).when(purgeDao).markDeleted(any(), any());
 
-        assertThatThrownBy(() -> purger.purgeBeforeWriting(SHARD, STREAM, OWN_TASK, writer))
+        assertThatThrownBy(() -> purger.purgeBeforeWriting(SHARD, OWN_TASK, writer))
                 .isInstanceOf(IndexRunTrackingException.class);
     }
 
     @Test
     void testBeforeWriting_alreadyDoneByThisWriter_isNotDoneAgain() {
-        Mockito.when(purgeDao.fetch(SHARD, STREAM))
-                .thenReturn(Optional.of(new IndexShardPurge(SHARD, STREAM, WRITER, 2, 0)));
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.of(purge(OWN_TASK, WRITER, 2)));
 
-        purger.purgeBeforeWriting(SHARD, STREAM, OWN_TASK, writer);
+        purger.purgeBeforeWriting(SHARD, OWN_TASK, writer);
 
-        Mockito.verify(writer, Mockito.never()).deleteStreams(any());
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(anyLong(), anyLong());
     }
 
     @Test
     void testBeforeWriting_doneByAWriterThatHasGone_isDoneAgain() {
-        final IndexShardPurge waitingAgain = new IndexShardPurge(SHARD, STREAM, null, 3, 0);
-        Mockito.when(purgeDao.fetch(SHARD, STREAM))
-                .thenReturn(Optional.of(new IndexShardPurge(SHARD, STREAM, "goneWriter", 2, 0)))
-                .thenReturn(Optional.of(new IndexShardPurge(SHARD, STREAM, "goneWriter", 2, 0)))
+        final IndexShardPurge waitingAgain = purge(OWN_TASK, null, 3);
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK))
+                .thenReturn(Optional.of(purge(OWN_TASK, "goneWriter", 2)))
+                .thenReturn(Optional.of(purge(OWN_TASK, "goneWriter", 2)))
                 .thenReturn(Optional.of(waitingAgain));
 
-        purger.purgeBeforeWriting(SHARD, STREAM, OWN_TASK, writer);
+        purger.purgeBeforeWriting(SHARD, OWN_TASK, writer);
 
-        Mockito.verify(purgeDao).request(SHARD, STREAM);
-        Mockito.verify(writer).deleteStreams(List.of(STREAM));
+        Mockito.verify(purgeDao).request(SHARD, OWN_TASK, STREAM);
+        Mockito.verify(writer).deleteTaskDocuments(STREAM, OWN_TASK);
         Mockito.verify(purgeDao).markDeleted(waitingAgain, WRITER);
     }
 
     @Test
     void testPurgeWaiting_onlyWaitingPurges_andOneFailureStopsNoOther() {
-        final IndexShardPurge first = new IndexShardPurge(SHARD, 101, null, 1, 0);
-        final IndexShardPurge done = new IndexShardPurge(SHARD, 102, WRITER, 2, 0);
-        final IndexShardPurge third = new IndexShardPurge(SHARD, 103, null, 1, 0);
+        final IndexShardPurge first = purge(101, null, 1);
+        final IndexShardPurge done = purge(102, WRITER, 2);
+        final IndexShardPurge third = purge(103, null, 1);
         Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(first, done, third));
         Mockito.when(purgeDao.fetch(SHARD, 101)).thenReturn(Optional.of(first));
         Mockito.when(purgeDao.fetch(SHARD, 103)).thenReturn(Optional.of(third));
-        Mockito.doThrow(new RuntimeException("closing")).when(writer).deleteStreams(List.of(101L));
+        Mockito.doThrow(new RuntimeException("closing")).when(writer).deleteTaskDocuments(STREAM, 101);
 
         purger.purgeWaiting(SHARD, writer);
 
-        Mockito.verify(writer).deleteStreams(List.of(103L));
-        Mockito.verify(writer, Mockito.never()).deleteStreams(List.of(102L));
+        Mockito.verify(writer).deleteTaskDocuments(STREAM, 103);
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(STREAM, 102);
         Mockito.verify(purgeDao).markDeleted(third, WRITER);
     }
 
     @Test
-    void testPurge_replacedRunOnThisNodeIsStoppedFirst() {
-        final TaskIndexRunTracker replacedRun = run(30, 1);
-        final TaskIndexRunTracker liveRun = run(31, 1);
+    void testPurge_replacedRunOfTheTaskOnThisNodeIsStoppedFirst() {
+        final TaskIndexRunTracker replacedRun = run(OWN_TASK, 1, true);
+        final TaskIndexRunTracker liveRun = run(OWN_TASK, 2, true);
+        final TaskIndexRunTracker otherTasksRun = run(31, 1, true);
         Mockito.when(heldProcessorTaskService.getStates(any())).thenReturn(Map.of(
-                30L, state(30, TaskStatus.PROCESSING, 2),
-                31L, state(31, TaskStatus.PROCESSING, 1)));
-        Mockito.when(taskDao.fetch(30, SHARD)).thenReturn(Optional.empty());
-        Mockito.when(taskDao.fetch(31, SHARD)).thenReturn(Optional.empty());
-        final IndexShardPurge waiting = new IndexShardPurge(SHARD, STREAM, null, 1, 0);
-        Mockito.when(purgeDao.fetch(SHARD, STREAM)).thenReturn(Optional.of(waiting));
+                OWN_TASK, state(OWN_TASK, TaskStatus.PROCESSING, 2)));
+        Mockito.when(taskDao.fetch(OWN_TASK, SHARD)).thenReturn(Optional.empty());
+        final IndexShardPurge waiting = purge(OWN_TASK, null, 1);
+        Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(waiting));
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.of(waiting));
 
-        purger.purgeBeforeWriting(SHARD, STREAM, OWN_TASK, writer);
+        purger.purgeWaiting(SHARD, writer);
 
         final InOrder inOrder = Mockito.inOrder(replacedRun, writer);
         inOrder.verify(replacedRun).stop();
-        inOrder.verify(writer).deleteStreams(List.of(STREAM));
+        inOrder.verify(writer).deleteTaskDocuments(STREAM, OWN_TASK);
         // Its task is still on that run, so it is not stopped.
         Mockito.verify(liveRun, Mockito.never()).stop();
+        // Another task's documents are not deleted, so its run is left alone.
+        Mockito.verify(otherTasksRun, Mockito.never()).stop();
     }
 
-    private TaskIndexRunTracker run(final long taskId, final int run) {
+    @Test
+    void testPurge_replacedRunNotStoppedInTime_purgeIsLeftWaiting() {
+        final TaskIndexRunTracker replacedRun = run(OWN_TASK, 1, false);
+        Mockito.when(heldProcessorTaskService.getStates(any())).thenReturn(Map.of(
+                OWN_TASK, state(OWN_TASK, TaskStatus.PROCESSING, 2)));
+        Mockito.when(taskDao.fetch(OWN_TASK, SHARD)).thenReturn(Optional.empty());
+        final IndexShardPurge waiting = purge(OWN_TASK, null, 1);
+        Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(waiting));
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.of(waiting));
+
+        purger.purgeWaiting(SHARD, writer);
+
+        // A document it is still adding would survive the delete, so nothing is deleted or recorded yet.
+        Mockito.verify(replacedRun).stop();
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(anyLong(), anyLong());
+        Mockito.verify(purgeDao, Mockito.never()).markDeleted(any(), any());
+        // And a run about to write to the shard adds nothing to it.
+        assertThatThrownBy(() -> purger.purgeBeforeWriting(SHARD, OWN_TASK, writer))
+                .isInstanceOf(IndexRunTrackingException.class);
+    }
+
+    private TaskIndexRunTracker run(final long taskId, final int run, final boolean stops) {
         final TaskIndexRunTracker tracker = Mockito.mock(TaskIndexRunTracker.class);
         Mockito.when(tracker.getTaskId()).thenReturn(taskId);
         Mockito.when(tracker.getRun()).thenReturn(run);
-        Mockito.when(tracker.getStreamId()).thenReturn(STREAM);
         Mockito.when(tracker.hasWrittenTo(SHARD)).thenReturn(true);
+        Mockito.when(tracker.stop()).thenReturn(stops);
         runRegistry.add(tracker);
         return tracker;
     }
 
-    private static ProcessorTaskState state(final long taskId, final TaskStatus status, final int runCount) {
-        return new ProcessorTaskState(taskId, status, runCount);
+    private static IndexShardPurge purge(final long taskId, final String writerId, final int version) {
+        return new IndexShardPurge(SHARD, taskId, STREAM, writerId, version, 0);
     }
 
-    private static IndexShardTaskRow row(final long taskId, final int run, final IndexShardTaskState state) {
-        return new IndexShardTaskRow(taskId, SHARD, STREAM, run, "otherWriter", state, 0);
+    private static ProcessorTaskState state(final long taskId, final TaskStatus status, final int runCount) {
+        return new ProcessorTaskState(taskId, status, runCount);
     }
 }

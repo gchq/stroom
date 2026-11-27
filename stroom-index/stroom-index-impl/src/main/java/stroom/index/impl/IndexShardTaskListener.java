@@ -19,7 +19,6 @@ package stroom.index.impl;
 import stroom.processor.api.ProcessorTaskListener;
 import stroom.processor.shared.ProcessorTask;
 import stroom.processor.shared.TaskStatus;
-import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -37,9 +36,6 @@ class IndexShardTaskListener implements ProcessorTaskListener {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexShardTaskListener.class);
 
     // Tries at marking a held run's rows as written before leaving it to the one-minute job.
-    private static final int MAX_TRIES = 3;
-    private static final long RETRY_WAIT_MS = 1_000;
-
     private final IndexShardTaskDao taskDao;
     private final IndexShardTaskCompletion completion;
     private final IndexRunRegistry runRegistry;
@@ -64,31 +60,25 @@ class IndexShardTaskListener implements ProcessorTaskListener {
     /// @param task The task, with the run's run count.
     @Override
     public void beforeRerun(final ProcessorTask task) {
-        toPurges(task, row -> row.run() < task.getRunCount());
+        toPurges(task, row -> row.run() < task.getRunCount(), "it is being run again");
     }
 
     /// Marks the run's rows as *written*, as it has ended and its task is `Committing`, and completes the task
-    /// if every shard it wrote to has committed already.
+    /// if every shard it wrote to has committed already. Tried once, as this is the processor's thread. If it
+    /// fails, the one-minute job does it for any held task whose rows are still being written.
     ///
     /// @param task The task, with the run's run count.
     @Override
     public void held(final ProcessorTask task) {
         runRegistry.remove(task.getId(), task.getRunCount());
-        for (int i = 1; i <= MAX_TRIES; i++) {
-            try {
-                taskDao.markWritten(task.getId(), task.getRunCount());
-                // Every shard may have closed before the run ended.
-                completion.check(List.of(task.getId()));
-                return;
-            } catch (final RuntimeException e) {
-                if (i == MAX_TRIES) {
-                    // The one-minute job does it for any held task whose rows are still being written.
-                    LOGGER.error(() -> LogUtil.message("Unable to mark the rows of processor task {} as written: {}",
-                            task.getId(), LogUtil.exceptionMessage(e)), e);
-                } else {
-                    ThreadUtil.sleep(RETRY_WAIT_MS * i);
-                }
-            }
+        try {
+            taskDao.markWritten(task.getId(), task.getRunCount());
+            // Every shard may have closed before the run ended.
+            completion.check(List.of(task.getId()));
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> LogUtil.message("Unable to mark the rows of processor task {} as written, which "
+                                               + "the one-minute job will do: {}",
+                    task.getId(), LogUtil.exceptionMessage(e)), e);
         }
     }
 
@@ -101,7 +91,7 @@ class IndexShardTaskListener implements ProcessorTaskListener {
     public void ended(final ProcessorTask task, final TaskStatus status) {
         runRegistry.remove(task.getId(), task.getRunCount());
         if (TaskStatus.ABORTED.equals(status)) {
-            toPurges(task, row -> true);
+            toPurges(task, row -> true, "it has been aborted");
         }
     }
 
@@ -111,18 +101,18 @@ class IndexShardTaskListener implements ProcessorTaskListener {
     @Override
     public void replaced(final ProcessorTask task) {
         runRegistry.remove(task.getId(), task.getRunCount());
-        toPurges(task, row -> row.run() == task.getRunCount());
+        toPurges(task, row -> row.run() == task.getRunCount(), "its run has been replaced");
     }
 
-    private void toPurges(final ProcessorTask task, final Predicate<IndexShardTaskRow> filter) {
+    private void toPurges(final ProcessorTask task,
+                          final Predicate<IndexShardTaskRow> filter,
+                          final String reason) {
         final List<IndexShardTaskRow> rows = taskDao.findByTask(task.getId())
                 .stream()
                 .filter(filter)
                 .toList();
         if (!rows.isEmpty()) {
-            final List<IndexShardTaskRow> purged = taskDao.toPurges(rows);
-            LOGGER.debug(() -> LogUtil.message("Turned {} of {} rows of processor task {} into purges",
-                    purged.size(), rows.size(), task.getId()));
+            IndexShardPurger.logRequested(taskDao.toPurges(rows), reason);
         }
     }
 }

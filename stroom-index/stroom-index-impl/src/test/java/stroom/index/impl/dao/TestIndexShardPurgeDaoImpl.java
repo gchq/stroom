@@ -31,10 +31,12 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestIndexShardPurgeDaoImpl {
 
     private static final long STREAM = 100;
+    private static final long TASK = 10;
     private static final String WRITER_A = "writerA";
     private static final String WRITER_B = "writerB";
 
@@ -56,30 +58,34 @@ class TestIndexShardPurgeDaoImpl {
     }
 
     @Test
-    void testRequest() {
+    void testRequest_twoTasksOfOneStream_areTwoPurges() {
         final long shard = shards.createCommittedShard(tempDir);
 
-        purgeDao.request(shard, STREAM);
-        purgeDao.request(shard, STREAM + 1);
+        // Two tasks that indexed the same stream, e.g. as it was reprocessed. Each purge deletes only what its
+        // own task indexed.
+        purgeDao.request(shard, TASK + 1, STREAM);
+        purgeDao.request(shard, TASK, STREAM);
 
-        final IndexShardPurge purge = purgeDao.fetch(shard, STREAM).orElseThrow();
+        final IndexShardPurge purge = purgeDao.fetch(shard, TASK).orElseThrow();
         assertThat(purge.isWaiting()).isTrue();
+        assertThat(purge.taskId()).isEqualTo(TASK);
+        assertThat(purge.streamId()).isEqualTo(STREAM);
         assertThat(purge.createTimeMs()).isPositive();
         assertThat(purgeDao.findByShard(shard))
-                .extracting(IndexShardPurge::streamId)
-                .containsExactly(STREAM, STREAM + 1);
+                .extracting(IndexShardPurge::taskId, IndexShardPurge::streamId)
+                .containsExactly(tuple(TASK, STREAM), tuple(TASK + 1, STREAM));
     }
 
     @Test
     void testRequest_againAfterDeletion_waitsAgain() {
         final long shard = shards.createCommittedShard(tempDir);
-        purgeDao.request(shard, STREAM);
-        final IndexShardPurge first = purgeDao.fetch(shard, STREAM).orElseThrow();
+        purgeDao.request(shard, TASK, STREAM);
+        final IndexShardPurge first = purgeDao.fetch(shard, TASK).orElseThrow();
         final IndexShardPurge deleted = purgeDao.markDeleted(first, WRITER_A).orElseThrow();
 
-        purgeDao.request(shard, STREAM);
+        purgeDao.request(shard, TASK, STREAM);
 
-        final IndexShardPurge again = purgeDao.fetch(shard, STREAM).orElseThrow();
+        final IndexShardPurge again = purgeDao.fetch(shard, TASK).orElseThrow();
         assertThat(again.isWaiting()).isTrue();
         assertThat(again.version()).isGreaterThan(deleted.version());
         // Still as old as when it was first asked for.
@@ -89,54 +95,54 @@ class TestIndexShardPurgeDaoImpl {
     @Test
     void testMarkDeleted_onlyIfUnchangedAndWaiting() {
         final long shard = shards.createCommittedShard(tempDir);
-        purgeDao.request(shard, STREAM);
-        final IndexShardPurge waiting = purgeDao.fetch(shard, STREAM).orElseThrow();
+        purgeDao.request(shard, TASK, STREAM);
+        final IndexShardPurge waiting = purgeDao.fetch(shard, TASK).orElseThrow();
 
         final IndexShardPurge deleted = purgeDao.markDeleted(waiting, WRITER_A).orElseThrow();
 
         assertThat(deleted.writerId()).isEqualTo(WRITER_A);
-        assertThat(purgeDao.fetch(shard, STREAM)).contains(deleted);
+        assertThat(purgeDao.fetch(shard, TASK)).contains(deleted);
         // Another writer, with what it read before, can't mark it too.
         assertThat(purgeDao.markDeleted(waiting, WRITER_B)).isEmpty();
         // Nor can anyone while it is deleted and not committed.
         assertThat(purgeDao.markDeleted(deleted, WRITER_B)).isEmpty();
-        assertThat(purgeDao.fetch(shard, STREAM)).contains(deleted);
+        assertThat(purgeDao.fetch(shard, TASK)).contains(deleted);
     }
 
     @Test
     void testResetLost() {
         final long shard = shards.createCommittedShard(tempDir);
         shards.setWriter(shard, WRITER_A);
-        purgeDao.request(shard, STREAM);
-        purgeDao.request(shard, STREAM + 1);
+        purgeDao.request(shard, TASK, STREAM);
+        purgeDao.request(shard, TASK + 1, STREAM);
         // Deleted by a writer that has since gone, so never committed.
-        purgeDao.markDeleted(purgeDao.fetch(shard, STREAM).orElseThrow(), WRITER_B).orElseThrow();
+        purgeDao.markDeleted(purgeDao.fetch(shard, TASK).orElseThrow(), WRITER_B).orElseThrow();
         final IndexShardPurge byWriter = purgeDao.markDeleted(
-                purgeDao.fetch(shard, STREAM + 1).orElseThrow(), WRITER_A).orElseThrow();
+                purgeDao.fetch(shard, TASK + 1).orElseThrow(), WRITER_A).orElseThrow();
 
         assertThat(purgeDao.resetLost()).isGreaterThanOrEqualTo(1);
 
-        assertThat(purgeDao.fetch(shard, STREAM).orElseThrow().isWaiting()).isTrue();
-        assertThat(purgeDao.fetch(shard, STREAM + 1)).contains(byWriter);
+        assertThat(purgeDao.fetch(shard, TASK).orElseThrow().isWaiting()).isTrue();
+        assertThat(purgeDao.fetch(shard, TASK + 1)).contains(byWriter);
 
         // And all of them once nothing has the shard open.
         shards.setWriter(shard, null);
         purgeDao.resetLost();
-        assertThat(purgeDao.fetch(shard, STREAM + 1).orElseThrow().isWaiting()).isTrue();
+        assertThat(purgeDao.fetch(shard, TASK + 1).orElseThrow().isWaiting()).isTrue();
     }
 
     @Test
     void testFindShardsToSweep() {
         final long waiting = shards.createCommittedShard(tempDir);
-        purgeDao.request(waiting, STREAM);
+        purgeDao.request(waiting, TASK, STREAM);
         final long open = shards.createCommittedShard(tempDir);
-        purgeDao.request(open, STREAM);
+        purgeDao.request(open, TASK, STREAM);
         shards.setWriter(open, WRITER_A);
         final long purgeUnderWay = shards.createCommittedShard(tempDir);
-        purgeDao.request(purgeUnderWay, STREAM);
-        purgeDao.markDeleted(purgeDao.fetch(purgeUnderWay, STREAM).orElseThrow(), WRITER_A);
+        purgeDao.request(purgeUnderWay, TASK, STREAM);
+        purgeDao.markDeleted(purgeDao.fetch(purgeUnderWay, TASK).orElseThrow(), WRITER_A);
         final long corrupt = shards.createCommittedShard(tempDir);
-        purgeDao.request(corrupt, STREAM);
+        purgeDao.request(corrupt, TASK, STREAM);
         shards.setStatus(corrupt, IndexShardStatus.CORRUPT);
         final long none = shards.createCommittedShard(tempDir);
 
@@ -148,19 +154,19 @@ class TestIndexShardPurgeDaoImpl {
     @Test
     void testDeleteForUnusableShards() {
         final long kept = shards.createCommittedShard(tempDir);
-        purgeDao.request(kept, STREAM);
+        purgeDao.request(kept, TASK, STREAM);
         final long deleted = shards.createCommittedShard(tempDir);
-        purgeDao.request(deleted, STREAM);
+        purgeDao.request(deleted, TASK, STREAM);
         shards.setStatus(deleted, IndexShardStatus.DELETED);
         final long corrupt = shards.createCommittedShard(tempDir);
-        purgeDao.request(corrupt, STREAM);
+        purgeDao.request(corrupt, TASK, STREAM);
         shards.setStatus(corrupt, IndexShardStatus.CORRUPT);
         final long neverCommitted = shards.createCommittedShard(tempDir);
-        purgeDao.request(neverCommitted, STREAM);
+        purgeDao.request(neverCommitted, TASK, STREAM);
         shards.clearCommitTime(neverCommitted);
         // Never committed, but open, so it may hold documents of the stream that the purge must remove.
         final long neverCommittedButOpen = shards.createCommittedShard(tempDir);
-        purgeDao.request(neverCommittedButOpen, STREAM);
+        purgeDao.request(neverCommittedButOpen, TASK, STREAM);
         shards.clearCommitTime(neverCommittedButOpen);
         shards.setWriter(neverCommittedButOpen, WRITER_A);
 
@@ -177,10 +183,10 @@ class TestIndexShardPurgeDaoImpl {
     void testCountAndOldest() {
         final long shard = shards.createCommittedShard(tempDir);
         final long countBefore = purgeDao.count();
-        purgeDao.request(shard, STREAM);
+        purgeDao.request(shard, TASK, STREAM);
 
         assertThat(purgeDao.count()).isEqualTo(countBefore + 1);
         assertThat(purgeDao.findOldestCreateTimeMs().orElseThrow())
-                .isLessThanOrEqualTo(purgeDao.fetch(shard, STREAM).orElseThrow().createTimeMs());
+                .isLessThanOrEqualTo(purgeDao.fetch(shard, TASK).orElseThrow().createTimeMs());
     }
 }

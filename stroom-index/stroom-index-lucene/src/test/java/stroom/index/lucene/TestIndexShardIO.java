@@ -41,10 +41,12 @@ import stroom.util.io.SimplePathCreator;
 
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field.Store;
+import org.apache.lucene.document.LongPoint;
 import org.apache.lucene.document.StringField;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.SearcherManager;
 import org.apache.lucene.store.Directory;
@@ -78,6 +80,7 @@ import static org.mockito.ArgumentMatchers.eq;
 class TestIndexShardIO extends StroomUnitTest {
 
     private static final String INSTANCE = "instance";
+    private static final long STREAM = 100;
 
     private static final int MAX_DOCS = 1000000000;
 
@@ -438,25 +441,26 @@ class TestIndexShardIO extends StroomUnitTest {
     }
 
     @Test
-    void testDeleteStreams_committedWithTheNextCommit() throws IOException {
+    void testDeleteTaskDocuments_committedWithTheNextCommit() throws IOException {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
         final IndexShardWriter writer = createWriter(indexShard);
-        for (long streamId = 1; streamId <= 3; streamId++) {
+        for (long taskId = 1; taskId <= 3; taskId++) {
             for (int i = 0; i < 10; i++) {
-                writer.addDocument(buildStreamDocument(streamId));
+                writer.addDocument(buildTaskDocument(STREAM, taskId));
             }
         }
         // Some of the documents to delete are committed and some are not.
         writer.flush();
         for (int i = 0; i < 5; i++) {
-            writer.addDocument(buildStreamDocument(2));
+            writer.addDocument(buildTaskDocument(STREAM, 2));
         }
 
-        writer.deleteStreams(List.of(2L, 99L));
+        writer.deleteTaskDocuments(STREAM, 2);
+        writer.deleteTaskDocuments(STREAM, 99);
         // Not committed by itself.
         assertThat(countCommittedDocuments(indexShard)).isEqualTo(30);
         // Added after the delete, so kept.
-        writer.addDocument(buildStreamDocument(2));
+        writer.addDocument(buildTaskDocument(STREAM, 2));
         writer.flush();
 
         assertThat(countCommittedDocuments(indexShard)).isEqualTo(21);
@@ -465,17 +469,41 @@ class TestIndexShardIO extends StroomUnitTest {
     }
 
     @Test
-    void testDeleteStreams_thenClose_countFollowsThePurge() throws IOException {
+    void testDeleteTaskDocuments_anotherTasksCopyOfTheStreamStays() throws IOException {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
         final IndexShardWriter writer = createWriter(indexShard);
-        for (long streamId = 1; streamId <= 2; streamId++) {
+        // The same stream indexed by two tasks, e.g. as it was reprocessed, and by a pipeline run without a
+        // task, whose documents carry no internal fields.
+        for (int i = 0; i < 10; i++) {
+            writer.addDocument(buildTaskDocument(STREAM, 1));
+            writer.addDocument(buildTaskDocument(STREAM, 2));
+            writer.addDocument(buildStreamDocument(STREAM));
+        }
+        // And another stream that the task did not index.
+        writer.addDocument(buildTaskDocument(STREAM + 1, 1));
+        writer.flush();
+
+        writer.deleteTaskDocuments(STREAM, 1);
+        writer.flush();
+
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(21);
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 1)).isOne();
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 2)).isEqualTo(10);
+        writer.close();
+    }
+
+    @Test
+    void testDeleteTaskDocuments_thenClose_countFollowsThePurge() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        for (long taskId = 1; taskId <= 2; taskId++) {
             for (int i = 0; i < 10; i++) {
-                writer.addDocument(buildStreamDocument(streamId));
+                writer.addDocument(buildTaskDocument(STREAM, taskId));
             }
         }
         writer.flush();
 
-        writer.deleteStreams(List.of(1L));
+        writer.deleteTaskDocuments(STREAM, 1);
         writer.close();
 
         assertThat(countCommittedDocuments(indexShard)).isEqualTo(10);
@@ -483,27 +511,62 @@ class TestIndexShardIO extends StroomUnitTest {
     }
 
     @Test
-    void testDeleteStreams_refusedWithoutTheLease() throws IOException {
+    void testDeleteTaskDocuments_refusedWithoutTheLease() throws IOException {
         final AtomicBoolean leaseHeld = new AtomicBoolean(true);
         final IndexShard indexShard = createShardOn(VolumeType.SHARED);
         final IndexShardWriter writer = createWriter(indexShard);
         writer.setLeaseCheck(INSTANCE, leaseHeld::get);
-        writer.addDocument(buildStreamDocument(1));
+        writer.addDocument(buildTaskDocument(STREAM, 1));
         writer.flush();
 
         leaseHeld.set(false);
 
-        assertThatThrownBy(() -> writer.deleteStreams(List.of(1L))).isInstanceOf(IndexException.class);
+        assertThatThrownBy(() -> writer.deleteTaskDocuments(STREAM, 1)).isInstanceOf(IndexException.class);
         writer.close();
     }
 
     @Test
-    void testDeleteStreams_refusedOnceClosed() throws IOException {
+    void testDeleteTaskDocuments_refusedOnceClosed() throws IOException {
         final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
-        writer.addDocument(buildStreamDocument(1));
+        writer.addDocument(buildTaskDocument(STREAM, 1));
         writer.close();
 
-        assertThatThrownBy(() -> writer.deleteStreams(List.of(1L))).isInstanceOf(WriterClosingException.class);
+        assertThatThrownBy(() -> writer.deleteTaskDocuments(STREAM, 1))
+                .isInstanceOf(WriterClosingException.class);
+    }
+
+    @Test
+    void testInternalFields_indexedButNotStored() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildTaskDocument(STREAM, 1));
+        writer.close();
+
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_STREAM_ID, STREAM)).isOne();
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 1)).isOne();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        try (final Directory directory = new NIOFSDirectory(dir);
+                final DirectoryReader reader = DirectoryReader.open(directory)) {
+            // So searches can't return them.
+            assertThat(reader.storedFields().document(0).getFields())
+                    .extracting(IndexableField::name)
+                    .doesNotContain(IndexConstants.INTERNAL_STREAM_ID, IndexConstants.INTERNAL_TASK_ID);
+        }
+    }
+
+    @Test
+    void testInternalFields_aValueOfAnIndexFieldWithAReservedNameIsIgnored() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        final IndexDocument document = buildTaskDocument(STREAM, 1);
+        // Text, which would clash with the internal field's type.
+        document.add(new FieldValue(LuceneIndexField.createField(IndexConstants.INTERNAL_TASK_ID),
+                ValString.create("text")));
+
+        writer.addDocument(document);
+        writer.close();
+
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 1)).isOne();
     }
 
     @ParameterizedTest
@@ -542,6 +605,13 @@ class TestIndexShardIO extends StroomUnitTest {
         final IndexDocument d = new IndexDocument();
         d.add(new FieldValue(LuceneIndexField.createIdField(IndexConstants.STREAM_ID), ValLong.create(streamId)));
         d.add(new FieldValue(LuceneIndexField.createField("Test"), ValString.create("Test")));
+        return d;
+    }
+
+    // A document as a processor task gives it, carrying the task's stream and id.
+    private IndexDocument buildTaskDocument(final long streamId, final long taskId) {
+        final IndexDocument d = buildStreamDocument(streamId);
+        d.setIndexedBy(streamId, taskId);
         return d;
     }
 
@@ -690,6 +760,16 @@ class TestIndexShardIO extends StroomUnitTest {
         try (final Directory directory = new NIOFSDirectory(dir);
                 final DirectoryReader reader = DirectoryReader.open(directory)) {
             return reader.numDocs();
+        }
+    }
+
+    private int countCommittedDocuments(final IndexShard indexShard,
+                                        final String internalField,
+                                        final long value) throws IOException {
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        try (final Directory directory = new NIOFSDirectory(dir);
+                final DirectoryReader reader = DirectoryReader.open(directory)) {
+            return new IndexSearcher(reader).count(LongPoint.newExactQuery(internalField, value));
         }
     }
 
