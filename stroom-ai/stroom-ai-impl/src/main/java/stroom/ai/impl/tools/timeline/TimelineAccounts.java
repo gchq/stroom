@@ -68,6 +68,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 
 /// A person's other accounts in a timeline (item 11 of the framework, decided by the user 2026-11-27), only in the
@@ -84,6 +86,8 @@ final class TimelineAccounts {
     static final String ACCOUNT_LINKS_ARG = "accountLinks";
     /// The most other accounts a source's aggregates give.
     static final int MAX_CANDIDATES = 50;
+    /// The most other accounts a shared elevation target's note names.
+    static final int MAX_LISTED = 5;
     /// The shortest account name looked for inside others: shorter would match too much.
     static final int MIN_NAME = 3;
     /// The most name candidates a form asks about.
@@ -134,9 +138,10 @@ final class TimelineAccounts {
             final String runAs = asked.runAsFields().get(i);
             final String domain = asked.domainFields().get(i);
             final Map<String, Long> named = named(source, own, timeRange, deadline, stopped, notes);
+            final Set<String> shared = new TreeSet<>();
             final Map<String, Long> elevated = runAs == null
                     ? Map.of()
-                    : elevated(source, own, runAs, timeRange, deadline, stopped, notes);
+                    : elevated(source, own, runAs, timeRange, deadline, stopped, notes, shared);
             final Set<String> read = new LinkedHashSet<>(source.values());
             final Set<String> extra = new LinkedHashSet<>();
             extra.addAll(named.keySet());
@@ -167,7 +172,7 @@ final class TimelineAccounts {
             NullSafe.consume(runAs, more::add);
             NullSafe.consume(domain, more::add);
             out.add(source.withValues(List.copyOf(read)).withMoreFields(more));
-            found.put(i, new Found(runAs, domain, elevated, source.values()));
+            found.put(i, new Found(runAs, domain, elevated, source.values(), shared));
         }
         return new Prepared(out, found, asked, notes);
     }
@@ -216,8 +221,14 @@ final class TimelineAccounts {
                         accounts.add(value);
                     }
                 }));
+        final Set<String> shared = new LinkedHashSet<>();
+        prepared.found().values().forEach(found -> shared.addAll(found.shared()));
         final List<Candidate> candidates = new ArrayList<>();
         for (final String account : accounts) {
+            // A target others also ran as: shared, its elevations never a link to this person.
+            if (shared.stream().anyMatch(one -> AccountRules.sameAccount(one, account))) {
+                continue;
+            }
             final Evidence its = evidence.getOrDefault(account, Evidence.NONE).withElevations(elevated.entrySet()
                     .stream()
                     .filter(entry -> AccountRules.sameAccount(entry.getKey(), account))
@@ -396,7 +407,8 @@ final class TimelineAccounts {
                                        final TimeRange timeRange,
                                        final Instant deadline,
                                        final BooleanSupplier stopped,
-                                       final List<String> notes) {
+                                       final List<String> notes,
+                                       final Set<String> shared) {
         final Side side = new Side(source.doc(), List.of(new KeyField(source.userField(), source.transforms()),
                 new KeyField(runAs, List.of())), null, timeRange, KeyRange.ALL, List.of(source.terms(), List.of()));
         final Map<String, Long> out = new LinkedHashMap<>();
@@ -405,6 +417,50 @@ final class TimelineAccounts {
             final String target = text(key.key(), 1);
             if (target != null && !AccountRules.sameAccount(user, target) && !AccountEvidence.isOwn(own, target)) {
                 out.merge(target, key.count(), Long::sum);
+            }
+        }
+        // A target others also ran as in the period (a built-in administrator account) is shared: never linked to
+        // one person by the elevation (decided by the user 2026-11-27).
+        final Map<String, Set<String>> others = othersRunningAs(source, own, runAs, out.keySet(), timeRange,
+                deadline, stopped, notes);
+        others.forEach((target, users) -> {
+            out.remove(target);
+            shared.add(target);
+            notes.add(source.name() + ": " + target + " was also run as by " + users.size() + " other account(s) in "
+                      + "the period (" + String.join(", ", users.stream().limit(MAX_LISTED).toList())
+                      + (users.size() > MAX_LISTED
+                    ? ", ..."
+                    : "") + "): a shared account, linked to no one person.");
+        });
+        return out;
+    }
+
+    // The targets others (not the person's accounts, nor the target itself) also ran as in the period, each with
+    // those others, by one aggregate of the source's run as and user fields, the targets as terms.
+    private Map<String, Set<String>> othersRunningAs(final Source source,
+                                                     final List<String> own,
+                                                     final String runAs,
+                                                     final Set<String> targets,
+                                                     final TimeRange timeRange,
+                                                     final Instant deadline,
+                                                     final BooleanSupplier stopped,
+                                                     final List<String> notes) {
+        if (targets.isEmpty()) {
+            return Map.of();
+        }
+        final Side side = new Side(source.doc(), List.of(new KeyField(runAs, List.of()),
+                new KeyField(source.userField(), source.transforms())), null, timeRange, KeyRange.ALL,
+                List.of(List.copyOf(targets), List.of()));
+        final Map<String, Set<String>> out = new TreeMap<>();
+        for (final KeyCount key : keys(side, deadline, stopped, source.name(), notes)) {
+            final String target = text(key.key(), 0);
+            final String user = text(key.key(), 1);
+            if (target != null && user != null && !AccountRules.sameAccount(user, target)
+                && !AccountEvidence.isOwn(own, user)) {
+                targets.stream()
+                        .filter(one -> AccountRules.sameAccount(one, target))
+                        .findFirst()
+                        .ifPresent(one -> out.computeIfAbsent(one, k -> new TreeSet<>()).add(user));
             }
         }
         return out;
@@ -533,12 +589,18 @@ final class TimelineAccounts {
     /// @param domainField Its domain field, or null.
     /// @param elevated    The accounts the person ran as, each with its events.
     /// @param ownValues   The values it was to be read for: the person's accounts.
-    record Found(String runAsField, String domainField, Map<String, Long> elevated, List<String> ownValues) {
+    /// @param shared      The accounts the person ran as that others also ran as in the period: shared, never linked.
+    record Found(String runAsField,
+                 String domainField,
+                 Map<String, Long> elevated,
+                 List<String> ownValues,
+                 Set<String> shared) {
 
         /// Copies the collections.
         Found {
             elevated = new LinkedHashMap<>(NullSafe.map(elevated));
             ownValues = List.copyOf(NullSafe.list(ownValues));
+            shared = Set.copyOf(NullSafe.set(shared));
         }
     }
 

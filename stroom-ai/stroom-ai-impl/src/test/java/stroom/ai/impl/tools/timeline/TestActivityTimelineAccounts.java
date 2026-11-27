@@ -186,6 +186,28 @@ class TestActivityTimelineAccounts {
     }
 
     @Test
+    void anAccountOthersAlsoRunAsInThePeriodIsSharedAndNeverLinkedToThePerson() {
+        // Another person also ran as ops7 (a built-in administrator account, say) in the period.
+        event("bob", "10", "11:00", "ws-07", "runas.exe", "Run as", "ops7");
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+
+        final Map<String, Object> found = (Map<String, Object>) result.get("other_accounts_found");
+        assertThat((List<Map<String, Object>>) found.get("linked")).extracting(one -> one.get("account"))
+                .containsExactly("jsmith_a");
+        assertThat(String.valueOf(found.get("notes"))).contains("Endpoint: ops7 was also run as by 1 other "
+                                                                + "account(s) in the period (bob): a shared "
+                                                                + "account, linked to no one person.");
+        assertThat((List<String>) result.get("hosts")).noneMatch(host -> host.contains("ops7"));
+        assertThat(AccountLinksKept.read(workspace()).linkedTo(List.of("jsmith"))).containsExactly("jsmith_a");
+        // Found by one aggregate of the run as and user fields, ops7 as its terms.
+        assertThat(streams.keyed()).anySatisfy(side -> {
+            assertThat(side.keys()).extracting(key -> key.field()).containsExactly("RunAs", "UserName");
+            assertThat(side.terms().getFirst()).containsExactly("ops7");
+        });
+    }
+
+    @Test
     void anAgentsDocsRuleLinksAsWrittenFlaggingAPairNeverSeenTogetherAndANeverLineBlocks() {
         Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse("""
                 - domain corp.example: admin adm-{user}
