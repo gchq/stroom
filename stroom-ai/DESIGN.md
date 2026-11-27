@@ -2577,6 +2577,10 @@ fetched and scored (a full pass always, no cheaper first pass to shortlist; the 
 open while it runs, showing its progress and stopped by Stop, as a long timeline is (not a detached task; the user,
 2026-11-27). The features: periods by kind and
 hour, and the consistency proxies, from per-day counts and first and last times by role; staging chain counts, opt-in; themes and runs only in the deep dive.
+* **Pages kept and chains** (decided by the user 2026-11-27). The pages kept for a re-screen are capped a chat (a
+  config default, e.g. 2 GB), the oldest dropped first and said, a re-screen fetching those days again. Staging chain
+  counts (collect, package, move out, in order within a time) only from a skill's `## Event chains`, when the screen
+  runs under that skill; none otherwise.
 * **Asked first.** Before a large screen starts, the person count (a cardinality count of the person field over the
   window, one query), the aggregates' pages and an estimated time are put to the user in a short form (proceed, or
   narrow it: fewer sources, a shorter window, a filter); over MCP, the estimate is returned and the call needs
