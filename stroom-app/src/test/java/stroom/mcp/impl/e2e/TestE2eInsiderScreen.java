@@ -93,8 +93,11 @@ class TestE2eInsiderScreen extends AbstractInsiderE2eTest {
     void whereLimitsTheEventsScreened() {
         final Loaded loaded = load(OPTIONS, false);
 
+        // The new tool is run on one night only (2026-09-03): a window after it, so the night is in the baseline
+        // (a window holding all of the filtered events has no baseline to rank against, and is refused).
         final Map<String, Object> screen = screen(loaded, List.of(Source.ENDPOINT), Map.of("where",
-                List.of(Map.of("field", "process.name", "value", InsiderDataset.NEW_TOOL))));
+                List.of(Map.of("field", "process.name", "value", InsiderDataset.NEW_TOOL)), "windowFrom",
+                "2026-09-10"));
         dump("where", screen);
 
         assertThat(screen.get("population")).isEqualTo(1);

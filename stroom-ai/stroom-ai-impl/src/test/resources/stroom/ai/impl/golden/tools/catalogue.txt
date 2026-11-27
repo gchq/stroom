@@ -1017,6 +1017,10 @@ Compares one person's activity in a window with their own baseline, from index a
       "enum" : [ "Group", "Organisation", "Role", "Unit" ],
       "type" : "string"
     },
+    "peerField" : {
+      "description" : "scope population only: the indexed field holding each person's group (e.g. user.department): a screen's peers come from it alone, a sample of each group.",
+      "type" : "string"
+    },
     "peers" : {
       "description" : "Also compare with peers, the others of their Organisation (default false).",
       "type" : "boolean"
@@ -1032,6 +1036,10 @@ Compares one person's activity in a window with their own baseline, from index a
     "rare" : {
       "description" : "scope population only: a keyword field (a domain, process, host) whose values held by very few people (at most 3 or 1% of those screened) are listed, ranked by rarity and by how new they are for the person (one more aggregate a source). Off unless given: the result then lists the fields with many values.",
       "type" : "string"
+    },
+    "runAnyway" : {
+      "description" : "scope population only: true once the user agreed to a large screen whose estimate was returned.",
+      "type" : "boolean"
     },
     "scope" : {
       "description" : "person (default): one person's comparison. population: a screen of everyone in the sources (no person or logonIds), each against their own baseline, ranked; the window by default the last 182 days of 365; leave and exceptions may start with a person id (P10001 2026-05-11..2026-05-15: reason).",
@@ -1063,6 +1071,13 @@ Compares one person's activity in a window with their own baseline, from index a
     "timeZone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's. The person's days and hours are in it.",
       "type" : "string"
+    },
+    "typeRoles" : {
+      "description" : "scope population only: event types' timeline roles, each 'type: role' (badge_in: period_start on_site), for the periods and consistency features; else AGENTS ## Event types, or the element and Action fields.",
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
     },
     "unit" : {
       "description" : "What the window is compared in (default week).",

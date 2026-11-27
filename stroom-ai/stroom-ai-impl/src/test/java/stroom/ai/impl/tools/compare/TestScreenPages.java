@@ -142,9 +142,9 @@ class TestScreenPages {
 
     @Test
     void anAggregateNotByTimeIsReadWholeEachTime() {
+        final List<Metric> metrics = List.of(new Metric(Kind.COUNT, null, ActivityProfiles.EVENTS));
         final AggregateQuery seen = new AggregateQuery(CompareFixtures.SOURCE, Map.of(), start(FROM), start(TO),
-                Bucket.NONE, List.of(CompareFixtures.PERSON_FIELD, "host.name"), List.of(
-                new Metric(Kind.COUNT, null, ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS);
+                Bucket.NONE, List.of(CompareFixtures.PERSON_FIELD, "host.name"), metrics, ActivityProfiles.MAX_ROWS);
         readAll(pages(), seen);
         fixtures.aggregates().paged().clear();
 

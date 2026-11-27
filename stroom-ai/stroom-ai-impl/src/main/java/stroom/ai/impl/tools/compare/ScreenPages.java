@@ -81,6 +81,9 @@ final class ScreenPages {
     /// The index of the segments kept.
     static final String INDEX_FILE = "index.json";
 
+    private static final TypeReference<Map<String, List<Segment>>> INDEX_TYPE = new TypeReference<>() {
+    };
+
     private final AggregateRunner runner;
     private final SessionWorkspace workspace;
     private final String folder;
@@ -294,10 +297,8 @@ final class ScreenPages {
             return new TreeMap<>();
         }
         try {
-            final Map<String, List<Segment>> read = JsonUtil.getMapper().readValue(Files.readString(
-                    workspace.localFile(path), StandardCharsets.UTF_8), new TypeReference<Map<String,
-                    List<Segment>>>() {
-            });
+            final String text = Files.readString(workspace.localFile(path), StandardCharsets.UTF_8);
+            final Map<String, List<Segment>> read = JsonUtil.getMapper().readValue(text, INDEX_TYPE);
             final Map<String, List<Segment>> copied = new TreeMap<>();
             NullSafe.map(read).forEach((key, segments) -> copied.put(key, new ArrayList<>(NullSafe.list(segments))));
             return copied;

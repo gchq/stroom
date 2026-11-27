@@ -51,6 +51,8 @@ import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -137,6 +139,13 @@ class TestCompareActivityScreen {
         fixtures.workdays("nightowl", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "h",
                 DOMAIN, "intranet.corp.example"));
         NIGHTS.forEach(night -> fixtures.hours("nightowl", night, 23, 24, 3, Map.of("host.name", "h")));
+    }
+
+    // Each test's events let go once it ends: Mockito's inline mocks otherwise keep each test's mocks, and through
+    // their answers the test's tens of thousands of events, to the end of the class, filling the heap.
+    @AfterEach
+    void releaseTheEvents() {
+        Mockito.framework().clearInlineMocks();
     }
 
     @Test
@@ -510,19 +519,20 @@ class TestCompareActivityScreen {
 
     @Test
     void inAChatALargeScreenIsAskedFirstAndTheUserMayNarrowIt() {
-        final FormAnswers narrow = FormAnswers.answering(Map.of(ScreenEstimate.FORM, ScreenEstimate.NARROW));
+        final ScreenForms narrow = new ScreenForms(ScreenEstimate.NARROW);
         final ToolResult narrowed = tool.execute(call(arguments()), chatAsking(narrow, askingPast(5)));
 
         assertThat(narrowed.isError()).isTrue();
         assertThat(narrowed.text()).contains("The user chose to narrow the screen (about 12 people");
-        assertThat(narrow.asked()).singleElement().asString().startsWith("This screen reads about 12 people")
+        assertThat(narrow.asked).singleElement().asString().startsWith("This screen reads about 12 people")
                 .endsWith("Screen them all, or narrow it first (fewer sources, a shorter window, or a filter)?");
         assertThat(fixtures.aggregates().paged()).isEmpty();
 
-        final FormAnswers screen = FormAnswers.answering(Map.of(ScreenEstimate.FORM, ScreenEstimate.SCREEN));
+        final ScreenForms screen = new ScreenForms(ScreenEstimate.SCREEN);
         final ToolResult screened = tool.execute(call(arguments()), chatAsking(screen, askingPast(5)));
         assertThat(screened.isError()).as(screened.text()).isFalse();
         assertThat(screened.text()).contains("**Ranked** (2 of 12 with any finding)");
+        assertThat(screen.asked).as("every form asked").hasSize(1);
     }
 
     @Test
@@ -650,6 +660,36 @@ class TestCompareActivityScreen {
         arguments.put(CompareActivityTool.TYPE_ROLES_ARG, List.of("badge_in on_site"));
 
         assertThat(error(arguments)).contains("typeRoles: 'badge_in on_site' isn't 'type: role'");
+    }
+
+    // A user answering the screen's form one way, and declining any other form.
+    private static final class ScreenForms implements UserQuestions {
+
+        private final String choice;
+        private final List<String> asked = new ArrayList<>();
+
+        private ScreenForms(final String choice) {
+            this.choice = choice;
+        }
+
+        @Override
+        public boolean canAsk() {
+            return true;
+        }
+
+        @Override
+        public ElicitResult ask(final String toolName,
+                                final String callId,
+                                final String intro,
+                                final Map<String, Object> form) {
+            asked.add(intro);
+            if (asked.size() > 20) {
+                throw new IllegalStateException("Asked again and again: " + asked.subList(0, 3));
+            }
+            return callId.endsWith(ScreenEstimate.FORM)
+                    ? new ElicitResult(ElicitResult.Action.ACCEPT, Map.of(ScreenEstimate.FORM, choice))
+                    : new ElicitResult(ElicitResult.Action.DECLINE, null);
+        }
     }
 
     private static Instant at(final LocalDate date, final int hour, final int minute) {
