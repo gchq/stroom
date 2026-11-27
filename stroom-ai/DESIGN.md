@@ -2435,6 +2435,71 @@ keeps the finer ones underneath, each naming its parent.
   a scripted side call, `TestTimelineNoise` (each signal, the proposal, the exclusion before the side calls with the
   items counted before and after, kept across re-runs), e2e `TestE2eActivityTimeline` (the levels file).
 
+### Insider investigation skills: the framework (proposed 2026-11-27)
+
+Proposed after a review of the timeline, activity and comparison analytics for insider threat work (the user,
+2026-11-27): context-specific investigative capabilities are to come from SKILLS, so the framework gains what those
+skills need. **Principle:** a skill can be skipped, edited or never chosen, so protections live in the tools; skills
+hold the context: which sources, which patterns matter here, what counts as an indicator for this organisation.
+
+**What a skill can do today.** Steps the chat's model follows (example calls with parameters), When to use, Output,
+and the sections the tools apply in code (`## Event chains`, `## Exclusions`). Its steps can call every read tool,
+`table` over the timeline's CSVs among them: filters, group by with aggregates, a join on equal keys with
+`keep: unmatched` (an anti-join) and `within` N seconds (a point near a point). Ordered patterns by one person within a
+span are `sequence_query` steps. Of the review's eight opportunities, staging chains (sequence_query) and a silenced
+sensor (`quality.csv`'s `source_silence`) are skills now; period consistency checks, data moved per span and evidence
+into a case need the enhancements below; exclusion guards, timeline features in the population screen and the purpose
+audit belong to the tools.
+
+**1. An interval join in `table`** (`join.during`). `{column, rightStart, rightEnd}`: a row matches another table's
+row when its time falls within that row's start and end (inclusive start, exclusive end; an empty end open to the
+right table's latest time, as the charts draw an open row). With `on` keys as now, or none (every interval of the other
+table, by an interval index sorted by start, so a day's events against a week's periods stays linear, not a cross
+product); with `keep: unmatched`, the rows in no interval. Examples a skill writes: events in no `on_site` period on a
+site-only host (`events.csv` during `periods.csv` where kind on_site, keep unmatched); remote sessions during an on-site
+period (`periods.csv` during `periods.csv`); actions outside working hours (during a schedule table the skill
+writes or a Data Connection gives).
+
+**2. Fields a skill keeps** (`## Fields to keep`, and `keepFields` on the call). Lines `- <index>: <field>, <field>`
+(or `- *:` for every source): those fields fetched with the events and written as columns of `events.csv`, applied in
+code like `## Exclusions` (checked by `check_skill`: fields the index has). With the membership columns (`span`,
+`merged`, `activity`, `periods`), a measure per span or activity is a `table` step (`groupBy span`, `sum bytes_out`,
+`count_distinct dest_domain`), so the timeline holds no measure logic of its own. Capped (at most 10 fields a source);
+said in the result.
+
+**3. Findings** (`findings.csv`, a convention). One row an indicator: `indicator`, `person`, `time`, `end`, `source`,
+`evidence` (StreamId:EventId, `;`-separated, at most 50), `why` (one line), `confidence` (high, medium, low), `skill`.
+A skill's Output names it; `check_skill` checks a skill writing findings writes these columns; `write_file` and
+`table` (its `save`) write it. Findings are indicators for an analyst to weigh, never conclusions about a person:
+the column set has no verdict or score.
+
+**4. Evidence into a case** (`propose_annotation`). From a findings file (rows picked by a `where`) or given events:
+an annotation proposed under the user's approval, as other proposals are, its title and subject the skill's or the
+user's, its comment the findings' lines, its linked events the findings' evidence (Stroom's `CreateAnnotationRequest`
+links events by StreamId and EventId), an existing annotation added to by id. Annotations are the case system
+(decided 2026-11-24); nothing is written without the approval.
+
+**5. A skill per person** (`run_skill`). For a skill whose steps are all explicit calls (each step's example call
+given in full, its parameters `{person}` and the skill's own), run by code, not by the model, for each person in a
+table's column (e.g. `compare_activity`'s population screen's top N): each run's calls made as written, its
+`findings.csv` gathered into one, a summary row per person (findings by indicator). Capped (at most 25 people a call,
+the timeline's events cap per person), the estimate shown first as characterisation's is (a chat's form, `runAnyway`
+over MCP), stoppable, each person's run audited as a direct call is. A step needing the model's judgement (no full
+call) makes the skill unrunnable this way, said by `check_skill` (`runnable: false`, the steps named).
+
+**Guards in the tools** (designed alongside, the user 2026-11-27):
+* **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
+  distinct objects under a prefix) in `compare_activity`'s aggregates; an excluded pattern whose volume, hour of day or
+  object spread departs from its own baseline (the same robust scores as any feature) is a finding of its own, never
+  hidden by the exclusion. The timeline's result names each prefix exclusion with how many distinct objects it covered
+  this run, and each written line with the doc's (or skill's) last editor and date from its history.
+* **Why a person was looked at.** Open: a `purpose` (or case) argument on the person-level tools, always audited, a
+  skill's required parameter passing it on. Not yet chosen by the user.
+
+**Order.** 1 and 2 (small, generic, unlock most checks); 3 and 4 (findings and cases); the exclusion guards; 5 last
+(most complex). Each with unit tests, a skill eval case using it (e.g. a site-presence skill over case 113's data, a
+data-movement skill over a scene with bytes), and the TOOLS.md entries.
+
 ### Stop and Elasticsearch errors (built 2026-11-16)
 
 * **Stop reaches the query.** Stop sets the run's flag (`AiChatRunManager.LocalRun.requestStop`), which the agent
