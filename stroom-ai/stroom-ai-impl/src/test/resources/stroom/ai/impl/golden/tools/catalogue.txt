@@ -203,7 +203,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "identity" : {
-      "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says (one offered isn't used unasked).",
+      "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says (one offered isn't used unasked). Or \"find\", only when the user asks for one, to look for an index holding a person id and accounts to offer (none is looked for otherwise).",
       "type" : "string"
     },
     "idleCap" : {
@@ -998,7 +998,7 @@ Compares one person's activity in a window with their own baseline, from index a
       "type" : "object"
     },
     "identity" : {
-      "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says.",
+      "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says. Or \"find\", only when the user asks for one, to look for an index holding a person id and accounts to offer (none is looked for otherwise).",
       "type" : "string"
     },
     "includeTargets" : {
