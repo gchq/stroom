@@ -42,7 +42,8 @@ final class DateArithmetic {
 
     private static final BigDecimal NANOS_PER_MILLI = BigDecimal.valueOf(1_000_000L);
     private static final BigDecimal NANOS_PER_SECOND = BigDecimal.valueOf(1_000_000_000L);
-    private static final String MIXED = "Can't mix a duration and a period of months or years; add each to a date";
+    private static final String MIXED = "Can't mix a duration and a period, as a period follows the calendar. Add "
+                                        + "each to a date, or use toDuration() for days of 24 hours";
 
     private DateArithmetic() {
         // Static methods only.
@@ -57,7 +58,10 @@ final class DateArithmetic {
     static Val add(final Val left, final Val right, final Supplier<ZoneId> zone) {
         if (isNotNumeric(left) || isNotNumeric(right)) {
             return null;
-        } else if (isDate(left) && isDate(right)) {
+        }
+        refuseNumber(left, right, "add");
+        refuseMix(left, right);
+        if (isDate(left) && isDate(right)) {
             throw new DateTimeException("Can't add a date to a date");
         } else if (isDate(left) && right instanceof final ValPeriod period) {
             return shift(left, period.toPeriod(), zone);
@@ -65,10 +69,34 @@ final class DateArithmetic {
             return shift(right, period.toPeriod(), zone);
         } else if (left instanceof final ValPeriod period1 && right instanceof final ValPeriod period2) {
             return ValPeriod.create(period1.toPeriod().plus(period2.toPeriod()));
-        } else if (isPeriod(left) || isPeriod(right)) {
-            return addNumbers(toFixed(left, right), toFixed(right, left));
         }
         return addNumbers(left, right);
+    }
+
+    // A number has no unit, so is not a length of time or a date: `1h + 5` is refused, and `5s` says what it means.
+    private static void refuseNumber(final Val left, final Val right, final String operation) {
+        final Val time = isTime(left)
+                ? left
+                : right;
+        final Val other = time == left
+                ? right
+                : left;
+        if (isTime(time) && !isTime(other)) {
+            throw new DateTimeException("Can't " + operation + " a " + time.type().getName() + " and a "
+                                        + other.type().getName() + ", as a number has no unit. Give it one, as in "
+                                        + "5s, or use fromEpoch() for a date");
+        }
+    }
+
+    // A period follows the calendar and a duration doesn't, so they don't add: toDuration(1d) says a day is 24 hours.
+    private static void refuseMix(final Val left, final Val right) {
+        if ((isPeriod(left) && isDuration(right)) || (isDuration(left) && isPeriod(right))) {
+            throw new DateTimeException(MIXED);
+        }
+    }
+
+    private static boolean isTime(final Val val) {
+        return isDate(val) || isAmount(val);
     }
 
     private static Val addNumbers(final Val left, final Val right) {
@@ -89,14 +117,18 @@ final class DateArithmetic {
     /// @param zone  Gets the time zone that periods are subtracted in.
     /// @return The difference, or `null` if there is no rule for the two types.
     static Val subtract(final Val left, final Val right, final Supplier<ZoneId> zone) {
+        if (isNotNumeric(left) || isNotNumeric(right)) {
+            return null;
+        }
+        refuseNumber(left, right, "subtract");
         if (isDate(left) && right instanceof final ValPeriod period) {
             return shift(left, period.toPeriod().negated(), zone);
         } else if ((isPeriod(left) || isDuration(left)) && isDate(right)) {
             throw new DateTimeException("Can't subtract a date from a " + left.type().getName());
-        } else if (left instanceof final ValPeriod period1 && right instanceof final ValPeriod period2) {
+        }
+        refuseMix(left, right);
+        if (left instanceof final ValPeriod period1 && right instanceof final ValPeriod period2) {
             return ValPeriod.create(period1.toPeriod().minus(period2.toPeriod()));
-        } else if (isPeriod(left) || isPeriod(right)) {
-            return subtractNumbers(toFixed(left, right), toFixed(right, left));
         }
         return subtractNumbers(left, right);
     }
@@ -156,13 +188,13 @@ final class DateArithmetic {
         if (isDate(right)) {
             throw new DateTimeException("Can't divide by a date");
         } else if (isDate(left)) {
-            if (isAmount(right)) {
-                throw new DateTimeException("Can't divide a date by a " + right.type().getName());
-            }
-            // The milliseconds of the date, as in 'EventTime / 1000' for seconds.
-            return null;
+            throw new DateTimeException("Can't divide a date. Use toEpoch() for its time since 1970 as a number");
         } else if (isPeriod(left) && !isAmount(right)) {
             throw new DateTimeException("Can't divide a period by a number");
+        } else if (isPeriod(left) || isPeriod(right)) {
+            throw new DateTimeException("Can't divide by a period, as its length depends on the date it is added to");
+        } else if (isDuration(right) && !isDuration(left)) {
+            throw new DateTimeException("Can't divide a " + left.type().getName() + " by a duration");
         } else if (isAmount(left) && isAmount(right)) {
             // One length of time goes into another a number of times.
             final BigDecimal divisor = toNanos(toDuration(toFixed(right, left)));
@@ -171,9 +203,6 @@ final class DateArithmetic {
             }
             return ValDouble.create(toNanos(toDuration(toFixed(left, right))).divide(divisor, MathContext.DECIMAL64)
                     .doubleValue());
-        } else if (isPeriod(left) || isPeriod(right)) {
-            final double result = toFixed(left, right).toDouble() / toFixed(right, left).toDouble();
-            return ValDouble.create(checkNumber(result, left, right, "/"));
         } else if (isDuration(left)) {
             final BigDecimal divisor = toDecimal(right);
             if (divisor.signum() == 0) {
@@ -190,11 +219,14 @@ final class DateArithmetic {
     /// @param right The value to divide it by.
     /// @return The remainder, or `null` if there is no rule for the two types.
     static Val modulo(final Val left, final Val right) {
-        if (!isAmount(left) || isDate(right)) {
+        if (isNotNumeric(left) || isNotNumeric(right) || (!isTime(left) && !isTime(right))) {
             return null;
+        } else if (!isDuration(left) || !isDuration(right)) {
+            throw new DateTimeException("Can't take the remainder of a " + left.type().getName() + " divided by a "
+                                        + right.type().getName() + ". Both must be durations");
         }
-        final Val dividend = toFixed(left, right);
-        final Val divisor = toFixed(right, left);
+        final Val dividend = left;
+        final Val divisor = right;
         final BigDecimal divisorNanos = toNanos(toDuration(divisor));
         if (divisorNanos.signum() == 0) {
             throw notANumber(dividend, divisor, "%");
@@ -220,6 +252,92 @@ final class DateArithmetic {
         return number == null
                 ? null
                 : ValDouble.create(number / count);
+    }
+
+    /// Gets the mean of datetimes from the mean of some of them and that of others, to the nanosecond, so that their
+    /// total is never needed, which would soon go past any datetime.
+    ///
+    /// @param mean      The mean of those so far, or null if there are none.
+    /// @param count     How many there are so far.
+    /// @param other     The mean of the others.
+    /// @param otherCount How many others there are.
+    /// @return The mean of them all, or an error if the mean so far is not of datetimes.
+    static Val mean(final Val mean, final long count, final ValDateTime other, final long otherCount) {
+        if (mean.type().isError()) {
+            return mean;
+        }
+        if (count == 0 || !mean.type().isValue()) {
+            return other;
+        }
+        if (!(mean instanceof final ValDateTime dateTime)) {
+            return ValErr.create("Can't average a datetime and a " + mean.type().getName());
+        }
+        final BigDecimal nanos = toEpochNanos(dateTime);
+        final BigDecimal shift = toEpochNanos(other).subtract(nanos)
+                .multiply(BigDecimal.valueOf(otherCount))
+                .divide(BigDecimal.valueOf(count + otherCount), MathContext.DECIMAL128);
+        final BigInteger[] secondsAndNanos = nanos.add(shift).setScale(0, RoundingMode.HALF_UP).toBigIntegerExact()
+                .divideAndRemainder(NANOS_PER_SECOND.toBigIntegerExact());
+        return ValDateTime.create(Instant.ofEpochSecond(secondsAndNanos[0].longValueExact(),
+                secondsAndNanos[1].longValue()));
+    }
+
+    /// Adds values to what an average holds: the mean of datetimes, or the total of anything else.
+    ///
+    /// @param calculator The calculator that totals values that aren't datetimes.
+    /// @param held       What the average holds so far.
+    /// @param heldCount  The number of values averaged in what it holds.
+    /// @param other      The values to add, a single value or what another average holds.
+    /// @param otherCount The number of values averaged in them.
+    /// @return What the average holds with them, or an error if a datetime is mixed with something else.
+    static Val addToAverage(final Calculator calculator,
+                            final Val held,
+                            final long heldCount,
+                            final Val other,
+                            final long otherCount) {
+        if (held.type().isError()) {
+            return held;
+        } else if (other.type().isError()) {
+            return other;
+        } else if (other instanceof final ValDateTime dateTime) {
+            return mean(held, heldCount, dateTime, otherCount);
+        } else if (held instanceof ValDateTime && otherCount > 0 && isAveraged(other)) {
+            return ValErr.create("Can't average a datetime and a " + other.type().getName());
+        }
+        return calculator.calc(held, other);
+    }
+
+    /// Tells whether an average counts a value: a number, a datetime, a duration or a period does, but a null, or
+    /// text that isn't a number, isn't averaged.
+    ///
+    /// @param val The value.
+    /// @return True if it is averaged.
+    static boolean isAveraged(final Val val) {
+        return isTime(val) || (val.type().isValue() && val.toDouble() != null);
+    }
+
+    private static BigDecimal toEpochNanos(final ValDateTime dateTime) {
+        final Instant instant = dateTime.toInstant();
+        return BigDecimal.valueOf(instant.getEpochSecond()).multiply(NANOS_PER_SECOND)
+                .add(BigDecimal.valueOf(instant.getNano()));
+    }
+
+    /// Gets a value as a number for a statistic such as a standard deviation: a duration or a period of days as its
+    /// milliseconds, with any part of one, or a number as it is.
+    ///
+    /// @param val The value.
+    /// @return The number, or null if it isn't one, as a datetime isn't.
+    static Double toStatistic(final Val val) {
+        if (val instanceof final ValDuration duration) {
+            return toNanos(duration.toDuration()).divide(NANOS_PER_MILLI, MathContext.DECIMAL64).doubleValue();
+        } else if (val instanceof final ValPeriod period) {
+            return period.hasOnlyDays()
+                    ? Double.valueOf(Duration.ofDays(period.getDays()).toMillis())
+                    : null;
+        } else if (val instanceof ValDateTime) {
+            return null;
+        }
+        return val.toDouble();
     }
 
     /// Gets the standard deviation of some values, as a duration if that is what they are.
@@ -269,7 +387,7 @@ final class DateArithmetic {
     private static ValErr checkEquality(final ValPeriod period, final Val other) {
         if (isDate(other)) {
             return ValErr.create("Can't compare a date and a period");
-        } else if (!period.hasOnlyDays() && other.type().isNumber()) {
+        } else if (!period.hasOnlyDays() && (other.type().isNumber() || isDuration(other))) {
             return ValErr.create("Can't compare a " + other.type().getName() + " and a period of months or years");
         }
         return null;
@@ -390,7 +508,7 @@ final class DateArithmetic {
 
     // A value such as text that can't be used as a number.
     private static boolean isNotNumeric(final Val val) {
-        return !isPeriod(val) && val.toDouble() == null;
+        return !isTime(val) && val.toDouble() == null;
     }
 
     private static Val createDuration(final double millis) {

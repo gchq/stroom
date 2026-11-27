@@ -80,7 +80,8 @@ import java.util.Objects;
                 @DiscriminatorMapping(value = "localDate", schema = ValDate.class)})
 public sealed interface Val
         extends Param, Appendable, Comparable<Val>
-        permits ValNumber, ValString, ValErr, ValNull, ValBoolean, ValXml, ValPeriod, ValIp, ValDate {
+        permits ValNumber, ValString, ValErr, ValNull, ValBoolean, ValXml, ValPeriod, ValIp, ValDate, ValDateTime,
+        ValDuration {
 
     Val[] EMPTY_VALUES = new Val[0];
     double FLOATING_POINT_EQUALITY_TOLERANCE = 0.00001;

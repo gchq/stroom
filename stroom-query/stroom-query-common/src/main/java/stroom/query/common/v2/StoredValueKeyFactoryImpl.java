@@ -17,6 +17,7 @@
 package stroom.query.common.v2;
 
 import stroom.query.language.functions.Generator;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.StoredValues;
 
@@ -95,7 +96,7 @@ class StoredValueKeyFactoryImpl implements StoredValueKeyFactory {
     public long getTimeMs(final StoredValues storedValues) {
         long timeMs = 0;
         if (timeGenerator != null) {
-            final Long val = timeGenerator.eval(storedValues, null).toLong();
+            final Long val = Millis.cutOff(timeGenerator.eval(storedValues, null));
             if (val != null) {
                 timeMs = val;
             }

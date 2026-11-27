@@ -80,26 +80,26 @@ class TestAbstractRoundTimeToDuration {
 
     @Test
     void roundTimeToOneMillisecondLeavesTheTimeAlone() throws Exception {
-        assertThat(evaluate(UTC, "roundTime(${time}, 'PT0.001S')", 1_000_001L).toLong())
+        assertThat(Millis.cutOff(evaluate(UTC, "roundTime(${time}, 'PT0.001S')", 1_000_001L)))
                 .isEqualTo(1_000_001L);
     }
 
     @Test
     void roundTimeWithOddDurationRoundsDownBelowHalfway() throws Exception {
         // 2 ms past a multiple of 5 ms is nearer the multiple below.
-        assertThat(evaluate(UTC, "roundTime(${time}, 'PT0.005S')", 1_000_002L).toLong())
+        assertThat(Millis.cutOff(evaluate(UTC, "roundTime(${time}, 'PT0.005S')", 1_000_002L)))
                 .isEqualTo(1_000_000L);
     }
 
     @Test
     void roundTimeWithOddDurationRoundsUpAboveHalfway() throws Exception {
-        assertThat(evaluate(UTC, "roundTime(${time}, 'PT0.005S')", 1_000_003L).toLong())
+        assertThat(Millis.cutOff(evaluate(UTC, "roundTime(${time}, 'PT0.005S')", 1_000_003L)))
                 .isEqualTo(1_000_005L);
     }
 
     @Test
     void roundTimeExactlyHalfwayRoundsUp() throws Exception {
-        assertThat(evaluate(UTC, "roundTime(${time}, 'PT0.004S')", 1_000_002L).toLong())
+        assertThat(Millis.cutOff(evaluate(UTC, "roundTime(${time}, 'PT0.004S')", 1_000_002L)))
                 .isEqualTo(1_000_004L);
     }
 
@@ -178,7 +178,7 @@ class TestAbstractRoundTimeToDuration {
         assertThat(result.type().isError())
                 .as(result.toString())
                 .isFalse();
-        return Instant.ofEpochMilli(result.toLong()).toString();
+        return ((ValDateTime) result).toInstant().toString();
     }
 
     private static Val evaluate(final String zoneId,

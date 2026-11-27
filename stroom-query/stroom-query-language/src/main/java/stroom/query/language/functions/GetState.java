@@ -72,7 +72,7 @@ class GetState extends AbstractManyChildFunction {
         }
         if (params.length > 2) {
             if (params[2] instanceof final Val val) {
-                effectiveTimeMs = val.toLong();
+                effectiveTimeMs = Millis.cutOff(val);
             }
         } else {
             effectiveTimeMs = System.currentTimeMillis();
@@ -142,7 +142,7 @@ class GetState extends AbstractManyChildFunction {
                 if (map != null && key != null && effectiveTimeMs == null) {
                     final Val val = childGenerators[2].eval(storedValues, childDataSupplier);
                     if (val.type().isValue()) {
-                        effectiveTimeMs = val.toLong();
+                        effectiveTimeMs = Millis.cutOff(val);
                     }
                 }
 

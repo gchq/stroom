@@ -279,6 +279,7 @@ are mostly for `any`. `isNull()`, `isError()` and `isValue()`, which is true if 
 | `*` | Duration and number, or period and long | The same |
 | `/` | Duration and number | Duration |
 | `/` | Durations | Double |
+| `%` | Durations | Duration, with the sign of the first |
 | `-` with nothing before it | Number, duration or period | The same |
 | `=` `!=` | The same kind, other than JSON, XML and `any` | Boolean |
 | `<` `<=` `>` `>=` `between` | Numbers, text, dates and datetimes, durations or IP addresses, both of one kind | Boolean |
@@ -898,8 +899,13 @@ content can change its meaning, so the branch isn't run against real content unt
    becomes the reader of durations and periods, with `mon`. Data with no offset is read as UTC, and what the author
    wrote, literals and text given to functions in the expression and as query parameters, in the time zone of the
    query, with the help and the changelog.
-2. Casts, functions and arithmetic, with `abs()` and `sign()`, and how values are shown, with the clock form of the
-   Duration format. Until stage 4 a mix of types is an error for the row, as it can't yet be refused.
+2. Casts, functions and arithmetic. It starts by making datetimes and durations not numbers, as they have had
+   milliseconds as their numeric value since milliseconds were all they held: they have no numeric value, code that
+   stores milliseconds, such as an index of them, asks for them by a name that says it cuts off any part of one, and
+   `toEpoch()`, `fromEpoch()` and multiplying or dividing by a unit are how a query makes them numbers and back. Decided
+   2026-11-26. Then the rest of the casts, functions and arithmetic, with `abs()` and `sign()`, and how values are
+   shown, with the clock form of the Duration format. Until stage 4 a mix of types is an error for the row, as it can't
+   yet be refused.
 3. The grammar of StroomQL, with entry rules for a query, an expression and a date term. It replaces the tokeniser and
    the code that groups its tokens in `SearchRequestFactory` and `JoinLineParser`, and `ExpressionParser` for `eval`,
    `select`, `having` and the columns of dashboards, `DateExpressionParser` for time ranges and date terms, and the
@@ -925,6 +931,14 @@ content can change its meaning, so the branch isn't run against real content unt
 7. Lists and JSON, with the fields of sources that have more than one value.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
+
+Left for later, in no stage yet:
+
+- **Plan B and its time resolutions.** Plan B keys time by day, hour, minute, second, millisecond or nanosecond, but a
+  datetime or duration goes into it, and its state is looked up, as milliseconds with any part of one cut off
+  (`Millis.cutOff()` in `ValSerdeUtil`, `GetState` and `CurrentDbStateFactory`), and its time keys come back as
+  milliseconds. Plan B should take the value at the resolution of its key, nanoseconds included, and give it back as it
+  was stored, rather than going through milliseconds. Noted 2026-11-27.
 
 
 ## How this is kept true

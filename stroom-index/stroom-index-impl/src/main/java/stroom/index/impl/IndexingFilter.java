@@ -36,6 +36,7 @@ import stroom.pipeline.state.MetaHolder;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.search.extraction.FieldValue;
 import stroom.search.extraction.IndexFieldUtil;
@@ -308,7 +309,7 @@ class IndexingFilter extends AbstractXMLFilter {
                     indexField.getFldName().equals(index.getTimeField())) {
                     try {
                         // Set the current event time if this is a recognised event time field.
-                        currentEventTime = val.toLong();
+                        currentEventTime = Millis.cutOff(val);
                     } catch (final RuntimeException e) {
                         LOGGER.trace(e.getMessage(), e);
                     }

@@ -83,9 +83,12 @@ public abstract class NumericFunction extends AbstractManyChildFunction {
         return value;
     }
 
-    // A period is not a number, but can be added to a date and multiplied by a number.
+    // Datetimes, durations and periods are not numbers, but have arithmetic of their own, which DateArithmetic does.
     private static boolean isOperand(final Val val) {
-        return val.type().isNumber() || Type.PERIOD.equals(val.type());
+        return val.type().isNumber()
+               || Type.PERIOD.equals(val.type())
+               || Type.DATETIME.equals(val.type())
+               || Type.DURATION.equals(val.type());
     }
 
     /// Gets the result of arithmetic on a value that is not a number.

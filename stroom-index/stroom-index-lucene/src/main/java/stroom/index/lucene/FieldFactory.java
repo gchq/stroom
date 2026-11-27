@@ -18,6 +18,7 @@ package stroom.index.lucene;
 
 import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
@@ -105,7 +106,7 @@ public class FieldFactory {
         switch (indexField.getFldType()) {
             case LONG, ID, DATE -> {
                 try {
-                    fields = createLong(luceneIndexField, value.toLong());
+                    fields = createLong(luceneIndexField, Millis.cutOff(value));
                 } catch (final Exception e) {
                     LOGGER.trace(e.getMessage(), e);
                 }

@@ -37,56 +37,21 @@ class TestValDateTime {
     // 9999-12-31T23:59:59.999Z
     private static final long MAX_MS = 253_402_300_799_999L;
 
-    @TestFactory
-    Stream<DynamicTest> testInteger() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDateTime.class)
-                .withOutputType(Integer.class)
-                .withSingleArgTestFunction(ValDateTime::toInteger)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDateTime.create(0L), 0)
-                .addCase(ValDateTime.create(1L), 1)
-                .addCase(ValDateTime.create(Integer.MAX_VALUE), Integer.MAX_VALUE)
-                .build();
-    }
-
-    @TestFactory
-    Stream<DynamicTest> testLong() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDateTime.class)
-                .withOutputType(Long.class)
-                .withSingleArgTestFunction(ValDateTime::toLong)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDateTime.create(0L), 0L)
-                .addCase(ValDateTime.create(1L), 1L)
-                .addCase(ValDateTime.create(MAX_MS), MAX_MS)
-                .build();
-    }
-
-    @TestFactory
-    Stream<DynamicTest> testFloat() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDateTime.class)
-                .withOutputType(Float.class)
-                .withSingleArgTestFunction(ValDateTime::toFloat)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDateTime.create(0L), 0f)
-                .addCase(ValDateTime.create(1L), 1f)
-                .addCase(ValDateTime.create(MAX_MS), (float) MAX_MS)
-                .build();
-    }
-
-    @TestFactory
-    Stream<DynamicTest> testBoolean() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDateTime.class)
-                .withOutputType(Boolean.class)
-                .withSingleArgTestFunction(ValDateTime::toBoolean)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDateTime.create(0L), false)
-                .addCase(ValDateTime.create(1L), true)
-                .addCase(ValDateTime.create(MAX_MS), true)
-                .build();
+    // Not a number, so it has no numeric value. A store of milliseconds asks for them by name.
+    @Test
+    void isNotANumber() {
+        final ValDateTime dateTime = instant("2024-07-01T09:30:00.123456789Z");
+        assertThat(dateTime.type().isNumber()).isFalse();
+        assertThat(dateTime.hasNumericValue()).isFalse();
+        assertThat(dateTime.toLong()).isNull();
+        assertThat(dateTime.toInteger()).isNull();
+        assertThat(dateTime.toDouble()).isNull();
+        assertThat(dateTime.toFloat()).isNull();
+        assertThat(dateTime.toBoolean()).isNull();
+        assertThat(dateTime.toNumber()).isNull();
+        assertThat(dateTime.getEpochMs()).isEqualTo(Instant.parse("2024-07-01T09:30:00.123Z").toEpochMilli());
+        assertThat(Millis.cutOff(dateTime)).isEqualTo(dateTime.getEpochMs());
+        assertThat(ValDateTime.create(MAX_MS).getEpochMs()).isEqualTo(MAX_MS);
     }
 
     // 3 digits of a second, or 6 or 9 if it needs them.
@@ -114,9 +79,8 @@ class TestValDateTime {
         final ValDateTime before1970 = instant("1969-12-31T23:59:59.999999999Z");
         assertThat(before1970.getEpochMs()).isEqualTo(-1L);
         assertThat(before1970.getNanoOfMilli()).isEqualTo(999_999);
-        assertThat(before1970.toLong()).isEqualTo(-1L);
         assertThat(before1970.toInstant()).isEqualTo(Instant.parse("1969-12-31T23:59:59.999999999Z"));
-        assertThat(instant("2024-07-01T09:30:00.000000001Z").toLong())
+        assertThat(instant("2024-07-01T09:30:00.000000001Z").getEpochMs())
                 .isEqualTo(Instant.parse("2024-07-01T09:30:00Z").toEpochMilli());
         assertThat(ValDateTime.create("2024-07-01T10:30:00.000000001+01:00"))
                 .isEqualTo(instant("2024-07-01T09:30:00.000000001Z"));
@@ -128,7 +92,7 @@ class TestValDateTime {
         assertThat(value).isEqualTo(instant("2024-07-01T09:30:00.000000001Z"))
                 .hasSameHashCodeAs(instant("2024-07-01T09:30:00.000000001Z"))
                 .isNotEqualTo(instant("2024-07-01T09:30:00Z"));
-        assertThat(instant("2024-07-01T09:30:00Z")).isEqualTo(ValDateTime.create(value.toLong()));
+        assertThat(instant("2024-07-01T09:30:00Z")).isEqualTo(ValDateTime.create(value.getEpochMs()));
     }
 
     @Test

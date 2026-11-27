@@ -20,6 +20,7 @@ import stroom.query.api.Column;
 import stroom.query.api.Format;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDurationUtil;
@@ -55,7 +56,7 @@ public class ValuesFunctionFactory implements ValueFunctionFactory<Values> {
         return item -> {
             final Val val = item.getValue(index);
             if (Type.LONG.equals(val.type()) || Type.DATETIME.equals(val.type())) {
-                return val.toLong();
+                return Millis.cutOff(val);
             } else {
                 final String string = val.toString();
                 if (string != null) {
@@ -75,7 +76,7 @@ public class ValuesFunctionFactory implements ValueFunctionFactory<Values> {
         return item -> {
             try {
                 final Val val = item.getValue(index);
-                return val.toDouble();
+                return Millis.cutOffAsDouble(val);
             } catch (final RuntimeException e) {
                 return null;
             }

@@ -34,6 +34,7 @@ import stroom.query.common.v2.format.Formatter;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDuration;
@@ -286,13 +287,7 @@ public class FlatResultCreator implements ResultCreator {
                                         // Ensure a column has a format if none explicitly set.
                                         if (val.type().isValue() && (column.getFormat() == null ||
                                                                      column.getFormat().getType() == Type.GENERAL)) {
-                                            if (stroom.query.language.functions.Type.DATETIME.equals(val.type())) {
-                                                column = column.copy().format(Format.DATE_TIME).build();
-                                            } else if (val.type().isNumber()) {
-                                                column = column.copy().format(Format.NUMBER).build();
-                                            } else {
-                                                column = column.copy().format(Format.TEXT).build();
-                                            }
+                                            column = column.copy().format(defaultFormat(val)).build();
 
                                             columns.set(i, column);
                                         }
@@ -367,6 +362,21 @@ public class FlatResultCreator implements ResultCreator {
         return result;
     }
 
+    /// Gets the format of a column that has none, from one of its values.
+    ///
+    /// @param val A value of the column.
+    /// @return The format: a datetime's, a duration's, which a visualisation is given as milliseconds, a number's, or
+    ///         otherwise text.
+    static Format defaultFormat(final Val val) {
+        return switch (val.type()) {
+            case DATETIME -> Format.DATE_TIME;
+            case DURATION -> Format.DURATION;
+            default -> val.type().isNumber()
+                    ? Format.NUMBER
+                    : Format.TEXT;
+        };
+    }
+
     /// Converts a value to what a visualisation is given for a column.
     ///
     /// @param column The column.
@@ -376,7 +386,8 @@ public class FlatResultCreator implements ResultCreator {
         final Format format = NullSafe.getOrElse(column, Column::getFormat, Format.GENERAL);
         final Type type = NullSafe.getOrElse(format, Format::getType, Type.GENERAL);
         if (Type.NUMBER.equals(type) || Type.DATE_TIME.equals(type)) {
-            return val.toDouble();
+            // A datetime is given as its milliseconds, as it always has been.
+            return Millis.cutOffAsDouble(val);
         } else if (Type.DURATION.equals(type)) {
             // The same values as are shown as durations, in milliseconds.
             final Long millis = ValDurationUtil.toMillis(val);
@@ -401,7 +412,7 @@ public class FlatResultCreator implements ResultCreator {
             // Text such as 1h and 60m, or numbers such as 1.2 and 1.7, are different groups that have the same
             // milliseconds.
             return switch (val) {
-                case final ValDuration duration -> duration.toDouble();
+                case final ValDuration duration -> Millis.cutOffAsDouble(duration);
                 case final ValLong number -> number.toDouble();
                 case final ValInteger number -> number.toDouble();
                 // Its number would be a long duration.

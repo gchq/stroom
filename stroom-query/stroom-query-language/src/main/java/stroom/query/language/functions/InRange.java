@@ -105,15 +105,9 @@ public class InRange extends AbstractManyChildFunction {
             }
 
             // Check if all are numeric
+            // As the comparison operators compare them, so a datetime and a duration, which aren't numbers, are too.
             if (isNumeric(value) && isNumeric(lower) && isNumeric(upper)) {
-                try {
-                    final double v = value.toDouble();
-                    final double l = lower.toDouble();
-                    final double u = upper.toDouble();
-                    return ValBoolean.create(l <= v && v <= u);
-                } catch (final Exception e) {
-                    return ValErr.create(TYPES_MESSAGE);
-                }
+                return ValBoolean.create(compare(value, lower) >= 0 && compare(value, upper) <= 0);
             }
 
             // Text of dates, durations and numbers is read as it is by the comparison operators.
@@ -133,8 +127,11 @@ public class InRange extends AbstractManyChildFunction {
             return ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR.compare(val1, val2);
         }
 
+        // Anything that has an order: a datetime and a duration are not numbers, but have one.
         private static boolean isNumeric(final Val val) {
             return val instanceof ValNumber
+                   || val instanceof ValDateTime
+                   || val instanceof ValDuration
                    || (val instanceof final ValPeriod period && period.hasOnlyDays());
         }
     }

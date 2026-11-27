@@ -75,6 +75,15 @@ class TestFlatResultCreator {
         assertThat(FlatResultCreator.convert(column, ValErr.create("bad"))).isNull();
     }
 
+    // A duration, which is not a number, is still given to a visualisation as a number of milliseconds.
+    @Test
+    void defaultFormats() {
+        assertThat(FlatResultCreator.defaultFormat(ValDuration.create(1_500L))).isEqualTo(Format.DURATION);
+        assertThat(FlatResultCreator.defaultFormat(ValDateTime.create(1_500L))).isEqualTo(Format.DATE_TIME);
+        assertThat(FlatResultCreator.defaultFormat(ValLong.create(1_500L))).isEqualTo(Format.NUMBER);
+        assertThat(FlatResultCreator.defaultFormat(ValString.create("soon"))).isEqualTo(Format.TEXT);
+    }
+
     // Those that are different must stay so, or their rows would be added together.
     @Test
     void durationGroups() {

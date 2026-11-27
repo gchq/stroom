@@ -38,6 +38,7 @@ import stroom.query.language.functions.ChildData;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Generator;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.TimeWindows;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValNull;
@@ -495,7 +496,7 @@ public class LmdbDataStore implements DataStore {
                 : null;
         final Long timeMs = time == null
                 ? null
-                : time.toLong();
+                : Millis.cutOff(time);
         if (timeMs == null) {
             // A row with no time can't be put in a window, so it is left out. How many are left out
             // is said once, when no more rows will be added.

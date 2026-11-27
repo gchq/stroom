@@ -52,6 +52,10 @@ class ToFloat extends AbstractCast {
             if (!val.type().isValue()) {
                 return val;
             }
+            final ValErr notANumber = notANumber(val);
+            if (notANumber != null) {
+                return notANumber;
+            }
 
             final Double value = val.toDouble();
             if (value != null) {

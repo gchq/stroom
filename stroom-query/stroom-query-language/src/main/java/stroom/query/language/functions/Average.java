@@ -107,27 +107,35 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             this.countReference = countReference;
         }
 
+        // Datetimes are kept as their mean, as a total of them soon goes past any datetime. Other values are kept as
+        // their total, which is divided by the count at the end.
         @Override
         public void set(final Val[] values, final StoredValues storedValues) {
             childGenerator.set(values, storedValues);
-            Val current = valReference.get(storedValues);
-            current = calculator.calc(current, childGenerator.eval(storedValues, null));
-            valReference.set(storedValues, current);
-            countReference.increment(storedValues);
+            final Val current = valReference.get(storedValues);
+            final Val value = childGenerator.eval(storedValues, null);
+            valReference.set(storedValues,
+                    DateArithmetic.addToAverage(calculator, current, countReference.get(storedValues), value, 1));
+            // A null, or text that isn't a number, isn't averaged, so isn't counted either.
+            if (DateArithmetic.isAveraged(value)) {
+                countReference.increment(storedValues);
+            }
         }
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val current = valReference.get(storedValues);
             final long count = countReference.get(storedValues);
-            if (!current.type().isValue() || count == 0) {
-                if (current.type().isError()) {
-                    return current;
-                } else {
-                    return ValNull.INSTANCE;
-                }
+            if (current.type().isError()) {
+                return current;
+            } else if (!current.type().isValue()) {
+                return ValNull.INSTANCE;
+            } else if (current instanceof ValDateTime) {
+                return current;
             }
-            final Val average = DateArithmetic.average(current, count);
+            final Val average = count == 0
+                    ? null
+                    : DateArithmetic.average(current, count);
             return average != null
                     ? average
                     : ValErr.create("Can't average a " + current.type().getName());
@@ -135,9 +143,10 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
 
         @Override
         public void merge(final StoredValues existingValues, final StoredValues newValues) {
-            Val current = valReference.get(existingValues);
-            current = calculator.calc(current, valReference.get(newValues));
-            valReference.set(existingValues, current);
+            final Val current = valReference.get(existingValues);
+            final Val other = valReference.get(newValues);
+            valReference.set(existingValues, DateArithmetic.addToAverage(calculator, current,
+                    countReference.get(existingValues), other, countReference.get(newValues)));
             countReference.add(existingValues, countReference.get(newValues));
 
             super.merge(existingValues, newValues);
@@ -157,17 +166,21 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             Val value = ValNull.INSTANCE;
+            long count = 0;
             for (final Generator gen : childGenerators) {
                 final Val val = gen.eval(storedValues, childDataSupplier);
                 if (!val.type().isValue()) {
                     return val;
                 }
-                value = calculator.calc(value, val);
+                value = DateArithmetic.addToAverage(calculator, value, count, val, 1);
+                if (DateArithmetic.isAveraged(val)) {
+                    count++;
+                }
             }
-            if (!value.type().isValue()) {
+            if (!value.type().isValue() || value instanceof ValDateTime) {
                 return value;
             }
-            final Val average = DateArithmetic.average(value, childGenerators.length);
+            final Val average = DateArithmetic.average(value, count);
             if (average != null) {
                 return average;
             }

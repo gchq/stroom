@@ -31,10 +31,12 @@ import java.util.Objects;
 /// An exact length of time, to the nanosecond, up to the difference of any two datetimes.
 ///
 /// It is held as whole milliseconds, counted towards the lesser length, and the nanoseconds after them, so that a
-/// value of milliseconds is as it always was. As a number it is its milliseconds, with any part of one cut off
-/// towards zero, so `-1500us` is `-1`.
+/// value of milliseconds is as it always was.
+///
+/// It is not a number, so has no numeric value: [#toWholeMillis()] gives its milliseconds where they are what a store
+/// holds, and a query makes it a number by dividing it by a unit, as in `Elapsed / 1s`.
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public final class ValDuration implements ValNumber {
+public final class ValDuration implements Val {
 
     private static final Comparator<Val> COMPARATOR = ValComparators.asGenericComparator(
             ValDuration.class, ValComparators.AS_DURATION_COMPARATOR);
@@ -120,8 +122,8 @@ public final class ValDuration implements ValNumber {
     }
 
     /// Gets the whole milliseconds that the duration is held in, counted towards the lesser length, so that the
-    /// nanoseconds after them are never negative. This differs from [#toLong()] for a negative duration with a part
-    /// of a millisecond.
+    /// nanoseconds after them are never negative. This differs from [#toWholeMillis()] for a negative duration with a
+    /// part of a millisecond.
     ///
     /// @return The milliseconds.
     @JsonIgnore
@@ -130,7 +132,7 @@ public final class ValDuration implements ValNumber {
     }
 
     /// Gets the nanoseconds after the whole milliseconds that the duration is held in, which are counted towards
-    /// the lesser length, so differ from [#toLong()] for a negative duration with a part of a millisecond.
+    /// the lesser length, so differ from [#toWholeMillis()] for a negative duration with a part of a millisecond.
     ///
     /// @return From 0 to 999,999.
     @JsonIgnore
@@ -138,24 +140,33 @@ public final class ValDuration implements ValNumber {
         return nanoOfMilli;
     }
 
+    /// Gets the whole milliseconds of the duration, for a store that holds milliseconds, so any part of a millisecond
+    /// is cut off towards zero, as `-1500us` is `-1`.
+    ///
+    /// @return The milliseconds.
+    public long toWholeMillis() {
+        return towardsZero();
+    }
+
+    // Not a number: see toWholeMillis().
     @Override
     public Integer toInteger() {
-        return (int) towardsZero();
+        return null;
     }
 
     @Override
     public Long toLong() {
-        return towardsZero();
+        return null;
     }
 
     @Override
     public Float toFloat() {
-        return (float) towardsZero();
+        return null;
     }
 
     @Override
     public Double toDouble() {
-        return (double) towardsZero();
+        return null;
     }
 
     // The milliseconds with any part of one cut off towards zero, as the digits of a duration that do not fit are.
@@ -167,17 +178,12 @@ public final class ValDuration implements ValNumber {
 
     @Override
     public Boolean toBoolean() {
-        return milliseconds != 0 || nanoOfMilli != 0;
+        return null;
     }
 
     @Override
     public String toString() {
         return TimeLiteral.formatCompound(toDuration());
-    }
-
-    @Override
-    public Number toNumber() {
-        return towardsZero();
     }
 
     @Override

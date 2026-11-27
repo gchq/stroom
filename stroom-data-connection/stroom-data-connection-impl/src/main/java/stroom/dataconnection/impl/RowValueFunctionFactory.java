@@ -18,6 +18,7 @@ package stroom.dataconnection.impl;
 
 import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.util.date.DateUtil;
@@ -55,7 +56,7 @@ class RowValueFunctionFactory implements ValueFunctionFactory<Val[]> {
         return row -> {
             final Val val = row[index];
             if (Type.DATETIME.equals(val.type()) || Type.LONG.equals(val.type())) {
-                return val.toLong();
+                return Millis.cutOff(val);
             }
             final String text = val.toString();
             if (text == null) {

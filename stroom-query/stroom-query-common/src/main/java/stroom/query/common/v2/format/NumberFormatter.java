@@ -17,6 +17,7 @@
 package stroom.query.common.v2.format;
 
 import stroom.query.api.NumberFormatSettings;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDuration;
@@ -45,7 +46,11 @@ public class NumberFormatter implements Formatter {
         if (value == null || value.type().isNull()) {
             result = null;
         } else {
-            final Number number = value.toNumber();
+            // A datetime or duration has no numeric value, so is its milliseconds in a column of numbers, as it has
+            // always been.
+            final Number number = value instanceof ValDateTime || value instanceof ValDuration
+                    ? Millis.cutOff(value)
+                    : value.toNumber();
 
             if (number != null) {
                 if (numberFormat != null) {
@@ -63,9 +68,9 @@ public class NumberFormatter implements Formatter {
     private static String asStringWithNoFormatting(final Val val) {
         Objects.requireNonNull(val);
         return switch (val) {
-            case final ValDuration valDuration -> String.valueOf(valDuration.toLong());
+            case final ValDuration valDuration -> String.valueOf(Millis.cutOff(valDuration));
             case final ValPeriod valPeriod -> String.valueOf(valPeriod.toLong());
-            case final ValDateTime valDate -> String.valueOf(valDate.toLong());
+            case final ValDateTime valDate -> String.valueOf(Millis.cutOff(valDate));
             default -> val.toString();
         };
     }

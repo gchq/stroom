@@ -89,9 +89,10 @@ final class ConstantParam {
         if (val == null) {
             throw new IllegalArgumentException("Invalid origin: " + param + " - " + whyNotConstant(param));
         }
-        if (val instanceof ValDateTime
-            || (val.type().isNumber() && !(val instanceof ValDuration) && DateReader.isLong(val))) {
-            final Instant instant = Instant.ofEpochMilli(val.toLong());
+        if (val instanceof ValDateTime || (val.type().isNumber() && DateReader.isLong(val))) {
+            final Instant instant = val instanceof final ValDateTime dateTime
+                    ? dateTime.toInstant()
+                    : Instant.ofEpochMilli(val.toLong());
             return zone -> instant.atZone(zone).toLocalDateTime();
         }
         if (val instanceof ValString) {

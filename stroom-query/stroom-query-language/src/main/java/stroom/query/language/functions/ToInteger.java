@@ -52,6 +52,10 @@ class ToInteger extends AbstractCast {
             if (!val.type().isValue()) {
                 return val;
             }
+            final ValErr notANumber = notANumber(val);
+            if (notANumber != null) {
+                return notANumber;
+            }
 
             final Integer value = val.toInteger();
             if (value != null) {

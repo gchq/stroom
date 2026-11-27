@@ -32,6 +32,7 @@ import stroom.pipeline.shared.data.PipelineElementType;
 import stroom.pipeline.shared.data.PipelineElementType.Category;
 import stroom.pipeline.state.MetaHolder;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.language.functions.Millis;
 import stroom.search.extraction.AbstractFieldFilter;
 import stroom.search.extraction.FieldValue;
 import stroom.svg.shared.SvgImage;
@@ -228,7 +229,7 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
             if (indexField.isIndexed() || indexField.isStored()) {
                 // Set the current event time if this is a recognised event time field.
                 if (currentEventTime == null && indexField.getFldName().equals(index.getTimeField())) {
-                    currentEventTime = fieldValue.value().toLong();
+                    currentEventTime = Millis.cutOff(fieldValue.value());
                 }
 
                 // Output some debug.

@@ -73,6 +73,20 @@ abstract class AbstractCast extends AbstractFunction {
     abstract static class AbstractCaster {
 
         abstract Val cast(Val val);
+
+        /// Gets the error for a cast of a datetime or duration to a number, which says how to make one.
+        ///
+        /// @param val The value.
+        /// @return The error, or `null` if the value is neither.
+        static ValErr notANumber(final Val val) {
+            return switch (val) {
+                case final ValDateTime ignored -> ValErr.create(
+                        "A datetime is not a number. Use toEpoch(x, 'ms'), or another unit, for its time since 1970");
+                case final ValDuration ignored -> ValErr.create(
+                        "A duration is not a number. Divide it by a unit, as in x / 1ms");
+                default -> null;
+            };
+        }
     }
 
     private static final class Gen extends AbstractSingleChildGenerator {

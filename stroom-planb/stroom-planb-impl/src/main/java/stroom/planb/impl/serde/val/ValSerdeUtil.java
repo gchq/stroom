@@ -19,6 +19,7 @@ package stroom.planb.impl.serde.val;
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.query.language.functions.CompactTime;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
@@ -145,7 +146,12 @@ public class ValSerdeUtil {
             case LONG, DURATION, DATETIME -> byteBuffers.use(len + Long.BYTES, byteBuffer -> {
                 prefix.getConsumer().accept(byteBuffer);
                 byteBuffer.put(type.getId());
-                byteBuffer.putLong(val.toLong());
+                // As they have always been stored: a datetime or duration here has whole milliseconds.
+                byteBuffer.putLong(switch (val) {
+                    case final ValDateTime dateTime -> dateTime.getEpochMs();
+                    case final ValDuration duration -> duration.getMilliseconds();
+                    default -> val.toLong();
+                });
                 suffix.getConsumer().accept(byteBuffer);
                 byteBuffer.flip();
                 return function.apply(byteBuffer);
@@ -387,7 +393,7 @@ public class ValSerdeUtil {
                 final ValLong valLong = (ValLong) val;
                 return valLong.toLong();
             } else {
-                return val.toLong();
+                return Millis.cutOff(val);
             }
         } catch (final NumberFormatException | NullPointerException e) {
             throw new RuntimeException("Expected val to be a long but could not parse '" +
@@ -430,7 +436,7 @@ public class ValSerdeUtil {
         try {
             if (Type.DATETIME.equals(val.type())) {
                 final ValDateTime valDate = (ValDateTime) val;
-                return valDate.toLong();
+                return valDate.getEpochMs();
             } else {
                 return val.toLong();
             }

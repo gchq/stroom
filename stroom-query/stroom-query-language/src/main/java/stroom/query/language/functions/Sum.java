@@ -56,7 +56,7 @@ class Sum extends AbstractAggregateFunction {
     private static final class Calc extends Add.Calc {
 
         private Calc(final ExpressionContext expressionContext) {
-            super(new QueryZone(expressionContext), true);
+            super(new QueryZone(expressionContext));
         }
 
         @Override

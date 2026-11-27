@@ -179,7 +179,7 @@ abstract class AbstractWindowShiftFunction extends AbstractWindowFunction {
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             // A window before the first with data, or after the last, has no value. This is not the
             // same as a window between them that is empty, where a count is zero.
-            final Long windowKey = windowKeyReference.get(storedValues).toLong();
+            final Long windowKey = Millis.cutOff(windowKeyReference.get(storedValues));
             final boolean inRange = windowKey == null
                                     || windowRange == null
                                     || windowRange.contains(timeWindows.shift(windowKey, -windowShift));

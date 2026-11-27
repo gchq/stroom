@@ -25,6 +25,7 @@ import stroom.query.language.JoinWhereSplitter;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.language.token.TimeLiteral;
@@ -353,6 +354,9 @@ public final class WindowedJoin {
     private static Instant getTime(final Val[] row, final int pos) {
         if (pos >= row.length || row[pos] == null || !row[pos].type().isValue()) {
             return null;
+        }
+        if (row[pos] instanceof final ValDateTime dateTime) {
+            return dateTime.toInstant();
         }
         final Long millis = row[pos].toLong();
         return millis == null

@@ -30,14 +30,16 @@ abstract class Calculator {
 
             final Double cur = current.toDouble();
             final Double val = value.toDouble();
-            if (val == null && !Type.PERIOD.equals(value.type())) {
+            if (val == null && !isTime(value)) {
                 return current;
             }
-            if (cur == null && !Type.PERIOD.equals(current.type())) {
+            if (cur == null && !isTime(current)) {
                 return value;
             }
             if (cur == null || val == null) {
-                return ValErr.create("A period of months or years can't be used as a number");
+                return ValErr.create(notANumber(cur == null
+                        ? current
+                        : value));
             }
             return ValDouble.create(op(cur, val));
 
@@ -48,5 +50,18 @@ abstract class Calculator {
 
     double op(final double cur, final double val) {
         return cur;
+    }
+
+    private static String notANumber(final Val val) {
+        return switch (val.type()) {
+            case DATETIME -> "A datetime is not a number";
+            case DURATION -> "A duration is not a number";
+            default -> "A period of months or years can't be used as a number";
+        };
+    }
+
+    // Not a number, but has arithmetic of its own.
+    private static boolean isTime(final Val val) {
+        return Type.PERIOD.equals(val.type()) || Type.DURATION.equals(val.type()) || Type.DATETIME.equals(val.type());
     }
 }

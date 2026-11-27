@@ -62,6 +62,7 @@ import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.security.api.SecurityContext;
@@ -615,7 +616,7 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         }
         final int index = windowKeyIndex;
         return item -> {
-            final Long windowKey = NullSafe.get(item.getValue(index), Val::toLong);
+            final Long windowKey = NullSafe.get(item.getValue(index), Millis::cutOff);
             return windowKey != null && wholeWindowFilter.isJudged(windowKey);
         };
     }

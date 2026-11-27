@@ -78,7 +78,7 @@ public class ValDurationUtil {
     private static Val format(final Val value, final LongFunction<String> formatter) {
         final Val duration = toDuration(value);
         return duration instanceof ValDuration
-                ? ValString.create(formatter.apply(duration.toLong()))
+                ? ValString.create(formatter.apply(((ValDuration) duration).toWholeMillis()))
                 : duration;
     }
 
@@ -161,7 +161,7 @@ public class ValDurationUtil {
             }
         }
         return toDuration(val) instanceof final ValDuration duration
-                ? duration.toLong()
+                ? Long.valueOf(duration.toWholeMillis())
                 : null;
     }
 

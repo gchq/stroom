@@ -75,7 +75,7 @@ public final class ValSerialiser {
                 (output, value) -> output.writeString(((ValErr) value).getMessage()));
         SERIALISERS[Type.DURATION.getId()] = new Serialiser(
                 input -> ValDuration.ofStored(input.readLong(), 0),
-                (output, value) -> output.writeLong(value.toLong()));
+                (output, value) -> output.writeLong(((ValDuration) value).getMilliseconds()));
         SERIALISERS[Type.BYTE.getId()] = new Serialiser(
                 input -> ValByte.create(input.readByte()),
                 (output, value) -> output.writeByte(((ValByte) value).getValue()));

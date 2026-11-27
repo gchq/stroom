@@ -104,10 +104,11 @@ class TestValDecimal {
         assertThat(comparator.compare(decimal("0.1"), ValDouble.create(0.1))).isZero();
         assertThat(comparator.compare(decimal("0.10000000000000001"), ValDouble.create(0.1))).isPositive();
         assertThat(comparator.compare(ValDouble.create(-2.5), decimal("-2.4"))).isNegative();
-        // Text and durations by their exact values, not ones that are cut to a whole number.
+        // Text by its exact value, not one that is cut to a whole number.
         assertThat(comparator.compare(decimal("1.2"), ValString.create("1.5"))).isNegative();
         assertThat(comparator.compare(decimal("1"), ValString.create("1.5"))).isNegative();
         assertThat(comparator.compare(decimal("1.5"), ValString.create("1.5"))).isZero();
+        // A duration by its milliseconds, with any part of one, until a mix of types is refused.
         assertThat(comparator.compare(decimal("1.2"), ValDuration.create(Duration.ofNanos(1_500_000L)))).isNegative();
         assertThat(comparator.compare(decimal("1.5"), ValDuration.create(Duration.ofNanos(1_500_000L)))).isZero();
     }

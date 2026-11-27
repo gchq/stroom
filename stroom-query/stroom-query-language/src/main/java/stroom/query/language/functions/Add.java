@@ -66,16 +66,12 @@ class Add extends NumericFunction {
     static class Calc extends Calculator {
 
         private final Supplier<ZoneId> zone;
-        private final boolean summing;
 
         /// Makes a calculator.
         ///
-        /// @param zone    Gets the time zone that periods are added in.
-        /// @param summing True to total the values of a column, which can be dates as an average is worked out from a
-        ///                total. Dates can't otherwise be added together.
-        Calc(final Supplier<ZoneId> zone, final boolean summing) {
+        /// @param zone Gets the time zone that periods are added in.
+        Calc(final Supplier<ZoneId> zone) {
             this.zone = zone;
-            this.summing = summing;
         }
 
         /// Creates a calculator for an expression that adds values together.
@@ -83,22 +79,21 @@ class Add extends NumericFunction {
         /// @param expressionContext The context of the expression, whose time zone periods are added in.
         /// @return The calculator.
         static Calc create(final ExpressionContext expressionContext) {
-            return new Calc(new QueryZone(expressionContext), false);
+            return new Calc(new QueryZone(expressionContext));
         }
 
-        /// Creates a calculator for a function that totals the values of a column, which can be dates as an
-        /// average is worked out from a total.
+        /// Creates a calculator for a function that totals the values of a column. Datetimes are not totalled: an
+        /// average of them is kept as their mean.
         ///
         /// @param expressionContext The context of the expression, whose time zone periods are added in.
         /// @return The calculator.
         static Calc createForSum(final ExpressionContext expressionContext) {
-            return new Calc(new QueryZone(expressionContext), true);
+            return create(expressionContext);
         }
 
         @Override
         Val calc(final Val current, final Val value) {
-            if (!current.type().isValue() || !value.type().isValue()
-                || (summing && Type.DATETIME.equals(current.type()) && Type.DATETIME.equals(value.type()))) {
+            if (!current.type().isValue() || !value.type().isValue()) {
                 return super.calc(current, value);
             }
             try {

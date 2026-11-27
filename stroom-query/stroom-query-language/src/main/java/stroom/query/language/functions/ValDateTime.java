@@ -34,8 +34,11 @@ import java.util.Objects;
 ///
 /// It is held as the milliseconds since 1970 that it is in, counted towards the earlier time, and the nanoseconds
 /// after that millisecond, so that a value of milliseconds is as it always was.
+///
+/// It is not a number, so has no numeric value: [#getEpochMs()] gives its milliseconds where they are what a store
+/// holds, and a query makes it a number with `toEpoch()`.
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public final class ValDateTime implements ValNumber {
+public final class ValDateTime implements Val {
 
     private static final Comparator<Val> COMPARATOR = ValComparators.asGenericComparator(
             ValDateTime.class, ValComparators.AS_DATETIME_COMPARATOR);
@@ -154,8 +157,8 @@ public final class ValDateTime implements ValNumber {
         return Instant.ofEpochMilli(epochMs).plusNanos(nanoOfMilli);
     }
 
-    /// Gets the milliseconds since 1970, counted towards the earlier time, so that a nanosecond before 1970 is in
-    /// the millisecond `-1`.
+    /// Gets the milliseconds since 1970 that the datetime is in, for a store that holds milliseconds, so any part of a
+    /// millisecond is cut off towards the earlier time, and a nanosecond before 1970 is in the millisecond `-1`.
     ///
     /// @return The milliseconds.
     @JsonIgnore
@@ -171,39 +174,35 @@ public final class ValDateTime implements ValNumber {
         return nanoOfMilli;
     }
 
+    // Not a number: see getEpochMs().
     @Override
     public Integer toInteger() {
-        return (int) epochMs;
+        return null;
     }
 
     @Override
     public Long toLong() {
-        return epochMs;
+        return null;
     }
 
     @Override
     public Float toFloat() {
-        return (float) epochMs;
+        return null;
     }
 
     @Override
     public Double toDouble() {
-        return (double) epochMs;
+        return null;
     }
 
     @Override
     public Boolean toBoolean() {
-        return epochMs != 0 || nanoOfMilli != 0;
+        return null;
     }
 
     @Override
     public String toString() {
         return lazyStringValue.getValueWithoutLocks();
-    }
-
-    @Override
-    public Number toNumber() {
-        return epochMs;
     }
 
     // In UTC, with 3 digits of a second, or 6 or 9 if it needs them.

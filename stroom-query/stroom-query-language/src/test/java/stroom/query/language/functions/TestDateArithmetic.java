@@ -33,6 +33,7 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -80,22 +81,12 @@ class TestDateArithmetic {
             "3 * 20m|3600000",
             "1h / 4|900000",
             "-(1h)|-3600000",
-            // A period of days stands in for a duration where the other value is one.
-            "1d + 2h|93600000",
-            "2h + 1d|93600000",
-            "1w - 1h|601200000",
-            "1h - 1d|-82800000",
             "parseDuration(1d)|86400000",
             "parseDuration(61s)|61000",
             "parseISODuration(90m)|5400000",
             "parseDuration('1m1s')|61000",
             "parseDuration('-12h')|-43200000",
             "parseDuration('1d 2h 30m')|95400000",
-            "1000 + 1h|3601000",
-            "1h + 1000|3601000",
-            "1h - 1000|3599000",
-            "1000 - 1h|-3599000",
-            "1d + 5|86400005",
             "max(1h, 25m)|3600000",
             "min(1h, 25m)|1500000",
             "min(90m, 1d)|5400000",
@@ -103,8 +94,6 @@ class TestDateArithmetic {
             "max(1d, 1w)|604800000",
             "average(1h, 2h)|5400000",
             "average(1d, 3d)|172800000",
-            "average(1d, 2h)|46800000",
-            "average(1h, 1000)|1800500",
             "stDev(1h, 3h)|3600000",
             "stDev(1d, 3d)|86400000",
             "stDev(3h, 1h)|3600000",
@@ -114,13 +103,6 @@ class TestDateArithmetic {
             "100m % 1h|2400000",
             "-100m % 1h|-2400000",
             "100m % 1h % 25m|900000",
-            "25h % 1d|3600000",
-            "3d % 2d|86400000",
-            "1d % 7h|10800000",
-            "100m % 60000|0",
-            "90500ms % 60000|30500",
-            "10ms % 2.5|0",
-            "10ms % 0.4|0",
             "floor(average(90m, 100m), 1h)|3600000"})
     void durations(final String expression, final long expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(expected));
@@ -130,7 +112,6 @@ class TestDateArithmetic {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "10ms / 3|PT0.003333333S",
-            "1h + 1.6|PT1H0.0016S",
             "average(1ms, 2ms)|PT0.0015S",
             "stDev(1h, 5400000, 2h)|PT24M29.69384567S",
             "-500us|PT-0.0005S",
@@ -161,12 +142,78 @@ class TestDateArithmetic {
         assertThat(eval(expression)).isEqualTo(ValDateTime.create(expected));
     }
 
-    // A duration as a number is its milliseconds, with any part of one cut off towards zero.
+    // A datetime or a duration is not a number: one is made by naming the unit.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "toLong(-1500us)|A duration is not a number. Divide it by a unit",
+            "toDouble(1h)|A duration is not a number",
+            "toInteger(1h)|A duration is not a number",
+            "toLong(2024-01-01T00:00:00Z)|A datetime is not a number. Use toEpoch",
+            "toDouble(2024-01-01T00:00:00Z)|A datetime is not a number"})
+    void notANumber(final String expression, final String message) throws ParseException {
+        assertThat(eval(expression).toString()).contains(message);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "-1500us / 1ms|-1.5",
+            "1h / 1s|3600",
+            "toEpoch(2024-01-01T00:00:00Z, 's')|1704067200"})
+    void madeNumbersByTheirUnit(final String expression, final double expected) throws ParseException {
+        assertThat(eval(expression).toDouble()).isEqualTo(expected);
+    }
+
+    // A number has no unit, so is not mixed with a datetime, a duration or a period, and a period follows the
+    // calendar, so is not mixed with a duration, as the record says.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "2024-01-01T00:00:00Z + 1000|as a number has no unit",
+            "1000 + 1h|as a number has no unit",
+            "1h + 1000|as a number has no unit",
+            "1h - 1000|as a number has no unit",
+            "1000 - 1h|as a number has no unit",
+            "1d + 5|as a number has no unit",
+            "1h + 1.6|as a number has no unit",
+            "average(1h, 1000)|as a number has no unit",
+            "2024-01-01T00:00:00Z / 1000|Can't divide a date",
+            "1000 / 1s|Can't divide a double by a duration",
+            "1d + 2h|Can't mix a duration and a period",
+            "2h + 1d|Can't mix a duration and a period",
+            "1w - 1h|Can't mix a duration and a period",
+            "1h - 1d|Can't mix a duration and a period",
+            "average(1d, 2h)|Can't mix a duration and a period",
+            "1d / 1h|Can't divide by a period",
+            "36h / 1d|Can't divide by a period",
+            "5000 % 3s|Both must be durations",
+            "1h % 2024-01-01T00:00:00Z|Both must be durations",
+            "1970-01-01T01:40:00Z % 1h|Both must be durations",
+            "25h % 1d|Both must be durations",
+            "3d % 2d|Both must be durations",
+            "100m % 60000|Both must be durations",
+            "10ms % 2.5|Both must be durations",
+            "2024-01-01T00:00:00Z ^ 2|A datetime is not a number",
+            "1h ^ 2|A duration is not a number",
+            "average(2024-01-01T00:00:00Z, 1h)|Can't average a datetime and a duration",
+            "average(1h, 2024-01-01T00:00:00Z)|Can't average a datetime and a duration"})
+    void mixedTypesAreRefused(final String expression, final String message) throws ParseException {
+        final Val val = eval(expression);
+        assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
+        assertThat(val.toString()).contains(message);
+    }
+
+    // The average of datetimes is a datetime, as Kusto's is. A statistic of them, as of text, is null, as they aren't
+    // numbers, and so is the variance of durations, which would be in square milliseconds.
     @Test
-    void durationAsANumber() throws ParseException {
-        assertThat(eval("-1500us").toLong()).isEqualTo(-1L);
-        assertThat(eval("1500us").toLong()).isEqualTo(1L);
-        assertThat(eval("-1500us").toDouble()).isEqualTo(-1D);
+    void totalsOfDatetimes() throws ParseException {
+        assertThat(eval("average(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)"))
+                .isEqualTo(ValDateTime.create(Instant.parse("1970-01-01T00:00:01.500Z")));
+        assertThat(eval("average(2024-01-01T00:00:00Z, 2024-01-01T00:00:00.000000001Z, "
+                        + "2024-01-01T00:00:00.000000002Z)"))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.000000001Z")));
+        assertThat(eval("stDev(1970-01-01T00:00:01Z, 1970-01-01T00:00:03Z)")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("variance(1s, 3s)")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("sum(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)").toString())
+                .contains("Can't add a date to a date");
     }
 
     @ParameterizedTest
@@ -186,22 +233,10 @@ class TestDateArithmetic {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "90m / 1h|1.5",
-            "1d / 1h|24",
-            "36h / 1d|1.5",
-            "1w / 1d|7",
             // Numbers are still used as milliseconds.
-            "2024-01-01T00:00:00Z + 1000|1704067201000",
-            "2024-01-01T00:00:00Z / 1000|1704067200",
-            "1000 / 1s|1",
             "average(1, 2)|1.5",
             // The average of dates is worked out from the total of their milliseconds.
-            "average(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)|1500",
             "stDev(1, 3)|1",
-            "stDev(1970-01-01T00:00:01Z, 1970-01-01T00:00:03Z)|1000",
-            "variance(1s, 3s)|1000000",
-            "5000 % 3s|2000",
-            "1h % 2024-01-01T00:00:00Z|3600000",
-            "1970-01-01T01:40:00Z % 1h|2400000",
             "7 % 4|3"})
     void numbers(final String expression, final double expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDouble.create(expected));
@@ -213,28 +248,28 @@ class TestDateArithmetic {
             "1h - 2024-01-01T00:00:00Z|Can't subtract a date from a duration",
             "1M - 2024-01-01T00:00:00Z|Can't subtract a date from a period",
             "2024-01-01T00:00:00Z * 2|Can't multiply a date",
-            "2024-01-01T00:00:00Z / 1h|Can't divide a date by a duration",
-            "2024-01-01T00:00:00Z / 1d|Can't divide a date by a period",
-            "2024-01-01T00:00:00Z / 0|is not a number",
+            "2024-01-01T00:00:00Z / 1h|Can't divide a date",
+            "2024-01-01T00:00:00Z / 1d|Can't divide a date",
+            "2024-01-01T00:00:00Z / 0|Can't divide a date",
             "2 / 2024-01-01T00:00:00Z|Can't divide by a date",
             "2024-01-01T00:00:00Z / 2024-01-01T00:00:00Z|Can't divide by a date",
             "1M + 1h|Can't mix a duration and a period",
             "1h - 1y|Can't mix a duration and a period",
-            "1M + 5|can't be used as a number",
+            "1M + 5|as a number has no unit",
             "1h * 1h|Can't multiply a duration by a duration",
             "1h * 1d|Can't multiply a duration by a period",
             "1M * 1.5|only be multiplied by a whole number",
             "1M * 3000000000|too long",
             "1M / 2|Can't divide a period by a number",
             "1d / 2|Can't divide a period by a number",
-            "1y / 1M|can't be used as a number",
+            "1y / 1M|Can't divide by a period",
             "1h / 0|is not a number",
             "1h * 10000000000000|is longer than any two datetimes are apart",
-            "5 % 1M|can't be used as a number",
-            "1M % 5|can't be used as a number",
-            "1M % 1h|Can't mix a duration and a period",
-            "1h % 1M|Can't mix a duration and a period",
-            "1h % 0|Result of 1h % 0 is not a number",
+            "5 % 1M|Both must be durations",
+            "1M % 5|Both must be durations",
+            "1M % 1h|Both must be durations",
+            "1h % 1M|Both must be durations",
+            "1h % 0|Both must be durations",
             "1h % 0h|Result of 1h % 0ms is not a number",
             "1h / 0|Result of 1h / 0 is not a number",
             "5 % 0|Result of 5.0 % 0.0 is not a number",
@@ -407,10 +442,6 @@ class TestDateArithmetic {
     }
 
     // As an average is, by way of a total.
-    @Test
-    void datesCanBeTotalled() throws ParseException {
-        assertThat(eval("sum(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)")).isEqualTo(ValDouble.create(3_000));
-    }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
@@ -490,8 +521,8 @@ class TestDateArithmetic {
         assertThat(evalGroup("stDev(${field})", ValLong.create(1), ValLong.create(3)))
                 .isEqualTo(ValDouble.create(1));
         assertThat(evalGroup("stDev(${field})", ValDateTime.create(1), ValDateTime.create(3)))
-                .isEqualTo(ValDouble.create(1));
-        assertThat(evalGroup("variance(${field})", one, three).type()).isEqualTo(Type.DOUBLE);
+                .isEqualTo(ValNull.INSTANCE);
+        assertThat(evalGroup("variance(${field})", one, three)).isEqualTo(ValNull.INSTANCE);
         assertThat(evalGroup("average(${field})", ValPeriod.create(0, 1, 0), day).toString())
                 .contains("Can't average a period");
         assertThat(evalGroup("average(${field})", ValString.create("a"), ValString.create("b")).toString())
@@ -501,7 +532,7 @@ class TestDateArithmetic {
     }
 
     // The values in turn, and as results that are merged and then stored.
-    private static Val evalGroup(final String input, final Val first, final Val second) throws ParseException {
+    private static Val evalGroup(final String input, final Val... values) throws ParseException {
         final FieldIndex fieldIndex = new FieldIndex();
         fieldIndex.create("field");
         final Expression expression = new ExpressionParser(new ParamFactory(Map.of()))
@@ -512,13 +543,17 @@ class TestDateArithmetic {
         final Generator generator = expression.createGenerator();
 
         final StoredValues inTurn = valueReferenceIndex.createStoredValues();
-        generator.set(new Val[]{first}, inTurn);
-        generator.set(new Val[]{second}, inTurn);
+        for (final Val value : values) {
+            generator.set(new Val[]{value}, inTurn);
+        }
 
         final StoredValues merged = valueReferenceIndex.createStoredValues();
-        generator.set(new Val[]{first}, merged);
         final StoredValues other = valueReferenceIndex.createStoredValues();
-        generator.set(new Val[]{second}, other);
+        for (int i = 0; i < values.length; i++) {
+            generator.set(new Val[]{values[i]}, i < values.length / 2
+                    ? merged
+                    : other);
+        }
         generator.merge(merged, other);
 
         final Val result = generator.eval(inTurn, null);
@@ -541,12 +576,60 @@ class TestDateArithmetic {
                 .isEqualTo(ValBoolean.FALSE);
     }
 
+    // A group's datetimes are averaged as their mean, which is merged from the means of each node.
     @Test
-    void datesCanStillBeTotalledForAnAverage() {
-        final Calculator calculator = Add.Calc.createForSum(null);
-        final ValDateTime date = ValDateTime.create(1000);
+    void datetimesOfGroupsAreAveragedAsTheirMean() throws ParseException {
+        assertThat(evalGroup("average(${field})", ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z")),
+                ValDateTime.create(Instant.parse("2024-01-01T00:00:03Z"))))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:01.500Z")));
+    }
 
-        assertThat(calculator.calc(calculator.calc(ValNull.INSTANCE, date), date)).isEqualTo(ValDouble.create(2000));
+    // A null isn't averaged, so isn't counted, for datetimes and numbers alike.
+    @Test
+    void nullsOfGroupsAreNotAveraged() throws ParseException {
+        assertThat(evalGroup("average(${field})", ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z")),
+                ValNull.INSTANCE, ValDateTime.create(Instant.parse("2024-01-01T00:00:03Z"))))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:01.500Z")));
+        assertThat(evalGroup("average(${field})", ValLong.create(1), ValNull.INSTANCE, ValLong.create(3)))
+                .isEqualTo(ValDouble.create(2));
+    }
+
+    // An error is kept, and a datetime isn't averaged with anything else, whichever comes first.
+    @Test
+    void datetimesOfGroupsAreNotAveragedWithOtherValues() throws ParseException {
+        final ValDateTime dateTime = ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z"));
+        assertThat(evalGroup("average(${field})", ValErr.create("bad"), dateTime).toString()).contains("bad");
+        assertThat(evalGroup("average(${field})", dateTime, ValErr.create("bad")).toString()).contains("bad");
+        assertThat(evalGroup("average(${field})", dateTime, ValDuration.create(3_600_000L)).toString())
+                .contains("Can't average a datetime and a duration");
+        assertThat(evalGroup("average(${field})", ValDuration.create(3_600_000L), dateTime).toString())
+                .contains("Can't average a datetime and a duration");
+    }
+
+    // By the milliseconds, with any part of one, and the number exactly, until a mix of types is refused.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "1ms = 1.9|false",
+            "1ms < 1.5|true",
+            "1500us = 1.5|true",
+            "1500us > 1|true",
+            "2024-01-01T00:00:00Z > 1704067199999.5|true",
+            "2024-01-01T00:00:00Z < 1704067200000.5|true",
+            "2024-01-01T00:00:00.000500Z = 1704067200000.5|true"})
+    void comparedWithNumbersExactly(final String expression, final boolean expected) throws ParseException {
+        assertThat(eval(expression)).isEqualTo(ValBoolean.create(expected));
+    }
+
+    // A datetime and a duration can't be compared, so go in an order of their types, the datetime first.
+    @Test
+    void datetimesAreOrderedBeforeDurations() {
+        final Comparator<Val> comparator = ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR;
+        final ValDateTime dateTime = ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z"));
+        final ValDuration duration = ValDuration.create(1);
+        assertThat(comparator.compare(dateTime, duration)).isNegative();
+        assertThat(comparator.compare(duration, dateTime)).isPositive();
+        assertThat(comparator.compare(ValShort.create((short) 2), ValDuration.create(1))).isPositive();
+        assertThat(comparator.compare(ValByte.create((byte) 1), ValDuration.create(1))).isZero();
     }
 
     @Test

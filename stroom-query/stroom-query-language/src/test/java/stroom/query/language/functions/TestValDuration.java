@@ -42,14 +42,11 @@ class TestValDuration {
     @Test
     void nanoseconds() {
         final ValDuration minusOne = ValDuration.create(Duration.ofNanos(-1L));
-        assertThat(minusOne.toLong()).isZero();
+        assertThat(minusOne.toWholeMillis()).isZero();
         assertThat(minusOne.getMilliseconds()).isEqualTo(-1L);
         assertThat(minusOne.getNanoOfMilli()).isEqualTo(999_999);
-        assertThat(ValDuration.create(Duration.ofNanos(-1_500_000L)).toLong()).isEqualTo(-1L);
-        assertThat(ValDuration.create(Duration.ofNanos(-1_500_000L)).toDouble()).isEqualTo(-1D);
         assertThat(minusOne.toDuration()).isEqualTo(Duration.ofNanos(-1L));
-        assertThat(minusOne.toBoolean()).isTrue();
-        assertThat(ValDuration.create(Duration.ofNanos(1_500_001L)).toLong()).isEqualTo(1L);
+        assertThat(ValDuration.create(Duration.ofNanos(1_500_001L)).toWholeMillis()).isEqualTo(1L);
         assertThat(ValDuration.create(Duration.ofNanos(1_500_001L)).toDuration())
                 .isEqualTo(Duration.ofNanos(1_500_001L));
     }
@@ -118,68 +115,23 @@ class TestValDuration {
         return sb.toString();
     }
 
+    // Not a number, so it has no numeric value. A store of milliseconds asks for them by name.
     @Test
-    void testHasNumericValue() {
-        Assertions.assertThat(ValDuration.create(1000L).hasNumericValue())
-                .isTrue();
-    }
-
-    @Test
-    void testHasFractionalPart() {
-        Assertions.assertThat(ValDuration.create(1000L).hasFractionalPart())
-                .isFalse();
-    }
-
-    @TestFactory
-    Stream<DynamicTest> testInteger() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDuration.class)
-                .withOutputType(Integer.class)
-                .withSingleArgTestFunction(ValDuration::toInteger)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDuration.create(0L), 0)
-                .addCase(ValDuration.create(1L), 1)
-                .addCase(ValDuration.create(Integer.MAX_VALUE), Integer.MAX_VALUE)
-                .build();
-    }
-
-    @TestFactory
-    Stream<DynamicTest> testLong() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDuration.class)
-                .withOutputType(Long.class)
-                .withSingleArgTestFunction(ValDuration::toLong)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDuration.create(0L), 0L)
-                .addCase(ValDuration.create(1L), 1L)
-                .addCase(ValDuration.create(MAX_MS), MAX_MS)
-                .build();
-    }
-
-    @TestFactory
-    Stream<DynamicTest> testFloat() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDuration.class)
-                .withOutputType(Float.class)
-                .withSingleArgTestFunction(ValDuration::toFloat)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDuration.create(0L), 0f)
-                .addCase(ValDuration.create(1L), 1f)
-                .addCase(ValDuration.create(MAX_MS), (float) MAX_MS)
-                .build();
-    }
-
-    @TestFactory
-    Stream<DynamicTest> testBoolean() {
-        return TestUtil.buildDynamicTestStream()
-                .withInputType(ValDuration.class)
-                .withOutputType(Boolean.class)
-                .withSingleArgTestFunction(ValDuration::toBoolean)
-                .withSimpleEqualityAssertion()
-                .addCase(ValDuration.create(0L), false)
-                .addCase(ValDuration.create(1L), true)
-                .addCase(ValDuration.create(MAX_MS), true)
-                .build();
+    void isNotANumber() {
+        final ValDuration duration = ValDuration.create(Duration.ofNanos(-1_500_000L));
+        assertThat(duration.type().isNumber()).isFalse();
+        assertThat(duration.hasNumericValue()).isFalse();
+        assertThat(duration.hasFractionalPart()).isFalse();
+        assertThat(duration.toLong()).isNull();
+        assertThat(duration.toInteger()).isNull();
+        assertThat(duration.toDouble()).isNull();
+        assertThat(duration.toFloat()).isNull();
+        assertThat(duration.toBoolean()).isNull();
+        assertThat(duration.toNumber()).isNull();
+        // Any part of a millisecond is cut off towards zero.
+        assertThat(duration.toWholeMillis()).isEqualTo(-1L);
+        assertThat(Millis.cutOff(duration)).isEqualTo(-1L);
+        assertThat(ValDuration.create(MAX_MS).toWholeMillis()).isEqualTo(MAX_MS);
     }
 
     @TestFactory

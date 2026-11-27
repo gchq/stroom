@@ -22,6 +22,7 @@ import stroom.query.api.UserTimeZone;
 import stroom.query.language.functions.DateUtil;
 import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDateTime;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
@@ -77,6 +78,13 @@ public class DateTimeFormatter implements Formatter {
         if (value == null) {
             return null;
         } else {
+            if (value instanceof final ValDateTime dateTime) {
+                // To the nanosecond, if the format has the digits for it.
+                return format == null
+                        ? dateTime.toString()
+                        : format.format(dateTime.toInstant().atZone(zone));
+            }
+            // A number is a datetime of its milliseconds, as a column of them has always been shown.
             final Long millis = value.toLong();
             if (millis != null) {
                 if (format == null) {

@@ -115,7 +115,7 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
 
             final List<Double> list = doubleListReference.get(storedValues);
             final Val val = childGenerator.eval(storedValues, null);
-            final Double d = val.toDouble();
+            final Double d = DateArithmetic.toStatistic(val);
             if (d != null) {
                 list.add(d);
                 doubleListReference.set(storedValues, list);
@@ -165,7 +165,7 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
                 if (!val.type().isValue()) {
                     return val;
                 }
-                final Double value = val.toDouble();
+                final Double value = DateArithmetic.toStatistic(val);
                 if (value != null) {
                     list.add(value);
                     hasDuration |= DateArithmetic.isAmount(val);
