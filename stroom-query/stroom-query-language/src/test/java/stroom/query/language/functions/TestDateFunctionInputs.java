@@ -131,7 +131,7 @@ class TestDateFunctionInputs {
     private static final List<Argument> DATE_ARGUMENTS = Stream.concat(
                     Stream.of("getYear", "getQuarter", "getMonth", "getDayOfMonth", "getDayOfWeek", "getDayOfYear",
                                     "getWeekOfYear", "getWeekBasedYear", "getHour", "getMinute", "getSecond",
-                                    "getMillisecond", "timeOfDay", "toDate", "formatDate")
+                                    "getMillisecond", "timeOfDay", "formatDate")
                             .map(name -> name + "({})"),
                     Stream.of("formatDate({}, 'yyyy HH')",
                             "formatDate({}, 'yyyy HH', 'Europe/London')",
@@ -169,8 +169,6 @@ class TestDateFunctionInputs {
                     .toList();
     private static final List<Argument> OTHER_ARGUMENTS = Stream.of(
                     "ago({})",
-                    "toDuration({})",
-                    "toPeriod({})",
                     "parsePeriod({})",
                     "formatPeriod({})",
                     "makeDate({}, 7, 1)",
@@ -449,8 +447,8 @@ class TestDateFunctionInputs {
     void durationsAreReadTheSame(final Argument argument) {
         final List<String> problems = new ArrayList<>();
         for (final Input input : ALL) {
-            // The same as it would be for the duration itself.
-            final Val duration = new Argument("toDuration({})").evalField(LONDON, input).val;
+            // The same as it would be for the duration itself, as the functions of durations read it.
+            final Val duration = ValDurationUtil.toDuration(input.val);
             final String expected = argument.evalField(LONDON, field("duration", duration)).getSummary();
             final String actual = argument.evalField(LONDON, input).getSummary();
             if (!actual.equals(expected)) {
@@ -482,7 +480,7 @@ class TestDateFunctionInputs {
                     ? input.text() + "+01:00"
                     : input.text() + "T00:00:00+01:00")
                     : input;
-            final Val date = new Argument("toDate({})").evalField(LONDON, same).val;
+            final Val date = readDate(same.val);
             final String expected = argument.evalField(LONDON, field("date", date)).getSummary();
             final String actual = argument.evalField(LONDON, input).getSummary();
             if (!actual.equals(expected) || actual.equals(ERROR)) {
@@ -511,6 +509,18 @@ class TestDateFunctionInputs {
                         .timeZone(UserTimeZone.fromId(zone))
                         .build())
                 .build();
+    }
+
+    // The date, as the functions of dates read it.
+    private static Val readDate(final Val val) {
+        if (DateReader.isBlank(val)) {
+            return ValNull.INSTANCE;
+        }
+        try {
+            return ValDateTime.create(DateReader.readInstant(val, new QueryZone(LONDON)));
+        } catch (final RuntimeException e) {
+            return ValErr.create(e.getMessage());
+        }
     }
 
     private static Input literal(final String source, final Val val) {

@@ -98,13 +98,15 @@ final class DateReader {
 
     /// Reads a value as a date, to the nanosecond.
     ///
-    /// @param val  A date, a number of milliseconds since the epoch, or text of either.
-    /// @param zone Gets the time zone of text that has no offset.
+    /// @param val  A date, a number of milliseconds since the epoch, or text of either. A day is its midnight.
+    /// @param zone Gets the time zone that the function counts in, which a day is midnight in. Text that has no
+    ///             offset is read in it as [#textZone(Supplier)] says.
     /// @return The date.
     /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
     static Instant readInstant(final Val val, final Supplier<ZoneId> zone) {
         final Instant instant = switch (val) {
             case final ValDateTime date -> date.toInstant();
+            case final ValDate date -> date.getDate().atStartOfDay(zone.get()).toInstant();
             case final ValString text -> parseInstant(text.toString().trim(), zone);
             default -> isNumber(val)
                     ? Instant.ofEpochMilli(val.toLong())

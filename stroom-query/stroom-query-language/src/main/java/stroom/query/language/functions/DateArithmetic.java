@@ -303,17 +303,23 @@ final class DateArithmetic {
             return mean(held, heldCount, dateTime, otherCount);
         } else if (held instanceof ValDateTime && otherCount > 0 && isAveraged(other)) {
             return ValErr.create("Can't average a datetime and a " + other.type().getName());
+        } else if (other instanceof ValDate || other instanceof ValIp) {
+            return ValErr.create("Can't average " + Casts.lowerArticle(other.type()));
         }
         return calculator.calc(held, other);
     }
 
     /// Tells whether an average counts a value: a number, a datetime, a duration or a period does, but a null, or
-    /// text that isn't a number, isn't averaged.
+    /// text that isn't a number, isn't averaged. A date or an IP address is counted, so that it is refused rather
+    /// than passed over.
     ///
     /// @param val The value.
     /// @return True if it is averaged.
     static boolean isAveraged(final Val val) {
-        return isTime(val) || (val.type().isValue() && val.toDouble() != null);
+        return isTime(val)
+               || val instanceof ValDate
+               || val instanceof ValIp
+               || (val.type().isValue() && val.toDouble() != null);
     }
 
     private static BigDecimal toEpochNanos(final ValDateTime dateTime) {

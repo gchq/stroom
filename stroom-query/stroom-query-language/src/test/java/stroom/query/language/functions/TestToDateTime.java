@@ -28,34 +28,40 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.text.ParseException;
 import java.time.Instant;
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class TestToDate {
+class TestToDateTime {
 
     @ParameterizedTest
     @ValueSource(strings = {"2024-02-30T10:00:00", "2023-02-29T10:00:00Z", "2024-04-31T00:00:00+01:00",
             "2024-04-31T24:00:00Z", "2024-02-30"})
     void dayThatTheMonthDoesNotHave(final String text) throws ParseException {
-        for (final String function : new String[]{"toDate", "getDayOfMonth", "formatDate"}) {
+        for (final String function : new String[]{"getDayOfMonth", "formatDate"}) {
             assertThat(eval(function + "(${field})", ValString.create(text)))
                     .isEqualTo(ValErr.create("'" + text + "' is not a date"));
         }
+        // A cast of text that can't be read is null.
+        assertThat(eval("toDateTime(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
+        assertThatThrownBy(() -> eval("toDateTime('" + text + "')"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("'" + text + "' can't be read as a datetime");
         assertThat(eval("floorDay(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
         assertThatThrownBy(() -> eval("floor(2024-07-01T00:00:00Z, 1d, '" + text + "')", ValNull.INSTANCE))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("Invalid date");
     }
 
+    // Text of a datetime is not a number.
     @Test
-    void textUsedAsANumberWithADayThatTheMonthDoesNotHave() throws ParseException {
+    void textOfADateTimeIsNotANumber() throws ParseException {
         final Val text = ValString.create("2024-02-30T10:00:00Z");
-        assertThat(eval("toLong(${field})", text).type()).isEqualTo(Type.ERR);
-        assertThat(eval("toDouble(${field})", text).type()).isEqualTo(Type.ERR);
+        assertThat(eval("toLong(${field})", text)).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("toDouble(${field})", text)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("${field} = 2024-02-29T10:00:00Z", text)).isEqualTo(ValBoolean.FALSE);
-        assertThat(eval("toLong(${field})", ValString.create("2024-02-29T10:00:00Z")))
-                .isEqualTo(ValLong.create(1_709_200_800_000L));
+        assertThat(eval("toLong(${field})", ValString.create("2024-02-29T10:00:00Z"))).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("${field} = 2024-02-29T10:00:00Z", ValString.create("2024-02-29T10:00:00Z")))
                 .isEqualTo(ValBoolean.TRUE);
     }
@@ -77,7 +83,7 @@ class TestToDate {
             "2024-03-01T00:00:00Z,2024-03-01T00:00:00Z",
             "2024-04-30T00:30:00+01:00,2024-04-29T23:30:00Z"})
     void dayThatTheMonthHas(final String text, final Instant expected) throws ParseException {
-        assertThat(eval("toDate(${field})", ValString.create(text)))
+        assertThat(eval("toDateTime(${field})", ValString.create(text)))
                 .isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
@@ -105,14 +111,22 @@ class TestToDate {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "getDayOfMonth('2024-07-01')|1",
-            "toDate('2024-07-01')|2024-07-01T04:00:00.000Z",
+            "toDateTime('2024-07-01')|2024-07-01T04:00:00.000Z",
+            "toDate('2024-07-01')|2024-07-01",
+            "toDateTime(toDate('2024-07-01'))|2024-07-01T04:00:00.000Z",
+            "toDateTime(toDate('2024-07-01'), 'UTC')|2024-07-01T00:00:00.000Z",
+            // A day is its midnight in the time zone of the query, as it is for every date function.
+            "parseDate(toDate('2024-07-01'))|2024-07-01T04:00:00.000Z",
+            "parseDate(toDate(${field}))|2024-07-01T04:00:00.000Z",
+            "parseDate(toDate(${field}), 'yyyy-MM-dd', 'UTC')|2024-07-01T00:00:00.000Z",
+            "toDate(${field})|2024-07-01",
             "parseDate('2024-07-01')|2024-07-01T04:00:00.000Z",
             "formatDate(floorDay('2024-07-01'), 'yyyy-MM-dd')|2024-07-01",
             "getDayOfMonth(${field})|30",
             "getDayOfMonth(${field}, 'America/New_York')|1",
             "getDayOfMonth(${field}, 'Asia/Tokyo')|1",
             "formatDate(floorDay(${field}), 'yyyy-MM-dd')|2024-06-30",
-            "toDate(${field})|2024-07-01T00:00:00.000Z",
+            "toDateTime(${field})|2024-07-01T00:00:00.000Z",
             "parseDate(${field})|2024-07-01T00:00:00.000Z",
             "parseDate(${field}, 'yyyy-MM-dd')|2024-07-01T00:00:00.000Z",
             "parseDate(${field}, 'yyyy-MM-dd', 'America/New_York')|2024-07-01T04:00:00.000Z"})
@@ -135,18 +149,18 @@ class TestToDate {
                 "parseDate(${field}, \"yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSSX\")", text))
                 .hasToString("2024-07-01T09:00:00.123456789Z");
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON,
-                "formatDate(toDate(${field}), \"HH:mm:ss.SSSSSSSSS'Z'\")", text))
+                "formatDate(toDateTime(${field}), \"HH:mm:ss.SSSSSSSSS'Z'\")", text))
                 .hasToString("09:00:00.123456789Z");
     }
 
     @Test
     void noTimeZoneIsNeeded() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "toDate(${field})", ValString.create("2024-01-01T00:00:00Z")))
+                DateFunctionTestUtil.UNKNOWN_ZONE, "toDateTime(${field})", ValString.create("2024-01-01T00:00:00Z")))
                 .isEqualTo(ValDateTime.create(1704067200000L));
         // Text with no offset is in UTC, so needs no time zone either.
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "toDate(${field})", ValString.create("2024-01-01T00:00:00")))
+                DateFunctionTestUtil.UNKNOWN_ZONE, "toDateTime(${field})", ValString.create("2024-01-01T00:00:00")))
                 .isEqualTo(ValDateTime.create(1704067200000L));
     }
 
@@ -158,41 +172,77 @@ class TestToDate {
             // July, and text in a field is data, which is in UTC if it doesn't say.
             "2024-07-01T09:00:00|2024-07-01T08:00:00Z|2024-07-01T09:00:00Z",
             "2024-07-01|2024-06-30T23:00:00Z|2024-07-01T00:00:00Z",
-            "1719824400000|2024-07-01T09:00:00Z|2024-07-01T09:00:00Z"})
+            " 2024-07-01T09:00:00.123456789z |2024-07-01T09:00:00.123456789Z|2024-07-01T09:00:00.123456789Z"})
     void texts(final String text, final Instant written, final Instant inField) throws ParseException {
-        assertThat(eval("toDate('" + text + "')")).isEqualTo(ValDateTime.create(written));
-        assertThat(eval("toDate(${field})", ValString.create(text))).isEqualTo(ValDateTime.create(inField));
+        assertThat(eval("toDateTime('" + text + "')")).isEqualTo(ValDateTime.create(written));
+        assertThat(eval("toDateTime(${field})", ValString.create(text))).isEqualTo(ValDateTime.create(inField));
+    }
+
+    // Text with an offset needs no time zone, and nor does text with none in a field, which is in UTC.
+    @Test
+    void zoneGiven() throws ParseException {
+        assertThat(eval("toDateTime(${field}, 'America/New_York')", ValString.create("2024-07-01T09:00:00")))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T13:00:00Z")));
+        assertThat(eval("toDateTime('2024-07-01T09:00:00', 'America/New_York')"))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T13:00:00Z")));
+        assertThat(eval("toDateTime(${field}, 'America/New_York')", ValString.create("2024-07-01T09:00:00Z")))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T09:00:00Z")));
+        assertThatThrownBy(() -> eval("toDateTime('2024-07-01T09:00:00', 'Mars/Base')"))
+                .isInstanceOf(TokenException.class);
     }
 
     @Test
     void otherTypes() throws ParseException {
         final ValDateTime date = ValDateTime.create(1719824400000L);
-        assertThat(eval("toDate(${field})", ValLong.create(1719824400000L))).isEqualTo(date);
-        assertThat(eval("toDate(${field})", date)).isEqualTo(date);
-        assertThat(eval("toDate(${field})", ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("toDate(${field})", ValString.create(""))).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("toDate(${field})", ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
+        assertThat(eval("toDateTime(${field})", date)).isEqualTo(date);
+        // A day is its midnight in the time zone of the query.
+        assertThat(eval("toDateTime(${field})", ValDate.create(LocalDate.of(2024, 7, 1))))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-06-30T23:00:00Z")));
+        assertThat(eval("toDateTime(${field})", ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("toDateTime(${field})", ValString.create(""))).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("toDateTime(${field})", ValString.create("soon"))).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("toDateTime(${field})", ValString.create("1719824400000"))).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("toDateTime(${field})", ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "toDate(${field})|'soon' is not a date",
-            "toDate(power(10, 300))|A double is not a date",
-            "toDate(isNull(1))|A boolean is not a date"})
+            "toDateTime(toLong(${field}))|A long is not a datetime. Use fromEpoch(x, 'ms')",
+            "toDateTime(power(10, 300))|A double is not a datetime",
+            "toDateTime(isNull(1))|A boolean can't be cast to a datetime"})
     void errors(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression, ValString.create("soon"));
+        final Val val = eval(expression, ValString.create("1719824400000"));
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
         assertThat(val.toString()).contains(message);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "toDate(1h)|A duration is not a date",
-            "toDate(1d)|A period is not a date"})
+            "toDateTime(1h)|A duration can't be cast to a datetime",
+            "toDateTime(1d)|A period can't be cast to a datetime",
+            "toDateTime(1719824400000)|A double is not a datetime. Use fromEpoch(x, 'ms')",
+            "toDateTime('1719824400000')|'1719824400000' can't be read as a datetime",
+            "toDateTime('')|'' can't be read as a datetime",
+            "toDateTime('soon')|'soon' can't be read as a datetime"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining(message);
+    }
+
+    // Text written in the expression that is a datetime in UTC, but out of range in the time zone of the query,
+    // says so.
+    @Test
+    void writtenTextOutOfRangeInTheZoneOfTheQuery() {
+        final ExpressionContext newYork = ExpressionContext.builder()
+                .dateTimeSettings(DateTimeSettings.builder()
+                        .timeZone(UserTimeZone.builder().use(Use.ID).id("America/New_York").build())
+                        .build())
+                .build();
+        assertThatThrownBy(() -> DateFunctionTestUtil.eval(
+                newYork, "toDateTime('9999-12-31T23:30:00')", ValNull.INSTANCE))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("'9999-12-31T23:30:00' is not in the years 1 to 9999");
     }
 
     // In a query whose time zone is Europe/London.

@@ -16,16 +16,15 @@
 
 package stroom.query.language.functions;
 
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = ToInteger.NAME,
         commonCategory = FunctionCategory.CAST,
         commonReturnType = ValInteger.class,
-        commonReturnDescription = "The value as the integer type.",
+        commonReturnDescription = "The value as an integer, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts the supplied value to an integer (if it can be). For example, converting " +
-                        "the text \"12\" to the number 12",
+                description = "Deprecated: use toLong(). Converts a value to an integer, as toLong() does, and null " +
+                              "if it doesn't fit an integer.",
                 args = @FunctionArg(
                         name = "value",
                         description = "Field, the result of another function or a constant.",
@@ -33,9 +32,11 @@ package stroom.query.language.functions;
 class ToInteger extends AbstractCast {
 
     static final String NAME = "toInteger";
-    private static final ValErr ERROR = ValErr.create("Unable to cast to an integer");
-    private static final Cast CAST = new Cast();
+    private static final AbstractCaster CAST = new TypeCaster(Type.INTEGER, Casts::toInteger);
 
+    /// Creates the function.
+    ///
+    /// @param name The name the function was called by.
     public ToInteger(final String name) {
         super(name);
     }
@@ -43,25 +44,5 @@ class ToInteger extends AbstractCast {
     @Override
     AbstractCaster getCaster() {
         return CAST;
-    }
-
-    private static class Cast extends AbstractCaster {
-
-        @Override
-        Val cast(final Val val) {
-            if (!val.type().isValue()) {
-                return val;
-            }
-            final ValErr notANumber = notANumber(val);
-            if (notANumber != null) {
-                return notANumber;
-            }
-
-            final Integer value = val.toInteger();
-            if (value != null) {
-                return ValInteger.create(value);
-            }
-            return ERROR;
-        }
     }
 }

@@ -16,10 +16,12 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.token.TokenException;
 import stroom.query.language.functions.ref.KryoDataReader;
 import stroom.query.language.functions.ref.KryoDataWriter;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
+import stroom.query.language.types.TextReader;
 
 import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.ByteBufferOutput;
@@ -32,6 +34,7 @@ import java.text.ParseException;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
@@ -142,7 +145,8 @@ class TestDateArithmetic {
         assertThat(eval(expression)).isEqualTo(ValDateTime.create(expected));
     }
 
-    // A datetime, a duration or a period is not a number: one is made by naming the unit.
+    // A datetime, a duration or a period is not a number: one is made by naming the unit. A constant that can't be
+    // cast is reported when the expression is parsed.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "toLong(-1500us)|A duration is not a number. Divide it by a unit",
@@ -154,8 +158,10 @@ class TestDateArithmetic {
             "toLong(1M)|one of months or years has no fixed length",
             "toDouble(1M)|A period is not a number",
             "toInteger(1d)|A period is not a number"})
-    void notANumber(final String expression, final String message) throws ParseException {
-        assertThat(eval(expression).toString()).contains(message);
+    void notANumber(final String expression, final String message) {
+        assertThatThrownBy(() -> eval(expression))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
     }
 
     @ParameterizedTest
@@ -612,6 +618,21 @@ class TestDateArithmetic {
                 .contains("Can't average a datetime and a duration");
         assertThat(evalGroup("average(${field})", ValDuration.create(3_600_000L), dateTime).toString())
                 .contains("Can't average a datetime and a duration");
+    }
+
+    // A date or an IP address is neither totalled nor averaged, and is refused rather than passed over as text that
+    // isn't a number is.
+    @Test
+    void datesAndAddressesOfGroupsAreNotTotalled() throws ParseException {
+        final ValDate first = ValDate.create(LocalDate.of(2024, 7, 1));
+        final ValIp address = ValIp.create(TextReader.readIp("10.0.0.1"));
+        for (final Val[] values : new Val[][]{{first, first}, {first}, {ValLong.create(1), first}}) {
+            assertThat(evalGroup("sum(${field})", values).type()).isEqualTo(Type.ERR);
+            assertThat(evalGroup("average(${field})", values).toString()).contains("Can't average a date");
+        }
+        assertThat(evalGroup("sum(${field})", address).type()).isEqualTo(Type.ERR);
+        assertThat(evalGroup("average(${field})", ValLong.create(1), address).toString())
+                .contains("Can't average an IP address");
     }
 
     // By the milliseconds, with any part of one, and the number exactly, until a mix of types is refused.

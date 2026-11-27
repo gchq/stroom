@@ -16,55 +16,37 @@
 
 package stroom.query.language.functions;
 
-import java.time.ZoneId;
-import java.util.function.Supplier;
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = ToDuration.NAME,
         commonCategory = FunctionCategory.CAST,
         commonReturnType = ValDuration.class,
-        commonReturnDescription = "The value as the duration type.",
+        commonReturnDescription = "The value as a duration, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts the supplied value to a duration (if it can be). A " +
-                              "number is milliseconds, and text is as parseDuration reads it.",
+                description = "Converts a value to a duration. Text is numbers and units, such as '1h30m' or " +
+                              "'1.5d', ISO 8601, such as 'PT1H30M', or a clock, such as '1.02:30:00', and null if " +
+                              "it isn't one. A period of days is 24 hours a day, and one with months or years is " +
+                              "null. A number is refused: multiply it by a unit, as in x * 1ms.",
                 args = {
                         @FunctionArg(
                                 name = "value",
                                 argType = Val.class,
                                 description = "Field, the result of another function or a constant.")}))
-class ToDuration extends AbstractCalendarFunction {
+class ToDuration extends AbstractCast {
 
     static final String NAME = "toDuration";
+    private static final AbstractCaster CASTER = new TypeCaster(Type.DURATION, Casts::toDuration,
+            ValDurationUtil::toDuration);
 
     /// Creates the function.
     ///
-    /// @param expressionContext The context of the expression, such as the time zone of the query.
-    /// @param name              The name the function was called by.
-    public ToDuration(final ExpressionContext expressionContext, final String name) {
-        super(expressionContext, name, 1, 1);
+    /// @param name The name the function was called by.
+    public ToDuration(final String name) {
+        super(name);
     }
 
     @Override
-    int getZonePos(final Param[] params) {
-        return NO_ZONE;
-    }
-
-    @Override
-    void checkConstant(final int pos, final Val val) {
-        toDuration(val);
-    }
-
-    @Override
-    Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        return toDuration(vals[0]);
-    }
-
-    private static Val toDuration(final Val val) {
-        final Val duration = ValDurationUtil.toDuration(val);
-        if (duration instanceof final ValErr err) {
-            throw new IllegalArgumentException(err.getMessage());
-        }
-        return duration;
+    AbstractCaster getCaster() {
+        return CASTER;
     }
 }

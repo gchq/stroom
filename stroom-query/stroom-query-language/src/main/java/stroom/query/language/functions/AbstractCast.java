@@ -20,6 +20,7 @@ import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 abstract class AbstractCast extends AbstractFunction {
 
@@ -40,8 +41,21 @@ abstract class AbstractCast extends AbstractFunction {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
         } else {
-            // Optimise replacement of static input in case user does something stupid.
-            gen = new StaticValueGen(getCaster().cast((Val) param));
+            final Val val = (Val) param;
+            final AbstractCaster caster = getCaster();
+            final Val cast = caster.cast(val);
+            // A constant that can't be cast is reported now, rather than as an error or a null in every row.
+            if (caster.type() != null && val.type().isValue()) {
+                if (cast instanceof final ValErr err) {
+                    throw new ParseException(err.getMessage(), 0);
+                } else if (cast.type().isNull()) {
+                    final String why = caster.whyNot(val);
+                    throw new ParseException(why != null
+                            ? why
+                            : Casts.cantCast(val, caster.type()), 0);
+                }
+            }
+            gen = new StaticValueGen(cast);
         }
     }
 
@@ -74,24 +88,71 @@ abstract class AbstractCast extends AbstractFunction {
 
         abstract Val cast(Val val);
 
-        /// Gets the error for a cast of a datetime, a duration or a period to a number, which says how to make one.
+        /// Gets the type that this casts to, if it is a cast of [Casts], whose constants are checked.
         ///
-        /// @param val The value.
-        /// @return The error, or `null` if the value is none of these.
-        static ValErr notANumber(final Val val) {
-            return switch (val) {
-                case final ValDateTime ignored -> ValErr.create(
-                        "A datetime is not a number. Use toEpoch(x, 'ms'), or another unit, for its time since 1970");
-                case final ValDuration ignored -> ValErr.create(
-                        "A duration is not a number. Divide it by a unit, as in x / 1ms");
-                case final ValPeriod period when period.hasOnlyDays() -> ValErr.create(
-                        "A period is not a number. Make a period of days a duration with toDuration(x), and divide "
-                        + "that by a unit, as in toDuration(x) / 24h");
-                case final ValPeriod ignored -> ValErr.create(
-                        "A period is not a number, and one of months or years has no fixed length. Add it to a "
-                        + "date, or count the time between two dates with periodBetween()");
-                default -> null;
-            };
+        /// @return The type, or `null` if it isn't one.
+        Type type() {
+            return null;
+        }
+
+        /// Says why text can't be read, for a constant that is reported when the expression is parsed.
+        ///
+        /// @param val The text.
+        /// @return Why, or `null` to say only that it can't be read.
+        String whyNot(final Val val) {
+            return null;
+        }
+    }
+
+    /// A cast of [Casts] to a type. A constant that it would make null or an error is reported when the expression is
+    /// parsed, other than `null` itself.
+    static final class TypeCaster extends AbstractCaster {
+
+        private final Type type;
+        private final UnaryOperator<Val> cast;
+        private final UnaryOperator<Val> explain;
+
+        /// Creates the caster.
+        ///
+        /// @param type The type that it casts to.
+        /// @param cast The cast.
+        TypeCaster(final Type type, final UnaryOperator<Val> cast) {
+            this(type, cast, null);
+        }
+
+        /// Creates the caster, with a reader whose errors say why text can't be read.
+        ///
+        /// @param type    The type that it casts to.
+        /// @param cast    The cast.
+        /// @param explain A reader that gives an error that says why text can't be read, or `null` if there is none.
+        TypeCaster(final Type type, final UnaryOperator<Val> cast, final UnaryOperator<Val> explain) {
+            this.type = type;
+            this.cast = cast;
+            this.explain = explain;
+        }
+
+        @Override
+        Val cast(final Val val) {
+            return cast.apply(val);
+        }
+
+        @Override
+        Type type() {
+            return type;
+        }
+
+        @Override
+        String whyNot(final Val val) {
+            if (explain == null) {
+                return null;
+            }
+            try {
+                return explain.apply(val) instanceof final ValErr err
+                        ? err.getMessage()
+                        : null;
+            } catch (final RuntimeException e) {
+                return null;
+            }
         }
     }
 

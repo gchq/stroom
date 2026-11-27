@@ -41,8 +41,8 @@ class TestToPeriod {
             "2w,P14D",
             "1d1d,P2D",
             "' 3M ',P3M",
-            "1 d,P1D",
-            "1y 2M 3 d,P1Y2M3D"})
+            "1y 2M 3d,P1Y2M3D",
+            "- 1y,P-1Y"})
     void texts(final String text, final String expected) throws ParseException {
         final Val period = ValPeriod.create(Period.parse(expected));
 
@@ -61,12 +61,11 @@ class TestToPeriod {
             "P,is not a period",
             "1Y,Unknown unit 'Y'",
             "soon,is not a number and a unit",
-            "99999999999d,too long"})
+            "99999999999d,too long",
+            "1 d,'1 d' can't be read as a period"})
     void badTexts(final String text, final String message) throws ParseException {
-        final Val val = eval(ValString.create(text));
-
-        assertThat(val.type()).isEqualTo(Type.ERR);
-        assertThat(val.toString()).contains(message);
+        // Text that isn't a period is null, and a constant that isn't one is reported, with why if it can be.
+        assertThat(eval(ValString.create(text))).isEqualTo(ValNull.INSTANCE);
         assertThatThrownBy(() -> DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "toPeriod('" + text + "')", ValNull.INSTANCE))
                 .isInstanceOf(TokenException.class)
@@ -79,8 +78,8 @@ class TestToPeriod {
         assertThat(eval(period)).isEqualTo(period);
         assertThat(eval(ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval(ValString.create(" "))).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval(ValDuration.create(1)).toString()).contains("A duration can't be read as a period");
-        assertThat(eval(ValLong.create(1)).toString()).contains("A long can't be read as a period");
+        assertThat(eval(ValDuration.create(1)).toString()).contains("A duration can't be cast to a period");
+        assertThat(eval(ValLong.create(1)).toString()).contains("A long can't be cast to a period");
         assertThat(eval(ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
     }
 

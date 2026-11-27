@@ -89,8 +89,8 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | --- | --- | --- | --- |
 | `toLong(5.7)` | `5` | long | 0 |
 | `toLong(-5.7)` | `-5` | long | 0 |
-| `toLong('5.7')` | | refused | 4 |
-| `toLong('abc')` | | refused | 4 |
+| `toLong('5.7')` | | refused | 2 |
+| `toLong('abc')` | | refused | 2 |
 | `toLong(null)` | | null | 0 |
 | `toBoolean(2.5)` | `true` | boolean | 0 |
 | `toBoolean(0.0)` | `false` | boolean | 0 |
@@ -101,7 +101,7 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `toString(1e21)` | `1e+21` | text | 3 |
 | `toDecimal('0.10')` | `0.1` | decimal | 2 |
 | `toDuration(1d)` | `1d` | duration | 0 |
-| `toDuration(1M)` | | refused | 4 |
+| `toDuration(1M)` | | refused | 2 |
 | `toDateTime(2024-07-01)` | `2024-07-01T00:00:00.000Z` | datetime | 3 |
 | `toDate(2024-07-01T23:30Z)` | `2024-07-01` | date | 3 |
 

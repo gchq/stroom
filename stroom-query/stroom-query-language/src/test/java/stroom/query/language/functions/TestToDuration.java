@@ -21,6 +21,7 @@ import stroom.query.api.token.TokenException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.text.ParseException;
 import java.time.Duration;
@@ -35,19 +36,14 @@ class TestToDuration {
             "toDuration('1h30m')|5400000",
             "toDuration('PT1H')|3600000",
             "toDuration('1.5h')|5400000",
-            "toDuration(1000)|1000",
             "toDuration(90m)|5400000",
             "toDuration('PT1M')|60000",
             "toDuration('1m')|60000",
             "toDuration(' PT1H ')|3600000",
             "toDuration('-PT1H')|-3600000",
-            "toDuration('-5')|-5",
-            "toDuration('1E3')|1000",
             "toDuration(' 1h  30m ')|5400000",
             "toDuration('-1.5h')|-5400000",
             "toDuration('0.7d')|60480000",
-            "toDuration('315537897599999')|315537897599999",
-            "toDuration('2.0')|2",
             "toDuration(1d)|86400000"})
     void durations(final String expression, final long expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(expected));
@@ -56,7 +52,6 @@ class TestToDuration {
     // Text is read to the nanosecond.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "toDuration('1.9')|PT0.0019S",
             "toDuration('1500us')|PT0.0015S",
             "toDuration('-1ns')|PT-0.000000001S",
             "toDuration('PT0.000000001S')|PT0.000000001S"})
@@ -64,18 +59,21 @@ class TestToDuration {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(Duration.parse(expected)));
     }
 
-    @Test
-    void nulls() throws ParseException {
+    // Text that isn't a duration is null, as a number is: one is made a duration by multiplying it by a unit.
+    @ParameterizedTest
+    @ValueSource(strings = {"", "soon", "-5", "1E3", "2.0", "1 h", "1M", "1y", "100MS", "99999999999999999999"})
+    void nulls(final String text) throws ParseException {
         assertThat(eval("toDuration(${field})")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("toDuration(${field})", ValString.create(""))).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("toDuration(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("toDuration(${field})", ValPeriod.create(0, 1, 0))).isEqualTo(ValNull.INSTANCE);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "toDuration(${field})|Text cannot be parsed to a Duration",
-            "toDuration(isNull(1))|A boolean is not a duration"})
+            "toDuration(isNull(1))|A boolean can't be cast to a duration",
+            "toDuration(toLong(${field}))|A long is not a duration. Multiply it by a unit, as in x * 1ms"})
     void errors(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression, ValString.create("soon"));
+        final Val val = eval(expression, ValString.create("5"));
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
         assertThat(val.toString()).contains(message);
     }
@@ -83,16 +81,19 @@ class TestToDuration {
     @Test
     void numbersThatAreNotFinite() throws ParseException {
         for (final double number : new double[]{Double.POSITIVE_INFINITY, Double.NaN, 1e300, -1e300}) {
-            for (final String name : new String[]{"toDuration", "parseDuration"}) {
-                assertThat(eval(name + "(${field})", ValDouble.create(number)))
-                        .isEqualTo(ValErr.create("A double that is too large or not finite is not a duration"));
-            }
+            assertThat(eval("parseDuration(${field})", ValDouble.create(number)))
+                    .isEqualTo(ValErr.create("A double that is too large or not finite is not a duration"));
+            assertThat(eval("toDuration(${field})", ValDouble.create(number)))
+                    .isEqualTo(ValErr.create("A double is not a duration. Multiply it by a unit, as in x * 1ms"));
         }
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "toDuration(2024-01-01T00:00:00Z)|A date is not a duration",
+            "toDuration(2024-01-01T00:00:00Z)|A datetime can't be cast to a duration",
+            "toDuration(1000)|A double is not a duration. Multiply it by a unit, as in x * 1ms",
+            "toDuration('-5')|'-5' can't be read as a duration",
+            "toDuration('')|'' can't be read as a duration",
             "toDuration(1M)|can't be used as a duration",
             "toDuration('1M')|'1M' is a period of months or years",
             "toDuration(' -1 M ')|'-1 M' has months or years",

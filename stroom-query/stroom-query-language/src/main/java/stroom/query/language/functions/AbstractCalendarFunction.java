@@ -20,6 +20,7 @@ import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.function.Supplier;
@@ -97,7 +98,17 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
     }
 
     private ValDateTime readWritten(final ValString text) {
-        return ValDateTime.create(DateReader.readInstant(text, DateReader.authorZone(queryZone)));
+        return ValDateTime.create(readWritten(text, DateReader.authorZone(queryZone)));
+    }
+
+    /// Reads text of a date that the query's author wrote, as a constant or a query parameter.
+    ///
+    /// @param text The text, which is not blank.
+    /// @param zone Gets the time zone of the query, which text with no offset is in.
+    /// @return The date.
+    /// @throws DateTimeException If it isn't a date. The message is fit to show the query's author.
+    Instant readWritten(final ValString text, final Supplier<ZoneId> zone) {
+        return DateReader.readInstant(text, zone);
     }
 
     /// Gets the position of the time zone parameter.

@@ -150,7 +150,10 @@ class FormatDate extends AbstractFunction {
         return DateReader.isBlank(val)
                 ? ValNull.INSTANCE
                 : ValString.create(DateUtil.format(
-                        DateReader.readInstant(val, textZone), formatter, zoneId));
+                        // A day is its midnight in the time zone that it is shown in.
+                        DateReader.readInstant(val, val instanceof ValDate
+                                ? () -> zoneId
+                                : textZone), formatter, zoneId));
     }
 
     @Override

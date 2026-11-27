@@ -317,12 +317,14 @@ class Structures {
                         period on the calendar (`d`, `w`, `M` for months, and `y`). Units are case-sensitive.
                         `EventTime + 1d` is the same local time on the next day, and `EventTime + 24h` is
                         exactly 24 hours later. Where a length is needed, as in `Elapsed > 1d`, a day is 24
-                        hours, but months and years have no fixed length so can't be used. Write `1d + 2h`
-                        rather than `1d2h`.
+                        hours, but months and years have no fixed length so can't be used. A period and a
+                        duration don't add, so write `EventTime + 1d + 2h`, or `toDuration(1d) + 2h` for a
+                        length of 26 hours, rather than `1d2h`.
 
                         A date is written with its time, e.g. `2024-07-03T09:00:00Z`. With no offset it is in
                         the time zone of the query. Put a date with no time in quotes, as in
-                        `toDate('2024-07-03')`, because `2024-07-03` without them is 2024 minus 7 minus 3.
+                        `toDateTime('2024-07-03')` for its midnight, or `toDate('2024-07-03')` for the day,
+                        because `2024-07-03` without them is 2024 minus 7 minus 3.
                         """,
                 "eval ${1:variable_name} = ${2:value}\n$0");
         add(list, name(TokenType.WINDOW),

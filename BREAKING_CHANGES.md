@@ -25,6 +25,22 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `toEpoch(EventTime, 's')`, `toLong(EventTime)` to `toEpoch(EventTime, 'ms')`, `Elapsed / 1000` to `Elapsed / 1s`,
   `1h + 1000` to `1h + 1s`, `1d + 2h` to `toDuration(1d) + 2h` and `toLong(1d)` to `toDuration(1d) / 1ms`.
 
+* `toDate()` now gives a date, a day with no time, and the new `toDateTime()` gives a date and time, as
+  `toDate()` did. Text given to `toDate()` must be a day, such as `2024-07-01`. Arithmetic with a date, such as
+  `toDate(x) + 1d`, is an error until it is added later in this version.
+
+  Each cast now reads text in one way for its type, and gives null for text that it can't read, as `toLong('5.7')`,
+  `toLong('1h')`, `toBoolean('a')`, `toDuration('1000')`, `toDateTime('1719824400000')` and `toPeriod('1 d')` now do.
+  Before, some of them were an error, `toBoolean('a')` was false, and text of a number of milliseconds was read as
+  a duration or a date. `toDuration()` and `toDateTime()` of a number are errors. `toLong()` of a number that
+  doesn't fit is null, as `toInteger()` is of one that doesn't fit an integer, where before it was the largest
+  integer. A constant that can't be cast, such as `toLong('abc')`, is reported when the expression is parsed.
+  `toInteger()` and `toFloat()` are deprecated: use `toLong()` and `toDouble()`.
+
+  **Review expressions that use `toDate()` and the casts of text and numbers**, e.g. change `toDate(x)` to
+  `toDateTime(x)` where its time is wanted, `toDuration(Millis)` to `Millis * 1ms`, `toDateTime(Millis)` to
+  `fromEpoch(Millis, 'ms')`, and `toLong(x)` of text with a fraction to `toLong(toDouble(x))`.
+
 * Dates and times are now from the year 1 to 9999, and durations up to the difference of any two of them. Both are
   held to the nanosecond. A value outside that range, such as `makeDate(10000, 1, 1)` or `fromEpoch(1e15, 's')`, is
   now an error, where before it was a date up to the year 292 million.

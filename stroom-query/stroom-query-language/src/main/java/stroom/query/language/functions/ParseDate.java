@@ -151,6 +151,9 @@ class ParseDate extends AbstractFunction {
         final String text = val.toString();
         if (val instanceof ValDuration || val instanceof ValPeriod || text == null) {
             throw new DateTimeException("A " + val.type().getName() + " is not a date");
+        } else if (val instanceof ValDate) {
+            // A day is its midnight in the time zone of the query, or one that is given, and not text.
+            return ValDateTime.create(DateReader.readInstant(val, zone));
         } else if (text.isBlank()) {
             return ValNull.INSTANCE;
         } else if (formatter != null) {

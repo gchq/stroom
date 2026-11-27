@@ -33,6 +33,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -210,6 +211,17 @@ public final class TextReader {
     /// @return The datetime, or `null` if the text isn't one, or it is a day or time that doesn't exist, or is
     ///         outside the years 1 to 9999.
     public static Instant readDateTime(final String text, final ZoneId zone) {
+        return readDateTime(text, () -> zone);
+    }
+
+    /// Reads a datetime, as [#readDateTime(String, ZoneId)] does, asking for the time zone only if the text has no
+    /// offset, so that text with one can be read whatever the time zone is.
+    ///
+    /// @param text The text.
+    /// @param zone Gets the time zone of text that has no offset.
+    /// @return The datetime, or `null` if the text isn't one, or it is a day or time that doesn't exist, or is
+    ///         outside the years 1 to 9999.
+    public static Instant readDateTime(final String text, final Supplier<ZoneId> zone) {
         final String trimmed = trim(text);
         if (trimmed == null) {
             return null;
@@ -231,7 +243,7 @@ public final class TextReader {
             }
             final String offset = matcher.group(8);
             final Instant instant = offset == null
-                    ? ZonedDateTime.ofLocal(local, zone, null).toInstant()
+                    ? ZonedDateTime.ofLocal(local, zone.get(), null).toInstant()
                     : local.toInstant(offset(offset));
             return inRange(instant)
                     ? instant

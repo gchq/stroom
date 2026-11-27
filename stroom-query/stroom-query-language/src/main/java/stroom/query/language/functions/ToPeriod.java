@@ -16,17 +16,16 @@
 
 package stroom.query.language.functions;
 
-import java.text.ParseException;
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = ToPeriod.NAME,
         commonCategory = FunctionCategory.CAST,
         commonReturnType = ValPeriod.class,
-        commonReturnDescription = "The value as the period type.",
+        commonReturnDescription = "The value as a period, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts the supplied value to a period (if it can be). For example, converting " +
-                        "the text \"P1Y2M3D\" to a period of 1 year, 2 months and 3 days.",
+                description = "Converts a value to a period of months and days. Text is whole numbers and units, y, " +
+                              "M or mon, w and d, such as '1y2M3d', or ISO 8601, such as 'P1Y2M3D', and null if it " +
+                              "isn't one.",
                 args = @FunctionArg(
                         name = "value",
                         argType = Val.class,
@@ -34,7 +33,8 @@ import java.text.ParseException;
 class ToPeriod extends AbstractCast {
 
     static final String NAME = "toPeriod";
-    private static final AbstractCaster CASTER = new Caster();
+    private static final AbstractCaster CASTER = new TypeCaster(Type.PERIOD, Casts::toPeriod,
+            ValPeriodUtil::parsePeriod);
 
     /// Creates the function.
     ///
@@ -44,29 +44,7 @@ class ToPeriod extends AbstractCast {
     }
 
     @Override
-    public void setParams(final Param[] params) throws ParseException {
-        super.setParams(params);
-
-        // Report what can be seen to be wrong now, rather than as an error in every row.
-        if (params[0] instanceof final Val val && ValPeriodUtil.parsePeriod(val) instanceof final ValErr err) {
-            throw new ParseException(err.getMessage(), 0);
-        }
-    }
-
-    @Override
     AbstractCaster getCaster() {
         return CASTER;
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static final class Caster extends AbstractCaster {
-
-        @Override
-        Val cast(final Val val) {
-            return ValPeriodUtil.parsePeriod(val);
-        }
     }
 }

@@ -306,10 +306,10 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
     }
 
     @Test
-    void dateWithNoTimeIsReadAsToDateReadsIt() throws ParseException {
+    void dateWithNoTimeIsReadAsToDateTimeReadsIt() throws ParseException {
         for (final String text : new String[]{"2024-07-01", " 2024-07-01 ", "2024-03-31", "1969-12-31", "0001-01-01"}) {
             assertThat(evalInLondon("parseDate(${field})", ValString.create(text)))
-                    .isEqualTo(evalInLondon("toDate(${field})", ValString.create(text)));
+                    .isEqualTo(evalInLondon("toDateTime(${field})", ValString.create(text)));
         }
         assertThat(evalInLondon("parseDate(${field})", ValString.create("+999999999-01-01")))
                 .isEqualTo(ValErr.create("'+999999999-01-01' is not in the years 1 to 9999"));
