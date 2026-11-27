@@ -848,6 +848,59 @@ class TestCompareActivityScreen {
 
     @Test
     @SuppressWarnings("unchecked")
+    void aScreenCountsWorkingHoursNotOnTheHourToTheMinuteFromAnAggregateReadInPages() {
+        // From the step, the late leaver also works on past 16:30, within 16:00-17:00: by the hour alone inside
+        // hours of 09:00-16:30, as the hour starts before 16:30.
+        fixtures.workdays("lateleaver", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "h",
+                DOMAIN, "intranet.corp.example"));
+        for (LocalDate date = STEP; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() <= 5) {
+                fixtures.minutes("lateleaver", date, 16 * 60 + 31, 16 * 60 + 59, 15);
+            }
+        }
+        fixtures.aggregates().pageSize(3);
+        tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Late work", """
+                - features: rhythm
+                - working hours: Mon-Fri 09:00-16:30
+                """)));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Late work");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(people(json)).contains("lateleaver");
+        assertThat(ranked(json)).filteredOn(person -> "lateleaver".equals(person.get("person"))).singleElement()
+                .satisfies(person -> assertThat((List<Map<String, Object>>) person.get("findings"))
+                        .anySatisfy(finding -> assertThat(finding).containsEntry("feature",
+                                ActivityScoring.OUTSIDE_HOURS)));
+        // Read in pages by person, as the screen's other aggregates by person are, the times in each request.
+        final List<AggregateQuery> within = fixtures.aggregates().paged().stream()
+                .filter(query -> query.times() != null)
+                .toList();
+        assertThat(within).hasSizeGreaterThan(1).allSatisfy(query -> {
+            assertThat(query.groups()).containsExactly(CompareFixtures.PERSON_FIELD);
+            assertThat(query.bucket()).isEqualTo(AggregateQuery.Bucket.DAY);
+        });
+        assertThat((List<String>) ((Map<String, Object>) json.get(ScoringProfile.KEY)).get("differs")).contains(
+                "events outside working hours Mon-Fri 09:00-16:30 scored as rhythm, the hours of 16:30 counted to "
+                + "the minute");
+    }
+
+    @Test
+    void aScreensWorkingHoursOnTheHourAddNoAggregate() {
+        tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Late work",
+                "- working hours: Mon-Fri 09:00-16:00")));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Late work");
+
+        json(mcp(), arguments);
+
+        assertThat(fixtures.aggregates().paged()).isNotEmpty().noneMatch(query -> query.times() != null);
+        assertThat(fixtures.aggregates().ran()).noneMatch(query -> query.times() != null);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aScreensExtraFeaturesAndPeersComeFromTheSkill() {
         tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Cloud uploads", """
                 - extra: destination.domain:mydrive.personal-cloud.example

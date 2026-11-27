@@ -287,6 +287,51 @@ class TestE2eCompareActivity extends AbstractE2eTest {
             assertThat(explained).containsEntry("feature", "outside_working_hours").containsEntry("flagged", true);
             assertThat((List<String>) explained.get("steps")).anySatisfy(step -> assertThat(step)
                     .startsWith("Baseline: ").contains("8"));
+
+            // A time not on the hour is counted to the minute: of p1's two events an hour (at :05 and :30), the
+            // one at 13:30 is outside hours to 13:20, which by the hour alone (13:00-14:00 starts inside) it isn't.
+            final ExplorerNode fineFolder = folder("System/E2E Working hours to the minute "
+                                                   + Long.toHexString(System.nanoTime()));
+            documentationDoc(fineFolder, "SKILLS", """
+                    # Hours to the minute
+
+                    Reviews a person's hours only.
+
+                    ## Steps
+
+                    1. Compare:
+                       ```json
+                       {"tool": "compare_activity", "arguments": {"skill": "Hours to the minute", "person": \
+                    "{person}"}}
+                       ```
+
+                    ## Scoring
+
+                    - features: rhythm
+                    - working hours: Mon-Fri 09:00-13:20
+                    """);
+            try {
+                final Map<String, Object> fine = json("compare_activity", args("skill", "Hours to the minute",
+                        "person", "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()),
+                        "windowFrom", WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(),
+                        "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers", false));
+                LOGGER.info(() -> "compare_activity with working hours to the minute: "
+                                  + JsonUtil.writeValueAsString(fine, true));
+                assertThat(String.valueOf(((Map<String, Object>) fine.get("scoring")).get("line")))
+                        .contains("events outside working hours Mon-Fri 09:00-13:20 scored as rhythm, the hours of "
+                                  + "13:20 counted to the minute");
+                final Map<String, Object> fineExplained = json("compare_activity", args("person", "p1", "explain",
+                        Map.of("feature", "outside_working_hours")));
+                LOGGER.info(() -> "compare_activity explain to the minute: "
+                                  + JsonUtil.writeValueAsString(fineExplained, true));
+                // 13:30, then 14:00-17:00's six: seven a weekday before the step, 35 a week, 5 a day (by the hour
+                // alone six a weekday, 4.29 a day).
+                assertThat(fineExplained).containsEntry("flagged", true);
+                assertThat((List<String>) fineExplained.get("steps")).anySatisfy(step -> assertThat(step)
+                        .startsWith("Baseline: ").contains(" 5;").doesNotContain("4.29"));
+            } finally {
+                delete(fineFolder.getDocRef());
+            }
         } finally {
             delete(folder.getDocRef());
         }

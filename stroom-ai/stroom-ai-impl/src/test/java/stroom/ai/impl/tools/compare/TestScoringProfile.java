@@ -28,14 +28,19 @@ import stroom.ai.impl.tools.timeline.EventChains;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
+import java.util.TreeMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -47,6 +52,7 @@ class TestScoringProfile {
     private static final LocalDate WINDOW_TO = LocalDate.of(2026, 6, 1);
     private static final LocalDate STEP = LocalDate.of(2026, 5, 11);
     private static final String FROM = "the skill 'Leaver review'";
+    private static final Set<DayOfWeek> WEEKDAYS = EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY);
 
     @Test
     void thePolicysDefaultsAreTheCodes() {
@@ -203,19 +209,129 @@ class TestScoringProfile {
         final Table hourly = new Table(rows, false, 1, List.of(), null);
 
         final Map<String, SortedMap<LocalDate, Double>> outside = profile("- working hours: Mon-Fri 08:00-18:00")
-                .outsideHours(hourly, ZONE);
+                .outsideHours(hourly, null, ZONE);
 
         assertThat(outside).containsOnlyKeys(ActivityScoring.OUTSIDE_HOURS);
         assertThat(outside.get(ActivityScoring.OUTSIDE_HOURS)).containsExactly(Map.entry(tuesday, 5.0),
                 Map.entry(saturday, 5.0));
         // Another line adds its days' hours; without a line there is no feature.
         assertThat(profile("- working hours: Mon-Fri 08:00-18:00\n- working hours: Sat 09:00-12:00")
-                .outsideHours(hourly, ZONE).get(ActivityScoring.OUTSIDE_HOURS))
+                .outsideHours(hourly, null, ZONE).get(ActivityScoring.OUTSIDE_HOURS))
                 .containsExactly(Map.entry(tuesday, 5.0));
-        assertThat(profile("- threshold: 4").outsideHours(hourly, ZONE)).isEmpty();
+        assertThat(profile("- threshold: 4").outsideHours(hourly, null, ZONE)).isEmpty();
         assertThat(ScoringProfile.group(ActivityScoring.OUTSIDE_HOURS)).isEqualTo(ScoringPolicy.RHYTHM);
         assertThat(profile("- working hours: Mon-Fri 08:00-18:00").line()).contains(
                 "events outside working hours Mon-Fri 08:00-18:00 scored as rhythm");
+    }
+
+    @Test
+    void timesOnTheHourNeedNoAggregateBeyondTheHourly() {
+        final Instant from = BASE_FROM.atStartOfDay(ZONE).toInstant();
+        final Instant to = WINDOW_TO.atStartOfDay(ZONE).toInstant();
+
+        assertThat(profile("- working hours: Mon-Fri 08:00-18:00\n- working hours: Sat 10:00-24:00")
+                .outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, from, to, ZONE)).isEmpty();
+        assertThat(profile("- threshold: 4").outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, from, to,
+                ZONE)).isEmpty();
+        assertThat(profile("- working hours: Mon-Fri 08:00-18:00").line()).doesNotContain("to the minute");
+    }
+
+    @Test
+    void inAZoneWhoseOffsetIsntWholeHoursTheHoursAreCountedByTheirStartAndSaid() {
+        // Adelaide is UTC+09:30: the hourly aggregate's hours start at half past its hours.
+        final ZoneId adelaide = ZoneId.of("Australia/Adelaide");
+        final Instant from = BASE_FROM.atStartOfDay(adelaide).toInstant();
+        final Instant to = WINDOW_TO.atStartOfDay(adelaide).toInstant();
+        final ScoringProfile profile = profile("- working hours: Mon-Fri 08:30-17:30");
+
+        assertThat(profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, from, to, adelaide)).isEmpty();
+        assertThat(profile.outsideHoursNote(adelaide, from)).hasValueSatisfying(note -> assertThat(note)
+                .contains("Australia/Adelaide's offset from UTC isn't a whole number of hours"));
+        assertThat(profile.outsideHoursNote(ZONE, from)).isEmpty();
+        assertThat(profile("- threshold: 4").outsideHoursNote(adelaide, from)).isEmpty();
+        assertThat(profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), "user.id", from, to, ZONE))
+                .hasValueSatisfying(query -> assertThat(query.groups()).containsExactly("user.id"));
+    }
+
+    @Test
+    void aTimeNotOnTheHourIsCountedToTheMinuteFromTheEventsOutsideItWithinItsHour() {
+        // A Tuesday: 08:30-17:30 leaves out 07:50, 08:10, 08:29, 17:30, 17:59 and 18:00, not 08:30 or 17:15.
+        final LocalDate tuesday = LocalDate.of(2026, 5, 12);
+        final CompareFixtures fixtures = new CompareFixtures(ZONE);
+        for (final String time : List.of("07:50", "08:10", "08:29", "08:30", "12:00", "17:15", "17:29", "17:30",
+                "17:59", "18:00")) {
+            fixtures.add("p1", tuesday.atTime(LocalTime.parse(time)).atZone(ZONE).toInstant(), Map.of());
+        }
+        final ScoringProfile profile = profile("- working hours: Mon-Fri 08:30-17:30");
+        final Instant from = tuesday.atStartOfDay(ZONE).toInstant();
+        final Instant to = tuesday.plusDays(1).atStartOfDay(ZONE).toInstant();
+
+        final AggregateQuery query = profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(
+                CompareFixtures.PERSON_FIELD, List.of("p1")), null, from, to, ZONE).orElseThrow();
+        final List<Table> tables = fixtures.aggregates().run(List.of(ActivityProfiles.hourly(CompareFixtures.SOURCE,
+                new ActivityProfiles.Scope(CompareFixtures.PERSON_FIELD, List.of("p1")), from, to), query),
+                fixtures.context());
+
+        assertThat(query.bucket()).isEqualTo(AggregateQuery.Bucket.DAY);
+        assertThat(query.groups()).isEmpty();
+        assertThat(query.times().parts()).containsExactly(
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(8, 0), LocalTime.of(8, 30)),
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(17, 30), LocalTime.of(18, 0)));
+        assertThat(profile.outsideHours(tables.get(0), tables.get(1), ZONE).get(ActivityScoring.OUTSIDE_HOURS))
+                .containsExactly(Map.entry(tuesday, 6.0));
+        // By the hour alone, 08:00-09:00 is all outside (it starts before 08:30) and 17:00-18:00 all inside.
+        assertThat(profile.outsideHours(tables.get(0), null, ZONE).get(ActivityScoring.OUTSIDE_HOURS))
+                .containsExactly(Map.entry(tuesday, 5.0));
+        assertThat(profile.line()).contains("events outside working hours Mon-Fri 08:30-17:30 scored as rhythm, the "
+                                            + "hours of 08:30, 17:30 counted to the minute");
+    }
+
+    @Test
+    void severalLinesAndDaysRoundTheWeekEndAreEachCountedToTheMinuteOnTheirOwnDays() {
+        // Mornings Saturday to Monday from 09:15, afternoons Monday to Friday to 17:45, Wednesday evenings from
+        // 20:45 to the day's end, and a quarter hour on Thursdays within one hour.
+        final ScoringProfile profile = profile("""
+                - working hours: Sat-Mon 09:15-12:00
+                - working hours: Mon-Fri 13:00-17:45
+                - working hours: Wed 20:45-24:00
+                - working hours: Thu 10:15-10:30
+                """);
+        final LocalDate monday = LocalDate.of(2026, 5, 11);
+        final CompareFixtures fixtures = new CompareFixtures(ZONE);
+        final List<Instant> times = new ArrayList<>();
+        for (int day = -2; day < 5; day++) {
+            for (int minute = 0; minute < 24 * 60; minute += 7) {
+                times.add(monday.plusDays(day).atStartOfDay(ZONE).plusMinutes(minute).toInstant());
+            }
+        }
+        times.forEach(time -> fixtures.add("p1", time, Map.of()));
+        final Instant from = monday.minusDays(2).atStartOfDay(ZONE).toInstant();
+        final Instant to = monday.plusDays(5).atStartOfDay(ZONE).toInstant();
+
+        final AggregateQuery query = profile.outsideHoursQuery(CompareFixtures.SOURCE, Map.of(), null, from, to,
+                ZONE).orElseThrow();
+        final List<Table> tables = fixtures.aggregates().run(List.of(ActivityProfiles.hourly(CompareFixtures.SOURCE,
+                new ActivityProfiles.Scope(CompareFixtures.PERSON_FIELD, List.of("p1")), from, to), query),
+                fixtures.context());
+
+        assertThat(query.times().parts()).containsExactly(
+                new AggregateQuery.TimesOfDay.Part(Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY),
+                        LocalTime.of(9, 0), LocalTime.of(9, 15)),
+                new AggregateQuery.TimesOfDay.Part(Set.of(DayOfWeek.THURSDAY), LocalTime.of(10, 0),
+                        LocalTime.of(10, 15)),
+                new AggregateQuery.TimesOfDay.Part(Set.of(DayOfWeek.THURSDAY), LocalTime.of(10, 30),
+                        LocalTime.of(11, 0)),
+                new AggregateQuery.TimesOfDay.Part(WEEKDAYS, LocalTime.of(17, 45), LocalTime.of(18, 0)),
+                new AggregateQuery.TimesOfDay.Part(Set.of(DayOfWeek.WEDNESDAY), LocalTime.of(20, 0),
+                        LocalTime.of(20, 45)));
+        // Every event's own time decides, to the minute, on its own day.
+        final SortedMap<LocalDate, Double> expected = new TreeMap<>();
+        times.stream().map(time -> time.atZone(ZONE)).filter(time -> !profile.policy().working(time))
+                .forEach(time -> expected.merge(time.toLocalDate(), 1.0, Double::sum));
+        assertThat(profile.outsideHours(tables.get(0), tables.get(1), ZONE).get(ActivityScoring.OUTSIDE_HOURS))
+                .isEqualTo(expected);
+        assertThat(profile.outsideHours(tables.get(0), null, ZONE).get(ActivityScoring.OUTSIDE_HOURS))
+                .isNotEqualTo(expected);
     }
 
     @Test
@@ -237,7 +353,7 @@ class TestScoringProfile {
         final Spec spec = new Spec(BASE_FROM, WINDOW_FROM, WINDOW_FROM, WINDOW_TO, Unit.WEEK, List.of(), ZONE);
 
         final Scored without = ActivityScoring.score(spec, data);
-        final Scored with = ActivityScoring.score(spec, data.withExtra(profile.outsideHours(hourly, ZONE)));
+        final Scored with = ActivityScoring.score(spec, data.withExtra(profile.outsideHours(hourly, null, ZONE)));
 
         assertThat(without.findings()).noneMatch(finding -> finding.feature().equals(ActivityScoring.OUTSIDE_HOURS));
         assertThat(with.findings()).filteredOn(finding -> finding.feature().equals(ActivityScoring.OUTSIDE_HOURS))

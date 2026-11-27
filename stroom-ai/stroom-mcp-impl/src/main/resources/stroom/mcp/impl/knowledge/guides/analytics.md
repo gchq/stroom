@@ -118,8 +118,8 @@ A skill's `## Scoring` section (when a `compare_activity` call names the skill) 
 (volume, rhythm, breadth, novelty, peers, periods, location, access, targets), each group's weight in ranking, the
 threshold (at least the least skill threshold), the window and baseline, extra daily features (a field's value,
 scored as volume), working hours (`- working hours: Mon-Fri 08:00-18:00`, a line for each set of days: the daily
-feature `outside_working_hours`, the person's events outside them in the call's zone, each hour of events counted by
-the time it starts, scored as rhythm against their own baseline with the least events change; with one person and in
+feature `outside_working_hours`, the person's events outside them in the call's zone, counted to the minute (a time
+not on the hour, e.g. 08:30, adds one aggregate a source for the hours it falls in), scored as rhythm against their own baseline with the least events change; with one person and in
 the screen), exceptions (days not scored, for this feature as for every other), the rank rule (the top n different features, or any over a score) and a screen's peer
 field. The method and the guards stay the code's: a guard's own features (coverage, excluded patterns, shared and
 orphan accounts) are always scored, at no more than the default threshold, and source-wide and population-wide

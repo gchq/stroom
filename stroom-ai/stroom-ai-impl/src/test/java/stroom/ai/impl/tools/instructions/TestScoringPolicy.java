@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.DayOfWeek;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -131,7 +132,13 @@ class TestScoringPolicy {
                 .containsExactlyInAnyOrder(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY);
         assertThat(policy.differences(182, 365)).containsExactly("events outside working hours Mon-Fri 08:00-18:00; "
                                                                  + "Sat-Sun 10:00-12:30; Wed 20:00-24:00 scored as "
-                                                                 + "rhythm");
+                                                                 + "rhythm, the hours of 12:30 counted to the "
+                                                                 + "minute");
+        assertThat(policy.offTheHour()).containsExactly(LocalTime.of(12, 30));
+        assertThat(policy.working(DayOfWeek.SUNDAY, LocalTime.of(12, 29))).isTrue();
+        assertThat(policy.working(DayOfWeek.SUNDAY, LocalTime.of(12, 30))).isFalse();
+        assertThat(ScoringPolicy.parse("- working hours: Mon 08:45-17:15\n- working hours: Tue 08:45-12:00", FROM)
+                .offTheHour()).containsExactly(LocalTime.of(8, 45), LocalTime.of(17, 15));
         assertThat(ScoringPolicy.DEFAULT.working(ZonedDateTime.of(2026, 5, 11, 9, 0, 0, 0, zone))).isFalse();
     }
 

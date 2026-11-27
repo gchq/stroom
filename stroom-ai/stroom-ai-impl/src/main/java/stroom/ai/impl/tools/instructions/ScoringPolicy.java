@@ -30,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -126,6 +127,7 @@ public final class ScoringPolicy {
     private final Window window;
     private final List<Extra> extras;
     private final List<String> workingHours;
+    private final List<WorkingHours> hours;
     private final List<String> exceptions;
     private final Rank rank;
     private final String peers;
@@ -149,6 +151,7 @@ public final class ScoringPolicy {
         this.window = window;
         this.extras = List.copyOf(extras);
         this.workingHours = List.copyOf(workingHours);
+        this.hours = this.workingHours.stream().map(WorkingHours::parse).filter(Objects::nonNull).toList();
         this.exceptions = List.copyOf(exceptions);
         this.rank = rank;
         this.peers = peers;
@@ -236,13 +239,30 @@ public final class ScoringPolicy {
 
     /// @return The working hours lines read, each its days and times; empty for none.
     public List<WorkingHours> hours() {
-        return workingHours.stream().map(WorkingHours::parse).toList();
+        return hours;
     }
 
     /// @param time A time, in the person's zone.
     /// @return True if it falls within any of the working hours lines (always false without any).
     public boolean working(final ZonedDateTime time) {
-        return workingHours.stream().map(WorkingHours::parse).anyMatch(hours -> hours.contains(time));
+        return working(time.getDayOfWeek(), time.toLocalTime());
+    }
+
+    /// @param day  A day of the week.
+    /// @param time A time of day on it.
+    /// @return True if it falls within any of the working hours lines for the day (always false without any).
+    public boolean working(final DayOfWeek day, final LocalTime time) {
+        return hours.stream().anyMatch(line -> line.contains(day, time));
+    }
+
+    /// @return The working hours lines' times not on the hour (e.g. 08:30), each once, in order: the hours they fall
+    /// in are counted to the minute; empty where every time is on the hour.
+    public List<LocalTime> offTheHour() {
+        return hours.stream()
+                .flatMap(line -> line.offTheHour().stream())
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     /// @return The approved exceptions, each `yyyy-MM-dd..yyyy-MM-dd: reason`, as the call's are written.
@@ -290,7 +310,11 @@ public final class ScoringPolicy {
             out.add("extra " + String.join(", ", extras.stream().map(Extra::text).toList()) + " scored as volume");
         }
         if (!workingHours.isEmpty()) {
-            out.add("events outside working hours " + String.join("; ", workingHours) + " scored as rhythm");
+            final List<String> minutes = offTheHour().stream().map(LocalTime::toString).toList();
+            out.add("events outside working hours " + String.join("; ", workingHours) + " scored as rhythm"
+                    + (minutes.isEmpty()
+                    ? ""
+                    : ", the hours of " + String.join(", ", minutes) + " counted to the minute"));
         }
         if (!exceptions.isEmpty()) {
             out.add(exceptions.size() + " exception(s) not scored");
@@ -428,8 +452,26 @@ public final class ScoringPolicy {
         /// @param time A time, in the person's zone.
         /// @return True if it falls on one of the days, at or after the start and before the end.
         public boolean contains(final ZonedDateTime time) {
-            final LocalTime of = time.toLocalTime();
-            return days.contains(time.getDayOfWeek()) && !of.isBefore(from) && (to == null || of.isBefore(to));
+            return contains(time.getDayOfWeek(), time.toLocalTime());
+        }
+
+        /// @param day  A day of the week.
+        /// @param time A time of day on it.
+        /// @return True if the day is one of the days and the time at or after the start and before the end.
+        public boolean contains(final DayOfWeek day, final LocalTime time) {
+            return days.contains(day) && !time.isBefore(from) && (to == null || time.isBefore(to));
+        }
+
+        /// @return Its start and end where they aren't on the hour (e.g. 08:30), in order; empty for neither.
+        public List<LocalTime> offTheHour() {
+            final List<LocalTime> out = new ArrayList<>();
+            if (from.getMinute() != 0) {
+                out.add(from);
+            }
+            if (to != null && to.getMinute() != 0) {
+                out.add(to);
+            }
+            return out;
         }
     }
 

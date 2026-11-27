@@ -29,6 +29,7 @@ import stroom.ai.api.ElasticAggregatePages.PageRequest;
 import stroom.ai.api.ElasticAggregatePages.Reason;
 import stroom.ai.api.ElasticAggregatePages.Refusal;
 import stroom.ai.api.ElasticAggregatePages.Scope;
+import stroom.ai.api.ElasticAggregatePages.TimeRange;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
@@ -240,6 +241,26 @@ class TestElasticAggregatePagesService {
         assertThat(body.path("aggs").path("pages").has("aggs")).isFalse();
         // No time range was asked for, so none is a filter.
         assertThat(body.path("query").toString()).doesNotContain("range");
+    }
+
+    @Test
+    void timesWithinTheRangeAreRangesOfTheTimeFieldOneOfWhichMustMatch() {
+        stubSearch(PROXY_SEARCH, PAGE_END);
+        final Instant first = Instant.parse("2026-01-01T08:00:00Z");
+        final Instant second = Instant.parse("2026-01-02T17:30:00Z");
+
+        service.page(new PageRequest(new Scope(PROXY, null, null, FROM, TO, List.of(
+                new TimeRange(first, first.plusSeconds(1800)), new TimeRange(second, second.plusSeconds(1800)))),
+                List.of(Group.terms("user", "user")), List.of(), null, null, 10, null, null));
+
+        assertThat(onlyBody(PROXY_SEARCH).path("query").path("bool").path("filter").toString())
+                .contains("{\"bool\":{\"should\":[{\"range\":{\"@timestamp\":{\"gte\":1767254400000,"
+                          + "\"lt\":1767256200000,\"format\":\"epoch_millis\"}}},{\"range\":{\"@timestamp\":{"
+                          + "\"gte\":1767375000000,\"lt\":1767376800000,\"format\":\"epoch_millis\"}}}],"
+                          + "\"minimum_should_match\":1}}");
+        assertRefused(() -> service.page(new PageRequest(new Scope(PROXY, null, null, FROM, TO, List.of(
+                new TimeRange(second, first))), List.of(Group.terms("user", "user")), List.of(), null, null, 10,
+                null, null)), Reason.INVALID);
     }
 
     @Test

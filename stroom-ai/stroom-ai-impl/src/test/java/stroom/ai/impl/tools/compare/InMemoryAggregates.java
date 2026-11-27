@@ -146,9 +146,15 @@ final class InMemoryAggregates implements AggregateRunner {
 
     private List<Map<String, String>> rows(final AggregateQuery query, final Context context) {
         final Map<List<String>, List<Map<String, Object>>> groups = new LinkedHashMap<>();
+        // The times of day, as the indexes are asked for them: ranges of time.
+        final List<AggregateQuery.TimesOfDay.Range> ranges = query.timeRanges();
         for (final Map<String, Object> event : events.getOrDefault(query.source().doc().getUuid(), List.of())) {
             final Instant time = (Instant) event.get(query.source().timeField());
             if (time == null || time.isBefore(query.from()) || !time.isBefore(query.to())) {
+                continue;
+            }
+            if (ranges != null && ranges.stream().noneMatch(range -> !time.isBefore(range.from())
+                                                                    && time.isBefore(range.to()))) {
                 continue;
             }
             // A transformed field's values compared as transformed, as the scripted field does.

@@ -211,9 +211,16 @@ public interface ElasticAggregatePages {
     ///               none. At most [#MAX_TERMS] values a field.
     /// @param from   The time range's start on the document's time field (inclusive), or null for none.
     /// @param to     Its end (exclusive), or null for none.
-    record Scope(DocRef index, ExpressionOperator filter, Map<String, List<Object>> terms, Instant from, Instant to) {
+    /// @param within Times on the document's time field an event must fall in one of, as well as the time range
+    ///               (e.g. part of an hour on each of some days); empty for any time in the range.
+    record Scope(DocRef index,
+                 ExpressionOperator filter,
+                 Map<String, List<Object>> terms,
+                 Instant from,
+                 Instant to,
+                 List<TimeRange> within) {
 
-        /// Copies the terms.
+        /// Copies the terms and the times.
         public Scope {
             final Map<String, List<Object>> copied = new LinkedHashMap<>();
             if (terms != null) {
@@ -222,7 +229,37 @@ public interface ElasticAggregatePages {
                         : Collections.unmodifiableList(new ArrayList<>(values))));
             }
             terms = Collections.unmodifiableMap(copied);
+            within = within == null
+                    ? List.of()
+                    : List.copyOf(within);
         }
+
+        /// Any time in the range.
+        ///
+        /// @param index  The Elastic Index document.
+        /// @param filter A Stroom expression the events must match, or null.
+        /// @param terms  Each field's values an event must hold one of; empty for none.
+        /// @param from   The time range's start (inclusive), or null for none.
+        /// @param to     Its end (exclusive), or null for none.
+        public Scope(final DocRef index,
+                     final ExpressionOperator filter,
+                     final Map<String, List<Object>> terms,
+                     final Instant from,
+                     final Instant to) {
+            this(index, filter, terms, from, to, List.of());
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A range of times on the document's time field.
+    ///
+    /// @param from Its start (inclusive).
+    /// @param to   Its end (exclusive).
+    record TimeRange(Instant from, Instant to) {
+
     }
 
 

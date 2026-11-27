@@ -192,7 +192,7 @@ public class ElasticAggregatePagesService implements ElasticAggregatePages {
         final ElasticIndexDoc indexDoc = docs.first();
         final Map<String, ElasticEql.Field> mapping = ElasticEqlService.fields(indexDoc);
         final String timeField = ElasticKeyStreamsService.timeField(indexDoc);
-        if ((scope.from() != null || scope.to() != null) && timeField == null) {
+        if ((scope.from() != null || scope.to() != null || !scope.within().isEmpty()) && timeField == null) {
             throw noTimeField(indexDoc, "which the time range is on");
         }
         if (scope.from() != null && scope.to() != null && !scope.from().isBefore(scope.to())) {
@@ -219,6 +219,9 @@ public class ElasticAggregatePagesService implements ElasticAggregatePages {
             range.set("range", on);
             filters.add(range);
         }
+        if (!scope.within().isEmpty()) {
+            filters.add(within(timeField, scope.within()));
+        }
         for (final Map.Entry<String, List<Object>> entry : scope.terms().entrySet()) {
             final String field = entry.getKey();
             if (NullSafe.isBlankString(field)) {
@@ -240,6 +243,28 @@ public class ElasticAggregatePagesService implements ElasticAggregatePages {
             }
         }
         return new Read(docs, indexDoc, docs.indexNames().getFirst(), timeField, mapping, filters);
+    }
+
+    // An event in any of the time ranges: a range of the time field each, one of which must match.
+    private static ObjectNode within(final String timeField, final List<TimeRange> ranges) {
+        final ArrayNode should = MAPPER.createArrayNode();
+        for (final TimeRange range : ranges) {
+            if (range.from() == null || range.to() == null || !range.from().isBefore(range.to())) {
+                throw new Refusal(Reason.INVALID, "A time range's start (" + range.from() + ") is not before its "
+                                                  + "end (" + range.to() + ")");
+            }
+            final ObjectNode bounds = MAPPER.createObjectNode();
+            bounds.put("gte", range.from().toEpochMilli());
+            bounds.put("lt", range.to().toEpochMilli());
+            bounds.put("format", "epoch_millis");
+            final ObjectNode on = MAPPER.createObjectNode();
+            on.set(timeField, bounds);
+            should.add(MAPPER.createObjectNode().set("range", on));
+        }
+        final ObjectNode bool = MAPPER.createObjectNode();
+        bool.set("should", should);
+        bool.put("minimum_should_match", 1);
+        return MAPPER.createObjectNode().set("bool", bool);
     }
 
     // The Query DSL for the expression, or null for none.

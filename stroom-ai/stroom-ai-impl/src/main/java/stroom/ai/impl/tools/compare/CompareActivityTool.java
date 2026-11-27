@@ -747,6 +747,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                             values, from, to));
                 });
             }
+            // The scoring profile's working hours times not on the hour: the events outside them within those hours.
+            profile.outsideHoursNote(zone.zone(), from).filter(note -> !notes.contains(note)).ifPresent(notes::add);
+            profile.outsideHoursQuery(source.source(), source.scope().filter(), null, from, to, zone.zone())
+                    .ifPresent(query -> {
+                        offsets.put(ActivityScoring.OUTSIDE_HOURS, queries.size() - start);
+                        queries.add(query);
+                    });
             offsetsBySource.add(offsets);
             final boolean peersHere = peers && source.hasEventIds() && !linkedNames.containsKey(source);
             if (peersHere) {
@@ -838,8 +845,12 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                             ActivityScoring.EXTRA.length())));
                 }
             }
-            // The scoring profile's working hours: the events a day outside them, from the hourly aggregate.
-            extras.putAll(profile.outsideHours(own.get(1), zone.zone()));
+            // The scoring profile's working hours: the events a day outside them, from the hourly aggregate and, for
+            // the hours of times not on the hour, the events outside them within those hours.
+            final Integer within = offsetsBySource.get(index).get(ActivityScoring.OUTSIDE_HOURS);
+            extras.putAll(profile.outsideHours(own.get(1), within == null
+                    ? null
+                    : own.get(within), zone.zone()));
             extra = extras;
             final List<FeedSpan> feeds = offsetsBySource.get(index).containsKey(FEEDS)
                     ? feeds(source, own.get(offsetsBySource.get(index).get(FEEDS)), zone, notes)
@@ -1140,6 +1151,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                                                                         + field,
                     ScoringProfile.extraQuery(source.source(), where, source.scope().field(), field, values, from,
                             to)));
+            profile.outsideHoursNote(zone.zone(), from).filter(note -> !notes.contains(note)).ifPresent(notes::add);
+            profile.outsideHoursQuery(source.source(), where, source.scope().field(), from, to, zone.zone())
+                    .ifPresent(query -> queries.put(ActivityScoring.OUTSIDE_HOURS, query));
             byPerson.add(queries);
             if (source.source().elastic()) {
                 paged.add(queries);
@@ -1291,7 +1305,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                     ActivityScoring.EXTRA.length())));
                         }
                     }
-                    extra.putAll(profile.outsideHours(hours, zone.zone()));
+                    extra.putAll(profile.outsideHours(hours, byPerson.get(i).containsKey(ActivityScoring.OUTSIDE_HOURS)
+                            ? table(rows.get(ActivityScoring.OUTSIDE_HOURS))
+                            : null, zone.zone()));
                     final Spec given = dates.spec(who, periods, Unit.WEEK, zone.zone())
                             .withThreshold(profile.threshold());
                     final SourceData data = new SourceData(name, source.label() + " " + who, source.fields(),

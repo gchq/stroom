@@ -22,6 +22,7 @@ import stroom.ai.api.ElasticAggregatePages.Interval;
 import stroom.ai.api.ElasticAggregatePages.MetricKind;
 import stroom.ai.api.ElasticAggregatePages.PageRequest;
 import stroom.ai.api.ElasticAggregatePages.Scope;
+import stroom.ai.api.ElasticAggregatePages.TimeRange;
 import stroom.ai.api.ElasticEsql;
 import stroom.ai.api.ElasticEsql.Reason;
 import stroom.ai.api.ElasticEsql.Refusal;
@@ -174,6 +175,9 @@ class IndexAggregates implements AggregateRunner {
             throw new IllegalArgumentException("A paged aggregate takes filters only: " + query);
         }
         ToolDeadline.checkStop();
+        if (noTimes(query)) {
+            return new Page(List.of(), null, 0, List.of(), null, false);
+        }
         final List<Group> groups = new ArrayList<>();
         groups.add(Group.terms(AggregateQuery.groupColumn(0), query.groups().getFirst()));
         if (query.bucket() != Bucket.NONE) {
@@ -252,11 +256,19 @@ class IndexAggregates implements AggregateRunner {
         }
     }
 
-    // The events an aggregate reads: its filters as terms, its range.
+    // The events an aggregate reads: its filters as terms, its range and its times of day within it.
     private static Scope scope(final AggregateQuery query) {
         final Map<String, List<Object>> terms = new LinkedHashMap<>();
         query.filters().forEach((field, values) -> terms.put(field, List.copyOf(values)));
-        return new Scope(query.source().doc(), null, terms, query.from(), query.to());
+        final List<TimeRange> within = NullSafe.list(query.timeRanges()).stream()
+                .map(range -> new TimeRange(range.from(), range.to()))
+                .toList();
+        return new Scope(query.source().doc(), null, terms, query.from(), query.to(), within);
+    }
+
+    // Whether a query asks for times of day none of which falls in its range.
+    private static boolean noTimes(final AggregateQuery query) {
+        return query.times() != null && query.timeRanges().isEmpty();
     }
 
     // The call's stop: the run's flag, or the thread's (the chat's Stop carried, an MCP cancel), each asked while a
@@ -366,6 +378,10 @@ class IndexAggregates implements AggregateRunner {
     private Slice runOne(final AggregateQuery query, final Context context) {
         if (context.stopped().getAsBoolean()) {
             throw new TaskTerminatedException();
+        }
+        if (noTimes(query)) {
+            // None of its times of day falls in this slice (e.g. a month of weekends only): nothing to read.
+            return new Slice(List.of(), false, List.of(), null);
         }
         try {
             return query.source().elastic()

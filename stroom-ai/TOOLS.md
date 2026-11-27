@@ -2535,8 +2535,10 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   novelty, peers, periods, location, access, targets), `weight <group>`, `threshold` (default 3.5, at least 2.5),
   `window: <n> days against <m>`, `extra: <field>:<value>` (daily volume features), `exception`, `rank: top <n>
   features` or `rank: any over <z>`, `peers: <field>`; `working hours: <days> <from>-<to>` (several lines allowed) adds the daily feature
-  `outside_working_hours`, the person's events outside them in the call's zone from the hourly aggregate (each hour
-  by its start), scored as rhythm against their own baseline, for one person and the screen. A
+  `outside_working_hours`, the person's events outside them in the call's zone from the hourly aggregate, counted to
+  the minute: a time not on the hour (e.g. 08:30) adds one aggregate a source of the events outside the hours within
+  the hours it falls in (read in pages by person in a screen), said as "the hours of 08:30 counted to the minute";
+  scored as rhythm against their own baseline, for one person and the screen. A
   line under 2.5 or turning a guard off is left out, said; the guards' own features are never left out. Every
   result, each finding's workings and `explain` name the profile and how it differs from the default; a call's own
   arguments take precedence and are said.

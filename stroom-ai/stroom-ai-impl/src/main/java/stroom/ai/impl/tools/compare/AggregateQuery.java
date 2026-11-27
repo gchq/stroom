@@ -20,10 +20,20 @@ import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.docref.DocRef;
 import stroom.util.shared.NullSafe;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /// One aggregate `compare_activity` asks of an index, whatever runs it (ES|QL on an Elastic Index, StroomQL on any
 /// other): the documents matching some fields' values in a time range, grouped by a time bucket and fields, with
@@ -49,6 +59,8 @@ import java.util.Map;
 ///                  only.
 /// @param prefixes  Fields whose value must start with a prefix, e.g. an `## Exclusions` line's object ending `*`;
 ///                  empty for none.
+/// @param times     Times of day (in a zone, on some days of the week) a document's time must fall in, as well as the
+///                  range, e.g. the part of an hour outside working hours; null for any time.
 record AggregateQuery(Source source,
                       Map<String, List<String>> filters,
                       Instant from,
@@ -60,7 +72,8 @@ record AggregateQuery(Source source,
                       Map<String, List<String>> excludes,
                       Map<String, String> differing,
                       Map<String, List<Transform>> transformed,
-                      Map<String, String> prefixes) {
+                      Map<String, String> prefixes,
+                      TimesOfDay times) {
 
     /// The bucket's column.
     static final String BUCKET_COLUMN = "b";
@@ -76,6 +89,36 @@ record AggregateQuery(Source source,
         differing = new LinkedHashMap<>(NullSafe.map(differing));
         transformed = new LinkedHashMap<>(NullSafe.map(transformed));
         prefixes = new LinkedHashMap<>(NullSafe.map(prefixes));
+    }
+
+    /// At any time of day.
+    ///
+    /// @param source      The index.
+    /// @param filters     Each field's values, a document matching one of them for every field; empty for all.
+    /// @param from        The range's start (inclusive).
+    /// @param to          The range's end (exclusive).
+    /// @param bucket      The time bucket grouped by, if any.
+    /// @param groups      The fields grouped by, besides the bucket.
+    /// @param metrics     What each group gives.
+    /// @param limit       The most rows.
+    /// @param excludes    Each field's values a document must not hold.
+    /// @param differing   Fields a document must hold a value of, each other than its paired field's.
+    /// @param transformed Filter fields whose values are transformed before they are compared.
+    /// @param prefixes    Fields whose value must start with a prefix.
+    AggregateQuery(final Source source,
+                   final Map<String, List<String>> filters,
+                   final Instant from,
+                   final Instant to,
+                   final Bucket bucket,
+                   final List<String> groups,
+                   final List<Metric> metrics,
+                   final int limit,
+                   final Map<String, List<String>> excludes,
+                   final Map<String, String> differing,
+                   final Map<String, List<Transform>> transformed,
+                   final Map<String, String> prefixes) {
+        this(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing, transformed, prefixes,
+                null);
     }
 
     /// With no prefix.
@@ -156,7 +199,7 @@ record AggregateQuery(Source source,
     /// @return The same query over another range, e.g. a month's slice.
     AggregateQuery between(final Instant from, final Instant to) {
         return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
-                transformed, prefixes);
+                transformed, prefixes, times);
     }
 
     /// @param field      A field filtered on.
@@ -170,7 +213,7 @@ record AggregateQuery(Source source,
         final Map<String, List<Transform>> more = new LinkedHashMap<>(transformed);
         more.put(field, List.copyOf(transforms));
         return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
-                more, prefixes);
+                more, prefixes, times);
     }
 
     /// @param field  A field.
@@ -180,7 +223,22 @@ record AggregateQuery(Source source,
         final Map<String, String> more = new LinkedHashMap<>(prefixes);
         more.put(field, prefix);
         return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
-                transformed, more);
+                transformed, more, times);
+    }
+
+    /// @param within The times of day a document's time must fall in.
+    /// @return The same query, its documents only those at those times.
+    AggregateQuery withTimes(final TimesOfDay within) {
+        return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
+                transformed, prefixes, within);
+    }
+
+    /// @return The times within the range its documents must fall in, as ranges of time, in order: those of its
+    /// times of day ([TimesOfDay#ranges]); null where any time in the range will do.
+    List<TimesOfDay.Range> timeRanges() {
+        return times == null
+                ? null
+                : times.ranges(from, to);
     }
 
     /// @param index A group field's place.
@@ -252,6 +310,112 @@ record AggregateQuery(Source source,
         /// @return Its name, or uuid if it has none.
         String name() {
             return NullSafe.nonBlankStringElse(doc.getName(), doc.getUuid());
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Times of day in a zone, each on some days of the week, e.g. 08:00 to 08:30 on Monday to Friday.
+    ///
+    /// @param zone  The zone the times of day are in.
+    /// @param parts The times, each on its days; together, a document at any of them.
+    record TimesOfDay(ZoneId zone, List<Part> parts) {
+
+        /// Copies the list.
+        TimesOfDay {
+            parts = List.copyOf(NullSafe.list(parts));
+        }
+
+        /// The times as ranges of time between two instants: a range for each part on each day of its days, in the
+        /// zone, clipped to the instants; ranges that meet or overlap joined, in order.
+        ///
+        /// @param from The start (inclusive).
+        /// @param to   The end (exclusive).
+        /// @return The ranges; empty where no part falls between them.
+        List<Range> ranges(final Instant from, final Instant to) {
+            final List<Range> ranges = new ArrayList<>();
+            final LocalDate last = ZonedDateTime.ofInstant(to, zone).toLocalDate();
+            for (LocalDate date = ZonedDateTime.ofInstant(from, zone).toLocalDate(); !date.isAfter(last);
+                    date = date.plusDays(1)) {
+                for (final Part part : parts) {
+                    if (!part.days().contains(date.getDayOfWeek())) {
+                        continue;
+                    }
+                    final Instant start = max(from, date.atTime(part.from()).atZone(zone).toInstant());
+                    final Instant end = min(to, part.to() == null
+                            ? date.plusDays(1).atStartOfDay(zone).toInstant()
+                            : date.atTime(part.to()).atZone(zone).toInstant());
+                    if (start.isBefore(end)) {
+                        ranges.add(new Range(start, end));
+                    }
+                }
+            }
+            ranges.sort(Comparator.comparing(Range::from));
+            final List<Range> joined = new ArrayList<>();
+            for (final Range range : ranges) {
+                if (!joined.isEmpty() && !joined.getLast().to().isBefore(range.from())) {
+                    final Range previous = joined.removeLast();
+                    joined.add(new Range(previous.from(), max(previous.to(), range.to())));
+                } else {
+                    joined.add(range);
+                }
+            }
+            return joined;
+        }
+
+        /// @return The times as a cache key's part: the zone and each part.
+        String key() {
+            return zone.getId() + " " + parts.stream().map(Part::text).toList();
+        }
+
+        private static Instant max(final Instant a, final Instant b) {
+            return a.isAfter(b)
+                    ? a
+                    : b;
+        }
+
+        private static Instant min(final Instant a, final Instant b) {
+            return a.isBefore(b)
+                    ? a
+                    : b;
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        /// A time of day on some days of the week.
+        ///
+        /// @param days The days.
+        /// @param from The time it starts (inclusive).
+        /// @param to   The time it ends (exclusive), after the start; null for the day's end.
+        record Part(Set<DayOfWeek> days, LocalTime from, LocalTime to) {
+
+            /// Copies the days, in order.
+            Part {
+                days = Collections.unmodifiableSet(EnumSet.copyOf(days));
+            }
+
+            /// @return It as written, e.g. `[MONDAY, TUESDAY] 08:00-08:30`.
+            String text() {
+                return days + " " + from + "-" + (to == null
+                        ? "24:00"
+                        : to);
+            }
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        /// A range of time.
+        ///
+        /// @param from Its start (inclusive).
+        /// @param to   Its end (exclusive).
+        record Range(Instant from, Instant to) {
+
         }
     }
 }

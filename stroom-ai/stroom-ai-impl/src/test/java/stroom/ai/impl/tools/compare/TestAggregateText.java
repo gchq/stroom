@@ -20,18 +20,38 @@ import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Fields;
 import stroom.ai.impl.tools.compare.ActivityProfiles.Scope;
 import stroom.ai.impl.tools.compare.AggregateQuery.Source;
+import stroom.ai.impl.tools.compare.AggregateQuery.TimesOfDay;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.Query;
+import stroom.query.api.QueryKey;
+import stroom.query.api.ResultRequest;
+import stroom.query.api.SearchRequest;
+import stroom.query.language.DataSourceResolver;
+import stroom.query.language.SearchRequestFactory;
+import stroom.query.language.functions.ExpressionContext;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.security.api.SecurityContext;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -159,6 +179,62 @@ class TestAggregateText {
     }
 
     @Test
+    void timesOfDayAreRangesOfTimeInTheZoneEachDayClippedAndJoined() {
+        final ZoneId sydney = ZoneId.of("Australia/Sydney");
+        final TimesOfDay times = new TimesOfDay(sydney, List.of(
+                new TimesOfDay.Part(EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY), LocalTime.of(8, 0),
+                        LocalTime.of(8, 30)),
+                new TimesOfDay.Part(Set.of(DayOfWeek.SATURDAY), LocalTime.of(23, 30), null),
+                new TimesOfDay.Part(Set.of(DayOfWeek.SUNDAY), LocalTime.of(0, 0), LocalTime.of(0, 30)),
+                new TimesOfDay.Part(Set.of(DayOfWeek.SUNDAY), LocalTime.of(2, 0), LocalTime.of(3, 0))));
+        // Friday 2026-10-02 08:15 to Monday 2026-10-05 midnight, over the start of daylight saving (Sunday
+        // 02:00-03:00 doesn't happen).
+        final Instant from = LocalDateTime.of(2026, 10, 2, 8, 15).atZone(sydney).toInstant();
+        final Instant to = LocalDate.of(2026, 10, 6).atStartOfDay(sydney).toInstant();
+
+        assertThat(times.ranges(from, to)).containsExactly(
+                new TimesOfDay.Range(from, Instant.parse("2026-10-01T22:30:00Z")),
+                // Saturday 23:30 (+10:00) to Sunday 00:30, one range.
+                new TimesOfDay.Range(Instant.parse("2026-10-03T13:30:00Z"), Instant.parse("2026-10-03T14:30:00Z")),
+                // Monday 08:00 at +11:00.
+                new TimesOfDay.Range(Instant.parse("2026-10-04T21:00:00Z"), Instant.parse("2026-10-04T21:30:00Z")));
+        assertThat(times.ranges(Instant.parse("2026-10-03T00:00:00Z"), Instant.parse("2026-10-03T06:00:00Z")))
+                .isEmpty();
+    }
+
+    @Test
+    void timesOfDayAreRangesOfTheTimeFieldInEsqlAndStroomQlKeptThroughASliceAndInTheKey() {
+        final ZoneId london = ZoneId.of("Europe/London");
+        final TimesOfDay times = new TimesOfDay(london, List.of(new TimesOfDay.Part(Set.of(DayOfWeek.THURSDAY),
+                LocalTime.of(17, 30), LocalTime.of(18, 0))));
+        // Thursday 1 and 8 January 2026.
+        final Instant to = Instant.parse("2026-01-09T00:00:00Z");
+        final AggregateQuery esql = ActivityProfiles.daily(ELASTIC, SCOPE, new Fields(List.of(), List.of()), FROM,
+                to).withTimes(times);
+        final AggregateQuery stroomQl = ActivityProfiles.daily(LUCENE, new Scope("UserId", List.of("j")),
+                new Fields(List.of(), List.of()), FROM, to).withTimes(times);
+
+        assertThat(AggregateText.esql(esql, null)).contains(" AND `user.id` IN (\"p-1001\", \"a\\\"b\") AND "
+                + "((`@timestamp` >= TO_DATETIME(\"2026-01-01T17:30:00.000Z\") AND `@timestamp` < "
+                + "TO_DATETIME(\"2026-01-01T18:00:00.000Z\")) OR (`@timestamp` >= "
+                + "TO_DATETIME(\"2026-01-08T17:30:00.000Z\") AND `@timestamp` < "
+                + "TO_DATETIME(\"2026-01-08T18:00:00.000Z\")))\n");
+        final String text = AggregateText.stroomQl(stroomQl, london);
+        assertThat(text).contains("  and ((EventTime >= \"2026-01-01T17:30:00.000Z\" and EventTime < "
+                                  + "\"2026-01-01T18:00:00.000Z\") or (EventTime >= \"2026-01-08T17:30:00.000Z\" "
+                                  + "and EventTime < \"2026-01-08T18:00:00.000Z\"))\n");
+        // Stroom's own parser reads it: the ranges an or of two ands.
+        final ExpressionOperator where = parse(text).getQuery().getExpression();
+        assertThat(where.toString()).contains("OR").contains("2026-01-08T17:30:00.000Z");
+        assertThat(esql.between(FROM, Instant.parse("2026-01-02T00:00:00Z")).timeRanges()).hasSize(1);
+        assertThat(CachedAggregates.key(esql)).isNotEqualTo(CachedAggregates.key(esql.withTimes(null)))
+                .contains("Europe/London");
+        // A query whose times fall nowhere in its range isn't written.
+        assertThatThrownBy(() -> AggregateText.esql(esql.between(FROM, Instant.parse("2026-01-01T12:00:00Z")),
+                null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void esqlNameWithABackquote() {
         assertThat(AggregateText.esqlName("odd`name")).isEqualTo("`odd``name`");
     }
@@ -229,5 +305,21 @@ class TestAggregateText {
         final Map<String, String> row = IndexAggregates.normalise(new LinkedHashMap<>(Map.of("b",
                 "2026-01-05", "first_t", "2026-01-05T09:00:00.000+11:00")), query);
         assertThat(row).containsEntry("b", "2026-01-05").containsEntry("first_t", "2026-01-04T22:00:00.000Z");
+    }
+
+    // StroomQL parsed by Stroom's own parser, as the query service parses it.
+    private static SearchRequest parse(final String query) {
+        final DataSourceResolver dataSourceResolver = Mockito.mock(DataSourceResolver.class);
+        Mockito.when(dataSourceResolver.resolveDataSourceRef(Mockito.anyString()))
+                .thenAnswer(invocation -> new DocRef(LuceneIndexDoc.TYPE, "uuid", invocation.getArgument(0)));
+        final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
+        Mockito.when(securityContext.useAsReadResult(Mockito.any())).thenAnswer(invocation ->
+                invocation.<Supplier<?>>getArgument(0).get());
+        final SearchRequestFactory factory = new SearchRequestFactory((keywordGroup, parentTableSettings) -> null,
+                dataSourceResolver, () -> criteria -> null, securityContext);
+        final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(0L).build();
+        final SearchRequest in = new SearchRequest(null, new QueryKey("test"), Query.builder().build(),
+                new ArrayList<ResultRequest>(0), dateTimeSettings, false);
+        return factory.create(query, in, ExpressionContext.builder().dateTimeSettings(dateTimeSettings).build());
     }
 }

@@ -20,6 +20,7 @@ import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.tools.compare.AggregateQuery.Bucket;
 import stroom.ai.impl.tools.compare.AggregateQuery.Kind;
 import stroom.ai.impl.tools.compare.AggregateQuery.Metric;
+import stroom.ai.impl.tools.compare.AggregateQuery.TimesOfDay;
 import stroom.ai.impl.tools.sequence.EqlSequenceResults;
 
 import java.time.Instant;
@@ -91,6 +92,12 @@ final class AggregateText {
         }
         for (final Map.Entry<String, String> prefix : query.prefixes().entrySet()) {
             conditions.add("STARTS_WITH(" + esqlName(prefix.getKey()) + ", " + esqlString(prefix.getValue()) + ")");
+        }
+        if (query.times() != null) {
+            conditions.add("(" + String.join(" OR ", ranges(query).stream()
+                    .map(range -> "(" + time + " >= TO_DATETIME(" + esqlString(iso(range.from())) + ") AND " + time
+                                  + " < TO_DATETIME(" + esqlString(iso(range.to())) + "))")
+                    .toList()) + ")");
         }
         for (final Map.Entry<String, String> differing : query.differing().entrySet()) {
             final String name = esqlName(differing.getKey());
@@ -174,6 +181,12 @@ final class AggregateText {
             // StroomQL's equals takes `*` as any characters.
             conditions.add(stroomQlName(prefix.getKey()) + " = " + stroomQlString(prefix.getValue() + "*"));
         }
+        if (query.times() != null) {
+            conditions.add("(" + String.join(" or ", ranges(query).stream()
+                    .map(range -> "(" + time + " >= " + stroomQlString(iso(range.from())) + " and " + time + " < "
+                                  + stroomQlString(iso(range.to())) + ")")
+                    .toList()) + ")");
+        }
         if (!query.differing().isEmpty()) {
             throw new IllegalArgumentException("Comparing two fields needs ES|QL: " + query.differing());
         }
@@ -216,6 +229,17 @@ final class AggregateText {
         return sb.append("\nlimit ").append(query.limit())
                 .append("\nselect ").append(String.join(", ", selected))
                 .toString();
+    }
+
+    // The ranges of time a query's times of day give within its range: at least one, as a query whose times fall
+    // nowhere in its range isn't run.
+    private static List<TimesOfDay.Range> ranges(final AggregateQuery query) {
+        final List<TimesOfDay.Range> ranges = query.timeRanges();
+        if (ranges.isEmpty()) {
+            throw new IllegalArgumentException("No time of day the query asks for falls between " + query.from()
+                                               + " and " + query.to());
+        }
+        return ranges;
     }
 
     /// @param name       A field's name, as ES|QL names it.

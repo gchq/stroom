@@ -441,7 +441,9 @@ final class ActivityProfiles {
         }
     }
 
-    private static LocalDate date(final String value) {
+    /// @param value A day bucket's value, `yyyy-MM-dd`.
+    /// @return The date, or null if it isn't one.
+    static LocalDate date(final String value) {
         if (value == null || value.isBlank()) {
             return null;
         }

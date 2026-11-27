@@ -2602,12 +2602,24 @@ the skill); an AGENTS doc's `## Scoring` is flagged by `check_instructions` as a
 Working hours (decided by the user 2026-11-27, replacing "read, not yet applied"): a daily feature,
 `outside_working_hours`, the person's events each day outside the stated hours (several lines for several sets of
 days; `ScoringPolicy.WorkingHours`, from inclusive, to exclusive, 24:00 the day's end), in the call's zone, from the
-hourly aggregate already read (`ScoringProfile.outsideHours`, each hour counted by the time it starts: exact for
-hours on the hour), scored against the person's own baseline like any other daily feature, for one person and in the
-population screen, with the least events change; exceptions as the policy defines them (its `- exception:` days, and
-leave, outages and quiet runs, not scored). Built as rhythm in the feature groups (a profile's `features` choosing
-rhythm scores it), and named in the result as "events outside working hours <lines> scored as rhythm"; listed in
-the `analytics` guide; `explain` and the workings take it as any daily feature.
+hourly aggregate already read (`ScoringProfile.outsideHours`, each hour by the time it starts), scored against the
+person's own baseline like any other daily feature, for one person and in the population screen, with the least
+events change; exceptions as the policy defines them (its `- exception:` days, and leave, outages and quiet runs, not
+scored). Built as rhythm in the feature groups (a profile's `features` choosing rhythm scores it), and named in the
+result as "events outside working hours <lines> scored as rhythm"; listed in the `analytics` guide; `explain` and the
+workings take it as any daily feature. Times not on the hour (decided by the user 2026-11-27) are counted to the
+minute: only then, one extra aggregate a source (`ScoringProfile.outsideHoursQuery`) counts each person's events a
+day, in the call's zone, within the out-of-hours part of the hours such a time falls in on its line's days (before
+08:30 within 08:00-09:00, at or after 17:30 within 17:00-18:00), and the feature takes those hours from it, every
+other hour from the hourly aggregate; with every time on the hour there is no extra query. The aggregate carries the
+times as `AggregateQuery.TimesOfDay` (parts of days of the week, kept in the cache key), written for each slice as
+ranges of time (an `OR` of ranges in ES|QL and StroomQL, a `should` of ranges in a page's Query DSL:
+`ElasticAggregatePages.Scope.within`); a slice none of whose days holds a part isn't run. The screen reads it by
+person in pages as its other by-person aggregates, under the same stop checks and estimate. The result's line adds
+"the hours of <times> counted to the minute", which the workings and `explain` repeat. In a zone whose offset isn't
+a whole number of hours (e.g. Australia/Adelaide) the hourly aggregate's UTC hours don't start on the local hours, so
+there is no extra aggregate: every hour is counted by the time it starts, as before, and the result says so
+(`ScoringProfile.outsideHoursNote`; not yet settled with the user).
 
 **7. A silenced sensor** (decided by the user 2026-11-27). Of three kinds of gap (quiet: the person away; an
 outage: a source down everywhere; a targeted silence: a source down on one host while the person is active there),

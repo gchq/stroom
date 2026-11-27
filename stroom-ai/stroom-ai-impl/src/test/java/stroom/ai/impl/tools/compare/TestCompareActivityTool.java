@@ -865,6 +865,59 @@ class TestCompareActivityTool {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aSkillsWorkingHoursNotOnTheHourAreCountedToTheMinute() {
+        // From the step, p1 also works on past 16:30 on weekdays, within 16:00-17:00, which by the hour alone is
+        // inside hours of 09:00-16:30 (it starts before 16:30).
+        for (LocalDate date = STEP; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() <= 5) {
+                fixtures.minutes("p1", date, 16 * 60 + 31, 16 * 60 + 59, 15);
+            }
+        }
+        tool.withSkills(skill("Hours review", """
+                - features: rhythm
+                - working hours: Mon-Fri 09:00-16:30
+                """));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Hours review");
+        arguments.put(CompareActivityTool.CATEGORIES_ARG, false);
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("feature", ActivityScoring.OUTSIDE_HOURS));
+        assertThat((List<String>) ((Map<String, Object>) json.get(ScoringProfile.KEY)).get("differs")).contains(
+                "events outside working hours Mon-Fri 09:00-16:30 scored as rhythm, the hours of 16:30 counted to "
+                + "the minute");
+        // One aggregate more for the source: the events outside the hours within 16:00-17:00, a day.
+        assertThat(fixtures.aggregates().ran()).filteredOn(query -> query.times() != null).isNotEmpty()
+                .allSatisfy(query -> assertThat(query.times().parts()).extracting(AggregateQuery.TimesOfDay.Part::text)
+                        .containsExactly("[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 16:30-17:00"));
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", ActivityScoring.OUTSIDE_HOURS));
+        final Map<String, Object> explained = json(mcp(), asked);
+        assertThat(explained).containsEntry("flagged", true);
+        // Before the step, the two of their five events an hour past 16:30 each weekday: 10 a week, 1.43 a day.
+        assertThat((List<String>) explained.get("steps")).anySatisfy(step -> assertThat(step)
+                .startsWith("Baseline: ").contains("2026-04-27 to 2026-05-03 1.43."))
+                .anySatisfy(step -> assertThat(step).contains("the hours of 16:30 counted to the minute"));
+    }
+
+    @Test
+    void aSkillsWorkingHoursOnTheHourAddNoAggregate() {
+        tool.withSkills(skill("Hours review", "- working hours: Mon-Fri 09:00-16:00"));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Hours review");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("feature", ActivityScoring.OUTSIDE_HOURS));
+        assertThat(fixtures.aggregates().ran()).noneMatch(query -> query.times() != null);
+    }
+
+    @Test
     void theCallsOwnPeriodIsTakenOverTheSkillsWindowAndSaid() {
         tool.withSkills(skill("Leaver review", "- window: 28 days against 140\n- peers: user.department"));
         final Map<String, Object> arguments = arguments();
