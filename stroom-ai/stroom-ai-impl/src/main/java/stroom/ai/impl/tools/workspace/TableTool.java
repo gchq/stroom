@@ -34,6 +34,7 @@ import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.ExpressionException;
 import stroom.ai.impl.workspace.ExpressionFunctions;
+import stroom.ai.impl.workspace.Findings;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.TableEngine;
 import stroom.ai.impl.workspace.TableEngine.Aggregate;
@@ -292,8 +293,9 @@ public class TableTool extends AbstractWorkspaceTool {
             return ToolResult.text(join == null
                     ? run(context, path, query, out, zone)
                     : runJoined(context, path, join, query, out, zone));
-        } catch (final ExpressionException e) {
-            // The model fixes its expression from the message; a column's summary wouldn't help.
+        } catch (final ExpressionException | Findings.NotKept e) {
+            // The model fixes its expression, or its findings' columns, from the message; a column's summary
+            // wouldn't help.
             throw e;
         } catch (final WorkspaceException e) {
             return ToolResult.text(fallBack(request, context, path, e));
@@ -382,7 +384,7 @@ public class TableTool extends AbstractWorkspaceTool {
     /// @param tableColumns The table's columns, read only if an orderBy column starting with '-' needs them.
     /// @return The query.
     /// @throws WorkspaceException if an argument is in a shape that can't be read, saying what was given.
-    static Query query(final Map<?, ?> args, final Supplier<List<String>> tableColumns) {
+    public static Query query(final Map<?, ?> args, final Supplier<List<String>> tableColumns) {
         final List<Eval> evals = evals(args.get("eval"));
         final List<Aggregate> aggregates = aggregates(args.get("aggregates"));
         final LazyValue<Set<String>> resultColumns = LazyValue.initialisedBy(() ->
@@ -671,6 +673,10 @@ public class TableTool extends AbstractWorkspaceTool {
 
     private void writeTable(final SessionWorkspace workspace, final WorkspacePath out, final Result result,
             final String source) {
+        if (Findings.isFindings(out)) {
+            // A skill's findings keep to the convention, whoever writes them.
+            Findings.check(result.columns(), result.rows());
+        }
         ToolTables.write(workspace, out, result.columns(), result.rows(), source);
     }
 

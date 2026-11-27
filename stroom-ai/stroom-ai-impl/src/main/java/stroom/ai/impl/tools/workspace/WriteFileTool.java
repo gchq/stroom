@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.ai.impl.workspace.Findings;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -79,6 +80,10 @@ public class WriteFileTool extends AbstractWorkspaceTool {
         final String content = rawArg(request, CONTENT_ARG);
         if (content == null) {
             throw new WorkspaceException("Give the content to write.");
+        }
+        if (Findings.isFindings(path)) {
+            // A skill's findings keep to the convention, whoever writes them.
+            Findings.checkCsv(content);
         }
         workspace.write(path, content, null);
         return ToolResult.text("Wrote " + path + " (" + content.lines().count() + " lines).");

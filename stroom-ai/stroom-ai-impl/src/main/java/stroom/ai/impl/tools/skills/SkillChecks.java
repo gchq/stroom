@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.skills.SkillDoc.Step;
 import stroom.ai.impl.tools.timeline.EventChains;
 import stroom.ai.impl.tools.timeline.TimelineChainCheck;
 import stroom.ai.impl.tools.timeline.TimelineReadNotes;
+import stroom.ai.impl.workspace.Findings;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
@@ -118,8 +119,78 @@ final class SkillChecks {
         eventChains(skill, facts, findings);
         keptFields(skill, facts, findings);
         timelineReads(skill, facts, findings);
+        findingsWritten(skill, findings);
         findings.sort(Comparator.comparing(Finding::kind));
         return List.copyOf(findings);
+    }
+
+    // A skill whose output names findings.csv writes it in the findings convention: a step's write_file (its content's
+    // first line) or table (its out, with the columns its select or groupBy and aggregates give) writes those columns.
+    private static void findingsWritten(final Skill skill, final List<Finding> findings) {
+        final String text = skill.output() + "\n" + NullSafe.string(skill.sections().get(SkillDoc.STEPS));
+        if (!text.toLowerCase(Locale.ROOT).contains(Findings.FILE_NAME)) {
+            return;
+        }
+        final String fix = "Write it with write_file (its first line " + String.join(",", Findings.COLUMNS)
+                           + ") or table (out=.../" + Findings.FILE_NAME + ", select those columns).";
+        boolean written = false;
+        for (final ExampleCall call : skill.calls()) {
+            final Optional<FindingsWrite> write = findingsWrite(call);
+            if (write.isEmpty()) {
+                continue;
+            }
+            written = true;
+            if (!write.get().columns().isEmpty()) {
+                Findings.columnProblem(write.get().columns()).ifPresent(problem -> findings.add(Finding.problem(
+                        "findings_columns", "Step " + call.step() + " writes " + Findings.FILE_NAME + ", but "
+                                            + problem + ".", fix)));
+            }
+        }
+        if (!written) {
+            findings.add(Finding.problem("findings_not_written", "Its output names " + Findings.FILE_NAME + ", but "
+                                                                 + "no step's example call writes it.", fix));
+        }
+    }
+
+    // The call's write of a findings file, with the columns it writes (none where they can't be told from the call:
+    // a table with no select or groupBy); empty where it writes no findings file.
+    private static Optional<FindingsWrite> findingsWrite(final ExampleCall call) {
+        final Map<String, Object> arguments = NullSafe.map(call.arguments());
+        if ("write_file".equals(call.tool()) && Findings.isFindings(String.valueOf(arguments.get("path")))) {
+            final String content = NullSafe.string(arguments.get("content") instanceof final String text
+                    ? text
+                    : null);
+            final String header = content.lines().findFirst().orElse("");
+            return Optional.of(new FindingsWrite(header.isBlank()
+                    ? List.of()
+                    : List.of(header.split(",", -1))));
+        }
+        if ("table".equals(call.tool()) && Findings.isFindings(String.valueOf(arguments.get("out")))) {
+            final List<String> select = strings(arguments.get("select"));
+            if (!select.isEmpty()) {
+                return Optional.of(new FindingsWrite(select));
+            }
+            final List<String> groupBy = strings(arguments.get("groupBy"));
+            if (groupBy.isEmpty()) {
+                return Optional.of(new FindingsWrite(List.of()));
+            }
+            final List<String> columns = new ArrayList<>(groupBy);
+            if (arguments.get("aggregates") instanceof final List<?> aggregates) {
+                aggregates.forEach(aggregate -> {
+                    if (aggregate instanceof final Map<?, ?> map && map.get("as") instanceof final String as) {
+                        columns.add(as);
+                    }
+                });
+            }
+            return Optional.of(new FindingsWrite(columns));
+        }
+        return Optional.empty();
+    }
+
+    private static List<String> strings(final Object value) {
+        return value instanceof final List<?> list
+                ? list.stream().map(String::valueOf).toList()
+                : List.of();
     }
 
     // A timeline skill's Event chains: each line an entry, each source an index the reader can use, and the entries
@@ -940,5 +1011,13 @@ final class SkillChecks {
         static Finding suggestion(final String rule, final String message, final String fix) {
             return new Finding(Kind.SUGGESTION, rule, message, fix);
         }
+    }
+
+
+    /// A step's write of a findings file.
+    ///
+    /// @param columns The columns it writes, or none where they can't be told from the call.
+    private record FindingsWrite(List<String> columns) {
+
     }
 }

@@ -389,6 +389,29 @@ class TestWorkspaceTools {
     }
 
     @Test
+    void findingsAreWrittenOnlyInTheirConvention() {
+        // write_file: refused, with the convention, unless the columns are the findings' own.
+        assertThat(run(new WriteFileTool(workspace), "{\"path\":\"/outputs/run/findings.csv\",\"content\":"
+                                                    + "\"indicator,person,score\\nx,jsmith,9\\n\"}"))
+                .startsWith("Error: Not written: a findings.csv keeps to the findings convention");
+        assertThat(workspace.find(chatId, WorkspacePath.parse("/outputs/run/findings.csv"))).isEmpty();
+        assertThat(run(new WriteFileTool(workspace), "{\"path\":\"/outputs/run/findings.csv\",\"content\":"
+                                                    + "\"indicator,person,time,end,source,evidence,why,confidence,"
+                                                    + "skill\\nlate_logon,jsmith,2026-11-20T23:00:00Z,,auth,7:1,"
+                                                    + "at night,low,hours\\n\"}"))
+                .isEqualTo("Wrote /outputs/run/findings.csv (2 lines).");
+
+        // table's out: refused as written, not taken for a failed query (no column summary instead).
+        final String refused = run(tableTool(), "{\"path\":\"/attachments/7.md\",\"out\":"
+                                                + "\"/outputs/findings.csv\"}");
+        assertThat(refused).startsWith("Error: Not written: a findings.csv keeps to the findings convention")
+                .doesNotContain("summary of column");
+        assertThat(run(tableTool(), "{\"path\":\"/outputs/run/findings.csv\",\"out\":"
+                                    + "\"/outputs/copy/findings.csv\"}"))
+                .startsWith("Wrote the result to /outputs/copy/findings.csv.");
+    }
+
+    @Test
     void testResultsGiveTheFilesTheCallWrote() {
         final ToolResult grep = new GrepTool(workspace).execute(request("{\"path\":\"/outputs/events.log\","
                                                                         + "\"pattern\":\"ERROR\","
