@@ -96,7 +96,10 @@ final class InMemoryAggregates implements AggregateRunner {
                     .allMatch(differing -> event.get(differing.getKey()) != null && (differing.getValue() == null
                                                                                       || !Objects.equals(
                             event.get(differing.getKey()), event.get(differing.getValue()))));
-            if (!matches || excluded || !differs) {
+            final boolean prefixed = query.prefixes().entrySet().stream()
+                    .allMatch(prefix -> event.get(prefix.getKey()) != null
+                                        && String.valueOf(event.get(prefix.getKey())).startsWith(prefix.getValue()));
+            if (!matches || excluded || !differs || !prefixed) {
                 continue;
             }
             final List<String> key = new ArrayList<>();

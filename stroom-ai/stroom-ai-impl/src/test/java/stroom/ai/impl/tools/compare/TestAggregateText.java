@@ -59,6 +59,22 @@ class TestAggregateText {
     }
 
     @Test
+    void aPrefixIsStartsWithInEsqlAndAWildcardInStroomQl() {
+        final AggregateQuery esql = ActivityProfiles.hourly(ELASTIC, SCOPE, FROM, TO).withPrefix("url.full",
+                "https://x.example/\"a");
+        final AggregateQuery stroomQl = ActivityProfiles.hourly(LUCENE, SCOPE, FROM, TO).withPrefix("Object",
+                "C:\\Temp\\");
+
+        assertThat(AggregateText.esql(esql, null)).contains(" AND STARTS_WITH(`url.full`, "
+                                                            + "\"https://x.example/\\\"a\")\n");
+        assertThat(AggregateText.stroomQl(stroomQl, ZoneOffset.UTC))
+                .contains("and Object = \"C:\\\\Temp\\\\*\"");
+        // Kept through a slice and a transform.
+        assertThat(esql.between(FROM, TO).withTransformed("user.id", List.of(Transform.LOWERCASE)).prefixes())
+                .containsExactly(Map.entry("url.full", "https://x.example/\"a"));
+    }
+
+    @Test
     void esqlLogonIdsInOtherWrittenFormsAreMatchedThroughAScriptedFieldOnceTheRangeIsNarrowed() {
         final AggregateQuery query = ActivityProfiles.hourly(ELASTIC, new Scope("user.name", List.of("jsmith")),
                 FROM, TO).withTransformed("user.name", List.of(Transform.STRIP_DOMAIN, Transform.LOWERCASE));

@@ -89,6 +89,9 @@ final class AggregateText {
                     .map(AggregateText::esqlString)
                     .toList()) + "))");
         }
+        for (final Map.Entry<String, String> prefix : query.prefixes().entrySet()) {
+            conditions.add("STARTS_WITH(" + esqlName(prefix.getKey()) + ", " + esqlString(prefix.getValue()) + ")");
+        }
         for (final Map.Entry<String, String> differing : query.differing().entrySet()) {
             final String name = esqlName(differing.getKey());
             conditions.add(name + " IS NOT NULL");
@@ -166,6 +169,10 @@ final class AggregateText {
             conditions.add("not (" + String.join(" or ", exclude.getValue().stream()
                     .map(value -> name + " = " + stroomQlString(value))
                     .toList()) + ")");
+        }
+        for (final Map.Entry<String, String> prefix : query.prefixes().entrySet()) {
+            // StroomQL's equals takes `*` as any characters.
+            conditions.add(stroomQlName(prefix.getKey()) + " = " + stroomQlString(prefix.getValue() + "*"));
         }
         if (!query.differing().isEmpty()) {
             throw new IllegalArgumentException("Comparing two fields needs ES|QL: " + query.differing());

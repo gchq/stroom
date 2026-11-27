@@ -314,8 +314,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                  + "gaps (by day across every feed of the source: a day with none from any is a "
                                  + "gap, not quiet), leave, source-wide shifts, feeds joining or leaving (each "
                                  + "feed's first and last day listed) and fields starting or stopping being held "
-                                 + "(e.g. a person id only from a reprocessed range) are checked first. Gives at "
-                                 + "most "
+                                 + "(e.g. a person id only from a reprocessed range) are checked first. Also "
+                                 + "scored: each AGENTS ## Exclusions pattern's own days, and the share of their "
+                                 + "active days each usual source reports them. Gives at most "
                                  + MAX_FINDINGS + " ranked findings, each an indicator with its evidence and an "
                                  + "alternative explanation (never a conclusion about the person: say so), a line "
                                  + "a month, and CSV files of the daily profile and monthly rollup. Give person "
@@ -690,6 +691,34 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 data.set(sourceIndex, old.withPeers(new PeerData(peerGroupNames.get(sourceIndex),
                         ActivityProfiles.peersDaily(peerTables.get(i)))));
             }
+        }
+        // The guards' own features, scored as any other: each excluded pattern's days ("Exclusions watched") and
+        // the share of the person's active days each usual source reports them (a silenced sensor).
+        final ExcludedPatterns.Plan excluded = ExcludedPatterns.plan(watchTargets(context, usable), from, to);
+        notes.addAll(excluded.notes());
+        List<SourceData> guarded = data;
+        if (!excluded.watched().isEmpty()) {
+            context.progress().report("Aggregating the excluded patterns' days");
+            final List<Table> excludedTables = runner.run(excluded.queries(), runContext);
+            for (int i = 0; i < usable.size(); i++) {
+                final int sourceAt = i;
+                final List<Table> own = new ArrayList<>();
+                for (int j = 0; j < excluded.watched().size(); j++) {
+                    if (excluded.watched().get(j).source() == sourceAt) {
+                        own.add(excludedTables.get(j));
+                    }
+                }
+                final int ownQueries = own.stream().mapToInt(Table::queries).sum();
+                if (ownQueries > 0) {
+                    queriesRun += ownQueries;
+                    audit(context, usable.get(i), own, ownQueries);
+                }
+            }
+            guarded = ExcludedPatterns.apply(excluded, excludedTables, data, zone.zone(), notes);
+        }
+        guarded = SourceCoverage.apply(spec, guarded);
+        for (int i = 0; i < guarded.size(); i++) {
+            data.set(i, guarded.get(i));
         }
         final List<Scored> scored = new ArrayList<>();
         final List<TargetScoring.Scored> doneToThem = new ArrayList<>();
@@ -1833,6 +1862,35 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         } catch (final IllegalArgumentException e) {
             throw new WorkspaceException(arg + ": " + e.getMessage() + ": give value=category.");
         }
+    }
+
+    // Each usable source's ## Exclusions lines (the AGENTS docs' where it is) with its event type and object fields,
+    // so the patterns they leave out of a timeline are watched here.
+    private List<ExcludedPatterns.Target> watchTargets(final ToolCallContext context, final List<Planned> usable) {
+        final List<ExcludedPatterns.Target> targets = new ArrayList<>();
+        for (final Planned source : usable) {
+            final List<InstructionRules.ExclusionRule> lines = timelineFields.exclusions(context.session(),
+                    source.doc());
+            String typeField = null;
+            String objectField = null;
+            if (!lines.isEmpty()) {
+                final Map<String, QueryField> fields = new LinkedHashMap<>();
+                EsqlQueryTool.fields(queryServiceProvider.get(), source.doc()).forEach(field -> fields.put(
+                        field.getFldName(), field));
+                for (final String what : List.of(InstructionRules.EVENT_TYPE_FIELD, InstructionRules.ELEMENT_FIELD,
+                        InstructionRules.ACTION_FIELD)) {
+                    if (typeField == null) {
+                        typeField = timelineFields.find(context.session(), source.doc(), what, List.of(),
+                                fields::containsKey).map(TimelineFields.Found::field).orElse(null);
+                    }
+                }
+                objectField = timelineFields.find(context.session(), source.doc(), InstructionRules.OBJECT_FIELD,
+                        List.of(), fields::containsKey).map(TimelineFields.Found::field).orElse(null);
+            }
+            targets.add(new ExcludedPatterns.Target(source.source(), source.scope(), lines, typeField,
+                    objectField));
+        }
+        return targets;
     }
 
     // The host, application and object fields the index has (by the call, skill, AGENTS doc or convention), of a

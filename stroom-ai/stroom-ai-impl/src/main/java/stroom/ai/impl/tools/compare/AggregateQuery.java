@@ -47,6 +47,8 @@ import java.util.Map;
 ///                  (already transformed), e.g. a logon id with its domain stripped and lower case, as the user's
 ///                  logonForms ask: a scripted field over every event in the range, slower; empty for none. ES|QL
 ///                  only.
+/// @param prefixes  Fields whose value must start with a prefix, e.g. an `## Exclusions` line's object ending `*`;
+///                  empty for none.
 record AggregateQuery(Source source,
                       Map<String, List<String>> filters,
                       Instant from,
@@ -57,7 +59,8 @@ record AggregateQuery(Source source,
                       int limit,
                       Map<String, List<String>> excludes,
                       Map<String, String> differing,
-                      Map<String, List<Transform>> transformed) {
+                      Map<String, List<Transform>> transformed,
+                      Map<String, String> prefixes) {
 
     /// The bucket's column.
     static final String BUCKET_COLUMN = "b";
@@ -72,6 +75,34 @@ record AggregateQuery(Source source,
         excludes = new LinkedHashMap<>(NullSafe.map(excludes));
         differing = new LinkedHashMap<>(NullSafe.map(differing));
         transformed = new LinkedHashMap<>(NullSafe.map(transformed));
+        prefixes = new LinkedHashMap<>(NullSafe.map(prefixes));
+    }
+
+    /// With no prefix.
+    ///
+    /// @param source      The index.
+    /// @param filters     Each field's values, a document matching one of them for every field; empty for all.
+    /// @param from        The range's start (inclusive).
+    /// @param to          The range's end (exclusive).
+    /// @param bucket      The time bucket grouped by, if any.
+    /// @param groups      The fields grouped by, besides the bucket.
+    /// @param metrics     What each group gives.
+    /// @param limit       The most rows.
+    /// @param excludes    Each field's values a document must not hold.
+    /// @param differing   Fields a document must hold a value of, each other than its paired field's.
+    /// @param transformed Filter fields whose values are transformed before they are compared.
+    AggregateQuery(final Source source,
+                   final Map<String, List<String>> filters,
+                   final Instant from,
+                   final Instant to,
+                   final Bucket bucket,
+                   final List<String> groups,
+                   final List<Metric> metrics,
+                   final int limit,
+                   final Map<String, List<String>> excludes,
+                   final Map<String, String> differing,
+                   final Map<String, List<Transform>> transformed) {
+        this(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing, transformed, Map.of());
     }
 
     /// With no field transformed.
@@ -125,7 +156,7 @@ record AggregateQuery(Source source,
     /// @return The same query over another range, e.g. a month's slice.
     AggregateQuery between(final Instant from, final Instant to) {
         return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
-                transformed);
+                transformed, prefixes);
     }
 
     /// @param field      A field filtered on.
@@ -139,7 +170,17 @@ record AggregateQuery(Source source,
         final Map<String, List<Transform>> more = new LinkedHashMap<>(transformed);
         more.put(field, List.copyOf(transforms));
         return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
-                more);
+                more, prefixes);
+    }
+
+    /// @param field  A field.
+    /// @param prefix What its value must start with.
+    /// @return The same query, its documents only those whose field starts with the prefix.
+    AggregateQuery withPrefix(final String field, final String prefix) {
+        final Map<String, String> more = new LinkedHashMap<>(prefixes);
+        more.put(field, prefix);
+        return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
+                transformed, more);
     }
 
     /// @param index A group field's place.

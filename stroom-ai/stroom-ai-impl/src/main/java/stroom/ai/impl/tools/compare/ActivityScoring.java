@@ -249,7 +249,11 @@ final class ActivityScoring {
                 }
             }
             for (final Map.Entry<String, SortedMap<LocalDate, Double>> extra : data.extra().entrySet()) {
-                features.get(extra.getKey()).put(date, extra.getValue().getOrDefault(date, 0.0));
+                // A feature held only on some days (a time of day, a share of active days) is absent on the rest,
+                // not 0.
+                if (!sparse(extra.getKey()) || extra.getValue().containsKey(date)) {
+                    features.get(extra.getKey()).put(date, extra.getValue().getOrDefault(date, 0.0));
+                }
             }
         }
         return features;
@@ -1208,12 +1212,19 @@ final class ActivityScoring {
             return 2;
         } else if (feature.startsWith(DISTINCT) || feature.startsWith(NOVEL) || feature.startsWith(CATEGORY)) {
             return 1;
+        } else if (ExcludedPatterns.isExcluded(feature)) {
+            return ExcludedPatterns.minimum(feature);
         }
         return 0;
     }
 
     private static boolean isTime(final String feature) {
-        return feature.equals(FIRST) || feature.equals(LAST);
+        return feature.equals(FIRST) || feature.equals(LAST) || ExcludedPatterns.isTime(feature);
+    }
+
+    // A feature held only on the days it has a value: absent on the others, never 0.
+    private static boolean sparse(final String feature) {
+        return ExcludedPatterns.isTime(feature) || SourceCoverage.FEATURE.equals(feature);
     }
 
     // A feature the whole source's volume (everyone else's events per person) can explain: not a category's share.
@@ -1242,6 +1253,10 @@ final class ActivityScoring {
             return "Hour-of-week rhythm";
         } else if (feature.startsWith(CATEGORY)) {
             return "Events in the category " + feature.substring(CATEGORY.length());
+        } else if (ExcludedPatterns.isExcluded(feature)) {
+            return ExcludedPatterns.label(feature);
+        } else if (SourceCoverage.FEATURE.equals(feature)) {
+            return SourceCoverage.LABEL;
         }
         return "Events against peers";
     }
@@ -1249,6 +1264,11 @@ final class ActivityScoring {
     // The obvious other reading of a change, by feature and direction.
     private static String alternative(final String feature, final double direction) {
         final boolean up = direction > 0;
+        if (ExcludedPatterns.isExcluded(feature)) {
+            return ExcludedPatterns.alternative(feature, direction);
+        } else if (SourceCoverage.FEATURE.equals(feature)) {
+            return SourceCoverage.alternative(direction);
+        }
         if (feature.startsWith(CATEGORY)) {
             return up
                     ? "A work use of such a service (e.g. an approved file share), or values put in the wrong "
@@ -1290,7 +1310,7 @@ final class ActivityScoring {
     }
 
     private static String perDay(final String feature) {
-        return isTime(feature)
+        return isTime(feature) || SourceCoverage.FEATURE.equals(feature)
                 ? ""
                 : " a day";
     }

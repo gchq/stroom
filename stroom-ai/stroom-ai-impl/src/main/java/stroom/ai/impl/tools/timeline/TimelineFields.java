@@ -115,6 +115,14 @@ public class TimelineFields {
         this.documentationProvider = documentationProvider;
     }
 
+    /// @param session The session, for the AGENTS docs' audit.
+    /// @param index   An index.
+    /// @return The `## Exclusions` lines of the AGENTS docs that apply where it is, each with its doc; empty if none
+    /// do, or they can't be read.
+    public List<InstructionRules.ExclusionRule> exclusions(final ToolSession session, final DocRef index) {
+        return NullSafe.list(agentInstructions.exclusionsRuled(session, index));
+    }
+
     /// Finds the field holding one thing in an index.
     ///
     /// @param session The session, for the AGENTS docs' audit.

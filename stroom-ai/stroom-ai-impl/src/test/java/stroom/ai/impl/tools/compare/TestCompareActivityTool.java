@@ -163,6 +163,36 @@ class TestCompareActivityTool {
     }
 
     @Test
+    void anAgentsDocsExcludedPatternKeepsItsOwnDaysAndItsBurstIsAFindingOfItsOwn() {
+        fields.add(QueryField.createKeyword("event.code"));
+        fields.add(QueryField.createKeyword("url.full"));
+        Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.any())).thenReturn(Map.of(
+                InstructionRules.PERSON_FIELD, new FieldRule(List.of("user.id"), "/Security"),
+                InstructionRules.USER_FIELD, new FieldRule(List.of("user.name"), "/Security"),
+                InstructionRules.HOST_FIELD, new FieldRule(List.of("host.name"), "/Security"),
+                InstructionRules.EVENT_TYPE_FIELD, new FieldRule(List.of("event.code"), "/Security"),
+                InstructionRules.OBJECT_FIELD, new FieldRule(List.of("url.full"), "/Security")));
+        Mockito.when(agentInstructions.exclusionsRuled(Mockito.any(), Mockito.eq(CompareFixtures.PROXY)))
+                .thenReturn(List.of(new InstructionRules.ExclusionRule("beacon", "https://telemetry.example.net/*",
+                        "/Security")));
+        // The person's beacon, which their timelines leave out: two an hour until the step, then twenty.
+        fixtures.workdays("p1", FROM, WINDOW_TO, 9, 17, date -> date.isBefore(STEP)
+                ? 2
+                : 20, date -> Map.of("event.code", "Beacon", "url.full", "https://telemetry.example.net/ping"));
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        final String feature = ExcludedPatterns.EVENTS + "beacon: https://telemetry.example.net/*";
+        assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("feature", feature));
+        assertThat(files.content(FOLDER + "profile.csv").orElseThrow().lines().findFirst().orElseThrow())
+                .contains(feature, ExcludedPatterns.OBJECTS + "beacon: https://telemetry.example.net/*");
+        // The pattern's aggregate audited as the others are.
+        Mockito.verify(auditLog, Mockito.times(2)).searched(Mockito.any(), Mockito.eq(CompareFixtures.PROXY),
+                Mockito.anyString(), Mockito.anyLong(), Mockito.contains("by the compare_activity tool"));
+    }
+
+    @Test
     void theDefaultIndexesHoldingNoDocumentsInThePeriodAreLeftOutWithWhy() {
         final DocRef emptyElastic = new DocRef(ElasticIndexDoc.TYPE, "empty-uuid", "Empty");
         final DocRef emptyLucene = new DocRef(LuceneIndexDoc.TYPE, "lucene-uuid", "Old events");
