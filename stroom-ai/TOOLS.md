@@ -2229,7 +2229,9 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   <field>, <field>`, `- *:` for every source) and `keepFields` (every source that has them) are fetched with the
   events in the one scan and written as columns of `events.csv`, at most 10 a source (`InstructionRules.
   MAX_KEPT_FIELDS`), so a measure per span or activity is a `table` step over the membership columns (`groupBy
-  span`, `sum bytes`). A field no source has is refused for the call's; a doc's line naming one an index lacks is
+  span`, `sum bytes`); a key span is bounded by a session-like key found in the data (a destination field among
+  them), so that counts each stretch between changes of its value, and a per-activity measure groups by `activity` or
+  `periods`. A field no source has is refused for the call's; a doc's line naming one an index lacks is
   left out and said (`kept_fields`).
 * **Multi-valued fields and whole objects (2026-11-27)**: a kept field an event holds several values of
   (`TimelineReader.all`: every value the key streams give, a nested field's leaf taken from its objects) has its

@@ -2470,7 +2470,9 @@ the result.
 code like `## Exclusions` (checked by `check_skill`: fields the index has). With the membership columns (`span`,
 `merged`, `activity`, `periods`), a measure per span or activity is a `table` step (`groupBy span`, `sum bytes_out`,
 `count_distinct dest_domain`), so the timeline holds no measure logic of its own. Capped (at most 10 fields a source);
-said in the result.
+said in the result. A key span is bounded by a session-like key found in the data (a destination field among them), so
+a measure per span counts each stretch between changes of that key's value, not each session; a skill wanting
+per-activity measures groups by `activity` or `periods` instead (documented in the skills guide, 2026-11-27).
 Built: `TimelineKeptFields` (AGENTS doc's and skill's `## Fields to keep`, and the call's `keepFields`, for every
 source that has them), `InstructionRules.KEEP_FIELDS_SECTION` and `MAX_KEPT_FIELDS`; a field no source has is
 refused for the call's, left out and said for a doc's; checked by `check_instructions` and `check_skill`
@@ -2907,7 +2909,7 @@ the TOOLS.md entries.
   skill writes its `skill-findings.csv` with `table`'s `out`; allow workspace-only writes?
 * `run_skill`'s summary is a separate `summary.csv`, not summary rows in the gathered `skill-findings.csv`.
 * A Destination field taken as session-like makes "measure per span" count per stretch between destination changes,
-  not per session.
+  not per session: kept as it is and documented (the user, 2026-11-27; item 2 and the skills guide).
 * A model run's per-person judgement (a side call) is audited (the user, 2026-11-27): `AiAuditLog.modelJudgement`, a
   Process event naming the skill (and its doc), the person, the model asked and the outcome (findings kept, or why
   not), as well as each step's call.
