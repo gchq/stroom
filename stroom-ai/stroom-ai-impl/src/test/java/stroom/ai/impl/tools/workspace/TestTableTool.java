@@ -248,6 +248,44 @@ class TestTableTool {
     }
 
     @Test
+    void eventsAreJoinedToThePeriodsTheyFallInByDuring() {
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/events.csv"), """
+                time,host
+                2026-11-10T09:30:00Z,h1
+                2026-11-10T12:30:00Z,h1
+                2026-11-10T13:30:00Z,h1
+                """, null);
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/periods.csv"), """
+                period,kind,start,end
+                p1,on_site,2026-11-10T09:00:00Z,2026-11-10T12:00:00Z
+                p2,on_site,2026-11-10T13:00:00Z,
+                """, null);
+
+        assertThat(run("""
+                {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv",
+                "during":{"column":"time","rightStart":"start","rightEnd":"end"}},"select":["time","period"]}"""))
+                .startsWith("Joined 3 rows of /outputs/events.csv with 2 of /outputs/periods.csv by time alone, "
+                            + "time during start to end there: 1 of the 3 rows matched, making 1 joined rows. 1 "
+                            + "row(s) of /outputs/periods.csv had no end, so were taken as open to its latest time.")
+                .contains("| 2026-11-10T09:30:00Z | p1 |");
+        // The events in no period.
+        assertThat(run("""
+                {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv","keep":"unmatched",
+                "during":{"column":"time","rightStart":"start","rightEnd":"end"}}}"""))
+                .contains("so 2 are unmatched")
+                .contains("| 2026-11-10T12:30:00Z | h1 |")
+                .contains("| 2026-11-10T13:30:00Z | h1 |");
+        assertThat(run("""
+                {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv",
+                "during":{"column":"time","rightStart":"start"}}}"""))
+                .isEqualTo("Error: join.during needs column (this table's time), rightStart and rightEnd (the other "
+                           + "table's start and end).");
+        assertThat(run("""
+                {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv","during":"start"}}"""))
+                .startsWith("Error: join.during must be an object");
+    }
+
+    @Test
     void aJoinInAShapeThatCantBeReadIsRefusedSayingWhatWasGiven() {
         assertThat(run("{\"path\":\"" + TABLE + "\",\"join\":\"the other file\"}"))
                 .startsWith("Error: join must be an object");

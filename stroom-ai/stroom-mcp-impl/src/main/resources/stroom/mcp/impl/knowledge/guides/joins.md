@@ -146,8 +146,10 @@ For data StroomQL can't join: attached tables, a tab's results saved by current_
 results saved as tables, and .csv or .tsv files. `join` takes the other table's `path`, `on` (columns whose values
 must be the same, as exact text; an empty cell matches nothing), `rightOn` if the other table names them
 differently, `keep` (`both`, the default, or `unmatched` for this table's rows nothing matches) and `within`
-(`column`, `seconds`, and `after` true when the other table's time must be at or after this one's). At most
-1,000,000 joined rows are held.
+(`column`, `seconds`, and `after` true when the other table's time must be at or after this one's), or instead
+`during` (`column`, `rightStart`, `rightEnd`: this table's time at or after the other's start and before its end; an
+empty end open to the other table's latest time, that time included; `on` may then be left out, matching every
+interval). At most 1,000,000 joined rows are held.
 
 ## What the rows are
 

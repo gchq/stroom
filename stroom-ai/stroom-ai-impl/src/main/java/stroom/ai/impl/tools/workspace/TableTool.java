@@ -44,6 +44,7 @@ import stroom.ai.impl.workspace.TableEngine.Order;
 import stroom.ai.impl.workspace.TableEngine.Query;
 import stroom.ai.impl.workspace.TableEngine.Result;
 import stroom.ai.impl.workspace.TableJoin;
+import stroom.ai.impl.workspace.TableJoin.During;
 import stroom.ai.impl.workspace.TableJoin.Joined;
 import stroom.ai.impl.workspace.TableJoin.Keep;
 import stroom.ai.impl.workspace.TableJoin.Spec;
@@ -168,6 +169,15 @@ public class TableTool extends AbstractWorkspaceTool {
                                              + "(default either side).")
                 .required("column", "seconds")
                 .build();
+        final ObjectSchema during = ObjectSchema.builder()
+                .description("Instead of within: matches where this table's time falls within the other's start "
+                             + "(included) and end (not); an empty end is open to the other table's latest time. "
+                             + "on may then be left out, to match every interval.")
+                .addStringProperty("column", "This table's time column.")
+                .addStringProperty("rightStart", "The other table's start column.")
+                .addStringProperty("rightEnd", "The other table's end column.")
+                .required("column", "rightStart", "rightEnd")
+                .build();
         final ObjectSchema join = ObjectSchema.builder()
                 .description("Joins another table to this one first; the rest of the query is then of the joined "
                              + "rows. A column of the other table this one has too is named right.<name>.")
@@ -180,7 +190,8 @@ public class TableTool extends AbstractWorkspaceTool {
                                                                        + "of the other it matches; unmatched: "
                                                                        + "this table's rows nothing matches.")
                 .addProperty("within", within)
-                .required(PATH_ARG, "on")
+                .addProperty("during", during)
+                .required(PATH_ARG)
                 .build();
         return ToolDefinition.builder()
                 .name(NAME)
@@ -230,7 +241,8 @@ public class TableTool extends AbstractWorkspaceTool {
                          + "them, orderBy sorts and limit cuts the result. Use mask with distinct or groupBy to count "
                          + "free text (e.g. messages) as patterns, with numbers, IPs, dates and IDs masked. Use this "
                          + "for any figures; never count rows or work figures out by reading them. Give join to match "
-                         + "its rows with another table's first, e.g. on a user and an id, within some seconds.")
+                         + "its rows with another table's first, e.g. on a user and an id, within some seconds, or during "
+                         + "another's periods.")
                 .general(" To join two Stroom data sources, a StroomQL join")
                 .chatOnly(" (run_stroomql)")
                 .general(" is better.")
@@ -496,7 +508,9 @@ public class TableTool extends AbstractWorkspaceTool {
                                       final Joined joined) {
         final StringBuilder sb = new StringBuilder("Joined ").append(joined.leftRows()).append(" rows of ")
                 .append(path).append(" with ").append(joined.rightRows()).append(" of ").append(right)
-                .append(" on ").append(String.join(", ", spec.on()));
+                .append(spec.on().isEmpty()
+                        ? " by time alone"
+                        : " on " + String.join(", ", spec.on()));
         if (!spec.rightOn().isEmpty()) {
             sb.append(" (").append(String.join(", ", spec.rightOn())).append(" there)");
         }
@@ -506,6 +520,10 @@ public class TableTool extends AbstractWorkspaceTool {
                             ? " after"
                             : "");
         }
+        if (spec.during() != null) {
+            sb.append(", ").append(spec.during().column()).append(" during ").append(spec.during().rightStart())
+                    .append(" to ").append(spec.during().rightEnd()).append(" there");
+        }
         sb.append(": ").append(joined.leftMatched()).append(" of the ").append(joined.leftRows())
                 .append(" rows matched")
                 .append(spec.keep() == Keep.UNMATCHED
@@ -514,6 +532,15 @@ public class TableTool extends AbstractWorkspaceTool {
         if (joined.untimed() > 0) {
             sb.append(" ").append(joined.untimed()).append(" row(s) had a matching key but a time that couldn't "
                                                            + "be read, so matched nothing.");
+        }
+        if (joined.openIntervals() > 0) {
+            sb.append(" ").append(joined.openIntervals()).append(" row(s) of ").append(right).append(" had no end, "
+                                                                 + "so were taken as open to its latest time.");
+        }
+        if (joined.unreadIntervals() > 0) {
+            sb.append(" ").append(joined.unreadIntervals()).append(" row(s) of ").append(right).append(" had a "
+                                                                   + "start or end that couldn't be read (or an end "
+                                                                   + "before the start), so matched nothing.");
         }
         return sb.toString();
     }
@@ -556,7 +583,27 @@ public class TableTool extends AbstractWorkspaceTool {
                                          + "\"seconds\": 300}, but was " + quote(withinArg) + ".");
         }
         return new Spec(strings(join.get("on"), "join.on"), strings(join.get("rightOn"), "join.rightOn"),
-                keepWhat, within);
+                keepWhat, within, during(join.get("during")));
+    }
+
+    // join.during, or null if there is none.
+    private static During during(final Object value) {
+        final Object duringArg = loose(value, "join.during", OBJECTS);
+        if (duringArg == null) {
+            return null;
+        }
+        if (duringArg instanceof final Map<?, ?> map) {
+            final String column = string(map.get("column"));
+            final String start = string(map.get("rightStart"));
+            final String end = string(map.get("rightEnd"));
+            if (column == null || start == null || end == null) {
+                throw new WorkspaceException("join.during needs column (this table's time), rightStart and rightEnd "
+                                             + "(the other table's start and end).");
+            }
+            return new During(column, start, end);
+        }
+        throw new WorkspaceException("join.during must be an object, e.g. {\"column\": \"time\", \"rightStart\": "
+                                     + "\"start\", \"rightEnd\": \"end\"}, but was " + quote(duringArg) + ".");
     }
 
     // The join argument as an object, or null if there is none.

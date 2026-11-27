@@ -17,6 +17,7 @@
 package stroom.ai.impl.workspace;
 
 import stroom.ai.impl.workspace.TableEngine.Format;
+import stroom.ai.impl.workspace.TableJoin.During;
 import stroom.ai.impl.workspace.TableJoin.Joined;
 import stroom.ai.impl.workspace.TableJoin.Keep;
 import stroom.ai.impl.workspace.TableJoin.Spec;
@@ -159,6 +160,154 @@ class TestTableJoin {
         assertThat(TableJoin.within(after, 1_000L, 999L)).isFalse();
         assertThat(TableJoin.within(new Within("t", null, 10, false), 11_000L, 1_000L)).isTrue();
         assertThat(TableJoin.within(after, null, 1_000L)).isFalse();
+    }
+
+    // On-site periods, by host: one closed, one overlapping it, one open (no end).
+    private static final String PERIODS = """
+            host,kind,start,end
+            h1,on_site,2026-11-10T09:00:00Z,2026-11-10T12:00:00Z
+            h1,on_site,2026-11-10T11:00:00Z,2026-11-10T13:00:00Z
+            h2,on_site,2026-11-10T09:00:00Z,2026-11-10T10:00:00Z
+            h2,on_site,2026-11-10T14:00:00Z,
+            """;
+    private static final String EVENTS = """
+            host,time,what
+            h1,2026-11-10T08:59:59Z,early
+            h1,2026-11-10T09:00:00Z,at start
+            h1,2026-11-10T11:30:00Z,in both
+            h1,2026-11-10T13:00:00Z,at end
+            h2,2026-11-10T09:30:00Z,in h2
+            h2,2026-11-10T14:00:00Z,open
+            h2,2026-11-10T15:00:00Z,past open
+            h3,2026-11-10T09:30:00Z,no periods
+            """;
+
+    @Test
+    void duringMatchesATimeFromAnIntervalsStartUpToButNotItsEnd() {
+        final Joined joined = during(new Spec(List.of("host"), List.of(), Keep.BOTH, null,
+                new During("time", "start", "end")));
+
+        assertThat(joined.columns()).containsExactly("host", "time", "what", "kind", "start", "end");
+        assertThat(joined.rows()).extracting(row -> row.get(2) + "@" + row.get(4))
+                .containsExactly("at start@2026-11-10T09:00:00Z",
+                        "in both@2026-11-10T09:00:00Z",
+                        "in both@2026-11-10T11:00:00Z",
+                        "in h2@2026-11-10T09:00:00Z",
+                        "open@2026-11-10T14:00:00Z");
+        assertThat(joined.leftMatched()).isEqualTo(4);
+        assertThat(joined.openIntervals()).isEqualTo(1);
+    }
+
+    @Test
+    void anOpenIntervalRunsToTheOtherTablesLatestTimeIncluded() {
+        final Path periods = file("open.csv", """
+                start,end
+                2026-11-10T09:00:00Z,
+                2026-11-10T08:00:00Z,2026-11-10T10:00:00Z
+                """);
+        final Path events = file("times.csv", "time\n2026-11-10T10:00:00Z\n2026-11-10T10:00:01Z\n");
+
+        final Joined joined = TableJoin.join(events, Format.CSV, periods, Format.CSV,
+                new Spec(List.of(), List.of(), Keep.BOTH, null, new During("time", "start", "end")));
+
+        // The latest time is the closed row's end, 10:00: the open row holds it, not a second after.
+        assertThat(joined.rows()).containsExactly(List.of("2026-11-10T10:00:00Z", "2026-11-10T09:00:00Z", ""));
+    }
+
+    @Test
+    void duringWithNoKeysMatchesEveryIntervalAndUnmatchedKeepsTheRowsInNone() {
+        final Joined unmatched = during(new Spec(List.of(), List.of(), Keep.UNMATCHED, null,
+                new During("time", "start", "end")));
+
+        // An open period runs to the latest time of the periods (its own start here, 14:00), so 15:00 is in none.
+        assertThat(unmatched.rows()).extracting(row -> row.get(2)).containsExactly("early", "at end", "past open");
+        final Joined byHost = during(new Spec(List.of("host"), List.of(), Keep.UNMATCHED, null,
+                new During("time", "start", "end")));
+        assertThat(byHost.rows()).extracting(row -> row.get(2)).containsExactly("early", "at end", "past open",
+                "no periods");
+    }
+
+    @Test
+    void duringComparesTimesInAnyZoneAsInstants() {
+        final Path periods = file("zoned.csv", "start,end\n2026-11-10T09:00:00+10:00,2026-11-10T10:00:00+10:00\n");
+        final Path events = file("utc.csv", """
+                time
+                2026-11-09T23:30:00Z
+                2026-11-10 00:30:00
+                1794268800000
+                """);
+
+        final Joined joined = TableJoin.join(events, Format.CSV, periods, Format.CSV,
+                new Spec(List.of(), List.of(), Keep.BOTH, null, new During("time", "start", "end")));
+
+        // 09:30 at +10:00 is 23:30 UTC; a time with no zone is UTC (00:30, past the end); 1794268800000 is 2026-11-10
+        // 00:00 UTC, past the end too.
+        assertThat(joined.rows()).extracting(row -> row.getFirst()).containsExactly("2026-11-09T23:30:00Z");
+    }
+
+    @Test
+    void anIntervalOrTimeThatCantBeReadMatchesNothingAndIsCounted() {
+        final Path periods = file("bad.csv", """
+                start,end
+                soon,2026-11-10T10:00:00Z
+                2026-11-10T10:00:00Z,2026-11-10T09:00:00Z
+                2026-11-10T08:00:00Z,later
+                2026-11-10T08:00:00Z,2026-11-10T11:00:00Z
+                """);
+        final Path events = file("some.csv", "time\n2026-11-10T09:00:00Z\nnot a time\n");
+
+        final Joined joined = TableJoin.join(events, Format.CSV, periods, Format.CSV,
+                new Spec(List.of(), List.of(), Keep.BOTH, null, new During("time", "start", "end")));
+
+        assertThat(joined.rows()).hasSize(1);
+        assertThat(joined.unreadIntervals()).isEqualTo(3);
+        assertThat(joined.untimed()).isEqualTo(1);
+    }
+
+    @Test
+    void noMatchGivesNoRows() {
+        final Joined joined = during(new Spec(List.of("what"), List.of("kind"), Keep.BOTH, null,
+                new During("time", "start", "end")));
+
+        assertThat(joined.rows()).isEmpty();
+        assertThat(joined.leftMatched()).isZero();
+    }
+
+    @Test
+    void manyOverlappingIntervalsAreAllFoundAndTheRowsMadeAreCapped() {
+        final StringBuilder periods = new StringBuilder("start,end\n");
+        for (int i = 0; i < 50; i++) {
+            periods.append("2026-11-10T0").append(i % 10).append(":00:00Z,2026-11-10T10:00:00Z\n");
+        }
+        final StringBuilder events = new StringBuilder("time\n");
+        for (int i = 0; i < 10; i++) {
+            events.append("2026-11-10T09:30:00Z\n");
+        }
+        final Path right = file("many.csv", periods.toString());
+        final Path left = file("at.csv", events.toString());
+        final Spec spec = new Spec(List.of(), List.of(), Keep.BOTH, null, new During("time", "start", "end"));
+
+        assertThat(TableJoin.join(left, Format.CSV, right, Format.CSV, spec).rows()).hasSize(500);
+        assertThatThrownBy(() -> TableJoin.join(left, Format.CSV, right, Format.CSV, spec, 499))
+                .isInstanceOf(WorkspaceException.class)
+                .hasMessageContaining("The join makes more than 499 rows");
+    }
+
+    @Test
+    void duringInvalidInputIsRefusedSayingWhy() {
+        assertThatThrownBy(() -> during(new Spec(List.of(), List.of(), Keep.BOTH, new Within("time", null, 5, false),
+                new During("time", "start", "end"))))
+                .hasMessage("Give join.within or join.during, not both.");
+        assertThatThrownBy(() -> during(new Spec(List.of(), List.of(), Keep.BOTH, null,
+                new During("when", "start", "end"))))
+                .hasMessageContaining("no column 'when' in the table");
+        assertThatThrownBy(() -> during(new Spec(List.of(), List.of(), Keep.BOTH, null,
+                new During("time", "from", "end"))))
+                .hasMessageContaining("no column 'from' in join.path");
+    }
+
+    private Joined during(final Spec spec) {
+        return TableJoin.join(file("events.csv", EVENTS), Format.CSV, file("periods.csv", PERIODS), Format.CSV, spec);
     }
 
     private Joined join(final Spec spec) {

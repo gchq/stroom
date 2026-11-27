@@ -27,6 +27,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -35,7 +38,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /// Joins two tables in the workspace on the columns they share a value in, optionally only where their times are
-/// close, for the table tool to query as one. Seen: a chat matched mail items accessed then deleted by the same user
+/// close, or where one's time falls within the other's start and end (an interval join), for the table tool to query
+/// as one. Seen: a chat matched mail items accessed then deleted by the same user
 /// (by message id) across two flattened files, which took some 15 calls of grep and jq, the jq join failing, as no
 /// tool joined two files.
 public final class TableJoin {
@@ -62,14 +66,37 @@ public final class TableJoin {
                               final Path right,
                               final Format rightFormat,
                               final Spec spec) {
+        return join(left, leftFormat, right, rightFormat, spec, TableEngine.MAX_ROWS_HELD);
+    }
+
+    /// Joins two tables, making at most so many rows.
+    ///
+    /// @param left        The left table (the table queried).
+    /// @param leftFormat  Its format.
+    /// @param right       The right table (the one joined to it).
+    /// @param rightFormat Its format.
+    /// @param spec        How to join them.
+    /// @param maxRows     The most rows the join may make.
+    /// @return The joined table.
+    /// @throws WorkspaceException if a column isn't in its table, or the join would make more than `maxRows` rows.
+    static Joined join(final Path left,
+                       final Format leftFormat,
+                       final Path right,
+                       final Format rightFormat,
+                       final Spec spec,
+                       final int maxRows) {
+        if (spec.within() != null && spec.during() != null) {
+            throw new WorkspaceException("Give join.within or join.during, not both.");
+        }
+        if (spec.on().isEmpty() && spec.during() == null) {
+            throw new WorkspaceException("Give join.on: the columns whose values must be the same in both tables "
+                                         + "(or join.during alone, to match by time only).");
+        }
         final Result leftTable = all(left, leftFormat);
         final Result rightTable = all(right, rightFormat);
         final List<String> rightOn = spec.rightOn().isEmpty()
                 ? spec.on()
                 : spec.rightOn();
-        if (spec.on().isEmpty()) {
-            throw new WorkspaceException("Give join.on: the columns whose values must be the same in both tables.");
-        }
         if (rightOn.size() != spec.on().size()) {
             throw new WorkspaceException("join.rightOn must name as many columns as join.on (" + spec.on().size()
                                          + "), in the same order.");
@@ -111,6 +138,9 @@ public final class TableJoin {
             }
         }
 
+        if (spec.during() != null) {
+            return during(leftTable, rightTable, spec, leftKeys, rightKeys, rightKept, columns, maxRows);
+        }
         final List<List<String>> rows = new ArrayList<>();
         long leftMatched = 0;
         long untimed = 0;
@@ -138,16 +168,8 @@ public final class TableJoin {
                 if (spec.keep() == Keep.UNMATCHED) {
                     break;
                 }
-                if (rows.size() >= TableEngine.MAX_ROWS_HELD) {
-                    throw new WorkspaceException("The join makes more than " + TableEngine.MAX_ROWS_HELD
-                                                 + " rows. Join on more columns, or filter the tables first.");
-                }
-                final List<String> joined = new ArrayList<>(leftRow);
-                padTo(joined, leftTable.columns().size());
-                for (final int i : rightKept) {
-                    joined.add(cell(rightRow, i));
-                }
-                rows.add(joined);
+                rows.add(joinedRow(leftRow, leftTable.columns().size(), rightRow, rightKept, rows.size(),
+                        maxRows));
             }
             if (matched) {
                 leftMatched++;
@@ -157,7 +179,121 @@ public final class TableJoin {
                 rows.add(unmatched);
             }
         }
-        return new Joined(columns, rows, leftTable.rows().size(), rightTable.rows().size(), leftMatched, untimed);
+        return new Joined(columns, rows, leftTable.rows().size(), rightTable.rows().size(), leftMatched, untimed, 0,
+                0);
+    }
+
+    // The interval join: each left row with the right rows (of its key, if on is given) whose start and end its
+    // time falls within, by an index of each key's intervals sorted by start, so it stays linear for intervals that
+    // seldom overlap, not a cross product.
+    private static Joined during(final Result leftTable,
+                                 final Result rightTable,
+                                 final Spec spec,
+                                 final List<Integer> leftKeys,
+                                 final List<Integer> rightKeys,
+                                 final List<Integer> rightKept,
+                                 final List<String> columns,
+                                 final int maxRows) {
+        final During during = spec.during();
+        final int leftTime = index(during.column(), leftTable.columns(), "the table");
+        final int startColumn = index(during.rightStart(), rightTable.columns(), "join.path");
+        final int endColumn = index(during.rightEnd(), rightTable.columns(), "join.path");
+
+        // An empty end is open to the right table's latest time (as the charts draw an open row), that time included.
+        long latest = Long.MIN_VALUE;
+        for (final List<String> row : rightTable.rows()) {
+            for (final int column : List.of(startColumn, endColumn)) {
+                final Long millis = millis(cell(row, column));
+                if (millis != null) {
+                    latest = Math.max(latest, millis);
+                }
+            }
+        }
+        final Map<List<String>, List<Interval>> byKey = new HashMap<>();
+        long unread = 0;
+        long open = 0;
+        for (final List<String> row : rightTable.rows()) {
+            final List<String> key = key(row, rightKeys);
+            if (key == null) {
+                continue;
+            }
+            final Long start = millis(cell(row, startColumn));
+            final String endCell = cell(row, endColumn);
+            final boolean isOpen = endCell.isBlank();
+            final Long end = isOpen
+                    ? (Long) (latest + 1)
+                    : millis(endCell);
+            if (start == null || end == null || end < start) {
+                unread++;
+                continue;
+            }
+            if (isOpen) {
+                open++;
+            }
+            byKey.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new Interval(start, end, row));
+        }
+        final Map<List<String>, Intervals> indexed = new HashMap<>();
+        byKey.forEach((key, intervals) -> indexed.put(key, Intervals.of(intervals)));
+
+        final List<List<String>> rows = new ArrayList<>();
+        long leftMatched = 0;
+        long untimed = 0;
+        long read = 0;
+        for (final List<String> leftRow : leftTable.rows()) {
+            if (++read % 1_000 == 0) {
+                ToolDeadline.check();
+            }
+            final List<String> key = key(leftRow, leftKeys);
+            final Intervals intervals = key == null
+                    ? null
+                    : indexed.get(key);
+            final List<List<String>> matches;
+            if (intervals == null) {
+                matches = List.of();
+            } else {
+                final Long millis = millis(cell(leftRow, leftTime));
+                if (millis == null) {
+                    untimed++;
+                    matches = List.of();
+                } else {
+                    matches = intervals.containing(millis);
+                }
+            }
+            if (!matches.isEmpty()) {
+                leftMatched++;
+                if (spec.keep() == Keep.BOTH) {
+                    for (final List<String> rightRow : matches) {
+                        rows.add(joinedRow(leftRow, leftTable.columns().size(), rightRow, rightKept, rows.size(),
+                                maxRows));
+                    }
+                }
+            } else if (spec.keep() == Keep.UNMATCHED) {
+                final List<String> unmatched = new ArrayList<>(leftRow);
+                padTo(unmatched, leftTable.columns().size());
+                rows.add(unmatched);
+            }
+        }
+        return new Joined(columns, rows, leftTable.rows().size(), rightTable.rows().size(), leftMatched, untimed,
+                unread, open);
+    }
+
+    // A left row with a right row's kept cells, refused past the most rows a join may make.
+    private static List<String> joinedRow(final List<String> leftRow,
+                                          final int leftColumns,
+                                          final List<String> rightRow,
+                                          final List<Integer> rightKept,
+                                          final int made,
+                                          final int maxRows) {
+        if (made >= maxRows) {
+            throw new WorkspaceException("The join makes more than " + maxRows + " rows. Join on more columns, "
+                                         + "or filter the tables first.");
+        }
+        final List<String> joined = new ArrayList<>(leftRow);
+        padTo(joined, leftColumns);
+        for (final int i : rightKept) {
+            joined.add(cell(rightRow, i));
+        }
+        return joined;
     }
 
     /// @param within      The time condition.
@@ -260,17 +396,39 @@ public final class TableJoin {
 
     /// How to join two tables.
     ///
-    /// @param on      The left table's columns that must equal the right's.
+    /// @param on      The left table's columns that must equal the right's; may be empty with `during`, when every
+    ///                right row is a candidate.
     /// @param rightOn The right table's columns, in the same order, if named differently; empty if named as `on`.
     /// @param keep    What to keep.
     /// @param within  A time condition as well, or null.
-    public record Spec(List<String> on, List<String> rightOn, Keep keep, Within within) {
+    /// @param during  An interval condition as well (not with `within`), or null.
+    public record Spec(List<String> on, List<String> rightOn, Keep keep, Within within, During during) {
 
         public Spec {
             on = List.copyOf(Objects.requireNonNullElse(on, List.of()));
             rightOn = List.copyOf(Objects.requireNonNullElse(rightOn, List.of()));
             keep = Objects.requireNonNullElse(keep, Keep.BOTH);
         }
+
+        /// A join with no interval condition.
+        ///
+        /// @param on      The left table's columns that must equal the right's.
+        /// @param rightOn The right table's columns, if named differently.
+        /// @param keep    What to keep.
+        /// @param within  A time condition as well, or null.
+        public Spec(final List<String> on, final List<String> rightOn, final Keep keep, final Within within) {
+            this(on, rightOn, keep, within, null);
+        }
+    }
+
+    /// Rows match only where the left row's time falls within the right row's start and end: at or after its start
+    /// and before its end; an empty end open to the right table's latest time, that time included.
+    ///
+    /// @param column     The left table's time column.
+    /// @param rightStart The right table's start column.
+    /// @param rightEnd   The right table's end column.
+    public record During(String column, String rightStart, String rightEnd) {
+
     }
 
     /// Rows match only where their times are close.
@@ -291,12 +449,72 @@ public final class TableJoin {
     /// @param rightRows   The rows of the right table.
     /// @param leftMatched The left rows matched by at least one right row.
     /// @param untimed     The left rows with a key match whose time couldn't be read, so matched nothing.
+    /// @param unreadIntervals For `during`, the right rows whose start or end couldn't be read (or whose end is
+    ///                    before their start), so matched nothing.
+    /// @param openIntervals For `during`, the right rows with an empty end, taken as open to the latest time.
     public record Joined(List<String> columns,
                          List<List<String>> rows,
                          long leftRows,
                          long rightRows,
                          long leftMatched,
-                         long untimed) {
+                         long untimed,
+                         long unreadIntervals,
+                         long openIntervals) {
 
+    }
+
+    // A right row's interval: its start, its end (exclusive) and the row.
+    private record Interval(long start, long end, List<String> row) {
+
+    }
+
+    // One key's intervals sorted by start, with the latest end of each and those before it, so the intervals holding
+    // a time are found by searching back from the last one starting at or before it until no earlier one ends after
+    // it.
+    private record Intervals(long[] starts, long[] ends, long[] latestEnds, List<List<String>> rows) {
+
+        static Intervals of(final List<Interval> intervals) {
+            final List<Interval> sorted = intervals.stream().sorted(Comparator.comparingLong(Interval::start)).toList();
+            final int size = sorted.size();
+            final long[] starts = new long[size];
+            final long[] ends = new long[size];
+            final long[] latestEnds = new long[size];
+            final List<List<String>> rows = new ArrayList<>(size);
+            long latest = Long.MIN_VALUE;
+            for (int i = 0; i < size; i++) {
+                final Interval interval = sorted.get(i);
+                starts[i] = interval.start();
+                ends[i] = interval.end();
+                latest = Math.max(latest, interval.end());
+                latestEnds[i] = latest;
+                rows.add(interval.row());
+            }
+            return new Intervals(starts, ends, latestEnds, rows);
+        }
+
+        // The rows whose interval holds the time, in order of their start.
+        List<List<String>> containing(final long time) {
+            int last = Arrays.binarySearch(starts, time);
+            if (last < 0) {
+                last = -last - 2;
+            } else {
+                // The last of several starting at the time.
+                while (last + 1 < starts.length && starts[last + 1] == time) {
+                    last++;
+                }
+            }
+            final List<List<String>> out = new ArrayList<>();
+            long steps = 0;
+            for (int i = last; i >= 0 && latestEnds[i] > time; i--) {
+                if (++steps % 10_000 == 0) {
+                    ToolDeadline.check();
+                }
+                if (ends[i] > time) {
+                    out.add(rows.get(i));
+                }
+            }
+            Collections.reverse(out);
+            return out;
+        }
     }
 }
