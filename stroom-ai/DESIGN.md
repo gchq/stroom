@@ -2572,7 +2572,10 @@ screen a background task with progress, each day's per-person aggregates kept so
 day, and peers only from an indexed group field. The scale changes are adopted (the user, 2026-11-27), and the
 features decided with them (the user, 2026-11-27). The pages are read by a paged composite aggregation (person,
 then day), a new additive method in Stroom's Elasticsearch module beside the ES|QL service, with no change to
-existing behaviour (the user chose it over ES|QL by person ranges, 2026-11-27). The features: periods by kind and
+existing behaviour (the user chose it over ES|QL by person ranges, 2026-11-27). Every person's daily profile is
+fetched and scored (a full pass always, no cheaper first pass to shortlist; the user, 2026-11-27), and the call stays
+open while it runs, showing its progress and stopped by Stop, as a long timeline is (not a detached task; the user,
+2026-11-27). The features: periods by kind and
 hour, and the consistency proxies, from per-day counts and first and last times by role; staging chain counts, opt-in; themes and runs only in the deep dive.
 * **Asked first.** Before a large screen starts, the person count (a cardinality count of the person field over the
   window, one query), the aggregates' pages and an estimated time are put to the user in a short form (proceed, or
