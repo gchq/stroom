@@ -480,8 +480,8 @@ public class TableTool extends AbstractWorkspaceTool {
         final SessionWorkspace workspace = sessionWorkspace(context);
         final Result result = TableEngine.run(source.file(), source.format(), query);
         // A snapshot of a table's results may hold only some of the rows its search found, which the answer must say.
-        final String summary = source.said() + result.rowsMatched() + " of " + result.rowsRead() + " rows matched; the result has "
-                               + result.rows().size() + " row(s)."
+        final String summary = source.said() + result.rowsMatched() + " of " + result.rowsRead() + " rows matched; "
+                               + "the result has " + result.rows().size() + " row(s)."
                                + CurrentResultsTool.coverage(workspace, path, result.rowsRead())
                                        .map(coverage -> " " + coverage)
                                        .orElse("")

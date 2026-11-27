@@ -115,12 +115,6 @@ record TimelineRun(String entity,
     }
 
     /// @param span A span of the person's own activity.
-    /// @return The lane it is drawn in ([TimelineLanes#lane]).
-    String laneOf(final TimelineSpans.Span span) {
-        return TimelineLanes.lane(laneChoice.choice(), span, byId, laneChoice.values(), this::sourceName);
-    }
-
-    /// @param span A span of the person's own activity.
     /// @return The lanes it is drawn in: one, or one per value of a multi-valued field ([TimelineLanes#lanes]).
     List<String> lanesOf(final TimelineSpans.Span span) {
         return TimelineLanes.lanes(laneChoice.choice(), span, byId, laneChoice.values(), this::sourceName);

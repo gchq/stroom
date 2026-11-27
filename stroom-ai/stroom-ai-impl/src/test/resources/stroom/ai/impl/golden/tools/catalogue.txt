@@ -215,7 +215,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "boolean"
     },
     "keepFields" : {
-      "description" : "Optional: fields read with each event of every source that has them (at most 10 a source), as columns of events.csv: a measure per span is then a table step (groupBy span, sum bytes).",
+      "description" : "Optional: fields read with each event of every source that has them (at most 10 a source), as columns of events.csv: a measure per span is then a table step (groupBy span, sum bytes). An object or array of objects (not a leaf) is written whole to events.jsonl, keyed by StreamId and EventId, for table's explode.",
       "items" : {
         "type" : "string"
       },
@@ -1320,7 +1320,7 @@ offered in modes: AGENT, ASK, PLAN
 
 ### Description
 
-Gives a data source's fields: each field's type, the conditions it supports and whether it can be queried, and the data source's time field. Use it to check the field names in a StroomQL query (from "<data source name>" ...) or a search of an index. Also gives its documentation, which says what its fields hold when their names don't (e.g. the field mapping of the pipeline that feeds it): use it to choose a data source and its fields. The AGENTS docs that apply where the data source is are given too: follow what they say about its fields, e.g. which field holds the acting user. For a Lucene or Elastic index, it says which searches through Stroom would mislead (e.g. CONTAINS on Elasticsearch finds nothing), and what to search instead. With field=, one field as the user names it (loosely: 'Recipient ID' finds Email/Recipient/Id): its type, conditions, source path, description, sample values and the AGENTS lines naming it; where several fields could be meant, they are listed for the user to choose. To find an event the user describes in an index, use search_events with index.
+Gives a data source's fields: each field's type, the conditions it supports and whether it can be queried, and the data source's time field. Use it to check the field names in a StroomQL query (from "<data source name>" ...) or a search of an index. Also gives its documentation, which says what its fields hold when their names don't (e.g. the field mapping of the pipeline that feeds it): use it to choose a data source and its fields. The AGENTS docs that apply where the data source is are given too: follow what they say about its fields, e.g. which field holds the acting user. For a Lucene or Elastic index, it says which searches through Stroom would mislead (e.g. CONTAINS on Elasticsearch finds nothing), and what to search instead. With field=, one field as the user names it (loosely: 'Recipient ID' finds Email/Recipient/Id): its type, conditions, source path, description, sample values and the AGENTS lines naming it; where several fields could be meant, they are listed for the user to choose. To find an event the user describes in an index, use search_events with index. An Elastic index's arrays of objects are listed with their leaves, each saying whether it keeps which values belong together (nested) or not.
 
 ### Parameters
 
@@ -4527,7 +4527,7 @@ offered in modes: AGENT, ASK, PLAN
 
 ### Description
 
-Queries a table in the workspace (an attached table in /attachments/, a tab's results that current_results saved in /tabs/results/, or a .csv or .tsv file) exactly, in code: eval adds columns worked out for each row, where filters rows, then groupBy and aggregates (or distinct, for each distinct value with its count) summarise them, orderBy sorts and limit cuts the result. Use mask with distinct or groupBy to count free text (e.g. messages) as patterns, with numbers, IPs, dates and IDs masked. Use this for any figures; never count rows or work figures out by reading them. Give join to match its rows with another table's first, e.g. on a user and an id, within some seconds, or during another's periods. To join two Stroom data sources, a StroomQL join (run_stroomql) is better. Give out to write the result to a file.
+Queries a table in the workspace (an attached table in /attachments/, a tab's results that current_results saved in /tabs/results/, or a .csv, .tsv or .jsonl file) exactly, in code: eval adds columns worked out for each row, where filters rows, then groupBy and aggregates (or distinct, for each distinct value with its count) summarise them, orderBy sorts and limit cuts the result. Use mask with distinct or groupBy to count free text (e.g. messages) as patterns, with numbers, IPs, dates and IDs masked. Use this for any figures; never count rows or work figures out by reading them. Give join to match its rows with another table's first, e.g. on a user and an id, within some seconds, or during another's periods. To join two Stroom data sources, a StroomQL join (run_stroomql) is better. Give out to write the result to a file.
 
 Expressions (eval, and aggregates given as expression) are in Stroom's expression language, as in dashboards: ${column} is a column's value, 'text' or "text" a string, operators are + - * / % ^ and = != < <= > >=, and functions are called as name(arguments). The names are Stroom's, not SQL's: the mean is average(), not avg(). A cell that is a number is a number (except one with a leading zero, e.g. 007, which is text); others are text, which date functions read as dates. An empty cell is no value, and a failure (e.g. arithmetic on text) gives ERR: in its cell. In aggregates, min and max take an empty cell as the least value, so filter with not_empty first. For example: eval {"as": "rate", "expression": "round(${bytes} / ${seconds}, 1)"}, {"as": "site", "expression": "upperCase(substring(${host}, 0, 3))"}, {"as": "hour", "expression": "formatDate(floorHour(${time}), 'yyyy-MM-dd HH:00')"}; aggregates {"as": "error %", "expression": "round(sum(if(${status} = 'ERROR', 1, 0)) / count() * 100, 1)"}. An expression in aggregates is worked out over each group, so may use aggregate functions; one in eval is worked out for each row, so may not. Give help with function names for what each takes, before using one you haven't used.
 
@@ -4594,6 +4594,10 @@ Value: err(), false(), formatIECByteSize, formatMetricByteSize, null(), true()
         "type" : "object"
       },
       "type" : "array"
+    },
+    "explode" : {
+      "description" : "JSON Lines only: an array path to make a row of each object of, e.g. resources[*].grants[*]; each row keeps the line's own values (e.g. StreamId, EventId).",
+      "type" : "string"
     },
     "groupBy" : {
       "description" : "The columns to group by.",
@@ -4745,6 +4749,13 @@ Value: err(), false(), formatIECByteSize, formatMetricByteSize, null(), true()
         },
         "required" : [ "column", "op" ],
         "type" : "object"
+      },
+      "type" : "array"
+    },
+    "with" : {
+      "description" : "With explode: ancestor fields each row carries, e.g. resources[*].name (the name of the resource holding the grant).",
+      "items" : {
+        "type" : "string"
       },
       "type" : "array"
     }
