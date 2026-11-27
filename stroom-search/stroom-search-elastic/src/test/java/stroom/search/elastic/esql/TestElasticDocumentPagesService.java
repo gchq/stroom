@@ -253,6 +253,79 @@ class TestElasticDocumentPagesService {
     }
 
     @Test
+    void theUnmappedFieldsAreThoseWhoseTypeStroomDoesntMapWithAnAliasGivenItsTargetsType() {
+        final JsonNode answer = MAPPER.readTree("""
+                {
+                  "people-1": {"mappings": {"properties": {
+                    "Status": {"type": "keyword"},
+                    "Location": {"type": "geo_point"},
+                    "Labels": {"type": "flattened"},
+                    "Blob": {"type": "binary"},
+                    "Where": {"type": "alias", "path": "Location"},
+                    "StatusAlias": {"type": "alias", "path": "Status"},
+                    "Dangling": {"type": "alias", "path": "Gone"},
+                    "Title": {"type": "text", "fields": {
+                      "keyword": {"type": "keyword"},
+                      "suggest": {"type": "search_as_you_type"}}},
+                    "Host": {"properties": {
+                      "Name": {"type": "keyword"},
+                      "Area": {"type": "geo_shape"}}},
+                    "Persona": {"type": "nested", "properties": {
+                      "Id": {"type": "keyword"},
+                      "Span": {"type": "date_range"}}},
+                    "Attributes": {"type": "passthrough", "priority": 10, "properties": {
+                      "Weight": {"type": "rank_feature"}}},
+                    "Raw": {"type": "object", "enabled": false}
+                  }}},
+                  "people-2": {"mappings": {"properties": {
+                    "Location": {"type": "keyword"},
+                    "Shape": {"type": "shape"}
+                  }}}
+                }""");
+
+        assertThat(ElasticDocumentPagesService.unmappedOf(answer)).containsExactly(
+                Map.entry("Attributes.Weight", "rank_feature"),
+                Map.entry("Blob", "binary"),
+                Map.entry("Host.Area", "geo_shape"),
+                Map.entry("Labels", "flattened"),
+                // The first definition is kept, as Stroom keeps it.
+                Map.entry("Location", "geo_point"),
+                Map.entry("Persona.Span", "date_range"),
+                Map.entry("Shape", "shape"),
+                Map.entry("Title.suggest", "search_as_you_type"),
+                Map.entry("Where", "geo_point"));
+        // All mapped, or not a mapping: none.
+        assertThat(ElasticDocumentPagesService.unmappedOf(MAPPER.readTree("""
+                {"people": {"mappings": {"properties": {"Status": {"type": "keyword"}}}}}"""))).isEmpty();
+        assertThat(ElasticDocumentPagesService.unmappedOf(MAPPER.readTree("[1]"))).isEmpty();
+        assertThat(ElasticDocumentPagesService.unmappedOf(MAPPER.readTree("{\"people\": 1}"))).isEmpty();
+        assertThat(ElasticDocumentPagesService.unmappedOf(null)).isEmpty();
+    }
+
+    @Test
+    void theUnmappedFieldsAreReadWithTheGetMappingApiAsTheUser() {
+        ELASTIC.stubFor(WireMock.get(WireMock.urlPathEqualTo("/people/_mapping"))
+                .willReturn(ElasticWireMock.elasticResponse(200, """
+                        {"people": {"mappings": {"properties": {
+                          "Status": {"type": "keyword"},
+                          "Location": {"type": "geo_point"}}}}}""")));
+
+        assertThat(service.unmappedFields(PEOPLE)).containsExactly(Map.entry("Location", "geo_point"));
+        ELASTIC.verify(1, WireMock.getRequestedFor(WireMock.urlPathEqualTo("/people/_mapping")));
+
+        ELASTIC.resetAll();
+        ELASTIC.stubFor(WireMock.get(WireMock.urlPathEqualTo("/people/_mapping"))
+                .willReturn(ElasticWireMock.elasticResponse(404, """
+                        {"error": {"type": "index_not_found_exception", "reason": "no such index [people]"},
+                         "status": 404}""")));
+        assertRefused(() -> service.unmappedFields(PEOPLE), Reason.REFUSED);
+
+        assertRefused(() -> service.unmappedFields(null), Reason.INVALID);
+        when(securityContext.hasDocumentPermission(PEOPLE, DocumentPermission.USE)).thenReturn(false);
+        assertThatThrownBy(() -> service.unmappedFields(PEOPLE)).isInstanceOf(PermissionException.class);
+    }
+
+    @Test
     void badRequestsAreRefusedBeforeAnythingIsSent() {
         assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of(),
                 List.of(new Sort("Persona.Id", false)), null, 10, null, null)), Reason.INVALID);

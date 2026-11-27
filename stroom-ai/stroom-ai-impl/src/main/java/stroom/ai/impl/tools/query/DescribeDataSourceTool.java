@@ -75,6 +75,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     private Provider<ElasticEsql> elasticEsqlProvider;
     private VectorFields vectorFields;
     private ObjectArrays objectArrays;
+    private UnmappedFields unmappedFields;
 
     @Inject
     DescribeDataSourceTool(final ChatWorkspace workspace,
@@ -125,7 +126,10 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
                         .chatOnly(" To find an event the user describes in an index, use search_events with "
                                   + "index.")
                         .general(" An Elastic index's arrays of objects are listed with their leaves, each saying "
-                                 + "whether it keeps which values belong together (nested) or not.")
+                                 + "whether it keeps which values belong together (nested) or not. Its fields "
+                                 + "of an Elasticsearch type Stroom doesn't map (e.g. geo_point) are listed apart, "
+                                 + "with that type: StroomQL can't search them.")
+                        .chatOnly(" esql_query reads many of them.")
                         .build())
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(DATA_SOURCE_ARG, ToolDescription.builder()
@@ -166,15 +170,22 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         final StringBuilder sb = new StringBuilder(DataSourceAccess.describe(dataSource)).append('\n');
         dataSourceAccess.timeField(dataSource)
                 .ifPresent(field -> sb.append("Time field: ").append(field.getFldName()).append('\n'));
-        if (values.isEmpty()) {
+        final Map<String, String> unmapped = unmapped(dataSource, values);
+        if (values.isEmpty() && unmapped.isEmpty()) {
             sb.append("It has no fields you can see.");
             return ToolResult.text(sb.append(contextNote(context, dataSource)).toString());
         }
         final Map<String, VectorFields.VectorField> vectors = vectors(dataSource, values);
         final String wanted = stringArg(request, FIELD_ARG);
         if (NullSafe.isNonBlankString(wanted)) {
-            return ToolResult.text(sb.append(oneField(context, dataSource, values, wanted, vectors)).toString()
-                    .stripTrailing());
+            return ToolResult.text(sb.append(oneField(context, dataSource, values, unmapped, wanted, vectors))
+                    .toString().stripTrailing());
+        }
+        final Optional<String> esqlVersion = esqlVersion(dataSource);
+        if (values.isEmpty()) {
+            sb.append("It has no fields Stroom can search.\n").append(UnmappedFields.note(unmapped,
+                    esqlVersion.isPresent()));
+            return ToolResult.text(sb.append(contextNote(context, dataSource)).toString().stripTrailing());
         }
         sb.append("Fields (").append(values.size()).append("):\n");
         for (final QueryField field : values) {
@@ -196,11 +207,9 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
             sb.append("(Only the first ").append(MAX_FIELDS).append(" fields are given.)\n");
         }
         MisleadingSearches.backendOf(dataSource).ifPresent(backend -> sb.append(searchingNote(backend, values)));
+        sb.append(UnmappedFields.note(unmapped, esqlVersion.isPresent()));
         sb.append(arraysNote(context, dataSource, values));
-        if (ElasticIndexDoc.TYPE.equals(dataSource.getType()) && elasticEsqlProvider != null) {
-            elasticEsqlProvider.get().esqlVersion(dataSource)
-                    .ifPresent(version -> sb.append(esqlNote(version, values)));
-        }
+        esqlVersion.ifPresent(version -> sb.append(esqlNote(version, values)));
         sb.append(contextNote(context, dataSource));
         return ToolResult.text(sb.toString().stripTrailing());
     }
@@ -210,6 +219,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     private String oneField(final ToolCallContext context,
                             final DocRef dataSource,
                             final List<QueryField> fields,
+                            final Map<String, String> unmapped,
                             final String wanted,
                             final Map<String, VectorFields.VectorField> vectors) {
         final List<DataSourceDocumentation.Documented> docs = dataSourceDocumentation.find(context.session(),
@@ -220,14 +230,21 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
                 descriptions.put(name, text)));
         final Map<String, QueryField> byName = new LinkedHashMap<>();
         fields.forEach(field -> byName.putIfAbsent(field.getFldName(), field));
-        final FieldMatches.Matched matched = FieldMatches.match(wanted, List.copyOf(byName.keySet()),
-                descriptions);
+        final List<String> names = new ArrayList<>(byName.keySet());
+        unmapped.keySet().stream().filter(name -> !byName.containsKey(name)).forEach(names::add);
+        final FieldMatches.Matched matched = FieldMatches.match(wanted, names, descriptions);
         final StringBuilder sb = new StringBuilder();
         switch (matched.kind()) {
             case ONE -> {
                 final FieldMatches.Candidate one = matched.candidates().getFirst();
-                sb.append(described(context, dataSource, byName.get(one.name()), rows.get(one.name()), one,
-                        vectors.get(one.name())));
+                final QueryField field = byName.get(one.name());
+                if (field == null) {
+                    sb.append(describedUnmapped(context, dataSource, one, unmapped.get(one.name()),
+                            rows.get(one.name())));
+                } else {
+                    sb.append(described(context, dataSource, field, rows.get(one.name()), one,
+                            vectors.get(one.name())));
+                }
             }
             case SEVERAL -> {
                 sb.append("Several fields could be '").append(wanted).append("'. Ask the user which they mean "
@@ -237,7 +254,9 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
                 for (final FieldMatches.Candidate candidate : matched.candidates()) {
                     final QueryField field = byName.get(candidate.name());
                     sb.append(n++).append(". ").append(candidate.name()).append(" (")
-                            .append(NullSafe.get(field, QueryField::getFldType, Object::toString)).append("): ")
+                            .append(field == null
+                                    ? unmapped.get(candidate.name()) + ", not searchable by StroomQL"
+                                    : NullSafe.get(field, QueryField::getFldType, Object::toString)).append("): ")
                             .append(candidate.why());
                     final String description = descriptions.get(candidate.name());
                     if (NullSafe.isNonBlankString(description) && !candidate.why().contains(description)) {
@@ -321,6 +340,30 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         return sb.toString();
     }
 
+    // One field of an Elastic Index whose type Stroom doesn't map: its Elasticsearch type, that no StroomQL search
+    // can name it, whether esql_query reads it, and what its documentation and the AGENTS docs say of it.
+    private String describedUnmapped(final ToolCallContext context,
+                                     final DocRef dataSource,
+                                     final FieldMatches.Candidate matched,
+                                     final String type,
+                                     final Map<String, String> row) {
+        final StringBuilder sb = new StringBuilder("Field: ").append(matched.name()).append(" (Elasticsearch type ")
+                .append(type).append(')');
+        if (!"its name".equals(matched.why())) {
+            sb.append(", matched as ").append(matched.why());
+        }
+        sb.append('\n').append(UnmappedFields.described(type, esqlVersion(dataSource).isPresent()));
+        NullSafe.consume(column(row, "description"), text -> sb.append("- description: ").append(text)
+                .append('\n'));
+        NullSafe.consume(column(row, "sample"), text -> sb.append("- sample values: ").append(text).append('\n'));
+        final List<String> agents = agentLines(context, dataSource, matched.name());
+        if (!agents.isEmpty()) {
+            sb.append("- AGENTS lines naming it (follow them):\n");
+            agents.forEach(line -> sb.append("  - ").append(line).append('\n'));
+        }
+        return sb.toString();
+    }
+
     // Where a planned field's values come from: its source path, or the constant it holds.
     private static String plannedSource(final PlannedField field) {
         return field.isConstant()
@@ -367,6 +410,27 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     @Inject
     void setElasticEsql(final Provider<ElasticEsql> elasticEsqlProvider) {
         this.elasticEsqlProvider = elasticEsqlProvider;
+    }
+
+    /// @param unmappedFields An Elastic Index's fields whose Elasticsearch type Stroom doesn't map, so it lists none
+    ///                       of them: listed apart, as no StroomQL search can name them.
+    @Inject
+    void setUnmappedFields(final UnmappedFields unmappedFields) {
+        this.unmappedFields = unmappedFields;
+    }
+
+    // An Elastic Index's fields whose type Stroom doesn't map, if it has any.
+    private Map<String, String> unmapped(final DocRef dataSource, final List<QueryField> fields) {
+        return unmappedFields == null
+                ? Map.of()
+                : unmappedFields.of(dataSource, fields.stream().map(QueryField::getFldName).toList());
+    }
+
+    // The version of the cluster of an Elastic Index that takes ES|QL; empty for any other data source.
+    private Optional<String> esqlVersion(final DocRef dataSource) {
+        return ElasticIndexDoc.TYPE.equals(dataSource.getType()) && elasticEsqlProvider != null
+                ? elasticEsqlProvider.get().esqlVersion(dataSource)
+                : Optional.empty();
     }
 
     /// @param vectorFields An index's dense vector fields, each described with how a condition on it is searched (by

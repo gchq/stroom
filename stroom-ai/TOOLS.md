@@ -155,7 +155,7 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 | `config_properties` | Searches, gets and lists system properties, with overrides and their sources; secrets masked | administration | yes | administration | Manage Properties | | | |
 | `current_results` | Snapshots the results table of the attached query or dashboard tab as a workspace table | search | yes | | | | Use | chat |
 | `delete_file` | Deletes a file in the workspace's `/outputs/` | core | no | | | | | trusted |
-| `describe_data_source` | A data source's fields, conditions, documentation and AGENTS docs, and an index's searches that would mislead; or one field, named loosely | search | yes | | | | View, Use | |
+| `describe_data_source` | A data source's fields, conditions, documentation and AGENTS docs, and an index's searches that would mislead; an Elastic index's fields of a type Stroom doesn't map, apart; or one field, named loosely | search | yes | | | | View, Use | |
 | `document_documentation` | A document's Documentation tab | core | yes | | | | View | |
 | `document_info` | A document's type, path, tags, history, version and dependencies | core | yes | | | | View | |
 | `document_links` | Follows dependency links (dependants or dependencies) from documents | core | yes | | | Manage Processors | View | |
@@ -1394,7 +1394,7 @@ listed, the model is told to ask the user which to use rather than choose one.
 ### `describe_data_source`
 
 search · read-only · checks View and Use on the data source · Classes: `DescribeDataSourceTool`,
-`DataSourceAccess`, `DataSourceDocumentation`, `MisleadingSearches`, `AgentInstructions`
+`DataSourceAccess`, `DataSourceDocumentation`, `MisleadingSearches`, `AgentInstructions`, `UnmappedFields`
 
 Gives a data source's fields from Stroom's query service (`QueryService.findFields`, up to 1,000). For each field it
 gives the type, whether it can be queried, its condition set, and the document type it refers to (for a doc-ref
@@ -1428,6 +1428,21 @@ instead (`DescribeDataSourceTool.searchingNote`):
 * **Lucene**: STARTS_WITH and ENDS_WITH find nothing. CONTAINS finds nothing on a keyword field, and a range finds
   nothing on a text field. IN finds nothing when a value holds a space.
 * **Either**: IN takes values separated by commas, and a field that isn't queryable is found by no search.
+
+For an Elastic index, the fields whose Elasticsearch type Stroom doesn't map to a field type (`ElasticNativeTypes`:
+e.g. `geo_point`, `geo_shape`, `point`, `shape`, `flattened`, `search_as_you_type`, `semantic_text`, the `*_range`
+types, `binary`), which Stroom lists none of, are listed apart (`UnmappedFields`) under "Not searchable by StroomQL
+(search_events, run_stroomql, dashboards)", each with its Elasticsearch type and, by type (checked against
+Elasticsearch 9.5), "esql_query's pipeline reads it" (spatial types, `flattened` whole as one object, `semantic_text`,
+`token_count`, `date_range`, the histograms, `aggregate_metric_double`; only where the cluster takes ES|QL) or "not
+readable by ES|QL either" (`search_as_you_type`, `completion`, the other ranges, `sparse_vector`, `rank_feature(s)`,
+`counted_keyword`, `binary`, `join`, `percolator`); nothing is said of a type not known here. They are read from the
+index's mapping by the get-mapping API (`ElasticDocumentPages.unmappedFields`, which reads only): an alias takes its
+target's type, containers (`object`, `nested`, `passthrough`) give their fields, a name Stroom lists (ignoring case)
+is left out, at most 200 are listed, and nothing is said where the mapping can't be read. `field=` finds them too:
+one is described with its type, that no StroomQL search can name it, whether `esql_query` reads it, and its
+documentation and AGENTS lines. (esql_query's structured `where` names only fields Stroom lists; its `pipeline` is
+sent to Elasticsearch as written.)
 
 With `field`, one field is described alone, as the user names it (`FieldMatches`, loosely: "Recipient ID" finds
 `Email/Recipient/Id` or `email.recipient.id`). The words given and each field name are split into words ignoring

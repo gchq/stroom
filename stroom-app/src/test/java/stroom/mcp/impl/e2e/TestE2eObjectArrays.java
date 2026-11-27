@@ -55,7 +55,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// it keeps their pairing; a search naming two leaves of the ordinary array matches across objects and is warned,
 /// while one of the nested array matches within one object (Stroom's search makes it a nested query); the timeline
 /// keeps every recipient (joined, counted), draws a mail in each recipient's lane, and writes the attachments whole
-/// to events.jsonl, which table explodes to a row an attachment.
+/// to events.jsonl, which table explodes to a row an attachment. Its geo_point and flattened fields, of types Stroom
+/// doesn't map, are listed apart by describe_data_source (and its field= lookup) and read by esql_query.
 @SuppressWarnings("unchecked")
 class TestE2eObjectArrays extends AbstractE2eTest {
 
@@ -104,6 +105,25 @@ class TestE2eObjectArrays extends AbstractE2eTest {
                                        + "one object): Name, Type")
                 .contains("- Attachments: an ordinary object array, flattened (conditions on two of its leaves may "
                           + "match different objects; Events XML keeps each object whole): Name, Scanned");
+        // Fields of a type Stroom doesn't map (decided by the user 2026-11-27): listed apart, with their type.
+        assertThat(described).contains("Not searchable by StroomQL (search_events, run_stroomql, dashboards), as "
+                                       + "Stroom doesn't map their Elasticsearch type (2):\n"
+                                       + "- Headers (flattened): esql_query's pipeline reads it whole, as one "
+                                       + "object (not its keys as columns)\n"
+                                       + "- SentFrom (geo_point): esql_query's pipeline reads it")
+                .doesNotContain("- SentFrom (KEYWORD")
+                .doesNotContain("- Headers.");
+        final String sentFrom = McpTestClient.text(client.call("describe_data_source", args("data_source",
+                mail.getUuid(), "field", "SentFrom")));
+        LOGGER.info(() -> "describe_data_source field=SentFrom: " + sentFrom);
+        assertThat(sentFrom).contains("Field: SentFrom (Elasticsearch type geo_point)")
+                .contains("- queryable: no: not searchable by StroomQL")
+                .contains("- esql_query's pipeline reads it");
+        // And esql_query reads both, as said.
+        final Map<String, Object> read = json("esql_query", args("index", mail.getUuid(), "pipeline",
+                "| WHERE Subject == \"Lunch\" | KEEP SentFrom, Headers"));
+        LOGGER.info(() -> "esql_query unmapped: " + JsonUtil.writeValueAsString(read, true));
+        assertThat(String.valueOf(read.get("rows"))).contains("POINT (", "x-mailer");
 
         // The ordinary array: a.pdf (clean) and b.exe (infected) in one mail match a.pdf AND infected, warned.
         final Map<String, Object> flattened = json("search_events", args("index", mail.getUuid(), "where",
@@ -188,7 +208,9 @@ class TestE2eObjectArrays extends AbstractE2eTest {
                     "Type": {"type": "keyword"}}},
                   "Attachments": {"properties": {
                     "Name": {"type": "keyword"},
-                    "Scanned": {"type": "keyword"}}}}}}""");
+                    "Scanned": {"type": "keyword"}}},
+                  "SentFrom": {"type": "geo_point"},
+                  "Headers": {"type": "flattened"}}}}""");
         final long stream = asUser(admin, () -> metaService.create(MetaProperties.builder()
                 .feedName("OBJECT-ARRAYS-E2E-" + Long.toHexString(System.nanoTime()).toUpperCase(Locale.ROOT))
                 .typeName(StreamTypeNames.EVENTS)
@@ -228,6 +250,8 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         doc.put("Workstation", "ws-01");
         doc.put("Action", "Send");
         doc.put("Subject", subject);
+        doc.put("SentFrom", "POINT (151.2 -33.8)");
+        doc.putObject("Headers").put("x-mailer", "e2e");
         final ArrayNode to = doc.putArray("Recipients");
         for (int i = 0; i < recipients.size(); i += 2) {
             to.addObject().put("Name", recipients.get(i)).put("Type", recipients.get(i + 1));

@@ -69,6 +69,20 @@ public interface ElasticDocumentPages {
     /// @throws stroom.util.shared.PermissionException if the user may not use the document.
     Set<String> nestedFields(DocRef index);
 
+    /// The fields of the document's index mapping whose Elasticsearch type Stroom doesn't map to a field type (e.g.
+    /// `geo_point`, `flattened`, `binary`), so Stroom lists none of them and no StroomQL search can name them. Read
+    /// from the cluster's mapping as it is now (the get-mapping API, which changes nothing). An alias is given with
+    /// the type of the field it refers to; containers (`object`, `nested`, `passthrough`) aren't given, their
+    /// fields are. Across the concrete indexes a name covers, the first definition of a field is kept, as Stroom
+    /// keeps it.
+    ///
+    /// @param index The Elastic Index document.
+    /// @return Each such field's full name (e.g. `source.geo.location`), with its Elasticsearch type, in name
+    /// order; empty for none.
+    /// @throws Refusal if the document or its mapping can't be read.
+    /// @throws stroom.util.shared.PermissionException if the user may not use the document.
+    Map<String, String> unmappedFields(DocRef index);
+
 
     // --------------------------------------------------------------------------------
 

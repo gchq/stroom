@@ -2946,6 +2946,19 @@ XML cap of events, 64 KiB a line and 64 MiB in all). `table` reads `.jsonl`/`.nd
 200,000 rows). Tests: `TestObjectArrays`, `TestTimelineWholeFields`, `TestJsonLinesTable`, `TestTimelineReader`, the
 tools' own, and `TestE2eObjectArrays` (an index with a nested and an ordinary object array).
 
+### Fields of a type Stroom doesn't map (decided 2026-11-27, built 2026-11-27)
+
+Stroom lists no Elastic field whose Elasticsearch type `ElasticNativeTypes` doesn't map (e.g. `geo_point`,
+`flattened`, `binary`), so the model never knew they existed, though `esql_query` reads many. `describe_data_source`
+(and its `field=` lookup) lists them apart, compactly, with their Elasticsearch type, as not searchable by StroomQL
+(search_events, run_stroomql, dashboards), saying where `esql_query`'s pipeline reads the type, or that ES|QL can't
+either (each type checked against Elasticsearch 9.5's ES|QL: `FROM <index>` gives an unreadable one as
+`unsupported`). No core behaviour changes: the Elasticsearch module's document reader gained a read of the mapping
+(`ElasticDocumentPages.unmappedFields`, the get-mapping API), as the index doc's fields lack them. A `passthrough`
+field is a container (Stroom lists its fields), so it isn't listed itself. Tests: `TestUnmappedFields`,
+`TestQueryTools`, `TestElasticDocumentPagesService`, and `TestE2eObjectArrays` (a `geo_point` and a `flattened`
+field, described, looked up and read by `esql_query`).
+
 ### One stop signal for every tool (agreed 2026-11-27, built 2026-11-27)
 
 Found in an audit of the analysis tools (the user, 2026-11-27): the chat's Stop sets the run's stop flag and
