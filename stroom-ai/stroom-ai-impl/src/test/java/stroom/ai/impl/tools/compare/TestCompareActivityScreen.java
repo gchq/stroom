@@ -817,6 +817,55 @@ class TestCompareActivityScreen {
         }
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void aScreenUnderASkillsScoringScoresOnlyItsFeaturesWeighsThemAndNamesTheProfile() {
+        tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Out of hours", """
+                - features: rhythm
+                - weight rhythm: 2
+                """)));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Out of hours");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        // The riser's rise is volume, breadth and novelty: not scored, so not ranked; the night owl's nights are.
+        assertThat(people(json)).containsExactly("nightowl");
+        final Map<String, Object> nightowl = ranked(json).getFirst();
+        final List<Map<String, Object>> from = (List<Map<String, Object>>) nightowl.get("score_from");
+        assertThat(from).isNotEmpty();
+        assertThat(from.stream().mapToDouble(one -> ((Number) one.get("score")).doubleValue()).sum())
+                .isCloseTo(((Number) nightowl.get("score")).doubleValue(), org.assertj.core.data.Offset.offset(0.05));
+        assertThat((List<Map<String, Object>>) nightowl.get("findings")).allSatisfy(finding ->
+                assertThat(ScoringProfile.group(String.valueOf(finding.get("feature")))).isEqualTo("rhythm"));
+        final Map<String, Object> scoring = (Map<String, Object>) json.get(ScoringProfile.KEY);
+        assertThat(scoring).containsEntry("profile", "the skill 'Out of hours'");
+        assertThat((List<String>) scoring.get("differs")).contains("weight rhythm 2, not 1");
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow())
+                .doesNotContain(",events,");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aScreensExtraFeaturesAndPeersComeFromTheSkill() {
+        tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Cloud uploads", """
+                - extra: destination.domain:mydrive.personal-cloud.example
+                - features: volume
+                """)));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Cloud uploads");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(people(json)).first().isEqualTo("riser");
+        assertThat((List<Map<String, Object>>) ranked(json).getFirst().get("findings")).anySatisfy(finding ->
+                assertThat(finding).containsEntry("feature", ActivityScoring.EXTRA + DOMAIN
+                                                             + ":mydrive.personal-cloud.example"));
+        assertThat(fixtures.aggregates().paged()).anySatisfy(query -> assertThat(query.filters())
+                .containsEntry(DOMAIN, List.of("mydrive.personal-cloud.example")));
+        assertThat((Map<String, Object>) json.get(ScoringProfile.KEY)).containsEntry("rank", "top 3 features");
+    }
+
     private static Instant at(final LocalDate date, final int hour, final int minute) {
         return date.atTime(hour, minute).atZone(ZONE).toInstant();
     }

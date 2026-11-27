@@ -1,0 +1,247 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.impl.tools.compare;
+
+import stroom.ai.impl.tools.compare.ActivityProfiles.Fields;
+import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
+import stroom.ai.impl.tools.compare.ActivityScoring.Kind;
+import stroom.ai.impl.tools.compare.ActivityScoring.Scored;
+import stroom.ai.impl.tools.compare.ActivityScoring.Spec;
+import stroom.ai.impl.tools.compare.ActivityScoring.Unit;
+import stroom.ai.impl.tools.compare.AggregateRunner.Table;
+import stroom.ai.impl.tools.instructions.ScoringPolicy;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestScoringProfile {
+
+    private static final ZoneId ZONE = ZoneId.of("Australia/Sydney");
+    private static final LocalDate BASE_FROM = LocalDate.of(2026, 1, 5);
+    private static final LocalDate WINDOW_FROM = LocalDate.of(2026, 5, 4);
+    private static final LocalDate WINDOW_TO = LocalDate.of(2026, 6, 1);
+    private static final LocalDate STEP = LocalDate.of(2026, 5, 11);
+    private static final String FROM = "the skill 'Leaver review'";
+
+    @Test
+    void thePolicysDefaultsAreTheCodes() {
+        assertThat(ScoringPolicy.DEFAULT_THRESHOLD).isEqualTo(ActivityScoring.Z_THRESHOLD);
+        assertThat(ScoringPolicy.DEFAULT_TOP).isEqualTo(PopulationScreen.RANKED_FINDINGS);
+        assertThat(ScoringPolicy.MAX_DAYS).isEqualTo(CompareActivityTool.MAX_DAYS);
+        assertThat(ScoringProfile.DEFAULT.threshold()).isEqualTo(ActivityScoring.Z_THRESHOLD);
+        assertThat(ScoringProfile.DEFAULT.isDefault()).isTrue();
+    }
+
+    @Test
+    void eachFeatureIsOfAGroupAndTheGuardsOfNone() {
+        assertThat(ScoringProfile.group(ActivityScoring.EVENTS)).isEqualTo(ScoringPolicy.VOLUME);
+        assertThat(ScoringProfile.group(ActivityScoring.ACTIVE_HOURS)).isEqualTo(ScoringPolicy.VOLUME);
+        assertThat(ScoringProfile.group(ActivityScoring.SUM + "bytes")).isEqualTo(ScoringPolicy.VOLUME);
+        assertThat(ScoringProfile.group(ActivityScoring.CATEGORY + "webmail")).isEqualTo(ScoringPolicy.VOLUME);
+        assertThat(ScoringProfile.group(ActivityScoring.EXTRA + "category:webmail")).isEqualTo(ScoringPolicy.VOLUME);
+        assertThat(ScoringProfile.group(ActivityScoring.FIRST)).isEqualTo(ScoringPolicy.RHYTHM);
+        assertThat(ScoringProfile.group(ActivityScoring.LAST)).isEqualTo(ScoringPolicy.RHYTHM);
+        assertThat(ScoringProfile.group(ActivityScoring.RHYTHM)).isEqualTo(ScoringPolicy.RHYTHM);
+        assertThat(ScoringProfile.group(ActivityScoring.DISTINCT + "host")).isEqualTo(ScoringPolicy.BREADTH);
+        assertThat(ScoringProfile.group(ActivityScoring.NOVEL + "host")).isEqualTo(ScoringPolicy.NOVELTY);
+        assertThat(ScoringProfile.group(RareValues.FEATURE + "domain")).isEqualTo(ScoringPolicy.NOVELTY);
+        assertThat(ScoringProfile.group(ActivityScoring.PEERS)).isEqualTo(ScoringPolicy.PEERS);
+        assertThat(ScoringProfile.group(ScreenRoles.PERIOD + "on_site hours")).isEqualTo(ScoringPolicy.PERIODS);
+        assertThat(ScoringProfile.group(ActivityLocation.COUNTRY + ":new")).isEqualTo(ScoringPolicy.LOCATION);
+        assertThat(ScoringProfile.group(ActivityAccess.FEATURE + ":share")).isEqualTo(ScoringPolicy.ACCESS);
+        assertThat(ScoringProfile.group(TargetScoring.PREFIX + "events")).isEqualTo(ScoringPolicy.TARGETS);
+        // The guards' own: never a group a skill can leave out.
+        assertThat(ScoringProfile.group(SourceCoverage.FEATURE)).isNull();
+        assertThat(ScoringProfile.group(ExcludedPatterns.EVENTS + "beacon: x*")).isNull();
+        assertThat(ScoringProfile.group(ScreenAccounts.SHARED)).isNull();
+        assertThat(ScoringProfile.group(ScreenAccounts.ORPHAN)).isNull();
+    }
+
+    @Test
+    void theDefaultKeepsEveryFindingAndWeighsItAsItScored() {
+        final List<Finding> findings = List.of(finding(ActivityScoring.EVENTS, 4), finding(ActivityScoring.FIRST, 6));
+
+        assertThat(ScoringProfile.DEFAULT.kept(findings)).isEqualTo(findings);
+        assertThat(ScoringProfile.DEFAULT.weighted(findings.getFirst())).isEqualTo(4);
+        assertThat(ScoringProfile.DEFAULT.line()).isEqualTo("Scoring profile: the default.");
+        assertThat(ScoringProfile.DEFAULT.json()).containsEntry("profile", "default")
+                .containsEntry("differs", List.of()).containsEntry("threshold", ActivityScoring.Z_THRESHOLD)
+                .containsEntry(ScoringProfile.NOT_SCORED_KEY, List.of())
+                .containsEntry("rank", "top 3 features");
+    }
+
+    @Test
+    void aProfileKeepsOnlyItsFeaturesAtItsThresholdButEveryGuardsFinding() {
+        final ScoringProfile profile = profile("- features: rhythm, breadth\n- threshold: 5");
+
+        assertThat(profile.keeps(finding(ActivityScoring.EVENTS, 20))).isFalse();
+        assertThat(profile.keeps(finding(ActivityScoring.FIRST, 4))).isFalse();
+        assertThat(profile.keeps(finding(ActivityScoring.FIRST, 5))).isTrue();
+        assertThat(profile.keeps(finding(ActivityScoring.DISTINCT + "host", 7))).isTrue();
+        // A guard's own finding: always kept, whatever its score or the groups.
+        assertThat(profile.keeps(finding(SourceCoverage.FEATURE, 3.5))).isTrue();
+        assertThat(profile.keeps(finding(ExcludedPatterns.EVENTS + "beacon: x*", 3.5))).isTrue();
+        assertThat(profile.keeps(finding(ScreenAccounts.SHARED, 3.5))).isTrue();
+        // Every person kept, with none where none is.
+        final Map<String, List<Finding>> people = new LinkedHashMap<>();
+        people.put("a", List.of(finding(ActivityScoring.EVENTS, 9)));
+        people.put("b", List.of(finding(ActivityScoring.FIRST, 9)));
+        assertThat(profile.kept(people)).containsOnlyKeys("a", "b");
+        assertThat(profile.kept(people).get("a")).isEmpty();
+    }
+
+    @Test
+    void weightsAndTheRankRuleDecideWhatARankSums() {
+        final ScoringProfile weighted = profile("- weight rhythm: 3\n- rank: top 1 features");
+        final List<Finding> own = List.of(finding(ActivityScoring.EVENTS, 10), finding(ActivityScoring.FIRST, 4));
+
+        assertThat(weighted.weighted(own.get(1))).isEqualTo(12);
+        assertThat(weighted.counted(own)).extracting(Finding::feature).containsExactly(ActivityScoring.FIRST);
+        assertThat(ScoringProfile.DEFAULT.counted(own)).extracting(Finding::feature)
+                .containsExactly(ActivityScoring.EVENTS, ActivityScoring.FIRST);
+
+        final ScoringProfile over = profile("- rank: any over 8");
+
+        assertThat(over.counted(own)).extracting(Finding::feature).containsExactly(ActivityScoring.EVENTS);
+        assertThat(over.counted(List.of(finding(ActivityScoring.FIRST, 4)))).isEmpty();
+        // One source and feature counted once.
+        assertThat(ScoringProfile.DEFAULT.counted(List.of(finding(ActivityScoring.EVENTS, 9),
+                finding(ActivityScoring.EVENTS, 8)))).hasSize(1);
+    }
+
+    @Test
+    void theProfileNamesItselfAndHowItDiffers() {
+        final ScoringProfile profile = ScoringProfile.of(ScoringPolicy.parse("- threshold: 4.5\n- features: volume, "
+                                                                            + "breadth, novelty, peers, periods, "
+                                                                            + "location, access, targets\n- leave: "
+                                                                            + "off", FROM), 182, 365,
+                List.of("a note"));
+
+        assertThat(profile.isDefault()).isFalse();
+        assertThat(profile.line()).isEqualTo("Scoring profile: the skill 'Leaver review' (threshold 4.5, not 3.5; "
+                                             + "rhythm not scored); the guards always apply.");
+        assertThat(profile.json()).containsEntry("profile", FROM).containsEntry("threshold", 4.5)
+                .containsEntry(ScoringProfile.NOT_SCORED_KEY, List.of(ScoringPolicy.RHYTHM))
+                .containsEntry("notes", List.of("a note"));
+        assertThat(ScoringProfile.scoredBy(profile.json(), ActivityScoring.FIRST)).isFalse();
+        assertThat(ScoringProfile.scoredBy(profile.json(), ActivityScoring.EVENTS)).isTrue();
+        assertThat(ScoringProfile.scoredBy(null, ActivityScoring.FIRST)).isTrue();
+        // A skill with a section setting nothing is named, the same as the default.
+        assertThat(profile("Nothing here.").line()).isEqualTo("Scoring profile: the skill 'Leaver review' (the same "
+                                                              + "as the default); the guards always apply.");
+    }
+
+    @Test
+    void anExtraFeaturesDaysAreReadByValue() {
+        final Table table = new Table(List.of(Map.of(AggregateQuery.BUCKET_COLUMN, "2026-05-12",
+                        AggregateQuery.groupColumn(0), "webmail", ActivityProfiles.EVENTS, "3"),
+                Map.of(AggregateQuery.BUCKET_COLUMN, "2026-05-12T00:00:00.000Z", AggregateQuery.groupColumn(0),
+                        "webmail", ActivityProfiles.EVENTS, "2"),
+                Map.of(AggregateQuery.BUCKET_COLUMN, "2026-05-13", AggregateQuery.groupColumn(0), "",
+                        ActivityProfiles.EVENTS, "9")), false, 1, List.of(), null);
+
+        assertThat(ScoringProfile.extraDays(table, "url.category")).containsOnlyKeys(ActivityScoring.EXTRA
+                                                                                     + "url.category:webmail");
+        assertThat(ScoringProfile.extraDays(table, "url.category").get(ActivityScoring.EXTRA + "url.category:webmail"))
+                .containsEntry(LocalDate.of(2026, 5, 12), 5.0);
+        assertThat(ScoringProfile.extraDays(null, "x")).isEmpty();
+
+        final ScoringProfile profile = profile("- extra: url.category:webmail, url.category:cloud, dlp.rule:upload");
+
+        assertThat(profile.extrasIn(List.of("url.category"))).isEqualTo(Map.of("url.category", List.of("webmail",
+                "cloud")));
+        assertThat(profile.extrasMissing("Proxy", List.of("url.category"))).contains("Proxy has no field for the "
+                                                                                    + "scoring profile's extra "
+                                                                                    + "dlp.rule:upload: not scored "
+                                                                                    + "there.");
+        final AggregateQuery query = ScoringProfile.extraQuery(new AggregateQuery.Source(CompareFixtures.PROXY,
+                "@timestamp", true), Map.of("user.id", List.of("p1")), null, "url.category", List.of("webmail"),
+                BASE_FROM.atStartOfDay(ZONE).toInstant(), WINDOW_TO.atStartOfDay(ZONE).toInstant());
+        assertThat(query.filters()).containsEntry("user.id", List.of("p1"))
+                .containsEntry("url.category", List.of("webmail"));
+        assertThat(query.groups()).containsExactly("url.category");
+    }
+
+    @Test
+    void aThresholdIsAppliedInTheScoringAndNamedInTheWorkings() {
+        final CompareFixtures fixtures = new CompareFixtures(ZONE);
+        for (int i = 0; i < 10; i++) {
+            fixtures.workdays("other" + i, BASE_FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of());
+        }
+        fixtures.workdays("p1", BASE_FROM, WINDOW_TO, 9, 17, date -> date.isBefore(STEP)
+                ? 5
+                : 20, date -> Map.of());
+        final ActivityScoring.SourceData data = fixtures.data("p1", new Fields(List.of(), List.of()), BASE_FROM,
+                WINDOW_TO, List.of());
+        final Spec spec = new Spec(BASE_FROM, WINDOW_FROM, WINDOW_FROM, WINDOW_TO, Unit.WEEK, List.of(), ZONE);
+
+        final Scored byDefault = ActivityScoring.score(spec, data);
+        final Scored strict = ActivityScoring.score(spec.withThreshold(ActivityScoring.MAX_Z + 1), data);
+        final Scored lenient = ActivityScoring.score(spec.withThreshold(ScoringPolicy.MIN_THRESHOLD), data);
+
+        assertThat(byDefault.findings()).isNotEmpty().allSatisfy(finding -> {
+            assertThat(finding.score()).isGreaterThanOrEqualTo(ActivityScoring.Z_THRESHOLD);
+            if (finding.workings() != null) {
+                assertThat(finding.workings().threshold()).isEqualTo(ActivityScoring.Z_THRESHOLD);
+            }
+        });
+        assertThat(strict.findings()).isEmpty();
+        assertThat(lenient.findings().size()).isGreaterThanOrEqualTo(byDefault.findings().size());
+        assertThat(lenient.findings()).filteredOn(finding -> finding.workings() != null).isNotEmpty()
+                .allSatisfy(finding -> assertThat(finding.workings().threshold())
+                        .isEqualTo(ScoringPolicy.MIN_THRESHOLD));
+        // A guard's feature never needs more than the default.
+        assertThat(spec.withThreshold(9).thresholdFor(SourceCoverage.FEATURE)).isEqualTo(ActivityScoring.Z_THRESHOLD);
+        assertThat(spec.withThreshold(3).thresholdFor(SourceCoverage.FEATURE)).isEqualTo(3);
+        assertThat(spec.withThreshold(9).thresholdFor(ActivityScoring.EVENTS)).isEqualTo(9);
+    }
+
+    @Test
+    void aScreenRanksByTheProfilesWeightsAndRule() {
+        final Map<String, List<Finding>> findings = new LinkedHashMap<>();
+        findings.put("busy", List.of(new Finding("Proxy", ActivityScoring.EVENTS, "2026-05-11 to 2026-05-31", 5, 20,
+                10, "Events up", "A project.", Kind.WEEK)));
+        findings.put("late", List.of(new Finding("Proxy", ActivityScoring.RHYTHM, "2026-05", 0.1, 0.5, 6,
+                "Rhythm changed", "A shift.", Kind.RHYTHM)));
+
+        final PopulationScreen.Ranking byDefault = PopulationScreen.ranked(findings, WINDOW_FROM, Map.of());
+        final PopulationScreen.Ranking weighted = PopulationScreen.ranked(findings, WINDOW_FROM, Map.of(),
+                profile("- weight rhythm: 2"));
+        final PopulationScreen.Ranking over = PopulationScreen.ranked(findings, WINDOW_FROM, Map.of(),
+                profile("- rank: any over 8"));
+
+        assertThat(byDefault.ranked()).extracting(PopulationScreen.Ranked::person).containsExactly("busy", "late");
+        assertThat(weighted.ranked()).extracting(PopulationScreen.Ranked::person).containsExactly("late", "busy");
+        assertThat(weighted.ranked().getFirst().score()).isEqualTo(12);
+        assertThat(over.ranked()).extracting(PopulationScreen.Ranked::person).containsExactly("busy");
+    }
+
+    private static ScoringProfile profile(final String lines) {
+        return ScoringProfile.of(ScoringPolicy.parse(lines, FROM), 182, 365, List.of());
+    }
+
+    private static Finding finding(final String feature, final double score) {
+        return new Finding("Proxy", feature, "2026-05-12", 1, 2, score, "seen", "other", Kind.DAY);
+    }
+}

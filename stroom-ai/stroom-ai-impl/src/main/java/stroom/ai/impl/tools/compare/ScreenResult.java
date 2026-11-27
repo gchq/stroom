@@ -74,9 +74,10 @@ final class ScreenResult {
             rankedOf.put(ranked.person(), ranked);
             people.add(List.of(String.valueOf(i + 1), ranked.person(), ActivityScoring.round(ranked.score()),
                     String.valueOf(ranked.findings().size()), String.join("; ", ranked.sources()),
-                    ranked.findings().getFirst().evidence(), String.join("; ", scoreFrom(ranked).stream()
+                    ranked.findings().getFirst().evidence(), String.join("; ", scoreFrom(ranked, run.scoring())
+                            .stream()
                             .map(finding -> finding.feature() + " (" + finding.source() + ") "
-                                            + ActivityScoring.round(finding.score()))
+                                            + ActivityScoring.round(run.scoring().weighted(finding)))
                             .toList())));
         }
         run.unflagged().forEach(person -> people.add(List.of("", person, "0", "0", "", "", "")));
@@ -160,6 +161,7 @@ final class ScreenResult {
         result.put("units", run.units().stream().map(Unit::word).toList());
         result.put("time_zone", run.zone().structured());
         result.put("note", INDICATORS);
+        result.put(ScoringProfile.KEY, run.scoring().json());
         result.put("where", run.where());
         result.put("sources", sources(run));
         result.put("population", run.population());
@@ -174,9 +176,9 @@ final class ScreenResult {
             person.put("sources", one.sources());
             person.put("findings_total", one.findings().size());
             // The features making the score: the largest of different features, summed.
-            person.put("score_from", scoreFrom(one).stream().map(finding -> Map.<String, Object>of("source",
-                    finding.source(), "feature", finding.feature(), "score",
-                    Math.round(finding.score() * 100) / 100.0)).toList());
+            person.put("score_from", scoreFrom(one, run.scoring()).stream().map(finding -> Map.<String, Object>of(
+                    "source", finding.source(), "feature", finding.feature(), "score",
+                    Math.round(run.scoring().weighted(finding) * 100) / 100.0)).toList());
             person.put("findings", one.findings().stream().limit(SHOWN_FINDINGS).map(ScreenResult::finding)
                     .toList());
             ranked.add(person);
@@ -225,7 +227,8 @@ final class ScreenResult {
         if (!run.where().isEmpty()) {
             sb.append(", where ").append(String.join(" and ", run.where()));
         }
-        sb.append(".\n\n").append(INDICATORS).append("\n\n**Sources**\n");
+        sb.append(".\n\n").append(run.scoring().line()).append("\n\n").append(INDICATORS)
+                .append("\n\n**Sources**\n");
         for (final Map<String, Object> source : sources(run)) {
             sb.append("- ").append(source.get("index")).append(": ");
             if (source.containsKey("left_out")) {
@@ -359,16 +362,13 @@ final class ScreenResult {
         return sources;
     }
 
-    /// @param ranked A person ranked.
-    /// @return The findings making their score: their largest of [PopulationScreen#RANKED_FINDINGS] different
-    /// features (a source and a feature counted once), as the ranking sums them.
-    static List<Finding> scoreFrom(final Ranked ranked) {
-        final Set<String> counted = new LinkedHashSet<>();
-        return ranked.findings().stream()
-                .sorted(Comparator.comparingDouble(Finding::score).reversed())
-                .filter(finding -> counted.size() < PopulationScreen.RANKED_FINDINGS
-                                   && counted.add(finding.source() + "|" + finding.feature()))
-                .toList();
+    /// @param ranked  A person ranked.
+    /// @param profile The scoring profile ranked under.
+    /// @return The findings making their score: by default their largest of [PopulationScreen#RANKED_FINDINGS]
+    /// different features (a source and a feature counted once), as the ranking sums them; else by the profile's
+    /// rule and weights ([ScoringProfile#counted]).
+    static List<Finding> scoreFrom(final Ranked ranked, final ScoringProfile profile) {
+        return profile.counted(ranked.findings());
     }
 
     private static Map<String, Object> finding(final Finding finding) {
@@ -451,6 +451,7 @@ final class ScreenResult {
     ///                       first, ranked apart from the people.
     /// @param accountsAll    Every screened account's findings, largest first.
     /// @param linesToOffer   The `## Accounts` lines to offer (the call's leaveOutAccounts as a never: line).
+    /// @param scoring        The scoring profile it was screened under ([ScoringProfile#DEFAULT] for null).
     record Run(Periods periods,
                List<Unit> units,
                ToolTimeZone zone,
@@ -469,7 +470,8 @@ final class ScreenResult {
                String folder,
                List<Ranked> accountsRanked,
                Map<String, List<Finding>> accountsAll,
-               List<String> linesToOffer) {
+               List<String> linesToOffer,
+               ScoringProfile scoring) {
 
         /// Copies the collections.
         Run {
@@ -487,6 +489,9 @@ final class ScreenResult {
             accountsRanked = List.copyOf(NullSafe.list(accountsRanked));
             accountsAll = new LinkedHashMap<>(NullSafe.map(accountsAll));
             linesToOffer = List.copyOf(NullSafe.list(linesToOffer));
+            scoring = scoring == null
+                    ? ScoringProfile.DEFAULT
+                    : scoring;
         }
 
         /// What was screened, with no accounts screened apart and no lines to offer.
@@ -524,7 +529,7 @@ final class ScreenResult {
             final int queries,
             final String folder) {
             this(periods, units, zone, where, planned, people, population, ranked, unflagged, all, rare, rareFields,
-                    sourceWide, notes, queries, folder, List.of(), Map.of(), List.of());
+                    sourceWide, notes, queries, folder, List.of(), Map.of(), List.of(), null);
         }
 
         /// @param accounts      The screened accounts with any finding, ranked apart.
@@ -535,7 +540,15 @@ final class ScreenResult {
                          final Map<String, List<Finding>> accountsFound,
                          final List<String> lines) {
             return new Run(periods, units, zone, where, planned, people, population, ranked, unflagged, all, rare,
-                    rareFields, sourceWide, notes, queries, folder, accounts, accountsFound, lines);
+                    rareFields, sourceWide, notes, queries, folder, accounts, accountsFound, lines, scoring);
+        }
+
+        /// @param profile The scoring profile it was screened under.
+        /// @return The same screen, naming it.
+        Run withScoring(final ScoringProfile profile) {
+            return new Run(periods, units, zone, where, planned, people, population, ranked, unflagged, all, rare,
+                    rareFields, sourceWide, notes, queries, folder, accountsRanked, accountsAll, linesToOffer,
+                    profile);
         }
     }
 }

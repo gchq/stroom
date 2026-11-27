@@ -1076,6 +1076,10 @@ Compares one person's activity in a window with their own baseline, from index a
       "description" : "scope population only: true to screen the accounts never: lines name too, each against its own baseline, ranked apart from people.",
       "type" : "boolean"
     },
+    "skill" : {
+      "description" : "Optional: the name of the skill being run, whose ## Scoring policy (features, weights, threshold, window, rank, peers) it scores under; the guards always apply. Every result names its scoring profile.",
+      "type" : "string"
+    },
     "sources" : {
       "description" : "The indexes by name or uuid (default: every Elastic and Lucene index you can use with a person or user field).",
       "items" : {

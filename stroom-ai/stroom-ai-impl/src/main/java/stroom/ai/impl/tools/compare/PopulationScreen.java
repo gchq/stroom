@@ -415,7 +415,7 @@ final class PopulationScreen {
 
     private static Spec inUnit(final Spec spec, final Unit unit) {
         return new Spec(spec.baselineFrom(), spec.baselineTo(), spec.windowFrom(), spec.windowTo(), unit,
-                spec.leave(), spec.zone(), spec.exceptions());
+                spec.leave(), spec.zone(), spec.exceptions(), spec.threshold());
     }
 
     /// @param spec A person's scoring's periods.
@@ -423,7 +423,7 @@ final class PopulationScreen {
     /// @return The periods with it.
     static Spec from(final Spec spec, final LocalDate from) {
         return new Spec(from, spec.baselineTo(), spec.windowFrom(), spec.windowTo(), spec.unit(), spec.leave(),
-                spec.zone(), spec.exceptions());
+                spec.zone(), spec.exceptions(), spec.threshold());
     }
 
     /// Ranks the people by their findings: each person's score the sum of their largest scores of
@@ -446,6 +446,24 @@ final class PopulationScreen {
     static Ranking ranked(final Map<String, List<Finding>> findings,
                           final LocalDate windowFrom,
                           final Map<String, Map<String, Hours>> hours) {
+        return ranked(findings, windowFrom, hours, ScoringProfile.DEFAULT);
+    }
+
+    /// Ranks the people as [#ranked(Map, LocalDate, Map)] does, under a scoring profile: each finding weighed by
+    /// its feature group's weight, and the profile's ranking rule (its top N different features, or every different
+    /// feature over a score) summing them. The guards (source-wide, population-wide, absences) apply whatever the
+    /// profile.
+    ///
+    /// @param findings   Each person's findings, across the sources (those the profile keeps).
+    /// @param windowFrom The window's first day.
+    /// @param hours      Each person's hours in each source's baseline.
+    /// @param profile    The scoring profile.
+    /// @return The people with any finding ranked, highest first (then by person), and what wasn't ranked.
+    static Ranking ranked(final Map<String, List<Finding>> findings,
+                          final LocalDate windowFrom,
+                          final Map<String, Map<String, Hours>> hours,
+                          final ScoringProfile profile) {
+
         // Each kind and feature's findings, by person, with the days they span.
         final Map<String, Map<String, List<LocalDate[]>>> spans = new TreeMap<>();
         findings.forEach((who, all) -> all.stream()
@@ -493,14 +511,13 @@ final class PopulationScreen {
             if (own.isEmpty()) {
                 continue;
             }
-            own.sort(Comparator.comparingDouble(Finding::score).reversed());
-            final Set<String> counted = new LinkedHashSet<>();
-            double score = 0;
-            for (final Finding finding : own) {
-                if (counted.size() < RANKED_FINDINGS && counted.add(finding.source() + "|" + finding.feature())) {
-                    score += finding.score();
-                }
+            own.sort(Comparator.comparingDouble(profile::weighted).reversed());
+            final List<Finding> counted = profile.counted(own);
+            if (counted.isEmpty()) {
+                // Nothing over the rule's score: not ranked.
+                continue;
             }
+            final double score = counted.stream().mapToDouble(profile::weighted).sum();
             final Set<String> sources = new LinkedHashSet<>();
             own.forEach(finding -> sources.add(finding.source()));
             ranked.add(new Ranked(person.getKey(), score, own, List.copyOf(sources)));

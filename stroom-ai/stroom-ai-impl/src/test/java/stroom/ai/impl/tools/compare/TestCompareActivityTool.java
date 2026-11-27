@@ -746,6 +746,131 @@ class TestCompareActivityTool {
                 .containsEntry("kind", "peers"));
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void withNoSkillTheResultNamesTheDefaultProfile() {
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        final Map<String, Object> scoring = (Map<String, Object>) json.get(ScoringProfile.KEY);
+        assertThat(scoring).containsEntry("profile", "default").containsEntry("differs", List.of())
+                .containsEntry("threshold", ActivityScoring.Z_THRESHOLD);
+        assertThat(tool.execute(call(arguments()), chat()).text()).contains("Scoring profile: the default.");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSkillsScoringLeavesOutWhatItDoesntScoreAndIsNamedInTheResult() {
+        tool.withSkills(skill("Leaver review", """
+                - features: rhythm, breadth, novelty
+                - threshold: 4
+                - leave: off
+                """));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "leaver review");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        // Volume isn't scored: the step in events is no finding; everything else at the skill's threshold.
+        assertThat(list(json, "findings")).noneSatisfy(finding -> assertThat(finding.get("feature"))
+                .isIn(ActivityScoring.EVENTS, ActivityScoring.ACTIVE_HOURS));
+        assertThat(list(json, "findings")).allSatisfy(finding -> assertThat(((Number) finding.get("score"))
+                .doubleValue()).isGreaterThanOrEqualTo(4));
+        final Map<String, Object> scoring = (Map<String, Object>) json.get(ScoringProfile.KEY);
+        assertThat(scoring).containsEntry("profile", "the skill 'Leaver review'").containsEntry("threshold", 4.0);
+        assertThat((List<String>) scoring.get("differs")).contains("threshold 4, not 3.5")
+                .anySatisfy(part -> assertThat(part).startsWith("volume, peers").endsWith(" not scored"));
+        // The line turning a guard off is left out, and said.
+        assertThat(String.valueOf(json.get("notes"))).contains("Scoring line left out: '- leave: off' would "
+                                                               + "change a guard");
+        assertThat(tool.execute(call(arguments), chat()).text()).contains("Scoring profile: the skill 'Leaver "
+                                                                         + "review' (threshold 4, not 3.5;");
+        // Explained on request, the feature the profile leaves out isn't flagged, and says why.
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "events"));
+        final Map<String, Object> explained = json(mcp(), asked);
+        assertThat(explained).containsEntry("flagged", false);
+        assertThat((List<String>) explained.get("steps")).last().asString()
+                .isEqualTo("Not flagged: Events isn't scored under this profile, so its findings are left out.");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aLowerThresholdFindsMoreAndExplainUsesIt() {
+        final int byDefault = list(json(mcp(), arguments()), "findings").size();
+        tool.withSkills(skill("Sensitive review", "- threshold: 2.5"));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Sensitive review");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(list(json, "findings").size()).isGreaterThanOrEqualTo(byDefault);
+        assertThat(list(json, "findings")).filteredOn(finding -> finding.get("workings") != null).isNotEmpty()
+                .allSatisfy(finding -> assertThat((Map<String, Object>) finding.get("workings"))
+                        .containsEntry("threshold", 2.5));
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "active_hours"));
+        final Map<String, Object> explained = json(mcp(), asked);
+        assertThat((Map<String, Object>) explained.get(ScoringProfile.KEY)).containsEntry("profile",
+                "the skill 'Sensitive review'");
+        assertThat((List<String>) explained.get("steps"))
+                .anySatisfy(step -> assertThat(step).startsWith("Scoring profile: the skill 'Sensitive review'"))
+                .anySatisfy(step -> assertThat(step).contains("the threshold of 2.5"));
+    }
+
+    @Test
+    void aSkillsWindowAndExtraFeaturesAreApplied() {
+        // Webmail from the step: an extra feature the skill scores as volume.
+        fixtures.workdays("p1", STEP, WINDOW_TO, 9, 17, date -> 3, date -> Map.of("url.category", "webmail"));
+        tool.withSkills(skill("Leaver review", """
+                - window: 28 days against 140
+                - extra: url.category:webmail, dlp.rule:upload
+                """));
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put(CompareActivityTool.PERSON_ARG, "p1");
+        arguments.put(CompareActivityTool.WINDOW_TO_ARG, WINDOW_TO.minusDays(1).toString());
+        arguments.put(CompareActivityTool.CATEGORIES_ARG, false);
+        arguments.put(CompareActivityTool.SKILL_ARG, "Leaver review");
+        arguments.put("timeZone", ZONE.getId());
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(json.get("window")).isEqualTo(Map.of("from", WINDOW_TO.minusDays(28).toString(), "to",
+                WINDOW_TO.minusDays(1).toString()));
+        assertThat(json.get("baseline")).isEqualTo(Map.of("from", WINDOW_TO.minusDays(140).toString(), "to",
+                WINDOW_TO.minusDays(29).toString()));
+        assertThat(files.content(FOLDER + "daily-profile.csv").orElseThrow().lines().findFirst().orElseThrow())
+                .contains(ActivityScoring.EXTRA + "url.category:webmail");
+        assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("feature", ActivityScoring.EXTRA + "url.category:webmail"));
+        assertThat(String.valueOf(json.get("notes"))).contains("Proxy has no field for the scoring profile's extra "
+                                                               + "dlp.rule:upload");
+    }
+
+    @Test
+    void theCallsOwnPeriodIsTakenOverTheSkillsWindowAndSaid() {
+        tool.withSkills(skill("Leaver review", "- window: 28 days against 140\n- peers: user.department"));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Leaver review");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(json.get("window")).isEqualTo(Map.of("from", WINDOW_FROM.toString(), "to",
+                WINDOW_TO.minusDays(1).toString()));
+        assertThat(String.valueOf(json.get("notes"))).contains("The call's windowFrom, windowTo, baselineFrom taken "
+                                                               + "over the window of the skill 'Leaver review'")
+                .contains("are a screen's peer group");
+    }
+
+    @Test
+    void aSkillNoOneCanReadIsRefused() {
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Nonesuch");
+
+        assertThat(error(arguments)).contains("skill names 'Nonesuch', which is no skill you can read");
+    }
+
     private TimelineEventXml.Read read(final Map<Long, List<Long>> ids) {
         final Map<String, String> xml = new LinkedHashMap<>();
         ids.forEach((stream, events) -> events.forEach(event -> xml.put(stream + ":" + event,
@@ -770,6 +895,12 @@ class TestCompareActivityTool {
         return "<?xml version=\"1.1\" encoding=\"UTF-8\"?><Events xmlns=\"event-logging:3\"><Event><EventSource>"
                + "<User><Id>x</Id><UserDetails><Organisation>" + organisation + "</Organisation>"
                + "<Nationality>X</Nationality></UserDetails></User></EventSource></Event></Events>";
+    }
+
+    private static ScoringProfile.Skills skill(final String name, final String lines) {
+        return (asked, context) -> name.equalsIgnoreCase(asked)
+                ? Optional.of(new ScoringProfile.Named(name, lines))
+                : Optional.empty();
     }
 
     private Map<String, Object> arguments() {

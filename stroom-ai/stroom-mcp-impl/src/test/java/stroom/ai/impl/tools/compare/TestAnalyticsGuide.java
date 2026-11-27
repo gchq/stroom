@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.impl.tools.instructions.ScoringPolicy;
+
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -46,6 +48,7 @@ class TestAnalyticsGuide {
     void theGuidesConstantsAreTheCodes() throws IOException {
         final Map<String, Double> code = new LinkedHashMap<>();
         code.put("threshold", ActivityScoring.Z_THRESHOLD);
+        code.put("least skill threshold", ScoringPolicy.MIN_THRESHOLD);
         code.put("mad scale", ActivityStatistics.MAD_SCALE);
         code.put("mean absolute deviation scale", ActivityStatistics.MEAN_AD_SCALE);
         code.put("constant baseline z", ActivityStatistics.CONSTANT_BASELINE_Z);

@@ -27,7 +27,7 @@ indicators with evidence for an analyst to weigh, never a conclusion about the p
 
 1. Compare the review window with the person's own year and their peers, by week:
    ```json
-   {"tool": "compare_activity", "arguments": {"person": "{person}", "logonIds": "{logon_ids}", "windowFrom": "{window_start}", "windowTo": "{leaving_date}", "baselineFrom": "{baseline_start}", "unit": "week", "sources": "[[the sources to compare: proxy, cloud audit and endpoint indexes, by name]]", "sumFields": "[[numeric fields to sum, e.g. bytes sent, or none]]", "breadthFields": "[[fields for breadth and new values: destinations first, then hosts, applications, repositories]]", "categories": true, "categoryField": "[[the proxy's own category field, or leave out for the model to classify the destinations]]", "accessField": "[[a field of the sites, shares or repositories people reach, or leave out]]", "leave": "{leave}", "peers": true, "includeTargets": true}}
+   {"tool": "compare_activity", "arguments": {"skill": "Leaver review", "person": "{person}", "logonIds": "{logon_ids}", "windowFrom": "{window_start}", "windowTo": "{leaving_date}", "baselineFrom": "{baseline_start}", "unit": "week", "sources": "[[the sources to compare: proxy, cloud audit and endpoint indexes, by name]]", "sumFields": "[[numeric fields to sum, e.g. bytes sent, or none]]", "breadthFields": "[[fields for breadth and new values: destinations first, then hosts, applications, repositories]]", "categories": true, "categoryField": "[[the proxy's own category field, or leave out for the model to classify the destinations]]", "accessField": "[[a field of the sites, shares or repositories people reach, or leave out]]", "leave": "{leave}", "peers": true, "includeTargets": true}}
    ```
    Read each change point against the leaving date (e.g. "breadth up threefold from 12 April, 41 days before the
    leaving date"). The site's own list of categories, where the AGENTS doc has one ([[the AGENTS doc's list of
@@ -46,6 +46,14 @@ indicators with evidence for an analyst to weigh, never a conclusion about the p
    adm-jdoe 11 days before leaving"), never as their own acts. Word every line as an indicator ("uploads to new
    destinations rose from 0 to 12 a day"), never as intent or guilt; say which sources had gaps or weren't
    compared.
+
+## Scoring
+
+What compare_activity scores and how it ranks when this skill runs, a line each (none: the default); the guards
+(leave, gaps, quiet runs, source-wide and population-wide change, coverage, excluded patterns) always apply: features
+(volume, rhythm, breadth, novelty, peers, periods, location, access, targets), weight of a group, threshold (at
+least 2.5, default 3.5), window (n days against m), extra (field:value, scored as volume), exception, rank (top n
+features, or any over z) and peers (a group field). E.g. threshold: 4.5, or weight novelty: 2.
 
 ## Output
 

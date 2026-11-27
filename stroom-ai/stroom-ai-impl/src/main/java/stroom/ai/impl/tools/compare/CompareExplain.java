@@ -67,6 +67,8 @@ final class CompareExplain {
     static final String SOURCE_KEY = "source";
     /// The window day (or a day in the window's week or month) to explain.
     static final String DAY_KEY = "day";
+    // The finding threshold a comparison was scored with.
+    private static final String THRESHOLD_KEY = "threshold";
 
     private CompareExplain() {
         // Static only.
@@ -79,11 +81,13 @@ final class CompareExplain {
     /// @param spec      What was compared.
     /// @param data      Each source's aggregates, as scored.
     /// @param scored    Each source scored, in the same order.
+    /// @param profile   The scoring profile it was scored under.
     static void write(final SessionWorkspace workspace,
                       final String folder,
                       final Spec spec,
                       final List<SourceData> data,
-                      final List<Scored> scored) {
+                      final List<Scored> scored,
+                      final ScoringProfile profile) {
         final List<LocalDate> dates = new ArrayList<>();
         for (LocalDate d = spec.baselineFrom(); d.isBefore(spec.windowTo()); d = d.plusDays(1)) {
             dates.add(d);
@@ -94,6 +98,8 @@ final class CompareExplain {
         saved.put("windowFrom", spec.windowFrom().toString());
         saved.put("windowTo", spec.windowTo().toString());
         saved.put("unit", spec.unit().name());
+        saved.put(THRESHOLD_KEY, spec.threshold());
+        saved.put(ScoringProfile.KEY, profile.json());
         final List<Map<String, Object>> sources = new ArrayList<>();
         for (int i = 0; i < scored.size() && i < data.size(); i++) {
             final Scored one = scored.get(i);
@@ -161,6 +167,14 @@ final class CompareExplain {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("source", sourceName);
         out.put("feature", feature);
+        if (saved.get(ScoringProfile.KEY) instanceof final Map<?, ?> scoring) {
+            out.put(ScoringProfile.KEY, scoring);
+            if (!"default".equals(scoring.get("profile"))) {
+                // Scored under a skill's profile: said first, with how it differs from the default.
+                NullSafe.consume(scoring.get(ScoringProfile.LINE_KEY), line -> steps.add(String.valueOf(line)));
+            }
+        }
+        final boolean scoredHere = ScoringProfile.scoredBy(saved.get(ScoringProfile.KEY), feature);
         out.put("compared", "window " + windowFrom + " to " + windowTo.minusDays(1) + " against " + baselineFrom
                             + " to " + baselineTo.minusDays(1) + ", by " + unit.word());
         if (!features.containsKey(feature)) {
@@ -173,12 +187,19 @@ final class CompareExplain {
             final Map<LocalDate, Status> status = status(map(source.get("status")));
             final Map<LocalDate, Double> population = series(map(source.get("population")));
             final String dayAsked = NullSafe.get(asked.get(DAY_KEY), String::valueOf);
+            final double threshold = threshold(saved, feature);
             final boolean flagged = unit == Unit.DAY
                     ? explainDay(feature, series, status, population, windowFrom, windowTo, dayAsked, findings,
-                    steps, out)
+                    steps, out, threshold)
                     : explainWindow(feature, unit, series, held(map(source.get("held")), feature), population,
-                            baselineFrom, baselineTo, windowFrom, windowTo, dayAsked, findings, steps, out);
-            out.put("flagged", flagged);
+                            baselineFrom, baselineTo, windowFrom, windowTo, dayAsked, findings, steps, out,
+                            threshold);
+            out.put("flagged", flagged && scoredHere);
+        }
+        if (!scoredHere) {
+            // The arithmetic as the method would run it, but the profile leaves the feature out.
+            steps.add("Not flagged: " + ActivityScoring.label(feature) + " isn't scored under this profile, so its "
+                      + "findings are left out.");
         }
         final List<String> others = findings.stream()
                 .filter(finding -> !"day".equals(finding.get("kind")) && !"week".equals(finding.get("kind"))
@@ -206,7 +227,8 @@ final class CompareExplain {
                                       final String dayAsked,
                                       final List<Map<String, Object>> findings,
                                       final List<String> steps,
-                                      final Map<String, Object> out) {
+                                      final Map<String, Object> out,
+                                      final double threshold) {
         // The window's days scored, for the largest |z| where nothing is flagged.
         LocalDate largestDay = null;
         double largest = -1;
@@ -262,7 +284,7 @@ final class CompareExplain {
         return scored(feature, value, values, ActivityScoring.othersScore(feature, population, day),
                 population.get(day), own(findings).stream().anyMatch(finding -> "day".equals(finding.get("kind"))
                                                                               && day.toString().equals(finding.get(
-                        "window"))), steps);
+                        "window"))), threshold, steps);
     }
 
     // A window (week or month) of the window against the baseline's of the same length; true if it is flagged.
@@ -278,7 +300,8 @@ final class CompareExplain {
                                          final String dayAsked,
                                          final List<Map<String, Object>> findings,
                                          final List<String> steps,
-                                         final Map<String, Object> out) {
+                                         final Map<String, Object> out,
+                                         final double threshold) {
         final Map<LocalDate, Double> series = held == null
                 ? all
                 : held.only(all);
@@ -332,7 +355,7 @@ final class CompareExplain {
         return scored(feature, value, values, othersScore, othersValue, own(findings).stream()
                 .anyMatch(finding -> String.valueOf(finding.get("window")).contains(label)
                                      || String.valueOf(finding.get("window")).startsWith(label.split(" to ")[0])),
-                steps);
+                threshold, steps);
     }
 
     // The arithmetic of one value against its baseline's values, step by step, each guard's outcome, and whether it
@@ -343,6 +366,7 @@ final class CompareExplain {
                                   final Optional<Score> others,
                                   final Double othersValue,
                                   final boolean found,
+                                  final double threshold,
                                   final List<String> steps) {
         final double[] baseline = baselineValues.stream().mapToDouble(Double::doubleValue).toArray();
         if (baseline.length < ActivityStatistics.MIN_BASELINE) {
@@ -378,10 +402,10 @@ final class CompareExplain {
                     : "any other value scores " + ActivityScoring.round(ActivityStatistics.CONSTANT_BASELINE_Z))
                                        + ").");
         }
-        final boolean past = Math.abs(score.z()) >= ActivityScoring.Z_THRESHOLD;
+        final boolean past = Math.abs(score.z()) >= threshold;
         steps.add("|z| " + ActivityScoring.round(Math.abs(score.z())) + (past
                 ? " is at least"
-                : " is under") + " the threshold of " + ActivityScoring.round(ActivityScoring.Z_THRESHOLD) + ".");
+                : " is under") + " the threshold of " + ActivityScoring.round(threshold) + ".");
         final List<Workings.Guard> guards = new ArrayList<>(ActivityScoring.changeGuards(feature,
                 Math.abs(difference), median));
         final boolean shared = others.isPresent() && othersValue != null
@@ -403,6 +427,18 @@ final class CompareExplain {
                     : "|z| under the threshold") + ".");
         }
         return flagged || found;
+    }
+
+    // The threshold a feature's findings needed in the comparison: as saved (the default for one saved before the
+    // threshold was), a guard's at most the default.
+    private static double threshold(final Map<String, Object> saved, final String feature) {
+        final Object given = saved.get(THRESHOLD_KEY);
+        final double threshold = given instanceof final Number number
+                ? number.doubleValue()
+                : ActivityScoring.Z_THRESHOLD;
+        return ScoringProfile.isGuard(feature)
+                ? Math.min(threshold, ActivityScoring.Z_THRESHOLD)
+                : threshold;
     }
 
     // The person's own findings, not the source's.

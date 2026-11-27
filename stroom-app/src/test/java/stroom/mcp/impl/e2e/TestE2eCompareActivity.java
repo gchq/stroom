@@ -195,6 +195,59 @@ class TestE2eCompareActivity extends AbstractE2eTest {
     }
 
     @Test
+    void aSkillsScoringIsAppliedAndNamedAndExplainUsesItsThreshold() {
+        final DocRef elastic = elasticIndex(events(), stream());
+        final ExplorerNode folder = folder("System/E2E Scoring " + Long.toHexString(System.nanoTime()));
+        documentationDoc(folder, "SKILLS", """
+                # Breadth review
+
+                Reviews a person's breadth and new values only.
+
+                ## Steps
+
+                1. Compare:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"skill": "Breadth review", "person": "{person}"}}
+                   ```
+
+                ## Scoring
+
+                - features: breadth, novelty
+                - threshold: 4
+                - quiet runs: off
+                """);
+        try {
+            final Map<String, Object> result = json("compare_activity", args("skill", "Breadth review", "person",
+                    "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()), "breadthFields",
+                    List.of("destination.domain"), "windowFrom", WINDOW_FROM.toString(), "windowTo",
+                    WINDOW_TO.minusDays(1).toString(), "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(),
+                    "peers", false));
+            LOGGER.info(() -> "compare_activity under a skill: " + JsonUtil.writeValueAsString(result, true));
+
+            final List<Map<String, Object>> findings = (List<Map<String, Object>>) result.get("findings");
+            // Volume isn't scored: the step in events is no finding; the new destinations are.
+            assertThat(findings).noneSatisfy(finding -> assertThat(finding).containsEntry("feature", "events"));
+            assertThat(findings).anySatisfy(finding -> assertThat(String.valueOf(finding.get("feature")))
+                    .startsWith("new:"));
+            final Map<String, Object> scoring = (Map<String, Object>) result.get("scoring");
+            assertThat(scoring).containsEntry("profile", "the skill 'Breadth review'").containsEntry("threshold",
+                    4.0);
+            assertThat(String.valueOf(scoring.get("line"))).contains("threshold 4, not 3.5")
+                    .contains("the guards always apply");
+            assertThat(String.valueOf(result.get("notes"))).contains("Scoring line left out: '- quiet runs: off' "
+                                                                     + "would change a guard");
+            final Map<String, Object> explained = json("compare_activity", args("person", "p1", "explain",
+                    Map.of("feature", "events")));
+            assertThat(explained).containsEntry("flagged", false);
+            assertThat((List<String>) explained.get("steps")).anySatisfy(step -> assertThat(step)
+                    .contains("isn't scored under this profile")).anySatisfy(step -> assertThat(step)
+                    .contains("the threshold of 4"));
+        } finally {
+            delete(folder.getDocRef());
+        }
+    }
+
+    @Test
     void aFeedJoiningTheSourceMidPeriodIsNoChangePointAndEachFeedsDaysAreListed() {
         // Everyone's events (the person's too) quadruple when a second feed joins the source: its laptops' events.
         final long desktops = stream("CMP-DESKTOPS");

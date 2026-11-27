@@ -155,13 +155,13 @@ final class CompareResult {
     }
 
     /// @param run What was compared.
-    /// @return Every finding, across the sources, largest first.
+    /// @return Every finding, across the sources, largest first (weighed by the scoring profile's weights).
     static List<Finding> ranked(final Run run) {
         final List<Finding> all = new ArrayList<>();
         run.scored().forEach(scored -> scored.findings().stream()
                 .filter(finding -> !finding.sourceWide())
                 .forEach(all::add));
-        all.sort(Comparator.comparingDouble(Finding::score).reversed());
+        all.sort(Comparator.comparingDouble(run.scoring()::weighted).reversed());
         return all;
     }
 
@@ -174,7 +174,8 @@ final class CompareResult {
         final StringBuilder sb = new StringBuilder();
         sb.append("**").append(CompareActivityTool.NAME).append("**: ").append(who(run)).append(", ")
                 .append(run.periods().describe()).append(", by ").append(run.unit().word()).append(", in ")
-                .append(run.zone().label()).append(".\n\n").append(INDICATORS).append("\n\n**Sources**\n");
+                .append(run.zone().label()).append(".\n\n").append(run.scoring().line()).append("\n\n")
+                .append(INDICATORS).append("\n\n**Sources**\n");
         for (final Planned planned : run.planned()) {
             sb.append("- ").append(planned.doc().getName()).append(": ");
             if (!planned.usable()) {
@@ -281,6 +282,7 @@ final class CompareResult {
         result.put("unit", run.unit().word());
         result.put("time_zone", run.zone().structured());
         result.put("note", INDICATORS);
+        result.put(ScoringProfile.KEY, run.scoring().json());
         final List<Map<String, Object>> sources = new ArrayList<>();
         for (final Planned planned : run.planned()) {
             final Map<String, Object> source = new LinkedHashMap<>();
@@ -528,6 +530,7 @@ final class CompareResult {
     /// @param element  The UserDetails element peers share.
     /// @param targets  What was done to the person in each source, scored apart (`includeTargets`); null if not
     ///                 asked.
+    /// @param scoring  The scoring profile it was scored under ([ScoringProfile#DEFAULT] for null).
     record Run(String person,
                List<String> logonIds,
                Periods periods,
@@ -539,8 +542,15 @@ final class CompareResult {
                int queries,
                String folder,
                String element,
-               List<TargetScoring.Scored> targets) {
+               List<TargetScoring.Scored> targets,
+               ScoringProfile scoring) {
 
+        /// The default profile for none.
+        Run {
+            scoring = scoring == null
+                    ? ScoringProfile.DEFAULT
+                    : scoring;
+        }
     }
 
 

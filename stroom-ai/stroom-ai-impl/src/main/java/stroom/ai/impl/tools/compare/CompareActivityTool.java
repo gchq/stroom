@@ -55,11 +55,13 @@ import stroom.ai.impl.tools.compare.AggregateRunner.Table;
 import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
+import stroom.ai.impl.tools.instructions.ScoringPolicy;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
 import stroom.ai.impl.tools.query.IndexDataCheck;
 import stroom.ai.impl.tools.query.StroomQlDatePoints;
 import stroom.ai.impl.tools.sequence.EqlSequenceResults;
+import stroom.ai.impl.tools.skills.SkillCatalogue;
 import stroom.ai.impl.tools.streams.StreamProvenance;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
@@ -176,6 +178,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     static final String RUN_ANYWAY_ARG = "runAnyway";
     static final String LEAVE_OUT_ACCOUNTS_ARG = "leaveOutAccounts";
     static final String SCREEN_ACCOUNTS_ARG = "screenAccounts";
+    static final String SKILL_ARG = "skill";
     /// One feature of the person's last comparison explained, step by step ([CompareExplain]).
     static final String EXPLAIN_ARG = "explain";
     /// The folder a population screen's pages are kept in, under its own.
@@ -231,6 +234,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private final AiAuditLog auditLog;
     private final Provider<StreamProvenance> streamProvenanceProvider;
     private final IndexDataCheck indexDataCheck;
+    private ScoringProfile.Skills skills = ScoringProfile.Skills.NONE;
 
     /// @param workspace            The chats' workspaces.
     /// @param dataSourceAccess     Finds the indexes the user can use.
@@ -241,6 +245,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// @param auditLog             Audits what each index was searched for.
     /// @param streamProvenanceProvider Gives each stream's feed, to tell a source's feeds apart.
     /// @param indexDataCheck       Leaves the default indexes holding no documents in the period out.
+    /// @param skillCatalogueProvider Finds the skill being run, for its `## Scoring` policy.
     @Inject
     CompareActivityTool(final ChatWorkspace workspace,
                         final DataSourceAccess dataSourceAccess,
@@ -250,8 +255,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         final PeerGroups peerGroups,
                         final AiAuditLog auditLog,
                         final Provider<StreamProvenance> streamProvenanceProvider,
-                        final IndexDataCheck indexDataCheck) {
+                        final IndexDataCheck indexDataCheck,
+                        final Provider<SkillCatalogue> skillCatalogueProvider) {
         super(workspace);
+        this.skills = ScoringProfile.Skills.of(skillCatalogueProvider);
         this.indexDataCheck = indexDataCheck;
         this.streamProvenanceProvider = streamProvenanceProvider;
         this.dataSourceAccess = dataSourceAccess;
@@ -297,6 +304,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     @com.google.inject.Inject(optional = true)
     void setIdentitySources(final IdentitySources identitySources) {
         this.identitySources = identitySources;
+    }
+
+    /// For tests: the skills a call's `skill` names are found in.
+    ///
+    /// @param skills Finds a skill's `## Scoring` section by name.
+    /// @return This tool.
+    CompareActivityTool withSkills(final ScoringProfile.Skills skills) {
+        this.skills = skills;
+        return this;
     }
 
     @Override
@@ -416,6 +432,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                              + "comparison in this chat, explained step by step with no new "
                                              + "query.")
                                 .build())
+                        .addStringProperty(SKILL_ARG, "Optional: the name of the skill being run, whose ## Scoring "
+                                                      + "policy (features, weights, threshold, window, rank, "
+                                                      + "peers) it scores under; the guards always apply. Every "
+                                                      + "result names its scoring profile.")
                         .addStringProperty(PERSON_ARG, "The person id, as the indexes' person field holds it.")
                         .addStringProperty(IdentitySources.IDENTITY_ARG, "Optional: an identity source for this "
                                                                          + "call only, as an ## Accounts identity "
@@ -584,11 +604,20 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
         final ToolTimeZone zone = timeZone(request, context);
         final long now = System.currentTimeMillis();
-        final Periods periods = periods(request, zone, now, DEFAULT_WINDOW_DAYS, DEFAULT_BASELINE_DAYS);
+        // The skill's ## Scoring policy, if the call names a skill: what is scored and how it ranks.
+        final ScoringPolicy policy = scoringPolicy(request, context);
+        final ScoringProfile profile = profile(request, policy, DEFAULT_WINDOW_DAYS,
+                DEFAULT_WINDOW_DAYS + DEFAULT_BASELINE_DAYS, false);
+        final Periods periods = periods(request, zone, now, policy.window() == null
+                ? DEFAULT_WINDOW_DAYS
+                : policy.window().days(), policy.window() == null
+                ? DEFAULT_BASELINE_DAYS
+                : policy.window().baselineDays());
         final Unit unit = unit(stringArg(request, UNIT_ARG));
         final List<LocalDate[]> leave = leave(stringListArg(request, LEAVE_ARG));
         final Spec spec = new Spec(periods.baselineFrom(), periods.baselineTo(), periods.windowFrom(),
-                periods.windowTo(), unit, leave, zone.zone(), exceptions(stringListArg(request, EXCEPTIONS_ARG)));
+                periods.windowTo(), unit, leave, zone.zone(), exceptions(withPolicyExceptions(
+                stringListArg(request, EXCEPTIONS_ARG), policy)), profile.threshold());
         final String element = peerElement(stringArg(request, PEER_ELEMENT_ARG));
         final boolean peers = booleanArg(request, PEERS_ARG, false);
         // Categories and location: as asked, else on where the source has the field (said in the notes); the model
@@ -601,6 +630,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 CATEGORY_CORRECTIONS_ARG);
 
         final List<String> notes = new ArrayList<>(periods.notes());
+        notes.addAll(profile.notes());
         if (!peers) {
             notes.add("Peers not compared: peers: true compares them with the others of their " + element + ".");
         }
@@ -674,6 +704,18 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             if (source.feedBy() != null) {
                 offsets.put(FEEDS, queries.size() - start);
                 queries.add(ActivityProfiles.feeds(source.source(), source.feedBy(), from, to));
+            }
+            // The scoring profile's extra features: the events a day holding each value, one aggregate a field.
+            if (!policy.extras().isEmpty()) {
+                final Set<String> indexFields = new LinkedHashSet<>();
+                EsqlQueryTool.fields(queryServiceProvider.get(), source.doc()).forEach(field -> indexFields.add(
+                        field.getFldName()));
+                profile.extrasMissing(source.source().name(), indexFields).ifPresent(notes::add);
+                profile.extrasIn(indexFields).forEach((field, values) -> {
+                    offsets.put(ActivityScoring.EXTRA + field, queries.size() - start);
+                    queries.add(ScoringProfile.extraQuery(source.source(), source.scope().filter(), null, field,
+                            values, from, to));
+                });
             }
             offsetsBySource.add(offsets);
             final boolean peersHere = peers && source.hasEventIds() && !linkedNames.containsKey(source);
@@ -759,6 +801,14 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                             notes);
                 }
             }
+            final Map<String, SortedMap<LocalDate, Double>> extras = new LinkedHashMap<>(extra);
+            for (final Map.Entry<String, Integer> offset : offsetsBySource.get(index).entrySet()) {
+                if (offset.getKey().startsWith(ActivityScoring.EXTRA)) {
+                    extras.putAll(ScoringProfile.extraDays(own.get(offset.getValue()), offset.getKey().substring(
+                            ActivityScoring.EXTRA.length())));
+                }
+            }
+            extra = extras;
             final List<FeedSpan> feeds = offsetsBySource.get(index).containsKey(FEEDS)
                     ? feeds(source, own.get(offsetsBySource.get(index).get(FEEDS)), zone, notes)
                     : List.of();
@@ -847,8 +897,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 notes.add(source.source().name() + ": location isn't available: it has no country field "
                           + "(countryField, or a ## Fields 'country:' line, names one).");
             }
-            more.sort(Comparator.comparingDouble(ActivityScoring.Finding::score).reversed());
-            scored.add(new Scored(one.source(), more, one.status(), one.features(), one.months(), one.notes(),
+            final List<ActivityScoring.Finding> kept = new ArrayList<>(profile.kept(more));
+            kept.sort(Comparator.comparingDouble(profile::weighted).reversed());
+            scored.add(new Scored(one.source(), kept, one.status(), one.features(), one.months(), one.notes(),
                     one.values()));
             if (offsets.containsKey(INCLUDE_TARGETS_ARG)) {
                 final Table daily = own.get(offsets.get(INCLUDE_TARGETS_ARG));
@@ -874,16 +925,71 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                             + p.targeted().leftOut() + "."));
         }
         // What was scored kept for explain, which reads it with no new query.
-        CompareExplain.write(workspace, folder, spec, data, scored);
+        CompareExplain.write(workspace, folder, spec, data, scored, profile);
         final CompareResult.Run run = new CompareResult.Run(person, logonIds, periods, unit, zone, planned, scored,
                 notes, queriesRun, folder, element, targets
-                        ? doneToThem
-                        : null);
+                        ? doneToThem.stream().map(profile::kept).toList()
+                        : null, profile);
         final CompareResult.Files files = CompareResult.write(workspace, run);
         final Map<String, Object> structured = CompareResult.structured(run, files);
         return context.session().isChat()
                 ? ToolResult.text(CompareResult.markdown(run, files)).withStructuredContent(structured)
                 : ToolResult.text(JsonUtil.writeValueAsString(structured, false)).withStructuredContent(structured);
+    }
+
+    // --------------------------------------------------------------------------------
+    // The scoring profile
+
+    // The ## Scoring policy of the skill the call names; the default where it names none. A skill no one can read
+    // by that name is refused, so a screen never runs unweighted by mistake.
+    private ScoringPolicy scoringPolicy(final ToolCall request, final ToolCallContext context) {
+        final String name = NullSafe.trim(stringArg(request, SKILL_ARG));
+        if (name.isEmpty()) {
+            return ScoringPolicy.DEFAULT;
+        }
+        final ScoringProfile.Named found = skills.find(name, context).orElseThrow(() -> new WorkspaceException(
+                SKILL_ARG + " names '" + name + "', which is no skill you can read: give the skill's name as its "
+                + "doc writes it, or leave " + SKILL_ARG + " out to score under the default."));
+        return ScoringPolicy.parse(found.lines(), "the skill '" + found.name() + "'");
+    }
+
+    // The profile a call scores under: how the policy differs from the default where it applies (one person's or a
+    // screen's), with its lines left out and the call's own arguments taken over the skill's.
+    private ScoringProfile profile(final ToolCall request,
+                                   final ScoringPolicy policy,
+                                   final int windowDays,
+                                   final int totalDays,
+                                   final boolean screen) {
+        final List<String> notes = new ArrayList<>();
+        policy.problems().forEach(why -> notes.add("Scoring line left out: " + why + "."));
+        final List<String> periodArgs = List.of(WINDOW_FROM_ARG, WINDOW_TO_ARG, BASELINE_FROM_ARG, BASELINE_TO_ARG)
+                .stream()
+                .filter(arg -> !NullSafe.isBlankString(stringArg(request, arg)))
+                .toList();
+        if (policy.window() != null && !periodArgs.isEmpty()) {
+            notes.add("The call's " + String.join(", ", periodArgs) + " taken over the window of " + policy.from()
+                      + " (the last " + policy.window().days() + " days of " + policy.window().total() + ").");
+        }
+        final String peerField = NullSafe.trim(stringArg(request, PEER_FIELD_ARG));
+        if (policy.peers() != null && screen && !peerField.isEmpty() && !peerField.equals(policy.peers())) {
+            notes.add("The call's " + PEER_FIELD_ARG + " " + peerField + " taken over the peers of " + policy.from()
+                      + " (" + policy.peers() + ").");
+        } else if (policy.peers() != null && !screen) {
+            notes.add("The peers of " + policy.from() + " (" + policy.peers() + ") are a screen's peer group; one "
+                      + "person's peers are their UserDetails group (" + PEERS_ARG + ": true).");
+        }
+        if (policy.rank() != null && !screen) {
+            notes.add("The rank rule of " + policy.from() + " ranks a screen's people; one person's findings are "
+                      + "listed by their weighted score.");
+        }
+        return ScoringProfile.of(policy, windowDays, totalDays, notes);
+    }
+
+    // The call's exceptions with the policy's (for everyone), each as the call writes one.
+    private static List<String> withPolicyExceptions(final List<String> called, final ScoringPolicy policy) {
+        final List<String> all = new ArrayList<>(NullSafe.list(called));
+        all.addAll(policy.exceptions());
+        return all;
     }
 
     // --------------------------------------------------------------------------------
@@ -916,13 +1022,19 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final AiWorkspaceConfig config = limits(context);
         final ToolTimeZone zone = timeZone(request, context);
         final long now = System.currentTimeMillis();
-        final Periods periods = periods(request, zone, now, SCREEN_WINDOW_DAYS, SCREEN_DAYS - SCREEN_WINDOW_DAYS);
+        final ScoringPolicy policy = scoringPolicy(request, context);
+        final ScoringProfile profile = profile(request, policy, SCREEN_WINDOW_DAYS, SCREEN_DAYS, true);
+        final Periods periods = periods(request, zone, now, policy.window() == null
+                ? SCREEN_WINDOW_DAYS
+                : policy.window().days(), policy.window() == null
+                ? SCREEN_DAYS - SCREEN_WINDOW_DAYS
+                : policy.window().baselineDays());
         // Every unit unless one is asked for: a night, a month and the weeks between each show other plants.
         final List<Unit> units = NullSafe.isBlankString(stringArg(request, UNIT_ARG))
                 ? List.of(Unit.DAY, Unit.WEEK, Unit.MONTH)
                 : List.of(unit(stringArg(request, UNIT_ARG)));
         final PersonDates dates = PersonDates.read(stringListArg(request, LEAVE_ARG),
-                stringListArg(request, EXCEPTIONS_ARG));
+                withPolicyExceptions(stringListArg(request, EXCEPTIONS_ARG), policy));
         final List<Condition> conditions = conditions(argsMap(request).get(WHERE_ARG));
         final Map<String, List<String>> where = new LinkedHashMap<>();
         conditions.forEach(condition -> where.merge(condition.field(), condition.values(), (a, b) -> a.stream()
@@ -932,10 +1044,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 ? null
                 : stringArg(request, RARE_ARG).strip();
         final String peerField = NullSafe.isBlankString(stringArg(request, PEER_FIELD_ARG))
-                ? null
+                ? policy.peers()
                 : stringArg(request, PEER_FIELD_ARG).strip();
         final Map<String, TimelinePeriod.RoleText> typeRoles = typeRoles(stringListArg(request, TYPE_ROLES_ARG));
         final List<String> notes = new ArrayList<>(periods.notes());
+        notes.addAll(profile.notes());
         unscreened(request, notes);
         if (booleanArg(request, PEERS_ARG, false) && peerField == null) {
             notes.add("A screen's peers come only from an indexed group field: give " + PEER_FIELD_ARG + " (e.g. the "
@@ -974,8 +1087,14 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final String prefix = i + ":";
             final ScreenRoles.TypeFields types = typeFields(context, source);
             typeFields.add(types);
-            final Map<String, AggregateQuery> queries = PopulationScreen.byPersonQueries(source, where, from, to,
-                    types);
+            final Map<String, AggregateQuery> queries = new LinkedHashMap<>(PopulationScreen.byPersonQueries(source,
+                    where, from, to, types));
+            // The scoring profile's extra features: each person's events a day holding each value.
+            profile.extrasMissing(source.source().name(), source.allFields()).ifPresent(notes::add);
+            profile.extrasIn(source.allFields()).forEach((field, values) -> queries.put(ActivityScoring.EXTRA
+                                                                                        + field,
+                    ScoringProfile.extraQuery(source.source(), where, source.scope().field(), field, values, from,
+                            to)));
             byPerson.add(queries);
             if (source.source().elastic()) {
                 paged.add(queries);
@@ -1106,7 +1225,14 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         extra.putAll(ScreenRoles.features(rows.get(ScreenRoles.ROLES), types, roles, zone.zone(),
                                 unsettled));
                     }
-                    final Spec given = dates.spec(who, periods, Unit.WEEK, zone.zone());
+                    for (final String aggregate : rows.keySet()) {
+                        if (aggregate.startsWith(ActivityScoring.EXTRA)) {
+                            extra.putAll(ScoringProfile.extraDays(table(rows.get(aggregate)), aggregate.substring(
+                                    ActivityScoring.EXTRA.length())));
+                        }
+                    }
+                    final Spec given = dates.spec(who, periods, Unit.WEEK, zone.zone())
+                            .withThreshold(profile.threshold());
                     final SourceData data = new SourceData(name, source.label() + " " + who, source.fields(),
                             ActivityProfiles.days(daily, hours, source.fields(), zone.zone()),
                             ActivityProfiles.hourOfWeek(hours, zone.zone()), values, valuesCutShort,
@@ -1291,9 +1417,17 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         if (rare != null && rareFound.isEmpty()) {
             notes.add("No source has the field " + rare + " (rare): no rare values.");
         }
-        final PopulationScreen.Ranking ranking = PopulationScreen.ranked(findings, periods.windowFrom(), hoursOf);
+        // The scoring profile's features and threshold: what isn't scored left out of the ranking and the files.
+        final Map<String, List<ActivityScoring.Finding>> keptFindings = profile.kept(findings);
+        findings.clear();
+        findings.putAll(keptFindings);
+        final Map<String, List<ActivityScoring.Finding>> keptAccounts = profile.kept(accountFindings);
+        accountFindings.clear();
+        accountFindings.putAll(keptAccounts);
+        final PopulationScreen.Ranking ranking = PopulationScreen.ranked(findings, periods.windowFrom(), hoursOf,
+                profile);
         final List<PopulationScreen.Ranked> accountsRanked = PopulationScreen.ranked(accountFindings,
-                periods.windowFrom(), Map.of()).ranked();
+                periods.windowFrom(), Map.of(), profile).ranked();
         final List<PopulationScreen.Ranked> ranked = ranking.ranked();
         notes.addAll(rankingNotes(ranking, rebaselined));
         final Set<String> rankedPeople = new LinkedHashSet<>();
@@ -1319,7 +1453,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 queriesRun, folder).withAccounts(accountsRanked, sortedFindings(accountFindings),
                 leaveOut == null
                         ? List.of()
-                        : List.of(leaveOut.text()));
+                        : List.of(leaveOut.text())).withScoring(profile);
         final List<WorkspacePath> files = ScreenResult.write(workspace, run);
         final Map<String, Object> structured = ScreenResult.structured(run, files);
         return context.session().isChat()

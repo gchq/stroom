@@ -60,6 +60,8 @@ final class ActivityScoring {
 
     /// The |z| from which a value is a finding.
     static final double Z_THRESHOLD = 3.5;
+    // The rounding a score may be under its threshold by and still count as reaching it.
+    private static final double THRESHOLD_MARGIN = 1e-9;
     /// The previous same weekdays a day is scored against.
     static final int SAME_WEEKDAY_WEEKS = 8;
     /// The shortest quiet run reported, and not scored, in days.
@@ -109,6 +111,8 @@ final class ActivityScoring {
     static final String DISTINCT = "distinct:";
     static final String NOVEL = "new:";
     static final String CATEGORY = "category:";
+    /// The prefix of a skill's extra daily feature (`## Scoring`'s `extra:`): `extra:<field>:<value>`.
+    static final String EXTRA = "extra:";
     static final String RHYTHM = "rhythm";
     static final String PEERS = "events_vs_peers";
 
@@ -152,7 +156,7 @@ final class ActivityScoring {
                     findings.add(change);
                 }
             }
-            findings.addAll(drifts(data, features));
+            findings.addAll(drifts(spec, data, features));
             findings.addAll(rhythm(spec, data, notes));
             findings.addAll(peers(spec, data, status, notes));
         }
@@ -170,6 +174,8 @@ final class ActivityScoring {
             notes.add(uncovered + " day(s) with no data in the source at all (e.g. retention or a gap in "
                       + "collection): not scored.");
         }
+        // A skill's higher threshold applies to every finding (a drift's size too); a guard's never past the default.
+        findings.removeIf(finding -> finding.score() < spec.thresholdFor(finding.feature()) - THRESHOLD_MARGIN);
         findings.sort(Comparator.comparingDouble(Finding::score).reversed());
         return new Scored(data.source(), findings, status, features, months(spec, data, features, status), notes,
                 values(spec, data));
@@ -335,7 +341,8 @@ final class ActivityScoring {
                 }
                 final double[] baseline = sameWeekday(series, date);
                 final Optional<Score> score = ActivityStatistics.robustZ(value, baseline);
-                if (score.isEmpty() || !notable(feature.getKey(), value, score.get())) {
+                if (score.isEmpty()
+                    || !notable(spec.thresholdFor(feature.getKey()), feature.getKey(), value, score.get())) {
                     continue;
                 }
                 final String weekday = date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.UK);
@@ -354,7 +361,8 @@ final class ActivityScoring {
                                                         + score.get().n() + " previous " + weekday + "s (robust z "
                                                         + robustZText(score.get().z()) + ")", alternative, Kind.DAY,
                         shared, Workings.of(sameWeekdays(date, score.get().n()), score.get(),
-                        dayGuards(feature.getKey(), value, score.get().median(), others, shared))));
+                        spec.thresholdFor(feature.getKey()), dayGuards(feature.getKey(), value, score.get().median(),
+                        others, shared))));
             }
         }
         return findings;
@@ -565,7 +573,7 @@ final class ActivityScoring {
                     continue;
                 }
                 final Score score = ActivityStatistics.robustZ(v, baseValues).orElseThrow();
-                if (!notable(feature.getKey(), v, score)) {
+                if (!notable(spec.thresholdFor(feature.getKey()), feature.getKey(), v, score)) {
                     continue;
                 }
                 String alternative = alternative(feature.getKey(), score.z());
@@ -589,7 +597,8 @@ final class ActivityScoring {
                                 ? Kind.WEEK
                                 : Kind.MONTH, shared, Workings.of("the baseline's " + spec.unit().word() + "s with "
                                                                   + "at least " + MIN_WINDOW_DAYS + " days scored",
-                        score, windowGuards(feature.getKey(), v, score.median(), others, shared, held))));
+                        score, spec.thresholdFor(feature.getKey()), windowGuards(feature.getKey(), v, score.median(),
+                        others, shared, held))));
             }
         }
         if (tooFew) {
@@ -866,7 +875,7 @@ final class ActivityScoring {
         for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
             ToolDeadline.checkStop();
             final Optional<Dated> shift = dated(feature.getValue(), CHANGE_MIN_WEEKS);
-            if (shift.isEmpty() || shift.get().shift().score() < Z_THRESHOLD
+            if (shift.isEmpty() || shift.get().shift().score() < spec.thresholdFor(feature.getKey())
                 || !lasting(feature.getKey(), shift.get().shift())) {
                 continue;
             }
@@ -892,7 +901,7 @@ final class ActivityScoring {
                                      + shown(feature.getKey(), s.after()) + perDay(feature.getKey()) + " from "
                                      + shift.get().date() + " (" + beforeWindow + " days before the window's end; "
                                      + "size " + robustZText(s.score()) + ")", alternative, Kind.CHANGE, shared,
-                    changeWorkings(feature.getKey(), s, shared, sourceShift)));
+                    changeWorkings(feature.getKey(), s, shared, sourceShift, spec.thresholdFor(feature.getKey()))));
         }
         return findings;
     }
@@ -902,7 +911,8 @@ final class ActivityScoring {
     private static Workings changeWorkings(final String feature,
                                            final Shift shift,
                                            final boolean shared,
-                                           final Optional<Dated> sourceShift) {
+                                           final Optional<Dated> sourceShift,
+                                           final double threshold) {
         final List<Workings.Guard> guards = new ArrayList<>(changeGuards(feature,
                 Math.abs(shift.after() - shift.before()), shift.before()));
         guards.add(!comparableWithSource(feature)
@@ -922,7 +932,7 @@ final class ActivityScoring {
         return new Workings("the weekly means before the shift, at least " + CHANGE_MIN_WEEKS + " weeks a side",
                 shift.index(), shift.before(), Double.NaN, "the two sides' pooled MAD × "
                                                            + ActivityStatistics.MAD_SCALE, shift.score(),
-                Z_THRESHOLD, guards);
+                threshold, guards);
     }
 
     // The series' change point, with its date: found on weekly means (so a weekly cycle, e.g. quiet weekends, isn't
@@ -1010,7 +1020,9 @@ final class ActivityScoring {
     }
 
     // Month-on-month drifts of the monthly medians (first and last activity) and means (the rest).
-    private static List<Finding> drifts(final SourceData data, final Map<String, Map<LocalDate, Double>> features) {
+    private static List<Finding> drifts(final Spec spec,
+                                        final SourceData data,
+                                        final Map<String, Map<LocalDate, Double>> features) {
         final List<Finding> findings = new ArrayList<>();
         for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
             ToolDeadline.checkStop();
@@ -1055,7 +1067,7 @@ final class ActivityScoring {
                     label(feature.getKey()) + " drifted by " + signed(feature.getKey(), slope) + " a month over "
                     + (long) months + " months (Theil-Sen), " + signed(feature.getKey(), total) + " in all",
                     alternative(feature.getKey(), total), Kind.DRIFT, false, driftWorkings(feature.getKey(),
-                    x.size(), start, total, threshold)));
+                    x.size(), start, total, threshold, spec.thresholdFor(feature.getKey()))));
         }
         return findings;
     }
@@ -1065,7 +1077,8 @@ final class ActivityScoring {
                                           final int months,
                                           final double start,
                                           final double total,
-                                          final double threshold) {
+                                          final double threshold,
+                                          final double findingThreshold) {
         final String baseline = "the monthly " + (isTime(feature)
                 ? "medians"
                 : "means") + " of months with at least " + ActivityStatistics.MIN_BASELINE + " days scored, the "
@@ -1078,7 +1091,7 @@ final class ActivityScoring {
                                                                        + round(MIN_RELATIVE_CHANGE)
                                                                        + " of the starting level)", true);
         return new Workings(baseline, months, start, Double.NaN, spread, Z_THRESHOLD * Math.abs(total) / threshold,
-                Z_THRESHOLD, List.of(least));
+                findingThreshold, List.of(least));
     }
 
     // --------------------------------------------------------------------------------
@@ -1127,7 +1140,7 @@ final class ActivityScoring {
                 continue;
             }
             final Score score = ActivityStatistics.robustZ(distance, referenceValues).orElseThrow();
-            if (score.z() >= Z_THRESHOLD && distance - score.median() >= MIN_RHYTHM_DISTANCE) {
+            if (score.z() >= spec.thresholdFor(RHYTHM) && distance - score.median() >= MIN_RHYTHM_DISTANCE) {
                 findings.add(new Finding(data.source(), RHYTHM, month.getKey().toString(), score.median(), distance,
                         capped(score.z()), "The hour-of-week pattern in " + month.getKey()
                                            + " differs from the baseline's by " + round(distance)
@@ -1136,15 +1149,19 @@ final class ActivityScoring {
                                            + robustZText(score.z()) + "); its busiest hours: "
                                            + busiest(month.getValue()) + "; the baseline's: " + busiest(total),
                         "A change of shift, on-call duty, travel or a time zone change; or another person using "
-                        + "the account.", Kind.RHYTHM, false, Workings.of("each baseline month's distance from "
-                                                                          + "the other baseline months", score,
-                        List.of(new Workings.Guard("least rhythm distance", "a distance " + round(distance
-                                                                                                  - score.median())
-                                                                            + " past the median, at least "
-                                                                            + round(MIN_RHYTHM_DISTANCE), true)))));
+                        + "the account.", Kind.RHYTHM, false, rhythmWorkings(score, distance,
+                        spec.thresholdFor(RHYTHM))));
             }
         }
         return findings;
+    }
+
+    // A rhythm finding's workings: each baseline month's distance from the rest, and the least distance past it.
+    private static Workings rhythmWorkings(final Score score, final double distance, final double threshold) {
+        return Workings.of("each baseline month's distance from the other baseline months", score, threshold,
+                List.of(new Workings.Guard("least rhythm distance", "a distance " + round(distance - score.median())
+                                                                    + " past the median, at least "
+                                                                    + round(MIN_RHYTHM_DISTANCE), true)));
     }
 
     // The three busiest hours of the week, e.g. "Mon 09:00, Tue 10:00, Mon 14:00".
@@ -1195,7 +1212,7 @@ final class ActivityScoring {
                 continue;
             }
             final Optional<Score> score = ActivityStatistics.robustZ(ratio.get(), base);
-            if (score.isPresent() && Math.abs(score.get().z()) >= Z_THRESHOLD
+            if (score.isPresent() && Math.abs(score.get().z()) >= spec.thresholdFor(PEERS)
                 && Math.abs(ratio.get() - score.get().median()) >= 0.5) {
                 findings.add(new Finding(data.source(), PEERS, block.label(), score.get().median(), ratio.get(),
                         capped(score.get().z()), "Events per day " + round(ratio.get()) + " times the median of "
@@ -1214,7 +1231,8 @@ final class ActivityScoring {
                 .mapToDouble(peer -> perScoredDay(whole, data, peer, status))
                 .toArray();
         final Optional<Score> overall = ActivityStatistics.robustZ(person, others);
-        if (overall.isPresent() && overall.get().z() >= Z_THRESHOLD && person >= 2 * overall.get().median()) {
+        if (overall.isPresent() && overall.get().z() >= spec.thresholdFor(PEERS)
+            && person >= 2 * overall.get().median()) {
             findings.add(new Finding(data.source(), PEERS, spec.windowFrom() + " to " + spec.windowTo(),
                     overall.get().median(), person, capped(overall.get().z()), round(person)
                                                                               + " events per day in the window "
@@ -1379,8 +1397,11 @@ final class ActivityScoring {
     // Wording
 
     // A value notable enough to report: past the threshold, and by enough to matter.
-    private static boolean notable(final String feature, final double value, final Score score) {
-        if (Math.abs(score.z()) < Z_THRESHOLD) {
+    private static boolean notable(final double threshold,
+                                   final String feature,
+                                   final double value,
+                                   final Score score) {
+        if (Math.abs(score.z()) < threshold) {
             return false;
         }
         final double difference = Math.abs(value - score.median());
@@ -1396,7 +1417,8 @@ final class ActivityScoring {
             return MIN_EVENTS_CHANGE;
         } else if (feature.equals(ACTIVE_HOURS)) {
             return MIN_HOURS_CHANGE;
-        } else if (feature.startsWith(DISTINCT) || feature.startsWith(NOVEL) || feature.startsWith(CATEGORY)) {
+        } else if (feature.startsWith(DISTINCT) || feature.startsWith(NOVEL) || feature.startsWith(CATEGORY)
+                   || feature.startsWith(EXTRA)) {
             return MIN_COUNT_CHANGE;
         } else if (ExcludedPatterns.isExcluded(feature)) {
             return ExcludedPatterns.minimum(feature);
@@ -1448,6 +1470,8 @@ final class ActivityScoring {
             return "Hour-of-week rhythm";
         } else if (feature.startsWith(CATEGORY)) {
             return "Events in the category " + feature.substring(CATEGORY.length());
+        } else if (feature.startsWith(EXTRA)) {
+            return "Events with " + feature.substring(EXTRA.length());
         } else if (ExcludedPatterns.isExcluded(feature)) {
             return ExcludedPatterns.label(feature);
         } else if (SourceCoverage.FEATURE.equals(feature)) {
@@ -1632,6 +1656,7 @@ final class ActivityScoring {
     /// @param leave        The person's leave, each `{from, to}` (to inclusive).
     /// @param zone         The person's zone.
     /// @param exceptions   Approved exceptions (e.g. a migration): their days aren't scored, and are said.
+    /// @param threshold    The finding threshold ([#Z_THRESHOLD] unless a skill's `## Scoring` sets it).
     record Spec(LocalDate baselineFrom,
                 LocalDate baselineTo,
                 LocalDate windowFrom,
@@ -1639,12 +1664,34 @@ final class ActivityScoring {
                 Unit unit,
                 List<LocalDate[]> leave,
                 ZoneId zone,
-                List<Excepted> exceptions) {
+                List<Excepted> exceptions,
+                double threshold) {
 
         /// Copies the lists.
         Spec {
             leave = List.copyOf(leave);
             exceptions = List.copyOf(exceptions);
+        }
+
+        /// With the default threshold.
+        ///
+        /// @param baselineFrom The baseline's first day.
+        /// @param baselineTo   The day after the baseline's last.
+        /// @param windowFrom   The window's first day.
+        /// @param windowTo     The day after the window's last.
+        /// @param unit         The unit windows are compared in.
+        /// @param leave        The person's leave, each `{from, to}` (to inclusive).
+        /// @param zone         The person's zone.
+        /// @param exceptions   Approved exceptions.
+        Spec(final LocalDate baselineFrom,
+             final LocalDate baselineTo,
+             final LocalDate windowFrom,
+             final LocalDate windowTo,
+             final Unit unit,
+             final List<LocalDate[]> leave,
+             final ZoneId zone,
+             final List<Excepted> exceptions) {
+            this(baselineFrom, baselineTo, windowFrom, windowTo, unit, leave, zone, exceptions, Z_THRESHOLD);
         }
 
         /// Without exceptions.
@@ -1664,6 +1711,21 @@ final class ActivityScoring {
              final List<LocalDate[]> leave,
              final ZoneId zone) {
             this(baselineFrom, baselineTo, windowFrom, windowTo, unit, leave, zone, List.of());
+        }
+
+        /// @param threshold The finding threshold.
+        /// @return The same periods with it.
+        Spec withThreshold(final double threshold) {
+            return new Spec(baselineFrom, baselineTo, windowFrom, windowTo, unit, leave, zone, exceptions, threshold);
+        }
+
+        /// @param feature A feature.
+        /// @return The threshold its findings need: the spec's, but a guard's feature (coverage, an excluded
+        /// pattern) at most the default, so a skill's higher threshold never quiets a guard.
+        double thresholdFor(final String feature) {
+            return ScoringProfile.isGuard(feature)
+                    ? Math.min(threshold, Z_THRESHOLD)
+                    : threshold;
         }
 
         /// @param date A day.

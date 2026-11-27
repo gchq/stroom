@@ -10,6 +10,7 @@ from the aggregates already read, with no new query. Findings are indicators for
 | Name | Value |
 | --- | --- |
 | threshold | 3.5 |
+| least skill threshold | 2.5 |
 | mad scale | 1.4826 |
 | mean absolute deviation scale | 1.2533 |
 | constant baseline z | 10 |
@@ -109,6 +110,17 @@ change dated before the window, with its drift.
 
 One person: a window of person window days against person baseline days before it, unit day. The population screen:
 screen window days against screen baseline days. Every result names what it compared.
+
+## A skill's scoring profile
+
+A skill's `## Scoring` section (when a `compare_activity` call names the skill) may choose the feature groups scored
+(volume, rhythm, breadth, novelty, peers, periods, location, access, targets), each group's weight in ranking, the
+threshold (at least the least skill threshold), the window and baseline, extra daily features (a field's value,
+scored as volume), exceptions, the rank rule (the top n different features, or any over a score) and a screen's peer
+field. The method and the guards stay the code's: a guard's own features (coverage, excluded patterns, shared and
+orphan accounts) are always scored, at no more than the default threshold, and source-wide and population-wide
+change are judged at the default threshold. Every result, its JSON (`scoring`), each finding's workings and `explain`
+name the profile, its threshold and how it differs from the default.
 
 ## Timeline silences and completeness
 

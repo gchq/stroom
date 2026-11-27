@@ -51,13 +51,14 @@ record Workings(String baseline,
         guards = List.copyOf(guards);
     }
 
-    /// @param baseline What the baseline is.
-    /// @param score    The robust z scored against it.
-    /// @param guards   Each guard checked.
+    /// @param baseline  What the baseline is.
+    /// @param score     The robust z scored against it.
+    /// @param threshold The score a finding needs (the default, or a skill's `## Scoring` threshold).
+    /// @param guards    Each guard checked.
     /// @return The workings of a robust z.
-    static Workings of(final String baseline, final Score score, final List<Guard> guards) {
+    static Workings of(final String baseline, final Score score, final double threshold, final List<Guard> guards) {
         return new Workings(baseline, score.n(), score.median(), score.mad(), spread(score.basis()), score.z(),
-                ActivityScoring.Z_THRESHOLD, guards);
+                threshold, guards);
     }
 
     /// @param guard A guard checked after scoring (e.g. the population's).

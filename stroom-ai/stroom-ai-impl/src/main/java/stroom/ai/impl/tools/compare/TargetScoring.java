@@ -207,7 +207,7 @@ final class TargetScoring {
                 }
                 final Optional<Score> score = ActivityStatistics.robustZ(value, ActivityScoring.sameWeekday(
                         feature.getValue(), date));
-                if (score.isEmpty() || !notable(value, score.get())) {
+                if (score.isEmpty() || !notable(spec.threshold(), value, score.get())) {
                     continue;
                 }
                 final String weekday = date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.UK);
@@ -264,7 +264,7 @@ final class TargetScoring {
                     continue;
                 }
                 final Score score = ActivityStatistics.robustZ(value, base).orElseThrow();
-                if (!notable(value, score)) {
+                if (!notable(spec.threshold(), value, score)) {
                     continue;
                 }
                 final Double others = total(population, window);
@@ -294,9 +294,9 @@ final class TargetScoring {
     }
 
     // A rise only, past the threshold, by at least one and half the baseline's level.
-    private static boolean notable(final double value, final Score score) {
+    private static boolean notable(final double threshold, final double value, final Score score) {
         final double difference = value - score.median();
-        return score.z() >= ActivityScoring.Z_THRESHOLD && difference >= 1
+        return score.z() >= threshold && difference >= 1
                && difference >= 0.5 * Math.abs(score.median());
     }
 
