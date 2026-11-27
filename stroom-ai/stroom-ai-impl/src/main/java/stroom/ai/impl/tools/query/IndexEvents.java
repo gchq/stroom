@@ -218,13 +218,33 @@ public class IndexEvents {
                                          + "an event, it doesn't list the index");
         }
         final ExpressionOperator expression = expression(children);
-        final List<Column> columns = shown(listed, timeField, terms, find.fields()).stream()
+        // Where a searched vector field has a rerank model, the hits are by its rerank score, highest first (then
+        // newest first); else newest first.
+        final List<VectorFields.VectorField> ranked = terms.stream()
+                .map(term -> vectors.get(term.field()))
+                .filter(Objects::nonNull)
+                .filter(VectorFields.VectorField::ranked)
+                .distinct()
+                .toList();
+        final VectorFields.VectorField rankedBy = ranked.isEmpty()
+                ? null
+                : ranked.getFirst();
+        final List<Column> columns = new ArrayList<>(shown(listed, timeField, terms, find.fields()).stream()
                 .filter(name -> !vectorNames.contains(name))
                 .map(name -> name.equals(timeField)
                         ? IndexSearches.column(name).copy()
-                                .sort(new Sort(0, SortDirection.DESCENDING)).build()
+                                .sort(new Sort(rankedBy == null
+                                        ? 0
+                                        : 1, SortDirection.DESCENDING)).build()
                         : IndexSearches.column(name))
-                .toList();
+                .toList());
+        if (rankedBy != null) {
+            columns.add(IndexSearches.column(rankedBy.rerankScore()).copy()
+                    .sort(new Sort(0, SortDirection.DESCENDING)).build());
+            rankedBy.rerankSelect().stream()
+                    .skip(1)
+                    .forEach(name -> columns.add(IndexSearches.column(name)));
+        }
         final String label = elastic != null && NullSafe.isNonBlankString(elastic.getIndexName())
                 ? elastic.getIndexName()
                 : ref.getName();
@@ -280,7 +300,7 @@ public class IndexEvents {
                     .map(term -> vectors.get(term.field()))
                     .filter(Objects::nonNull)
                     .distinct()
-                    .map(vector -> vector.name() + " is a " + vector.describe())
+                    .map(vector -> vector.name() + " is a " + vector.describe(vector.equals(rankedBy)))
                     .toList());
         }
         final List<String> arrays = objectArrays == null
@@ -289,7 +309,10 @@ public class IndexEvents {
         if (!arrays.isEmpty()) {
             result.put("arrays_of_objects", arrays);
         }
-        result.put("next", next(hits, listed));
+        if (rankedBy != null) {
+            result.put("order", RerankOrder.orderedBy(rankedBy, ranked.subList(1, ranked.size())));
+        }
+        result.put("next", next(hits, listed, rankedBy != null));
         return result;
     }
 
@@ -461,7 +484,9 @@ public class IndexEvents {
         return hit;
     }
 
-    private static String next(final List<Map<String, String>> hits, final Set<String> listed) {
+    private static String next(final List<Map<String, String>> hits,
+                               final Set<String> listed,
+                               final boolean rerankOrdered) {
         if (hits.isEmpty()) {
             return "Nothing matches. Check the conditions with the user (the values as the dashboard shows them; "
                    + "EQUALS takes * wildcards), or ask them for the event's StreamId and EventId from the "
@@ -469,7 +494,9 @@ public class IndexEvents {
         } else if (!listed.containsAll(IDS)) {
             return "The index has no StreamId and EventId: ask the user for the Events stream and event id.";
         }
-        return "Confirm with the user which hit is the event they mean (the hits are newest first), then "
+        return "Confirm with the user which hit is the event they mean (the hits are " + (rerankOrdered
+                ? "by rerank score, highest first"
+                : "newest first") + "), then "
                + "locate_event stream_id=<its StreamId> event_id=<its EventId> traces it to its raw record. "
                + "by_stream says which Events streams hold every match, with how many each.";
     }
@@ -485,7 +512,8 @@ public class IndexEvents {
     /// @param timeFrom   From this time, or null.
     /// @param timeTo     Up to this time, or null.
     /// @param fields     Index fields to show for each hit beside StreamId, EventId and the time.
-    /// @param limit      Hits to return, newest first.
+    /// @param limit      Hits to return, newest first (by rerank score first, where a searched vector field has a
+    ///                   rerank model).
     /// @param allStreams True for every Events stream holding a match, and what a change to them reaches.
     public record Find(String index,
                        List<Term> where,

@@ -231,6 +231,52 @@ class TestIndexEvents {
     }
 
     @Test
+    void aVectorFieldWithARerankModelGivesItsHitsByRerankScoreHighestFirst() {
+        // The user, 2026-11-27: Stroom writes each hit's rerank score, so the hits (and the limit) are by it.
+        fields(QueryField.createKeyword("StreamId"), QueryField.createKeyword("EventId"),
+                QueryField.createDate("@timestamp"), QueryField.builder().fldName("message")
+                        .fldType(FieldType.DENSE_VECTOR).queryable(true).build());
+        final VectorFields vectorFields = Mockito.mock(VectorFields.class);
+        indexEvents.setVectorFields(vectorFields);
+        final List<Probe> probes = new ArrayList<>();
+        Mockito.when(indexSearches.search(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.anyString()))
+                .thenAnswer(invocation -> {
+                    probes.add(invocation.getArgument(1));
+                    return new Found(List.of(Map.of("StreamId", "1", "EventId", "2")), List.of(), true);
+                });
+        Mockito.when(indexSearches.count(Mockito.any(), Mockito.any(), Mockito.anyString()))
+                .thenReturn(new Counted(1L, List.of(), true));
+
+        Mockito.when(vectorFields.of(WEB)).thenReturn(Map.of("message", new VectorFields.VectorField("message", 3,
+                "cosine", "Embed", 2, "message_score", List.of("message_score"))));
+        final Map<String, Object> found = find(List.of(new Term("message", null, "door left open")), null, false);
+
+        final Probe hits = probes.getFirst();
+        assertThat(hits.columns()).extracting(Column::getName).containsExactly("StreamId", "EventId", "@timestamp",
+                "message_score");
+        assertThat(hits.columns()).extracting(column -> column.getSort() == null
+                ? null
+                : column.getSort().getOrder() + " " + column.getSort().getDirection())
+                .containsExactly(null, null, "1 DESCENDING", "0 DESCENDING");
+        assertThat(found.get("order")).isEqualTo("The hits are ordered by the rerank score of message "
+                                                 + "(message_score), highest first.");
+        assertThat(found.get("semantic_search")).asString().contains("ordered by the rerank score (message_score), "
+                                                                    + "highest first")
+                .doesNotContain("in no order of similarity");
+        assertThat((String) found.get("next")).contains("the hits are by rerank score, highest first");
+
+        // Without a rerank model: newest first, as before.
+        probes.clear();
+        Mockito.when(vectorFields.of(WEB)).thenReturn(Map.of("message", new VectorFields.VectorField("message", 3,
+                "cosine", "Embed", 2, null)));
+        final Map<String, Object> unranked = find(List.of(new Term("message", null, "door")), null, false);
+        assertThat(probes.getFirst().columns()).extracting(Column::getName).containsExactly("StreamId", "EventId",
+                "@timestamp");
+        assertThat(unranked).doesNotContainKey("order");
+        assertThat((String) unranked.get("next")).contains("the hits are newest first");
+    }
+
+    @Test
     void isNotNullIsSearchedAsANonEmptyValueOnAnElasticsearchStringField() {
         // EQUALS '*' is Elasticsearch's exists, which an empty string meets: on a string field IS_NOT_NULL is a
         // non-empty value, on a number any value (it can't be empty).

@@ -269,11 +269,13 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
         if (misleading.isPresent()) {
             throw new WorkspaceException(misleading.get());
         }
-        final String semantic = semanticNote(sources, vectors);
+        // A semantic search's hits by their rerank score, highest first, where the field has a rerank model.
+        final RerankOrder.Ordered ordered = RerankOrder.apply(query, searchedVectors(sources, vectors));
+        final String semantic = semanticNote(sources, vectors, ordered);
 
         final QuerySearchRequest searchRequest = QuerySearchRequest.builder()
                 .searchRequestSource(SearchRequestSource.builder().sourceType(SourceType.API).build())
-                .query(query)
+                .query(ordered.query())
                 .queryContext(QueryContext.builder().dateTimeSettings(zone.dateTimeSettings(referenceTime)).build())
                 .incremental(false)
                 .timeout(timeLimit(context).toMillis())
@@ -292,7 +294,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                 response = queryService.search(searchRequest.copy().queryKey(response.getQueryKey()).build());
             }
             return ToolResult.text(results(workspace, searchRequest, response, started, out, sourceDocUuid, given,
-                    new Written(limited, changed, zone, datePoints,
+                    new Written(limited, changed || ordered.changed(), zone, datePoints,
                             QuotedSelectFields.note(queryService, dataSource, given)), maxRows)
                                    + semantic + esqlHint(queryService, dataSource, given, context)
                                    + arraysNote(objectArrays, sources, context.stopped()));
@@ -439,10 +441,43 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                         searches.stream().map(MisleadingSearches.Search::field).toList()));
     }
 
+    /// The dense vector fields the query's own search (its first data source's, not a joined one's) has a condition
+    /// on, in the order of its conditions.
+    ///
+    /// @param sources The data sources the query searches ([StroomQlSources]).
+    /// @param vectors Each data source's dense vector fields ([VectorFields]), where read.
+    /// @return The fields, each once.
+    static List<VectorFields.VectorField> searchedVectors(
+            final List<StroomQlSources.Source> sources,
+            final Map<DocRef, Map<String, VectorFields.VectorField>> vectors) {
+        final StroomQlSources.Source first = NullSafe.list(sources).stream()
+                .filter(source -> !source.joined())
+                .findFirst()
+                .orElse(null);
+        if (first == null) {
+            return List.of();
+        }
+        final Map<String, VectorFields.VectorField> fields = vectors.getOrDefault(first.dataSource(), Map.of());
+        if (fields.isEmpty()) {
+            return List.of();
+        }
+        try {
+            return MisleadingSearches.searches(first.expression()).stream()
+                    .map(search -> fields.get(search.field()))
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+        } catch (final RuntimeException e) {
+            return List.of();
+        }
+    }
+
     // For a query with a condition on a dense vector field: what it found (the documents nearest the text by the
-    // field's model, in no order of similarity), so the rows aren't read as all that match.
+    // field's model, in no order of similarity unless sorted by a rerank score), so the rows aren't read as all that
+    // match.
     private static String semanticNote(final List<StroomQlSources.Source> sources,
-                                       final Map<DocRef, Map<String, VectorFields.VectorField>> vectors) {
+                                       final Map<DocRef, Map<String, VectorFields.VectorField>> vectors,
+                                       final RerankOrder.Ordered ordered) {
         final List<String> notes = new ArrayList<>();
         for (final StroomQlSources.Source source : NullSafe.list(sources)) {
             final Map<String, VectorFields.VectorField> fields = vectors.getOrDefault(source.dataSource(), Map.of());
@@ -459,11 +494,15 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                     .map(search -> fields.get(search.field()))
                     .filter(Objects::nonNull)
                     .distinct()
-                    .forEach(vector -> notes.add(vector.name() + " is a " + vector.describe()));
+                    .forEach(vector -> {
+                        final boolean rerankOrdered = !source.joined() && ordered.changed()
+                                                      && vector.equals(ordered.by());
+                        notes.add(vector.name() + " is a " + vector.describe(rerankOrdered));
+                    });
         }
         return notes.isEmpty()
                 ? ""
-                : "\n\nSemantic search: " + String.join("; ", notes) + ".";
+                : "\n\nSemantic search: " + String.join("; ", notes) + "." + ordered.note();
     }
 
     // For an aggregation on an Elastic Index that translates exactly to ES|QL: the esql_query pipeline that gives the

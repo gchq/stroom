@@ -105,6 +105,36 @@ class TestVectorFields {
     }
 
     @Test
+    void aFieldWithARerankModelIsRankedWhereStroomFillsItsScore() {
+        final DocRef rerank = new DocRef("OpenAIModel", "r", "Rerank");
+        final ElasticIndexDoc doc = ElasticIndexDoc.builder().uuid("e").name("web")
+                .fields(List.of(ElasticIndexField.builder().fldName("message").fldType(FieldType.DENSE_VECTOR)
+                        .nativeType("dense_vector").build()))
+                .fieldSettings(List.of(ElasticIndexFieldSettings.builder("message")
+                        .denseVector(new ElasticDenseVectorSettings(config(MODEL, 5, rerank), "title",
+                                "message_score"))
+                        .build()))
+                .build();
+        Mockito.when(documentAccess.read(eq(ELASTIC), eq(ElasticIndexDoc.class))).thenReturn(Optional.of(doc));
+
+        // Elasticsearch: Stroom writes the score to the score field.
+        assertThat(vectorFields.of(ELASTIC).get("message").rerankSelect()).containsExactly("message_score");
+        assertThat(vectorFields.of(ELASTIC).get("message").describe(true)).endsWith("documents nearest the text "
+                + "by the model's embeddings, ordered by the rerank score (message_score), highest first");
+
+        // Lucene: only with the value field (the text the model scores) in the index too.
+        final IndexFieldImpl dense = IndexFieldImpl.builder().fldName("Dense").fldType(FieldType.DENSE_VECTOR)
+                .denseVectorFieldConfig(config(MODEL, 2, rerank))
+                .build();
+        Mockito.when(indexResource.findFields(any())).thenReturn(new ResultPage<>(List.of(dense)));
+        assertThat(vectorFields.of(LUCENE).get("Dense").ranked()).isFalse();
+        Mockito.when(indexResource.findFields(any())).thenReturn(new ResultPage<>(List.of(dense,
+                IndexFieldImpl.builder().fldName("Dense__rerank_value").fldType(FieldType.TEXT).build())));
+        assertThat(vectorFields.of(LUCENE).get("Dense").rerankSelect()).containsExactly("Dense__rerank_score",
+                "Dense__rerank_value");
+    }
+
+    @Test
     void aVectorFieldIsSearchedOnlyByEqualsWithTextAndAnEmbeddingModel() {
         final Map<String, VectorFields.VectorField> vectors = Map.of(
                 "message", new VectorFields.VectorField("message", 3, "cosine", "Embed", 5, null),

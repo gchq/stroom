@@ -45,6 +45,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -62,6 +63,9 @@ public class VectorFields {
     private static final int MAX_FIELDS = 2_000;
     // Lucene's rerank score field for a vector field: its name with this suffix.
     private static final String LUCENE_RERANK_SCORE_SUFFIX = "__rerank_score";
+    // Lucene's rerank value field for a vector field (the text its rerank model scores): its name with this suffix.
+    // Stroom fills the score only when a query has both.
+    private static final String LUCENE_RERANK_VALUE_SUFFIX = "__rerank_value";
     // Elasticsearch's type for a dense vector field.
     private static final String DENSE_VECTOR = "dense_vector";
 
@@ -152,7 +156,10 @@ public class VectorFields {
                     ? NullSafe.get(settings, ElasticDenseVectorSettings::getRerankScoreField)
                     : null;
             vectors.put(field.getFldName(), new VectorField(field.getFldName(), dims(mapping.get("dims")),
-                    mapping.get("similarity"), modelName(config), nearest(config), rerankScore));
+                    mapping.get("similarity"), modelName(config), nearest(config), rerankScore,
+                    NullSafe.isNonBlankString(rerankScore)
+                            ? List.of(rerankScore)
+                            : List.of()));
         }
         return vectors;
     }
@@ -161,7 +168,12 @@ public class VectorFields {
         final ResultPage<IndexFieldImpl> found = indexResourceProvider.get().findFields(new FindFieldCriteria(
                 new PageRequest(0, MAX_FIELDS), FindFieldCriteria.DEFAULT_SORT_LIST, dataSource, null, null));
         final Map<String, VectorField> vectors = new LinkedHashMap<>();
-        for (final IndexFieldImpl field : NullSafe.list(NullSafe.get(found, ResultPage::getValues))) {
+        final List<IndexFieldImpl> fields = NullSafe.list(NullSafe.get(found, ResultPage::getValues));
+        final Set<String> names = fields.stream()
+                .map(IndexFieldImpl::getFldName)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        for (final IndexFieldImpl field : fields) {
             if (field.getFldType() != FieldType.DENSE_VECTOR || NullSafe.isEmptyString(field.getFldName())) {
                 continue;
             }
@@ -172,8 +184,14 @@ public class VectorFields {
             final String rerankScore = NullSafe.get(config, DenseVectorFieldConfig::getRerankModelRef) != null
                     ? field.getFldName() + LUCENE_RERANK_SCORE_SUFFIX
                     : null;
+            // The rerank model scores the text of the value field, which the index must hold for Stroom to give a
+            // score to sort by.
+            final String rerankValue = field.getFldName() + LUCENE_RERANK_VALUE_SUFFIX;
             vectors.put(field.getFldName(), new VectorField(field.getFldName(), null,
-                    similarity.toLowerCase(Locale.ROOT), modelName(config), nearest(config), rerankScore));
+                    similarity.toLowerCase(Locale.ROOT), modelName(config), nearest(config), rerankScore,
+                    rerankScore != null && names.contains(rerankValue)
+                            ? List.of(rerankScore, rerankValue)
+                            : List.of()));
         }
         return vectors;
     }
@@ -207,18 +225,48 @@ public class VectorFields {
 
     /// A dense vector field.
     ///
-    /// @param name        Its name.
-    /// @param dims        Its dimensions, where the mapping says (Elasticsearch); else null.
-    /// @param similarity  Its similarity function, or null if not known.
-    /// @param model       Its embedding model's name, or null if none is set (it can't be searched).
-    /// @param nearest     The nearest neighbours a search finds (k); 0 for the search's default.
-    /// @param rerankScore The field holding each hit's rerank score, where a rerank model is set; else null.
+    /// @param name         Its name.
+    /// @param dims         Its dimensions, where the mapping says (Elasticsearch); else null.
+    /// @param similarity   Its similarity function, or null if not known.
+    /// @param model        Its embedding model's name, or null if none is set (it can't be searched).
+    /// @param nearest      The nearest neighbours a search finds (k); 0 for the search's default.
+    /// @param rerankScore  The field holding each hit's rerank score, where a rerank model is set; else null.
+    /// @param rerankSelect The fields a query selects for Stroom to fill each hit's rerank score, the score field
+    ///                     first (on Lucene, its value field too); none where Stroom gives no score to sort by.
     public record VectorField(String name,
                               Integer dims,
                               String similarity,
                               String model,
                               int nearest,
-                              String rerankScore) {
+                              String rerankScore,
+                              List<String> rerankSelect) {
+
+        /// A field with no rerank score to sort by.
+        ///
+        /// @param name        Its name.
+        /// @param dims        Its dimensions, or null.
+        /// @param similarity  Its similarity function, or null.
+        /// @param model       Its embedding model's name, or null.
+        /// @param nearest     The nearest neighbours a search finds (k); 0 for the search's default.
+        /// @param rerankScore The field holding each hit's rerank score, or null.
+        public VectorField(final String name,
+                           final Integer dims,
+                           final String similarity,
+                           final String model,
+                           final int nearest,
+                           final String rerankScore) {
+            this(name, dims, similarity, model, nearest, rerankScore, List.of());
+        }
+
+        /// @param rerankSelect As the record's.
+        public VectorField {
+            rerankSelect = NullSafe.list(rerankSelect);
+        }
+
+        /// @return Whether a query can sort the hits by their rerank score ([#rerankSelect] selected).
+        public boolean ranked() {
+            return !rerankSelect.isEmpty();
+        }
 
         /// @return Whether Stroom can search it: an embedding model is set.
         public boolean searchable() {
@@ -227,6 +275,12 @@ public class VectorFields {
 
         /// @return What it is and how a condition on it is searched, in a few words.
         public String describe() {
+            return describe(false);
+        }
+
+        /// @param rerankOrdered Whether the hits are sorted by their rerank score, highest first.
+        /// @return What it is and how a condition on it is searched, in a few words.
+        public String describe(final boolean rerankOrdered) {
             final List<String> facts = new ArrayList<>();
             if (dims != null) {
                 facts.add(dims + " dims");
@@ -245,10 +299,12 @@ public class VectorFields {
             return "dense vector (" + String.join(", ", facts) + "): " + name + " = \"text\" is a semantic search, "
                    + "not a filter: it finds the " + (nearest > 0
                     ? nearest + " "
-                    : "") + "documents nearest the text by the model's embeddings, in no order of similarity"
-                   + (NullSafe.isNonBlankString(rerankScore)
+                    : "") + "documents nearest the text by the model's embeddings, " + (rerankOrdered
+                    ? "ordered by the rerank score (" + rerankScore + "), highest first"
+                    : "in no order of similarity"
+                      + (NullSafe.isNonBlankString(rerankScore)
                     ? " (each hit's rerank score is in " + rerankScore + ": sort by it to rank them)"
-                    : " (Stroom gives no similarity score)");
+                    : " (Stroom gives no similarity score)"));
         }
     }
 }

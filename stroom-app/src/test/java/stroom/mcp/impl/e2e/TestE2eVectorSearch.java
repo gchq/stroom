@@ -17,6 +17,11 @@
 package stroom.mcp.impl.e2e;
 
 import stroom.ai.api.OpenAIModelStore;
+import stroom.credentials.impl.CredentialsService;
+import stroom.credentials.shared.AccessTokenSecret;
+import stroom.credentials.shared.Credential;
+import stroom.credentials.shared.CredentialType;
+import stroom.credentials.shared.PutCredentialRequest;
 import stroom.data.shared.StreamTypeNames;
 import stroom.docref.DocRef;
 import stroom.explorer.shared.ExplorerNode;
@@ -47,6 +52,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -57,13 +63,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// don't build, but describe and search). The embedding model is [FakeEmbeddingServer], an OpenAI-compatible
 /// embeddings endpoint giving each text a fixed vector, so the nearest documents are known: a StroomQL condition on
 /// the field reaches Stroom's own kNN search, which finds the documents nearest the text (the field's 2 nearest), in no
-/// order of similarity (seen: index order) and with no score.
+/// order of similarity (seen: index order) and with no score. With a rerank model ([FakeRerankServer], a
+/// Jina-compatible rerank endpoint) Stroom writes each hit's rerank score, and the tools sort the hits by it.
 ///
 /// The node is [ElasticTestNode]'s (`STROOM_TEST_ELASTIC_URL`): skipped without one unless
 /// `STROOM_TEST_ELASTIC_REQUIRED=true`. The index made there is removed after each test.
 @SuppressWarnings("unchecked")
 class TestE2eVectorSearch extends AbstractE2eTest {
 
+    private static final String RERANK_KEY = "E2E rerank key";
     private static final Pattern RESULTS_PATH = Pattern.compile("The results are in (\\S+\\.md)\\.");
     // Each document: its title, and its vector (as the site's indexing XSLT would write it).
     private static final List<Map.Entry<String, List<Double>>> DOCUMENTS = List.of(
@@ -79,10 +87,13 @@ class TestE2eVectorSearch extends AbstractE2eTest {
     private OpenAIModelStore modelStore;
     @Inject
     private MetaService metaService;
+    @Inject
+    private CredentialsService credentialsService;
 
     private ElasticTestNode node;
     private String indexName;
     private FakeEmbeddingServer embeddings;
+    private FakeRerankServer reranker;
 
     @BeforeEach
     void setUpNode() throws IOException {
@@ -105,6 +116,9 @@ class TestE2eVectorSearch extends AbstractE2eTest {
         if (embeddings != null) {
             embeddings.close();
         }
+        if (reranker != null) {
+            reranker.close();
+        }
         if (node != null && indexName != null) {
             node.deleteIndices(indexName);
         }
@@ -112,7 +126,7 @@ class TestE2eVectorSearch extends AbstractE2eTest {
 
     @Test
     void aConditionOnAVectorFieldFindsTheNearestDocumentsByTheFieldsModel() {
-        final DocRef index = vectorIndex();
+        final DocRef index = vectorIndex(null);
 
         // The field is described as Stroom searches it: by meaning, with its model.
         final String described = McpTestClient.text(client.call("describe_data_source", args("data_source",
@@ -153,9 +167,46 @@ class TestE2eVectorSearch extends AbstractE2eTest {
         assertThat(embeddings.texts()).hasSize(asked);
     }
 
+    @Test
+    void theHitsOfAFieldWithARerankModelAreByTheirRerankScoreHighestFirst() throws IOException {
+        // The user, 2026-11-27: Stroom writes each hit's rerank score (of its title) to message_score, so the
+        // tools sort by it. Index order would give Door forced and Printer jam first.
+        reranker = FakeRerankServer.start(title -> switch (title) {
+            case "Door opened", "Printer offline" -> 0.9;
+            default -> 0.3;
+        });
+        final DocRef index = vectorIndex(reranker.baseUrl());
+
+        final String ran = McpTestClient.text(client.call("run_stroomql", args("query",
+                "from \"" + index.getName() + "\"\nwhere message = \"someone at the door\"\nselect title")));
+        dump("run_stroomql rerank", ran);
+        assertThat(titles(ran)).containsExactly("Door opened", "Door forced");
+        assertThat(ran).contains("ordered by the rerank score (message_score), highest first")
+                .contains("'sort by message_score desc' was added to the query")
+                .doesNotContain("in no order of similarity");
+        assertThat(reranker.documents()).contains("Door opened", "Door forced");
+
+        // The query's own sort is kept.
+        final String own = McpTestClient.text(client.call("run_stroomql", args("query",
+                "from \"" + index.getName() + "\"\nwhere message = \"someone at the door\"\nsort by title\n"
+                + "select title")));
+        dump("run_stroomql own sort", own);
+        assertThat(titles(own)).containsExactly("Door forced", "Door opened");
+        assertThat(own).contains("The query's own sort was kept, so the rerank order wasn't applied");
+
+        final Map<String, Object> found = json("search_events", args("index", index.getUuid(), "where",
+                List.of(Map.of("field", "message", "value", "the printer")), "fields", List.of("title")));
+        dump("search_events rerank", found);
+        final List<Map<String, String>> hits = (List<Map<String, String>>) found.get("hits");
+        assertThat(hits).extracting(hit -> hit.get("title")).containsExactly("Printer offline", "Printer jam");
+        assertThat(found.get("order")).isEqualTo("The hits are ordered by the rerank score of message "
+                                                 + "(message_score), highest first.");
+    }
+
     // An index of a keyword field and two dense vector fields: message, whose embedding model is set (cosine, the
-    // 2 nearest), and unset, whose isn't.
-    private DocRef vectorIndex() {
+    // 2 nearest), and unset, whose isn't. With a rerank URL, message's hits are reranked by their title into
+    // message_score.
+    private DocRef vectorIndex(final String rerankUrl) {
         node.createIndex(indexName, """
                 {"mappings": {"properties": {
                   "StreamId": {"type": "long"},
@@ -196,15 +247,35 @@ class TestE2eVectorSearch extends AbstractE2eTest {
         });
         final DocRef cluster = liveElasticCluster(node, "E2E vector cluster " + indexName);
         final ExplorerNode created = create(ElasticIndexDoc.TYPE, "E2E vectors " + indexName, templateFolder());
+        final DocRef rerankModel = rerankUrl == null
+                ? null
+                : asUser(admin, () -> {
+                    // The rerank client needs a key: the credential's name is the model's.
+                    credentialsService.storeCredentials(new PutCredentialRequest(new Credential(
+                            UUID.randomUUID().toString(), RERANK_KEY, null, null, null, null,
+                            CredentialType.ACCESS_TOKEN, null, null), new AccessTokenSecret("key")));
+                    final DocRef ref = modelStore.createDocument("E2E rerank");
+                    modelStore.writeDocument(modelStore.readDocument(ref).copy()
+                            .baseUrl(rerankUrl)
+                            .apiKey(RERANK_KEY)
+                            .modelId("fake-rerank")
+                            .build());
+                    return ref;
+                });
+        // No score minimum, so every hit is kept whatever its score.
         final DenseVectorFieldConfig config = new DenseVectorFieldConfig(model, VectorSimilarityFunctionType.COSINE,
-                null, null, 2, null, null, null, null);
+                null, null, 2, rerankModel, null, null, rerankModel == null
+                ? null
+                : 0F);
         asUser(admin, () -> elasticIndexStore.writeDocument(elasticIndexStore.readDocument(created.getDocRef())
                 .copy()
                 .clusterRef(cluster)
                 .indexName(indexName)
                 .timeField("EventTime")
                 .fieldSettings(List.of(ElasticIndexFieldSettings.builder("message")
-                        .denseVector(new ElasticDenseVectorSettings(config, null, null))
+                        .denseVector(rerankModel == null
+                                ? new ElasticDenseVectorSettings(config, null, null)
+                                : new ElasticDenseVectorSettings(config, "title", "message_score"))
                         .build()))
                 .build()));
         return created.getDocRef();

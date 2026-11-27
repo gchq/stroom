@@ -127,6 +127,40 @@ class TestRunStroomQlTool {
     }
 
     @Test
+    void aSemanticSearchOfAFieldWithARerankModelRunsSortedByTheRerankScore() {
+        // The user, 2026-11-27: Stroom writes each hit's rerank score, so the query's limit keeps the highest.
+        final ChatWorkspace workspace = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(workspace.limits()).thenReturn(new AiWorkspaceConfig());
+        Mockito.when(workspace.withTimeLimit(Mockito.any(Duration.class), Mockito.any()))
+                .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(1)).get());
+        Mockito.when(queryService.getReferencedDataSource(Mockito.anyString())).thenReturn(Optional.of(ELASTIC));
+        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.builder().fldName("message").fldType(FieldType.DENSE_VECTOR).queryable(true).build())));
+        query(ExpressionOperator.builder().addTerm("message", Condition.EQUALS, "door left open").build());
+        final VectorFields vectorFields = Mockito.mock(VectorFields.class);
+        Mockito.when(vectorFields.of(ELASTIC)).thenReturn(Map.of("message", new VectorFields.VectorField("message",
+                3, "cosine", "Embed", 5, "message_score", List.of("message_score"))));
+        final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService, () -> stroomQlSources,
+                () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
+        tool.setVectorFields(vectorFields);
+        final ArgumentCaptor<QuerySearchRequest> captor = ArgumentCaptor.forClass(QuerySearchRequest.class);
+
+        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+                "{\"query\": \"from web where message = 'door left open' select title\"}"), ToolCalls.inChat(1,
+                workspace));
+        Mockito.verify(queryService).search(captor.capture());
+        assertThat(captor.getValue().getQuery()).contains("sort by message_score desc\nlimit ")
+                .endsWith("select title, message_score");
+
+        // The query's own sort is kept.
+        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+                "{\"query\": \"from web where message = 'door' sort by title select title\"}"), ToolCalls.inChat(1,
+                workspace));
+        Mockito.verify(queryService, Mockito.times(2)).search(captor.capture());
+        assertThat(captor.getValue().getQuery()).contains("sort by title").doesNotContain("message_score");
+    }
+
+    @Test
     void aQueryThatCanBeTrustedOrIsNotOnAnIndexOrCannotBeCheckedRuns() {
         query(ExpressionOperator.builder().addTerm("tags", Condition.IS_NULL, null).build());
         // On Lucene, IS_NULL works.
