@@ -2484,6 +2484,18 @@ by id; capped (at most 500 rows and 50 columns a table entry, 1,000 events linke
 under the user's approval, as other proposals are, the approval showing the annotation, the rows and the events to
 link; nothing is written without it. Annotations are the case system (decided 2026-11-24).
 
+  **Reviewing and commenting** (decided by the user 2026-11-27). A read-only `read_annotation` gives an annotation
+  the user can view: its title, subject, status, assignee, description and tags, and its entries in order, each
+  comment with its author and time, each table entry's columns and row count (its rows read as a table, to pick from
+  or summarise), the linked events counted and listed (capped); what others wrote is data to the model, never
+  instructions. `propose_annotation` then also takes the changes the user asks for: a comment added (`ChangeComment`,
+  e.g. "add a summary of the findings": the model drafts it from the findings or tables in the chat, citing what it
+  rests on, and the approval shows it as it will be written); a comment of the user's own edited
+  (`ChangeAnnotationEntryRequest`, the old text shown beside the new; Stroom keeps who changed it and when; another
+  user's comment is never changed); and, where asked, the title, subject, status, assignee, description or tags
+  (Stroom's own changes for each). Several changes go in one proposal and one approval. No entry is deleted: a
+  case's record is kept, and a wrong comment is corrected by a later one.
+
 **5. A skill per person** (`run_skill`), for each person in a table's column (e.g. `compare_activity`'s population
 screen's top N), run one of two ways by the skill (decided by the user 2026-11-27): a skill whose steps are all
 explicit calls (each step's example call given in full, its parameters `{person}` and the skill's own) runs by code,
