@@ -43,6 +43,7 @@ public final class BuiltInToolGroups {
     static final String SEQUENCES = "sequences";
     static final String SKILLS = "skills";
     static final String TIMELINES = "timelines";
+    static final String ANNOTATIONS = "annotations";
 
     /// What each group is for, as the tool that turns it on says, in the order the groups are offered.
     static final Map<String, String> PURPOSES = purposes();
@@ -131,6 +132,11 @@ public final class BuiltInToolGroups {
                     "activity_timeline",
                     "compare_activity",
                     "propose_timeline_dashboard"),
+            // Cases: read, found, and evidence added under the user's approval. Offered only to a user who can use
+            // annotations (StroomTool#isUsable).
+            ANNOTATIONS, List.of(
+                    "read_annotation",
+                    "propose_annotation"),
             // Asked for by name, or turned on when a skill fits: the list of skills is in the prompt already.
             SKILLS, List.of(
                     "find_skills",
@@ -201,6 +207,9 @@ public final class BuiltInToolGroups {
                                 + "of active use of each application, the actions in each, missing events "
                                 + "flagged, and what they were working on; or compare a person's activity "
                                 + "with their own baseline and peers");
+        purposes.put(ANNOTATIONS, "read and find cases (Stroom annotations), and add evidence to one, new or "
+                                  + "existing: a table's rows, their events linked, comments and changes, under "
+                                  + "the user's approval");
         purposes.put(SKILLS, "find, check and save skills: saved, parameterised procedures (a hunt, a timeline) "
                              + "to read whole and follow, or to write from a chat or a template");
         return Collections.unmodifiableMap(purposes);

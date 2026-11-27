@@ -22,6 +22,9 @@ public interface UserPreferencesService {
 
     UserPreferences fetchDefault();
 
+    /// @return The current user's preferences, else the default preferences, else the built-in ones.
+    UserPreferences fetch();
+
     /**
      * Delete the user preferences for a user.
      */

@@ -54,6 +54,8 @@ public class BuildToolsModule extends AbstractModule {
                 .addBinding(ProfileSampleTool.class)
                 .addBinding(SurveyFeedTool.class)
                 .addBinding(SetShapeHandlingTool.class)
+                .addBinding(ReadAnnotationTool.class)
+                .addBinding(ProposeAnnotationTool.class)
                 .addBinding(CompareFeedsTool.class)
                 .addBinding(RecordSourceTypesTool.class)
                 .addBinding(StepPipelineTool.class)

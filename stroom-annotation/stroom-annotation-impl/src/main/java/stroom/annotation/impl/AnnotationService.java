@@ -377,7 +377,9 @@ public class AnnotationService implements Searchable, AnnotationCreator, HasUser
 //        return annotationIdentities;
 //    }
 
-    List<EventId> getLinkedEvents(final DocRef annotationRef) {
+    /// @param annotationRef An annotation the current user can view.
+    /// @return The events linked to it.
+    public List<EventId> getLinkedEvents(final DocRef annotationRef) {
         checkAppPermission();
         checkViewPermission(annotationRef);
         return annotationDao.getLinkedEvents(annotationRef);
