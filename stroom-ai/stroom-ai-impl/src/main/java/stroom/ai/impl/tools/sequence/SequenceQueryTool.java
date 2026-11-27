@@ -537,7 +537,8 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         final DocRef doc = dataSource(step.index());
         final PersonScope.Target target = targets.computeIfAbsent(doc.getName(), name -> {
             final Set<String> names = new LinkedHashSet<>();
-            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc)
+                    .forEach(field -> names.add(field.getFldName()));
             final Scope actor = scopes.containsKey(name)
                     ? scopes.get(name)
                     : PersonScope.resolve(timelineFields, context.session(), doc, person, logonIds,
@@ -585,7 +586,8 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         final DocRef doc = dataSource(step.index());
         final Scope scope = scopes.computeIfAbsent(doc.getName(), name -> {
             final Set<String> names = new LinkedHashSet<>();
-            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> names.add(field.getFldName()));
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc)
+                    .forEach(field -> names.add(field.getFldName()));
             final Scope found = PersonScope.resolve(timelineFields, context.session(), doc, person, logonIds,
                     stringListArg(request, PERSON_FIELD_ARG), stringListArg(request, USER_FIELD_ARG),
                     names::contains);

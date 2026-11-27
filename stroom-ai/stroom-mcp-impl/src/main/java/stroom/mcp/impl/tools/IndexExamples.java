@@ -429,13 +429,19 @@ class IndexExamples {
         for (int i = 0; i < parts.length - 1; i++) {
             node = (Map<String, Object>) node.computeIfAbsent(parts[i], k -> new LinkedHashMap<String, Object>());
         }
-        node.put(parts[parts.length - 1], WHOLE.matcher(value).matches()
-                ? (Object) Long.parseLong(value)
-                : switch (value) {
-                    case "true" -> Boolean.TRUE;
-                    case "false" -> Boolean.FALSE;
-                    default -> value;
-                });
+        node.put(parts[parts.length - 1], parameterValue(value));
+    }
+
+    // A mapping parameter's value as the mapping writes it: a whole number or a boolean, else its text.
+    private static Object parameterValue(final String value) {
+        if (WHOLE.matcher(value).matches()) {
+            return Long.parseLong(value);
+        }
+        return switch (value) {
+            case "true" -> Boolean.TRUE;
+            case "false" -> Boolean.FALSE;
+            default -> value;
+        };
     }
 
     private static String whyNot(final IndexTemplate template) {

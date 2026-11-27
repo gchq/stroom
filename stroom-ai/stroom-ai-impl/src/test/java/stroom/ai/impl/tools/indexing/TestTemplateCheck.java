@@ -813,8 +813,8 @@ class TestTemplateCheck {
         // Text written into it (a planned field taking its name) is refused, as Elasticsearch would refuse it.
         final Map<String, Object> text = compare(template(vector, "false", "ecs-acme-v2*"),
                 docs("<string key=\"message\">door opened</string>"));
-        assertThat(strings(text, "blocking")).anyMatch(b -> b.startsWith("message ")
-                                                             && b.contains("dense_vector only takes an array of numbers"));
+        assertThat(strings(text, "blocking")).anyMatch(blocked -> blocked.startsWith("message ")
+                && blocked.contains("dense_vector only takes an array of numbers"));
 
         // Not written in the documents stepped: kept, never said to be dropped from the template.
         final Map<String, Object> notWritten = compare(template(vector, "false", "ecs-acme-v2*"), docs(""));

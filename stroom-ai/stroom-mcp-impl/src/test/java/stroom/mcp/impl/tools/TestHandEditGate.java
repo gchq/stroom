@@ -401,7 +401,9 @@ class TestHandEditGate {
                       <xsl:variable name="embedding" select="parse-json(stroom:http-call('http://embed:8080/v1/embeddings', \
                 '', 'application/json', '{&quot;input&quot;: &quot;' || EventDetail/Description || '&quot;}', ''))"/>
                       <array key="message">
-                        <xsl:for-each select="$embedding?data?1?embedding?*"><number><xsl:value-of select="."/></number></xsl:for-each>
+                        <xsl:for-each select="$embedding?data?1?embedding?*">
+                          <number><xsl:value-of select="."/></number>
+                        </xsl:for-each>
                       </array>
                     </map>
                   </xsl:template>

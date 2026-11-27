@@ -1932,8 +1932,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final Optional<QueryField> time = dataSourceAccess.timeField(doc);
             final boolean elastic = ElasticIndexDoc.TYPE.equals(doc.getType());
             final Map<String, QueryField> fields = new LinkedHashMap<>();
-            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> fields.put(field.getFldName(),
-                    field));
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc)
+                    .forEach(field -> fields.put(field.getFldName(), field));
             if (time.isEmpty()) {
                 planned.add(Planned.leftOut(doc, "it has no time field"));
                 continue;
@@ -2246,8 +2246,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final Optional<QueryField> time = dataSourceAccess.timeField(doc);
             final boolean elastic = ElasticIndexDoc.TYPE.equals(doc.getType());
             final Map<String, QueryField> fields = new LinkedHashMap<>();
-            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc).forEach(field -> fields.put(field.getFldName(),
-                    field));
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), doc)
+                    .forEach(field -> fields.put(field.getFldName(), field));
             if (time.isEmpty()) {
                 planned.add(Planned.leftOut(doc, "it has no time field"));
                 continue;
