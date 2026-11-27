@@ -64,7 +64,8 @@ Lines of a `## Fields` section of the form `- user: Initiator.Id, user.name` nam
 the data sources where the doc applies: `user`, `person` (`person id`), `target user`, `target person` (`target
 person id`), `host`, `application` (`process`), `object`, `element` (`event detail`: the EventDetail element),
 `action` (its Action), `event type` (`event code`: the source's own code), `title` (a window title), `text`
-(`message`), `session` (`session id`), `feed`, `category` and `country`.
+(`message`), `session` (`session id`), `feed`, `category`, `country`, `domain` (an account's domain where the
+account is written without one) and `run as` (the account an elevation ran as).
 `activity_timeline`, `sequence_query` and `compare_activity` read them themselves, the first field an index has
 used, the most specific doc winning, after the call's own and before the index plan and the field conventions.
 Prose bullets in the section (no `key:`) are left to the agent.
@@ -80,11 +81,24 @@ section in a skill applies to every source it reads) are left out of that index'
 A `## Fields to keep` section's `- <index>: bytes_out, destination.domain` lines (`- *:` for every source; the same
 section in a skill, and the call's `keepFields`) are read with each event and written as columns of `events.csv`, at
 most 10 a source; a field the index doesn't have is left out and said.
+An `## Accounts` section tells a person's other accounts where they don't carry the person id (an index read by
+logon id): `- domain CORP: admin {user}_a, admin adm-{user}` (shapes of one domain's accounts, `{user}` the person's
+account without its domain; the domain read from `CORP\x`, `x@corp.example` or a `domain:` field),
+`- any domain: ...`, `- never: svc_*` (never a person's own), `- not linked: <account>` and
+`- linked: <account> to <account>`. `activity_timeline` and `compare_activity` apply them in this order: the user's
+word in the chat, the exceptions, `never`, a domain's shapes, any domain's; then the evidence (an elevation naming
+both, or a name match confirmed by the two on the same host within 15 minutes on two or more days; a name match
+alone never links; `compare_activity`, from aggregates only, takes the evidence a timeline in the chat found).
+Each result names the line or evidence that linked or blocked an account; a rule's link never
+seen together is said to be worth a look. A link the user confirms is kept for the chat only, never written as a
+line; the tools offer a `not linked:` line for a link the user rejects and a domain's rule for a shape several
+confirmed links follow. The population screen finds shared accounts and privileged accounts (a shape, or a `never`
+line) with no person and no link.
 
 ## What the tools read exactly
 
 The tools apply these sections themselves: `## Fields`, `## Required imports`, `## Component templates`,
-`## Documentation`, `## Event types`, `## Sources`, `## Exclusions` and `## Fields to keep`, each a heading of its own (any level) and its `- key: value` bullets, up to the next heading;
+`## Documentation`, `## Event types`, `## Sources`, `## Exclusions`, `## Fields to keep` and `## Accounts`, each a heading of its own (any level) and its `- key: value` bullets, up to the next heading;
 and `## Ignore`, the folders searches leave out. Only the first section of each name is read. A bullet whose key the tools don't know, a field no index
 there has, or a field line under another heading (e.g. `## Notes`) is left out without a word. Everything else in a
 doc, including prose in those sections, guides the agent only, and no format is asked of it.

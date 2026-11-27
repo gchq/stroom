@@ -66,6 +66,9 @@ A table in the chat, in time order.
 - A timeline skill's `## Fields to keep`: `- <index>: <field>, <field>` (or `- *:` for every source), at most 10 a
   source, read with each event as columns of `events.csv`, so a measure per span or activity is a `table` step
   (`groupBy span`, `sum bytes_out`); check_skill checks the index has them.
+- A skill's `## Accounts`: the AGENTS doc's lines (`- domain <domain>: <label> <shape>`, `- any domain:`,
+  `- never:`, `- not linked:`, `- linked: <account> to <account>`), applied with the docs' by activity_timeline and
+  compare_activity to tell a person's other accounts; check_skill checks each line can be read.
 
 ## The tools
 
