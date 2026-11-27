@@ -158,6 +158,7 @@ final class TimelineResult {
             map.put("left_out", leftOut);
         }
         map.put("events_read", run.read().events().size());
+        NullSafe.consume(keptFields(run), found -> map.put("kept_fields", found));
         NullSafe.consume(noise(run), found -> map.putAll(found));
         map.put("scans", run.read().scans());
         if (!NullSafe.list(run.ranges()).isEmpty()) {
@@ -864,6 +865,7 @@ final class TimelineResult {
                     .append(pair.get("alternating_percent")).append("% alternating, ").append(pair.get("source"))
                     .append("): ").append(pair.get("spans")).append(" span(s)\n");
         }
+        sb.append(keptFieldsText(run));
         sb.append(noiseText(run));
         sb.append(periodsText(run, files));
         if (!run.borderline().isEmpty()) {
@@ -1019,6 +1021,48 @@ final class TimelineResult {
             NullSafe.consume(levels.note(), note -> map.put("note", note));
         }
         return map;
+    }
+
+    // The fields kept with the events, as columns of events.csv, and those asked and not kept, for the JSON result;
+    // null where none were asked.
+    private static Map<String, Object> keptFields(final TimelineRun run) {
+        final TimelineKeptFields.Kept kept = run.keptFields();
+        if (kept == null || kept.isEmpty()) {
+            return null;
+        }
+        final Map<String, Object> map = new LinkedHashMap<>();
+        map.put("columns", kept.columns());
+        final Map<String, Object> bySource = new LinkedHashMap<>();
+        for (int i = 0; i < run.sources().size(); i++) {
+            if (!kept.of(i).isEmpty()) {
+                bySource.put(run.sourceName(i), kept.of(i));
+            }
+        }
+        map.put("by_source", bySource);
+        if (!kept.notes().isEmpty()) {
+            map.put("not_kept", kept.notes());
+        }
+        return map;
+    }
+
+    // The chat's line of the fields kept with the events; empty where none were asked.
+    private static String keptFieldsText(final TimelineRun run) {
+        final TimelineKeptFields.Kept kept = run.keptFields();
+        if (kept == null || kept.isEmpty()) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder("\nFields kept with the events (columns of events.csv): ");
+        final List<String> parts = new ArrayList<>();
+        for (int i = 0; i < run.sources().size(); i++) {
+            if (!kept.of(i).isEmpty()) {
+                parts.add(run.sourceName(i) + ": " + String.join(", ", kept.of(i)));
+            }
+        }
+        sb.append(parts.isEmpty()
+                ? "none"
+                : String.join("; ", parts)).append(".\n");
+        kept.notes().forEach(note -> sb.append("- ").append(note).append('\n'));
+        return sb.toString();
     }
 
     // What the noise left out and what it proposes, for the JSON result; null for neither.

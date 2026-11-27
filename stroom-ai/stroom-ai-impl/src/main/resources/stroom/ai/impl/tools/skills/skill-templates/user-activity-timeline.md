@@ -47,6 +47,11 @@ they were idle, and the events missing from the sources.
 What each source's events mean beyond the schema, learned by earlier runs and applied before the schema's pairs and
 inference: a line each, a pair as source: pair start -> end by key, or a type's role as source: type is idle.
 
+## Fields to keep
+
+Fields read with each event and written as columns of events.csv, so a measure per span or activity is a table step
+(groupBy span, sum bytes_out): a line each, source: field, field (or *: for every source), at most 10 a source.
+
 ## Output
 
 The timeline in the chat at the level asked for (the activities, each label marked as an inference with its

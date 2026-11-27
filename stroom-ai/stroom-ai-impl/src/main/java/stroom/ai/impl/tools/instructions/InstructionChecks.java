@@ -94,7 +94,7 @@ public final class InstructionChecks {
             if (section.typed() != null && !section.first()) {
                 duplicateSection(lines, section, findings);
             } else if (section.typed() != null) {
-                typedLines(lines, section, fieldLines, findings);
+                typedLines(lines, section, fieldLines, scope, findings);
             } else if (!nearHeading(lines, section, findings)) {
                 misplacedFields(lines, section, scope, findings);
             }
@@ -244,6 +244,7 @@ public final class InstructionChecks {
     private static void typedLines(final List<String> lines,
                                    final Section section,
                                    final List<FieldLine> fieldLines,
+                                   final Scope scope,
                                    final List<Finding> findings) {
         final String name = section.typed();
         final Set<String> keys = InstructionRules.keysOf(name);
@@ -259,6 +260,10 @@ public final class InstructionChecks {
             }
             if (InstructionRules.EXCLUSIONS_SECTION.equals(name)) {
                 exclusionLine(line, findings);
+                continue;
+            }
+            if (InstructionRules.KEEP_FIELDS_SECTION.equals(name)) {
+                keptFieldsLine(line, scope, findings);
                 continue;
             }
             final Matcher bullet = InstructionRules.BULLET.matcher(line);
@@ -305,6 +310,69 @@ public final class InstructionChecks {
                                                           + "the timeline leaves it out.",
                 "write the event type and the object (a prefix ending *); a whole type is an '## "
                 + InstructionRules.EVENT_TYPES_SECTION + "' line's ignore.", List.of(), List.of()));
+    }
+
+    // A `## Fields to keep` line: a source (an index where the doc applies, or *) and fields it has, at most
+    // InstructionRules.MAX_KEPT_FIELDS.
+    private static void keptFieldsLine(final String line, final Scope scope, final List<Finding> findings) {
+        if (line.isBlank() || !InstructionRules.BULLET.matcher(line).matches()) {
+            return;
+        }
+        final List<InstructionRules.KeepFieldsRule> rules = InstructionRules.keptFieldsIn(line);
+        final String section = "'## " + InstructionRules.KEEP_FIELDS_SECTION + "' line '" + line.strip() + "'";
+        if (rules.isEmpty()) {
+            findings.add(Finding.problem("unknown_kept_fields", section + " isn't '- <index>: <field>, <field>' (or "
+                                                                + "'- *: ...' for every source), so the timeline "
+                                                                + "leaves it out.",
+                    "write the index and its fields.", List.of(), List.of()));
+            return;
+        }
+        final InstructionRules.KeepFieldsRule rule = rules.getFirst();
+        if (rule.fields().size() > InstructionRules.MAX_KEPT_FIELDS) {
+            findings.add(Finding.problem("too_many_kept_fields", section + " names " + rule.fields().size()
+                                                                 + " fields; the timeline keeps at most "
+                                                                 + InstructionRules.MAX_KEPT_FIELDS + " of a source.",
+                    "keep the " + InstructionRules.MAX_KEPT_FIELDS + " that matter most.", List.of(), List.of()));
+        }
+        if (scope.indexes().isEmpty()) {
+            return;
+        }
+        final List<IndexFacts> named = scope.indexes().stream()
+                .filter(index -> rule.appliesTo(index.name(), null))
+                .toList();
+        if (named.isEmpty()) {
+            findings.add(Finding.problem("unknown_kept_fields", section + " names '" + rule.source() + "', which "
+                                                                + "isn't an index where the doc applies ("
+                                                                + String.join(", ", scope.indexes().stream()
+                    .map(IndexFacts::name).toList()) + "), so the timeline leaves it out.",
+                    "name one of those, or * for every source.", List.of(), List.of()));
+            return;
+        }
+        final Set<String> fields = new LinkedHashSet<>();
+        named.forEach(index -> fields.addAll(index.fields()));
+        final List<String> missing = rule.fields().stream().filter(field -> !fields.contains(field)).toList();
+        if (!missing.isEmpty()) {
+            final List<String> close = missing.stream()
+                    .map(field -> {
+                        final List<String> like = closest(field, fields);
+                        return like.size() == 1
+                                ? field + " -> " + like.getFirst()
+                                : null;
+                    })
+                    .filter(Objects::nonNull)
+                    .toList();
+            final String lacking = InstructionRules.ANY_SOURCE.equals(rule.source())
+                    ? "no index where the doc applies has"
+                    : "'" + rule.source() + "' doesn't have";
+            findings.add(Finding.problem("unknown_kept_fields", section + " names " + String.join(", ", missing)
+                                                                + ", which " + lacking + ", so the timeline can't "
+                                                                + "keep " + (missing.size() == 1
+                    ? "it"
+                    : "them") + ".",
+                    close.isEmpty()
+                            ? "name fields the index has."
+                            : "correct the names (" + String.join(", ", close) + ").", List.of(), List.of()));
+        }
     }
 
     private static void eventTypeLine(final int index, final String line, final List<Finding> findings) {
@@ -759,6 +827,9 @@ public final class InstructionChecks {
         }
         if (InstructionRules.EXCLUSIONS_SECTION.equals(section)) {
             return !InstructionRules.exclusionsIn(line).isEmpty();
+        }
+        if (InstructionRules.KEEP_FIELDS_SECTION.equals(section)) {
+            return !InstructionRules.keptFieldsIn(line).isEmpty();
         }
         final Matcher bullet = InstructionRules.BULLET.matcher(line);
         return bullet.matches() && InstructionRules.keysOf(section)

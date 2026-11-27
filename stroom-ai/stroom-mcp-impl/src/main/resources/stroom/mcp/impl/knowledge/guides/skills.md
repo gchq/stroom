@@ -59,6 +59,9 @@ A table in the chat, in time order.
   remote_session or on_site, paired by its kind's key; no activity).
   activity_timeline (with `skill`) applies them first and offers to add what it learns; check_skill checks them
   against the index's recent events.
+- A timeline skill's `## Fields to keep`: `- <index>: <field>, <field>` (or `- *:` for every source), at most 10 a
+  source, read with each event as columns of `events.csv`, so a measure per span or activity is a `table` step
+  (`groupBy span`, `sum bytes_out`); check_skill checks the index has them.
 
 ## The tools
 

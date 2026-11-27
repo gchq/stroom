@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolSchema.EnumSchema;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
+import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.skills.SkillDoc.ExampleCall;
 import stroom.ai.impl.tools.skills.SkillDoc.Parameter;
 import stroom.ai.impl.tools.skills.SkillDoc.Skill;
@@ -68,6 +69,8 @@ final class SkillChecks {
     static final String TIMELINE_READS_FIX = "Name the field in the skill's source (propose_skill), add a ## Fields "
                                              + "line to the index's AGENTS doc (propose_instructions), or map the "
                                              + "path in the index plan of the pipelines feeding it.";
+    /// A skill's section of the fields its timeline keeps, as its sections are keyed.
+    static final String KEEP_FIELDS = InstructionRules.KEEP_FIELDS_SECTION.toLowerCase(Locale.ROOT);
     /// The tool a timeline skill's steps call, whose fields its Event chains are checked by.
     static final String TIMELINE_TOOL = "activity_timeline";
     /// The most data sources named like a missing one that its fix gives.
@@ -113,6 +116,7 @@ final class SkillChecks {
         nearDuplicates(skill, facts, findings);
         usage(skill, facts, findings);
         eventChains(skill, facts, findings);
+        keptFields(skill, facts, findings);
         timelineReads(skill, facts, findings);
         findings.sort(Comparator.comparing(Finding::kind));
         return List.copyOf(findings);
@@ -149,6 +153,51 @@ final class SkillChecks {
         for (final String problem : facts.eventChains(usable, TimelineChainCheck.GivenFields.of(timelineCalls))) {
             findings.add(Finding.problem("event_chains", problem, "Correct the entry, or remove it so the timeline "
                                                                   + "infers the pair again."));
+        }
+    }
+
+    // A timeline skill's Fields to keep: each line a source and its fields, at most InstructionRules.MAX_KEPT_FIELDS,
+    // each source an index the reader can use and each field one it has (a line for every source, *, only read).
+    private static void keptFields(final Skill skill, final Facts facts, final List<Finding> findings) {
+        final String section = skill.sections().get(KEEP_FIELDS);
+        if (section == null) {
+            return;
+        }
+        for (final String line : InstructionRules.unreadKeptFields(section)) {
+            findings.add(Finding.problem("kept_fields", "Fields to keep line '" + line + "' isn't '- <index>: "
+                                                        + "<field>, <field>', so the timeline leaves it out.",
+                    "Write the index (or * for every source) and its fields."));
+        }
+        for (final InstructionRules.KeepFieldsRule rule : InstructionRules.keptFieldsIn(section)) {
+            if (rule.fields().size() > InstructionRules.MAX_KEPT_FIELDS) {
+                findings.add(Finding.problem("kept_fields", "Fields to keep names " + rule.fields().size()
+                                                            + " fields for '" + rule.source() + "'; the timeline "
+                                                            + "keeps at most " + InstructionRules.MAX_KEPT_FIELDS
+                                                            + " of a source.",
+                        "Keep the " + InstructionRules.MAX_KEPT_FIELDS + " that matter most."));
+            }
+            if (InstructionRules.ANY_SOURCE.equals(rule.source()) || hasStandIn(rule.source())) {
+                continue;
+            }
+            final DataSource dataSource = facts.dataSource(rule.source());
+            if (!dataSource.usable()) {
+                findings.add(Finding.problem("kept_fields", "Fields to keep names '" + rule.source() + "', which "
+                                                            + "isn't a data source you can use.",
+                        missingDataSourceFix(rule.source(), facts)));
+                continue;
+            }
+            final List<String> missing = dataSource.fields() == null
+                    ? List.of()
+                    : rule.fields().stream()
+                            .filter(field -> !hasStandIn(field) && !dataSource.fields().contains(field))
+                            .toList();
+            if (!missing.isEmpty()) {
+                findings.add(Finding.problem("kept_fields", "Fields to keep names " + String.join(", ", missing)
+                                                            + ", which '" + rule.source() + "' doesn't have, so "
+                                                            + "the timeline can't keep " + (missing.size() == 1
+                        ? "it"
+                        : "them") + ".", "Name fields the index has (describe_data_source)."));
+            }
         }
     }
 

@@ -172,6 +172,21 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
     }
 
     @Test
+    void theFieldsKeptAreReadFromTheIndexWithTheEventsAsColumnsOfEventsCsv() {
+        final Map<String, Object> result = json("activity_timeline", timeline("pnguyen", Map.of("keepFields",
+                List.of("UserName", "Host"))));
+        dump("activity_timeline, fields kept", result);
+
+        assertThat((Map<String, Object>) result.get("kept_fields")).containsEntry("columns",
+                List.of("UserName", "Host"));
+        final List<String> lines = read(timelineFolder("pnguyen") + "events.csv").lines().toList();
+        assertThat(lines.getFirst()).endsWith(",periods,UserName,Host");
+        // Every event's own values, from the index's documents.
+        assertThat(lines.subList(1, lines.size())).isNotEmpty()
+                .allSatisfy(line -> assertThat(line).containsPattern(",pnguyen,[^,]+$"));
+    }
+
+    @Test
     void aMixedUsersPairsAreTheSchemasAndAVendorsTunnelsInferredFromTheirAlternation() {
         final Map<String, Object> result = json("activity_timeline", timeline("mlee", Map.of("view", "both")));
         dump("activity_timeline, mixed", result);

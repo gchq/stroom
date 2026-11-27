@@ -77,16 +77,19 @@ before the schema's table, and offers the lines for the types it had to classify
 `activity_timeline` call with no sources reads where no form can ask. An `## Exclusions` section's
 `- web.get: https://telemetry.example.net/*` lines (an event type and an object, exact or a prefix ending `*`; the same
 section in a skill applies to every source it reads) are left out of that index's timelines with no form, and said.
+A `## Fields to keep` section's `- <index>: bytes_out, destination.domain` lines (`- *:` for every source; the same
+section in a skill, and the call's `keepFields`) are read with each event and written as columns of `events.csv`, at
+most 10 a source; a field the index doesn't have is left out and said.
 
 ## What the tools read exactly
 
 The tools apply these sections themselves: `## Fields`, `## Required imports`, `## Component templates`,
-`## Documentation`, `## Event types`, `## Sources` and `## Exclusions`, each a heading of its own (any level) and its `- key: value` bullets, up to the next heading;
+`## Documentation`, `## Event types`, `## Sources`, `## Exclusions` and `## Fields to keep`, each a heading of its own (any level) and its `- key: value` bullets, up to the next heading;
 and `## Ignore`, the folders searches leave out. Only the first section of each name is read. A bullet whose key the tools don't know, a field no index
 there has, or a field line under another heading (e.g. `## Notes`) is left out without a word. Everything else in a
 doc, including prose in those sections, guides the agent only, and no format is asked of it.
 
-`check_instructions` checks the docs that apply in a folder, or a draft, against the first six and the indexes there:
+`check_instructions` checks the docs that apply in a folder, or a draft, against those sections and the indexes there:
 problems (what the tools can't apply as written: an unknown key, a misspelt field, field lines under another
 heading, a heading such as `## Field names`, a section given twice, the same key twice with different fields) and
 suggestions (a line a more general doc gives already, a field the index plan of a feeding pipeline maps otherwise,

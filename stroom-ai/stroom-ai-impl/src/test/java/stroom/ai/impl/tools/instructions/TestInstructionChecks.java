@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -352,6 +353,41 @@ class TestInstructionChecks {
                                                                           + "compact'."));
         assertThat(InstructionChecks.check(null, "## Documentation\n- Write it in British English.\n", Facts.NONE,
                 false)).isEmpty();
+    }
+
+    @Test
+    void fieldsToKeepLinesAreCheckedAgainstTheIndexesWhereTheDocApplies() {
+        final Facts facts = new Facts(List.of(), List.of(ENDPOINT, PROXY,
+                new IndexFacts("Wide", "/", Set.of("a"), Map.of(), Map.of())));
+        final String text = """
+                ## Fields to keep
+                - Proxy: Host, Hots
+                - Gone: Host
+                - *: host.name
+                - *: nowhere
+                - Proxy: ``
+                Prose is fine.
+                """;
+
+        final List<Finding> findings = InstructionChecks.check("/", text, facts, false);
+
+        assertThat(findings).extracting(Finding::message).containsExactlyInAnyOrder(
+                "'## Fields to keep' line '- Proxy: Host, Hots' names Hots, which 'Proxy' doesn't have, so the "
+                + "timeline can't keep it.",
+                "'## Fields to keep' line '- Gone: Host' names 'Gone', which isn't an index where the doc applies "
+                + "(Endpoint, Proxy, Wide), so the timeline leaves it out.",
+                "'## Fields to keep' line '- *: nowhere' names nowhere, which no index where the doc applies has, so "
+                + "the timeline can't keep it.",
+                "'## Fields to keep' line '- Proxy: ``' isn't '- <index>: <field>, <field>' (or '- *: ...' for every "
+                + "source), so the timeline leaves it out.");
+        assertThat(findings).allSatisfy(finding -> assertThat(finding.kind()).isEqualTo(Kind.PROBLEM));
+        assertThat(findings.getFirst().fix()).isEqualTo("correct the names (Hots -> Host).");
+        // More than a source's cap, and only the form checked where the folder isn't known.
+        final String many = "## Fields to keep\n- Proxy: " + String.join(", ", IntStream
+                .rangeClosed(1, InstructionRules.MAX_KEPT_FIELDS + 1).mapToObj(i -> "f" + i).toList()) + "\n";
+        assertThat(InstructionChecks.check(null, many, Facts.NONE, false)).extracting(Finding::rule)
+                .containsExactly("too_many_kept_fields");
+        assertThat(InstructionChecks.check(null, "## Fields to keep\n- Gone: x\n", Facts.NONE, false)).isEmpty();
     }
 
     @Test

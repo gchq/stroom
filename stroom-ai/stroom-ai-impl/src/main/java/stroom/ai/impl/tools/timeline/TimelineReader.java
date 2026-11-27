@@ -402,6 +402,19 @@ final class TimelineReader {
                     alsoUserFields, varied);
         }
 
+        /// @param more Fields to fetch too (the fields kept with its events, [TimelineKeptFields]).
+        /// @return It fetching them as well, each once; itself if there are none.
+        Source withMoreFields(final List<String> more) {
+            if (NullSafe.isEmptyCollection(more)) {
+                return this;
+            }
+            final List<String> fields = new ArrayList<>(extraFields);
+            more.stream().filter(field -> !fields.contains(field)).forEach(fields::add);
+            return new Source(name, doc, userField, kind, transforms, hostField, processField, titleField,
+                    windowField, objectField, textField, hasStreamIds, roles, automatic, fields, values, by,
+                    alsoUserFields, varied);
+        }
+
         /// @return The fields a scan fetches for its events (without those its roles' conditions read).
         List<String> fetched() {
             final Set<String> fields = new LinkedHashSet<>();

@@ -62,6 +62,7 @@ import java.util.Map;
 ///                       has one.
 /// @param noise          The noise proposed and the exclusions applied ([TimelineNoise]).
 /// @param levels         The activities view's middle level ([ThematicSpans]); none for the detail view.
+/// @param keptFields     The fields kept with the events, as columns of `events.csv` ([TimelineKeptFields]).
 record TimelineRun(String entity,
                    Period period,
                    long capMs,
@@ -86,7 +87,8 @@ record TimelineRun(String entity,
                    TimelineReading reading,
                    List<TimelinePeriods.Period> periods,
                    TimelineNoise.Outcome noise,
-                   ThematicSpans.Levels levels) {
+                   ThematicSpans.Levels levels,
+                   TimelineKeptFields.Kept keptFields) {
 
     /// @param source A source, by its place.
     /// @return Its name.

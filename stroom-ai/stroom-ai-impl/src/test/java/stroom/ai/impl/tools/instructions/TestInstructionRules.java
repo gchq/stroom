@@ -220,6 +220,44 @@ class TestInstructionRules {
     }
 
     @Test
+    void theFieldsToKeepSectionGivesEachSourceAndItsFieldsFromEveryDoc() {
+        final List<InstructionRules.KeepFieldsRule> found = InstructionRules.keptFields(List.of(
+                doc("/", """
+                        ## Fields
+                        - user: UserId
+
+                        ## Fields to keep
+                        - `*`: bytes_out
+                        - Proxy: `destination.domain`, bytes_in
+                        - Proxy:
+                        Prose is left to the agent.
+
+                        ## Notes
+                        - Proxy: not kept
+                        """),
+                doc("/Indexes", "### Fields to keep\n- proxy-uuid: url\n")));
+
+        assertThat(found).containsExactly(
+                new InstructionRules.KeepFieldsRule(InstructionRules.ANY_SOURCE, List.of("bytes_out"), "/"),
+                new InstructionRules.KeepFieldsRule("Proxy", List.of("destination.domain", "bytes_in"), "/"),
+                new InstructionRules.KeepFieldsRule("proxy-uuid", List.of("url"), "/Indexes"));
+        assertThat(found.getFirst().appliesTo("Anything", "any-uuid")).isTrue();
+        assertThat(found.get(1).appliesTo("PROXY", "x")).isTrue();
+        assertThat(found.get(1).appliesTo("Endpoint", "x")).isFalse();
+        assertThat(found.get(2).appliesTo("Proxy", "proxy-uuid")).isTrue();
+        // The Fields section above it is read as before, ending at its heading.
+        assertThat(InstructionRules.fields(List.of(doc("/", "## Fields\n- user: UserId\n## Fields to keep\n- "
+                                                            + "Proxy: user: x\n"))).get(InstructionRules.USER_FIELD)
+                .fields()).containsExactly("UserId");
+        assertThat(InstructionRules.problems("## Fields to keep\n- Proxy:\n")).isEmpty();
+        assertThat(InstructionRules.problems("## Fields to keep\n- Proxy: `` \n")).singleElement().asString()
+                .startsWith("'## Fields to keep' line '- Proxy: ``' names no source or field");
+        assertThat(InstructionRules.typedSection("## Fields to keep"))
+                .isEqualTo(InstructionRules.KEEP_FIELDS_SECTION);
+        assertThat(InstructionRules.typedSection("## Fields")).isEqualTo(InstructionRules.FIELDS_SECTION);
+    }
+
+    @Test
     void anEventTypesLineGivesAPeriodRoleWithItsKindAndOneWithNoKindIsAProblem() {
         final Map<String, TypeRoleRule> found = InstructionRules.eventTypes(List.of(doc("/", """
                 ## Event types

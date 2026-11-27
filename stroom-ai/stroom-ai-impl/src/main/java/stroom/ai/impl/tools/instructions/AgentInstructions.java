@@ -295,6 +295,20 @@ public class AgentInstructions {
         }
     }
 
+    /// @param session    The session, e.g. the chat.
+    /// @param dataSource An index.
+    /// @return The `## Fields to keep` lines of the AGENTS docs that apply where it is (see
+    /// [InstructionRules#keptFields]), each for a source or every source; empty if none do, or they can't be read.
+    public List<InstructionRules.KeepFieldsRule> keptFieldsRuled(final ToolSession session,
+                                                                 final DocRef dataSource) {
+        try {
+            return InstructionRules.keptFields(applyingWhere(session, dataSource, "the timeline's fields to keep"));
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read the timeline's fields to keep for {}", dataSource, e);
+            return List.of();
+        }
+    }
+
     /// @param session The session, e.g. the chat.
     /// @param key     The tool's `## Sources` key, e.g. [InstructionRules#TIMELINE_SOURCES].
     /// @return The default sources the AGENTS docs at the top of the tree name for it (see

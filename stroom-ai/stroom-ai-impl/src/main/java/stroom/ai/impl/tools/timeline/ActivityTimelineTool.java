@@ -211,6 +211,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String EVENTS_XML_EACH = EventsXml.EACH.argName();
     static final String SKILL_ARG = "skill";
     static final String INCLUDE_TARGETS_ARG = "includeTargets";
+    static final String KEEP_FIELDS_ARG = "keepFields";
     static final String TARGET_PERSON_FIELD_ARG = "targetPersonField";
     static final String TARGET_USER_FIELD_ARG = "targetUserField";
     static final String INDEX_KEY = "index";
@@ -616,6 +617,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         .addStringProperty(SKILL_ARG, "Optional: the name of the skill being run, whose Event "
                                                       + "chains are applied and to which what is learned is "
                                                       + "offered.")
+                        .addProperty(KEEP_FIELDS_ARG, stringArraySchema("Optional: fields read with each event of "
+                                                                        + "every source that has them (at most 10 "
+                                                                        + "a source), as columns of events.csv: a "
+                                                                        + "measure per span is then a table step "
+                                                                        + "(groupBy span, sum bytes)."))
                         .addBooleanProperty(CHARACTERISE_ARG, "True to find what the user was working on: the "
                                                               + "activities the spans make up.")
                         .addProperty(CORRECTIONS_ARG, ArraySchema.builder().items(ObjectSchema.builder()
@@ -660,7 +666,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Instant deadline = Instant.now().plus(timeLimit(context));
         final SkillInUse skill = skillInUse(request, context);
         final Plan plan = plan(request, context, who, period, deadline, skill);
-        final List<Source> sources = plan.sources();
+        // The fields kept with the events (an AGENTS doc's or the skill's ## Fields to keep, the call's keepFields),
+        // fetched in the one scan of each source.
+        final TimelineKeptFields.Kept keptFields = keptFields(request, context, plan.sources(), skill);
+        final List<Source> sources = TimelineKeptFields.applied(plan.sources(), keptFields);
         // A long period first counted: past the events cap, a day at a time by aggregation, for days to be picked.
         final ToolResult overview = overview(context, workspace, config, plan, period, zone, deadline, entity);
         if (overview != null) {
@@ -782,7 +791,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         field));
         final TimelineRun run = new TimelineRun(entity, period, capMs, sources, plan.notes(), plan.chosen(), read,
                 classification, xml.summary(), timeline, built, byId, inferred.borderline(), characterised, view,
-                lanes, learned, zone, ranges, targets, hostLanes, reading, described, noise, levels);
+                lanes, learned, zone, ranges, targets, hostLanes, reading, described, noise, levels, keptFields);
         final Files files = TimelineTables.write(workspace, folder, run);
         // So its tables can be written elsewhere later, as they are (propose_timeline_dashboard).
         TimelineSnapshot.of(run, now).write(workspace, folder);
@@ -2497,6 +2506,55 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             workspace.write(cachePath, JsonUtil.writeValueAsString(cache, false), null);
         }
         return levels;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Fields kept
+
+    // The fields kept of each source: the lines of the AGENTS docs where its index is, then the skill's, then the
+    // call's keepFields (for every source); a call's field that no source has refused, before anything is read.
+    private TimelineKeptFields.Kept keptFields(final ToolCall request,
+                                               final ToolCallContext context,
+                                               final List<Source> sources,
+                                               final SkillInUse skill) {
+        final List<TimelineKeptFields.Asked> common = new ArrayList<>();
+        if (skill != null && skill.listed() != null) {
+            final String section = skill.listed().skill().sections().get(
+                    InstructionRules.KEEP_FIELDS_SECTION.toLowerCase(Locale.ROOT));
+            InstructionRules.keptFieldsIn(section).forEach(rule -> common.add(new TimelineKeptFields.Asked(rule,
+                    "the skill '" + skill.name() + "'")));
+        }
+        final List<String> called = stringListArg(request, KEEP_FIELDS_ARG);
+        if (!called.isEmpty()) {
+            common.add(new TimelineKeptFields.Asked(new InstructionRules.KeepFieldsRule(InstructionRules.ANY_SOURCE,
+                    called, null), TimelineKeptFields.FROM_CALL));
+        }
+        final List<TimelineKeptFields.SourceFields> asked = new ArrayList<>();
+        boolean any = false;
+        for (final Source source : sources) {
+            final List<TimelineKeptFields.Asked> lines = new ArrayList<>();
+            for (final InstructionRules.KeepFieldsRule rule : NullSafe.list(agentInstructions.keptFieldsRuled(
+                    context.session(), source.doc()))) {
+                lines.add(new TimelineKeptFields.Asked(rule, "the AGENTS doc in " + rule.from()));
+            }
+            lines.addAll(common);
+            final boolean applies = lines.stream()
+                    .anyMatch(line -> line.rule().appliesTo(source.doc().getName(), source.doc().getUuid()));
+            any |= applies;
+            asked.add(new TimelineKeptFields.SourceFields(source.doc().getName(), source.doc().getUuid(), applies
+                    ? target(source.doc(), source.name()).fields().keySet()
+                    : Set.of(), lines));
+        }
+        if (!any) {
+            return TimelineKeptFields.Kept.NONE;
+        }
+        final List<String> unknown = TimelineKeptFields.unknownOfCall(called, asked);
+        if (!unknown.isEmpty()) {
+            throw new WorkspaceException(KEEP_FIELDS_ARG + " names " + String.join(", ", unknown) + ", which no "
+                                         + "source has: give fields the sources' indexes have "
+                                         + "(describe_data_source).");
+        }
+        return TimelineKeptFields.choose(asked, TimelineTables.EVENT_COLUMNS);
     }
 
     // ------------------------------------------------------------------------------------------------

@@ -549,6 +549,71 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void theCallsKeepFieldsAreReadWithTheEventsAndWrittenAsColumnsOfEventsCsv() {
+        week();
+        web(at("12:00"), "pat", "https://supplier.example.com/catalogue");
+        events.getLast().put("url", "https://supplier.example.com/catalogue");
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("url"))));
+
+        assertThat((Map<String, Object>) result.get("kept_fields")).containsEntry("columns", List.of("url"))
+                .containsEntry("by_source", Map.of("Events", List.of("url")))
+                .doesNotContainKey("not_kept");
+        // Fetched in the source's one scan.
+        assertThat(streams.scanned()).allSatisfy(side -> assertThat(side.index()).isEqualTo(EVENTS));
+        final List<Map<String, String>> rows = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)
+                .orElseThrow());
+        assertThat(rows.getFirst()).containsKey("url");
+        assertThat(rows).extracting(row -> row.get("url")).contains("https://supplier.example.com/catalogue", "");
+    }
+
+    @Test
+    void aCallsKeepFieldNoSourceHasIsRefusedBeforeTheEventsAreRead() {
+        week();
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("keepFields", List.of("url", "bytes_out"))), false)), mcp()).text();
+
+        assertThat(text).contains("keepFields names bytes_out, which no source has");
+        assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)).isEmpty();
+    }
+
+    @Test
+    void aSkillsAndAnAgentsDocsFieldsToKeepAreAppliedAndAFieldTheIndexLacksIsSaid() {
+        week();
+        web(at("12:00"), "pat", "https://supplier.example.com/catalogue");
+        events.getLast().put("url", "https://supplier.example.com/catalogue");
+        events.getLast().put("host.name", "ws-09.corp");
+        skill("""
+                # User activity timeline
+
+                Builds a timeline.
+
+                ## Fields to keep
+
+                - Events: url, bytes_out
+
+                ## Steps
+
+                1. Build it.
+                """);
+        Mockito.when(agentInstructions.keptFieldsRuled(Mockito.any(), Mockito.eq(EVENTS))).thenReturn(List.of(
+                new InstructionRules.KeepFieldsRule(InstructionRules.ANY_SOURCE, List.of("host.name"), "/Indexes")));
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("skill", "User activity timeline")));
+
+        final Map<String, Object> kept = (Map<String, Object>) result.get("kept_fields");
+        assertThat(kept).containsEntry("columns", List.of("host.name", "url"));
+        assertThat((List<String>) kept.get("not_kept")).containsExactly("bytes_out (the skill 'User activity "
+                                                                       + "timeline'): Events has no such field, so "
+                                                                       + "it isn't kept.");
+        final List<Map<String, String>> rows = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)
+                .orElseThrow());
+        assertThat(rows).anySatisfy(row -> assertThat(row).containsEntry("host.name", "ws-09.corp")
+                .containsEntry("url", "https://supplier.example.com/catalogue"));
+    }
+
+    @Test
     void aFlatIndexsUnmappedFieldsAreNamedThenAskedForInALaterCallAndOfferedAsFieldsLines() {
         for (int i = 0; i < 6; i++) {
             final Map<String, Object> doc = new LinkedHashMap<>();

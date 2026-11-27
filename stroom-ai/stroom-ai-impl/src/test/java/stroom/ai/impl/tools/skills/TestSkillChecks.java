@@ -127,6 +127,47 @@ class TestSkillChecks {
     }
 
     @Test
+    void aSkillsFieldsToKeepAreCheckedForTheirSourcesAndTheFieldsTheyHave() {
+        final Skill skill = SkillDoc.parse("""
+                # User activity timeline
+
+                Builds a timeline of one user's activity.
+
+                ## Steps
+
+                1. Build it.
+
+                ## Fields to keep
+
+                - Proxy: bytes_out, bytes_typo
+                - Gone: bytes_out
+                - *: anything
+                - [[index]]: [[field]]
+                - Proxy: ``
+                - Proxy: f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11
+                """).skills().getFirst();
+        final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
+            @Override
+            public DataSource dataSource(final String dataSource) {
+                return new DataSource("Proxy".equals(dataSource), Set.of("bytes_out", "f1", "f2", "f3", "f4", "f5",
+                        "f6", "f7", "f8", "f9", "f10", "f11"));
+            }
+        };
+
+        final List<Finding> findings = SkillChecks.check(skill, null, facts).stream()
+                .filter(finding -> "kept_fields".equals(finding.rule()))
+                .toList();
+
+        assertThat(findings).extracting(Finding::message).containsExactlyInAnyOrder(
+                "Fields to keep line '- Proxy: ``' isn't '- <index>: <field>, <field>', so the timeline leaves it "
+                + "out.",
+                "Fields to keep names bytes_typo, which 'Proxy' doesn't have, so the timeline can't keep it.",
+                "Fields to keep names 'Gone', which isn't a data source you can use.",
+                "Fields to keep names 11 fields for 'Proxy'; the timeline keeps at most 10 of a source.");
+        assertThat(findings).allSatisfy(finding -> assertThat(finding.kind()).isEqualTo(Kind.PROBLEM));
+    }
+
+    @Test
     void aTimelineSkillsEventChainsAreCheckedByTheFieldsItsOwnTimelineCallGives() {
         final Skill skill = skill("""
                 ## Steps

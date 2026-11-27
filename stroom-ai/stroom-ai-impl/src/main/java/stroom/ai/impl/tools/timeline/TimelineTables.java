@@ -50,6 +50,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /// The tables a timeline writes to the chat's workspace under `/outputs/timelines/<entity>/`, every run: the focus
 /// sessions, the actions with where each was attached, the events with their StreamId and EventId and how each was
@@ -76,6 +77,11 @@ final class TimelineTables {
     /// The membership columns of `events.csv`: each event's detail spans, its thematic span or run, its activity,
     /// and the periods it fell in.
     static final List<String> MEMBERSHIP_COLUMNS = List.of("span", "merged", "activity", "periods");
+    /// The columns of `events.csv` of its own, its membership columns last; the fields kept with the events
+    /// ([TimelineKeptFields]) follow them.
+    static final List<String> EVENT_COLUMNS = Stream.concat(Stream.of("time", "source", "role", "kind", "host",
+            "process", "title", "object", "StreamId", "EventId", "type", "classified_by"),
+            MEMBERSHIP_COLUMNS.stream()).toList();
     /// The lane of a level's row in no activity.
     static final String NO_ACTIVITY = "(no activity)";
     /// The columns of `activities.csv`.
@@ -151,6 +157,9 @@ final class TimelineTables {
                 "source", "StreamId", "EventId", "role"), actionRows, sourceDoc));
 
         final Membership membership = Membership.of(run, characterised);
+        final TimelineKeptFields.Kept keptFields = Objects.requireNonNullElse(run.keptFields(),
+                TimelineKeptFields.Kept.NONE);
+        final List<String> keptColumns = keptFields.columns();
         final List<List<String>> eventRows = new ArrayList<>();
         for (final Event event : run.byId().values().stream()
                 .sorted(Comparator.comparingLong(Event::time))
@@ -167,12 +176,20 @@ final class TimelineTables {
                             ? EventXmlClassifier.Route.ROLES.description()
                             : c.route().description()));
             eventRow.addAll(membership.of(event));
+            if (!keptColumns.isEmpty()) {
+                final List<String> kept = keptFields.of(event.source());
+                final Map<String, String> values = run.read().extras().getOrDefault(event.id(), Map.of());
+                for (final String column : keptColumns) {
+                    eventRow.add(kept.contains(column)
+                            ? NullSafe.string(values.get(column))
+                            : "");
+                }
+            }
             eventRows.add(eventRow);
         }
         final WorkspacePath eventsPath = path(folder, ActivityTimelineTool.EVENTS_FILE);
-        final List<String> eventColumns = new ArrayList<>(List.of("time", "source", "role", "kind", "host",
-                "process", "title", "object", "StreamId", "EventId", "type", "classified_by"));
-        eventColumns.addAll(MEMBERSHIP_COLUMNS);
+        final List<String> eventColumns = new ArrayList<>(EVENT_COLUMNS);
+        eventColumns.addAll(keptColumns);
         writes.add(() -> ToolTables.write(workspace, eventsPath, eventColumns, eventRows, sourceDoc));
 
         final List<List<String>> dailyRows = new ArrayList<>();

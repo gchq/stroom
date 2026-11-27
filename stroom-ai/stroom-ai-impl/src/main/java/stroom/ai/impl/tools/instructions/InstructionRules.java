@@ -178,6 +178,13 @@ public final class InstructionRules {
     public static final String SOURCES_SECTION = "Sources";
     /// The heading of the section of what an activity timeline leaves out (the same section in a skill).
     public static final String EXCLUSIONS_SECTION = "Exclusions";
+    /// The heading of the section of the fields an activity timeline keeps with its events (the same section in a
+    /// skill).
+    public static final String KEEP_FIELDS_SECTION = "Fields to keep";
+    /// The key of a `## Fields to keep` line for every source.
+    public static final String ANY_SOURCE = "*";
+    /// The most fields a timeline keeps of a source.
+    public static final int MAX_KEPT_FIELDS = 10;
     /// The `## Sources` key of an activity timeline's default sources.
     public static final String TIMELINE_SOURCES = "timeline";
 
@@ -239,6 +246,8 @@ public final class InstructionRules {
     private static final Pattern SOURCES_HEADING = Pattern.compile("^#{1,6}\\s*sources\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern EXCLUSIONS_HEADING = Pattern.compile("^#{1,6}\\s*exclusions\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
+    private static final Pattern KEEP_FIELDS_HEADING = Pattern.compile("^#{1,6}\\s*fields to keep\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     /// The keys a `## Sources` line may have.
     static final Set<String> SOURCES_KEYS = Set.of(TIMELINE_SOURCES);
@@ -422,6 +431,62 @@ public final class InstructionRules {
         return out;
     }
 
+    /// The fields an activity timeline keeps with an index's events, by the applicable AGENTS docs' `## Fields to
+    /// keep` sections: every doc's lines, most general first.
+    ///
+    /// @param applying The docs that apply, most general first.
+    /// @return Each line's source (an index's name or uuid, or [#ANY_SOURCE]) and fields, with the folder of the doc
+    /// giving it.
+    public static List<KeepFieldsRule> keptFields(final List<InstructionDoc> applying) {
+        final List<KeepFieldsRule> out = new ArrayList<>();
+        for (final InstructionDoc doc : NullSafe.list(applying)) {
+            keptFieldsIn(section(doc.text(), KEEP_FIELDS_HEADING).orElse("")).forEach(line ->
+                    out.add(new KeepFieldsRule(line.source(), line.fields(), doc.folder())));
+        }
+        return out;
+    }
+
+    /// @param text A doc's text.
+    /// @return Its `## Fields to keep` lines, with no folder.
+    public static List<KeepFieldsRule> keptFieldLines(final String text) {
+        return keptFieldsIn(section(text, KEEP_FIELDS_HEADING).orElse(""));
+    }
+
+    /// @param lines A section's lines, below its heading (a skill's `## Fields to keep` section).
+    /// @return Each bullet `- <index>: <field>, <field>` (or `- *: ...` for every source) as its source and fields,
+    /// with no folder; a bullet naming no field is left out.
+    public static List<KeepFieldsRule> keptFieldsIn(final String lines) {
+        final List<KeepFieldsRule> out = new ArrayList<>();
+        for (final String line : NullSafe.string(lines).split("\\R")) {
+            final Matcher bullet = BULLET.matcher(line);
+            if (!bullet.matches()) {
+                continue;
+            }
+            final String written = stripChars(bullet.group(1).strip(), "`").strip();
+            final String source = ANY_SOURCE.equals(written)
+                    ? ANY_SOURCE
+                    : stripChars(written, "`*").strip();
+            final List<String> fields = fieldNames(bullet.group(2));
+            if (!source.isEmpty() && !fields.isEmpty()) {
+                out.add(new KeepFieldsRule(source, fields, null));
+            }
+        }
+        return out;
+    }
+
+    /// @param lines A section's lines, below its heading.
+    /// @return Its `- key: value` bullets that [#keptFieldsIn] can't read as a source and fields, each stripped;
+    /// prose lines aren't bullets, so aren't among them.
+    public static List<String> unreadKeptFields(final String lines) {
+        final List<String> out = new ArrayList<>();
+        for (final String line : NullSafe.string(lines).split("\\R")) {
+            if (BULLET.matcher(line).matches() && keptFieldsIn(line).isEmpty()) {
+                out.add(line.strip());
+            }
+        }
+        return out;
+    }
+
     /// The sources a tool reads by default, by the applicable AGENTS docs' `## Sources` section: the most specific
     /// doc's line for the key.
     ///
@@ -538,6 +603,10 @@ public final class InstructionRules {
                         + "be left out");
             }
         }
+        for (final String line : unreadKeptFields(section(text, KEEP_FIELDS_HEADING).orElse(""))) {
+            out.add("'## " + KEEP_FIELDS_SECTION + "' line '" + line + "' names no source or field, so it would be "
+                    + "left out");
+        }
         for (final String line : section(text, DOCUMENTATION_HEADING).orElse("").split("\\R")) {
             final Matcher bullet = LAYOUT_BULLET.matcher(line);
             if (bullet.matches()
@@ -599,6 +668,8 @@ public final class InstructionRules {
             return SOURCES_SECTION;
         } else if (EXCLUSIONS_HEADING.matcher(text).matches()) {
             return EXCLUSIONS_SECTION;
+        } else if (KEEP_FIELDS_HEADING.matcher(text).matches()) {
+            return KEEP_FIELDS_SECTION;
         }
         return null;
     }
@@ -730,6 +801,28 @@ public final class InstructionRules {
 
     // --------------------------------------------------------------------------------
 
+
+    /// The fields an activity timeline keeps with a source's events, as columns of `events.csv`: a `## Fields to
+    /// keep` line of an AGENTS doc or a skill.
+    ///
+    /// @param source An index's name or uuid, or [#ANY_SOURCE] for every source.
+    /// @param fields The fields, in order.
+    /// @param from   The folder of the AGENTS doc that gives it; null for a skill's.
+    public record KeepFieldsRule(String source, List<String> fields, String from) {
+
+        /// Copies the fields.
+        public KeepFieldsRule {
+            fields = List.copyOf(NullSafe.list(fields));
+        }
+
+        /// @param name An index's name.
+        /// @param uuid Its uuid.
+        /// @return True if the line is for every source or names that index (whatever the case).
+        public boolean appliesTo(final String name, final String uuid) {
+            return ANY_SOURCE.equals(source) || source.equalsIgnoreCase(NullSafe.string(name))
+                   || source.equalsIgnoreCase(NullSafe.string(uuid));
+        }
+    }
 
     /// What an activity timeline leaves out: an `## Exclusions` line of an AGENTS doc or a skill.
     ///
