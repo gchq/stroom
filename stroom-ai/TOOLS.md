@@ -1175,10 +1175,10 @@ description points at `grep` and `table`). Expressions are at most 2,000 charact
 ### `table`
 
 Core · read-only · Classes: `TableTool`, `TableEngine`, `TableJoin`, `TableExpression`, `ExpressionFunctions`,
-`ColumnSummariser`
+`ColumnSummariser`, `JsonLinesTable`
 
 Queries a table (an attachment in `/attachments/`, a tab's results that `current_results` saved in
-`/tabs/results/`, or a `.csv` or `.tsv` file) exactly, in code: `eval` adds columns
+`/tabs/results/`, or a `.csv`, `.tsv` or `.jsonl` file) exactly, in code: `eval` adds columns
 worked out per row, `where` filters, `groupBy` with `aggregates` (or `distinct`, with counts) summarises, `orderBy`
 sorts and `limit` cuts. `mask` with `distinct` or `groupBy` counts free text as patterns, with numbers, IPs, dates
 and IDs masked (`ValueMasker`). The query is typed JSON, never code or a command. Expressions are Stroom's
@@ -1197,7 +1197,8 @@ category, and its examples are checked to work.
   table first and the rest of the query is of the joined rows: rows whose `on` cells are the same text (an empty
   cell matches nothing), optionally only where the other table's time is within `seconds` (at or after this one's
   with `after`; times ISO 8601, UTC without a zone, or epoch milliseconds); the other table's columns follow, bar its key columns, one this table has too named
-  `right.<name>`; `keep: unmatched` gives this table's rows nothing matches. `join.during` (2026-11-27, an interval
+  `right.<name>`; `keep: unmatched` gives this table's rows nothing matches. `explode` and `with` (2026-11-27,
+  JSON Lines only, below). `join.during` (2026-11-27, an interval
   join; not with `within`): a row matches another table's row where its time (`column`) falls within that row's
   start (included) and end (not); an empty end is open to the data's end, the latest time in either table, that time
   included (so a period still open at the end of `periods.csv` holds the events after its start); `on` may be left
@@ -1215,11 +1216,22 @@ category, and its examples are checked to work.
   on …: K of the N rows matched, making J joined rows."), and, for a `current_results` snapshot, how much of
   the search it holds, which the answer must say; then a Markdown table; with `out`, the file and the first 10
   rows.
-* **Refuses**: a file of a kind that is never a table (`json`, `jsonl`, `ndjson`, `xml`, `xsl`, `xslt`, `txt`,
-  `log`, `yaml`, `yml`), pointing at `jq` or `read_file` (a survey's JSON was once read as CSV and refused for a
+* **JSON Lines (2026-11-27, `JsonLinesTable`)**: a `.jsonl` or `.ndjson` file (an object a line, e.g. the
+  timeline's `events.jsonl`) is read as a table first, written to a temporary CSV the query then runs on: a row a
+  line, its values flattened by their dotted paths; or with `explode` (an array path, `resources[*].grants[*]`; an
+  array is walked item by item with or without `[*]`) a row an object at the path, carrying the line's own values
+  (StreamId, EventId), the `with` fields (paths: one sharing the explode path's start is read from that ancestor,
+  `resources[*].name` the name of the resource holding the grant; another from the line) and the object's leaves
+  (one named as a carried column is prefixed by its array's name, an array of values is joined with ` | `, one of
+  objects is its JSON, a value is `value`). At most 200,000 rows are made (`JsonLinesTable.MAX_ROWS`), the cut
+  said; lines that aren't an object are counted. The result starts "Read N JSON line(s) as M row(s), a row an
+  object at …". Not the other table of a `join` (refused: write it as a table first, with `out`).
+* **Refuses**: a file of a kind that is never a table (`json`, `xml`, `xsl`, `xslt`, `txt`, `log`, `yaml`, `yml`),
+  pointing at `jq` or `read_file` (a survey's JSON was once read as CSV and refused for a
   stray quote); arguments in a shape that can't be read, quoting what was given (up to 80 characters), e.g.
   "aggregates was text that isn't a JSON list of objects: '…'"; an expression that doesn't parse; `join.within` and
-  `join.during` both, or a join with neither `on` nor `during`; an `out` named `skill-findings.csv` whose result
+  `join.during` both, or a join with neither `on` nor `during`; `explode` or `with` on a table that isn't JSON
+  Lines, `with` without `explode`, a path that isn't names joined by `.` (an array as `name[*]`); an `out` named `skill-findings.csv` whose result
   doesn't keep to the findings convention (`Findings`, as `write_file`'s).
 * **Notes**: after two failed queries of the same table in a run, the next failure summarises the column the query
   was about (`ColumnSummariser`) rather than leaving the model trying query after query. Only queries that could be
@@ -1444,6 +1456,14 @@ search, not a filter: the documents nearest the text by the model's embeddings, 
 rerank score field where a rerank model is set (to sort by), else that Stroom gives no score. One with no embedding model is said not to be
 searchable (`VectorFields`; see DESIGN.md, "Dense vector fields").
 
+**Arrays of objects (2026-11-27, `ObjectArrays`; DESIGN.md "Multi-valued fields and arrays of objects").** For an
+Elastic Index, "Arrays of objects" lists each with its leaves (named below it; an array inside another holds its own
+leaves; a multi-field is its parent's): `nested` from the mapping (`ElasticDocumentPages.nestedFields`; "conditions
+on its leaves joined by AND match within one object"), or an ordinary object array, flattened, found in a sample of
+100 documents (`_source` of the top-level objects only, in `_doc` order, 10 s), read only where the index has object
+fields that aren't nested ("conditions on two of its leaves may match different objects; Events XML keeps each
+object whole"). A sample that can't be read says which objects' shape isn't known, and why.
+
 ### `validate_stroomql`
 
 search · read-only · checks Use on the query's data sources · Classes: `ValidateStroomQlTool`, `DataSourceAccess`,
@@ -1553,6 +1573,12 @@ for every row the cap allows, with each row's stream and event ids. `StreamId` a
 * **Notes**: the time limit is the session's query time limit (`stroom.ai.workspace.queryTimeLimit`, default 2
   minutes), not the tool time limit. The search is always destroyed when the call ends (`AgentSearches.destroy`),
   including on a timeout, so it never runs on after the call.
+* **Arrays of objects (2026-11-27)**: where an Elastic Index source's conditions name two or more leaves of one
+  array of objects (`ObjectArrays.searchWarnings`, nothing read unless two searched fields share an object), the
+  result ends "Arrays of objects: …": of an ordinary (flattened) array, that they may match different objects, the
+  index can't pair them, and Events XML (`fetch_events`, then `search_events` xpath) keeps each object whole; of a
+  nested one, that conditions joined by AND match within one object (Stroom's Elasticsearch search makes them one
+  `nested` query, `SearchExpressionQueryBuilder`).
 * **Lucene analyzers**: a Lucene index's query fields (`QueryService.findFields`) don't say which analyzer a field
   has, so `LuceneTextFields` reads them from the index's own field list (`IndexResource.findFields`, as the user,
   up to 2,000 fields), the TEXT fields only. If they can't be read, the check goes on without them. Found reviewing
@@ -2171,6 +2197,18 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   MAX_KEPT_FIELDS`), so a measure per span or activity is a `table` step over the membership columns (`groupBy
   span`, `sum bytes`). A field no source has is refused for the call's; a doc's line naming one an index lacks is
   left out and said (`kept_fields`).
+* **Multi-valued fields and whole objects (2026-11-27)**: a kept field an event holds several values of
+  (`TimelineReader.all`: every value the key streams give, a nested field's leaf taken from its objects) has its
+  values joined with ` | ` in its cell and a `<field>_count` column (`kept_fields.multi_valued` says so, the values
+  unordered as the index holds them); lanes by such a field draw a span in each of its values' lanes, one
+  `spans.csv` row a lane with the same span id (`TimelineLanes.lanes`, cross with a pair's other part), said in the
+  lanes' notes. A kept field naming an object or array of objects (a nested or object field, or a dotted prefix of
+  the index's fields) is not a column: `TimelineWholeFields` reads it from each kept event's `_source` by the
+  events' document ids (`ElasticDocumentPages`, an `ids` filter, 1,000 a page) and writes `events.jsonl` beside
+  `events.csv`, a line an event (`StreamId`, `EventId`, then each object as held), at most the Events XML cap of
+  events, 64 KiB a line (an array cut from its end, `<field>_left_out` counting what was left) and 64 MiB in all,
+  `kept_fields.whole` naming them, the file and what it `said` (its events, each cut). A run naming none writes no
+  `events.jsonl` and removes one an earlier run left.
 * **Lanes** (`TimelineLanes`, item 13): `lanes` for the detail view `host` (default), `source`, `account` (the
   person's own and each linked one, across hosts), `combined` (one lane, each bar's label naming its host, source
   and account), a pair (`host+account`, drawn `a / b`), an indexed field (read in the one scan, as kept fields are)
@@ -2790,7 +2828,8 @@ neither is given.
   take; an index the user can't use; unknown fields; misleading searches; no conditions.
 * **Notes**: with `index` the time limit is the query time limit; otherwise it is the tool time limit. As for
   `run_stroomql`, a Lucene index's text fields' analyzers come from `LuceneTextFields`, so a CONTAINS on a keyword
-  field and a range on a text field are refused too.
+  field and a range on a text field are refused too. With `index`, conditions on two leaves of one array of objects
+  are said in `arrays_of_objects`, as `run_stroomql` says them (2026-11-27).
 
 **Dense vector fields (2026-11-27).** As `run_stroomql`: a condition on a vector field is checked (EQUALS with text, an
 embedding model set; IS_NOT_NULL is not turned into EQUALS `*` on one), the vector's numbers are not a column, and

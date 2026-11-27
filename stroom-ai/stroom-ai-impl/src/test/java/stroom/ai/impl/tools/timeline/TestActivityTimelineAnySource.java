@@ -698,10 +698,11 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("host"))));
 
         final Map<String, Object> keptFields = (Map<String, Object>) result.get("kept_fields");
-        assertThat(keptFields).containsEntry("whole", Map.of("fields", List.of("host"), "file",
-                TimelineWholeFields.FILE));
-        assertThat(String.valueOf(keptFields.get("not_kept"))).contains("host kept whole, as the source holds it, "
-                                                                        + "in events.jsonl");
+        final Map<String, Object> whole = (Map<String, Object>) keptFields.get("whole");
+        assertThat(whole).containsEntry("fields", List.of("host")).containsEntry("file", TimelineWholeFields.FILE);
+        assertThat(String.valueOf(whole.get("said"))).contains("host kept whole, as the source holds it, in "
+                                                               + "events.jsonl");
+        assertThat(keptFields).doesNotContainKey("not_kept");
         final List<String> lines = files.content(FOLDER + TimelineWholeFields.FILE).orElseThrow().lines().toList();
         assertThat(lines).isNotEmpty().allSatisfy(line -> assertThat(line).startsWith("{\"StreamId\":\"" + STREAM
                                                                                        + "\",\"EventId\":")

@@ -38,6 +38,9 @@ class TestTimelineReader {
         assertThat(TimelineReader.all(fields, "bytes")).containsExactly("12");
         // The fields option gives a nested field's leaves as its objects.
         assertThat(TimelineReader.all(fields, "Recipients.Name")).containsExactly("bob", "carol");
+        // As the key streams give a nested object: its JSON.
+        assertThat(TimelineReader.all(Map.of("Recipients", List.of("{\"Name\":[\"dan\"]}", "not json")),
+                "Recipients.Name")).containsExactly("dan");
         assertThat(TimelineReader.all(fields, "missing")).isEmpty();
         assertThat(TimelineReader.all(fields, null)).isEmpty();
     }

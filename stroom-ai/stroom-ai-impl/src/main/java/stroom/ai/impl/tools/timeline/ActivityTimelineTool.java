@@ -896,7 +896,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 keptFields, kept, deadline);
         final TimelineKeptFields.Kept keptWithWhole = whole == null
                 ? keptFields
-                : keptFields.withNotes(wholeNotes(whole));
+                : keptFields.withWholeSaid(wholeNotes(whole));
         final TimelineRun run = new TimelineRun(entity, period, capMs, accountsDecided.sources(), plan.notes(),
                 plan.chosen(), read, classification, xml.summary(), timeline, built, byId, inferred.borderline(),
                 characterised, view, lanes == null

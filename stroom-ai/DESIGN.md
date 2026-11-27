@@ -2932,6 +2932,20 @@ handling costs nothing in the common case:
   (an array path to a row an object, named ancestor fields carried, e.g. `explode: "resources[*].grants[*]", with:
   ["resources[*].name"]`), capped in rows; nothing writes `events.jsonl` unless an array is named.
 
+Built 2026-11-27: `ObjectArrays` finds the arrays (`nestedFields`, then 100 sampled documents' `_source` for the
+object fields that aren't nested, only where there are any) for `describe_data_source`'s "Arrays of objects" and
+for the warning `run_stroomql` and `search_events` (index) give where two searched leaves share an array (nothing
+read otherwise). Found while building: Stroom's own Elasticsearch search already makes AND'd conditions on leaves of
+one nested field a single `nested` query (`SearchExpressionQueryBuilder.getConjunctionQueries`), so "the search runs
+as a nested query" holds for both search tools as they are, and the warning says so; the document reader was
+needed only for the whole objects, not for searches. The document reader gained an `ids` filter, `_doc` order and
+each hit's concrete index. The timeline keeps every value a kept or lane field holds (`Read.multi`, a nested leaf
+taken from its objects), joined with ` | ` plus `<field>_count`, a span drawn once a value in `spans.csv`; a kept
+field naming an object goes to `events.jsonl` (`TimelineWholeFields`: by the kept events' ids, at most the Events
+XML cap of events, 64 KiB a line and 64 MiB in all). `table` reads `.jsonl`/`.ndjson` (`JsonLinesTable`, at most
+200,000 rows). Tests: `TestObjectArrays`, `TestTimelineWholeFields`, `TestJsonLinesTable`, `TestTimelineReader`, the
+tools' own, and `TestE2eObjectArrays` (an index with a nested and an ordinary object array).
+
 ### One stop signal for every tool (agreed 2026-11-27, built 2026-11-27)
 
 Found in an audit of the analysis tools (the user, 2026-11-27): the chat's Stop sets the run's stop flag and

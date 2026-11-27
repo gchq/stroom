@@ -37,6 +37,7 @@ import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.TimeRange;
 import stroom.task.api.TaskTerminatedException;
+import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
@@ -291,13 +292,29 @@ final class TimelineReader {
             if (field.startsWith(entry.getKey() + ".")) {
                 final String rest = field.substring(entry.getKey().length() + 1);
                 for (final Object item : NullSafe.list(entry.getValue())) {
-                    if (item instanceof final Map<?, ?> object) {
+                    final Map<?, ?> object = nestedObject(item);
+                    if (object != null) {
                         out.addAll(all(asFields(object), rest));
                     }
                 }
             }
         }
         return out;
+    }
+
+    // A nested object as read: a map, or its JSON (as the key streams give an object); else null.
+    private static Map<?, ?> nestedObject(final Object item) {
+        if (item instanceof final Map<?, ?> map) {
+            return map;
+        }
+        if (item instanceof final String text && text.startsWith("{")) {
+            try {
+                return JsonUtil.readValue(text, Map.class);
+            } catch (final RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     // A nested object as the fields API gives it: each name to its values.

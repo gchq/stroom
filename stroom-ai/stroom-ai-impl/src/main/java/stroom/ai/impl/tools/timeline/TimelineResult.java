@@ -1205,7 +1205,13 @@ final class TimelineResult {
         }
         map.put("by_source", bySource);
         if (!kept.wholeFields().isEmpty()) {
-            map.put("whole", Map.of("fields", kept.wholeFields(), "file", TimelineWholeFields.FILE));
+            final Map<String, Object> whole = new LinkedHashMap<>();
+            whole.put("fields", kept.wholeFields());
+            whole.put("file", TimelineWholeFields.FILE);
+            if (!kept.wholeSaid().isEmpty()) {
+                whole.put("said", kept.wholeSaid());
+            }
+            map.put("whole", whole);
         }
         final List<String> multiValued = multiValued(run);
         if (!multiValued.isEmpty()) {
@@ -1234,6 +1240,7 @@ final class TimelineResult {
                 ? "none"
                 : String.join("; ", parts)).append(".\n");
         multiValued(run).forEach(note -> sb.append("- ").append(note).append('\n'));
+        kept.wholeSaid().forEach(note -> sb.append("- ").append(note).append('\n'));
         kept.notes().forEach(note -> sb.append("- ").append(note).append('\n'));
         return sb.toString();
     }

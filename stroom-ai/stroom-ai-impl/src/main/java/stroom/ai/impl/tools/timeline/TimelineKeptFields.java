@@ -178,7 +178,8 @@ final class TimelineKeptFields {
     /// @param bySource The fields kept of each source, in the sources' order.
     /// @param notes    What was asked and not kept, and why.
     /// @param whole    The objects and arrays of objects kept whole of each source, in `events.jsonl`.
-    record Kept(List<List<String>> bySource, List<String> notes, List<List<String>> whole) {
+    /// @param wholeSaid What the result says of `events.jsonl`: how many events, and what was left out.
+    record Kept(List<List<String>> bySource, List<String> notes, List<List<String>> whole, List<String> wholeSaid) {
 
         /// Nothing asked.
         static final Kept NONE = new Kept(List.of(), List.of());
@@ -188,6 +189,16 @@ final class TimelineKeptFields {
             bySource = NullSafe.list(bySource).stream().map(List::copyOf).toList();
             notes = List.copyOf(NullSafe.list(notes));
             whole = NullSafe.list(whole).stream().map(List::copyOf).toList();
+            wholeSaid = List.copyOf(NullSafe.list(wholeSaid));
+        }
+
+        /// Fields kept, before `events.jsonl` is written.
+        ///
+        /// @param bySource The fields kept of each source.
+        /// @param notes    What was asked and not kept.
+        /// @param whole    The objects kept whole of each source.
+        Kept(final List<List<String>> bySource, final List<String> notes, final List<List<String>> whole) {
+            this(bySource, notes, whole, List.of());
         }
 
         /// Fields kept as columns only.
@@ -195,7 +206,7 @@ final class TimelineKeptFields {
         /// @param bySource The fields kept of each source.
         /// @param notes    What was asked and not kept.
         Kept(final List<List<String>> bySource, final List<String> notes) {
-            this(bySource, notes, List.of());
+            this(bySource, notes, List.of(), List.of());
         }
 
         /// @param source A source's index in the run.
@@ -213,12 +224,10 @@ final class TimelineKeptFields {
             return List.copyOf(out);
         }
 
-        /// @param more More to say.
-        /// @return It saying them too.
-        Kept withNotes(final List<String> more) {
-            final List<String> all = new ArrayList<>(notes);
-            all.addAll(NullSafe.list(more));
-            return new Kept(bySource, all, whole);
+        /// @param said What the result says of `events.jsonl`.
+        /// @return It saying that.
+        Kept withWholeSaid(final List<String> said) {
+            return new Kept(bySource, notes, whole, said);
         }
 
         /// @param source A source's index in the run.
