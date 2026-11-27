@@ -104,7 +104,7 @@ An `- identity:` line in `## Accounts` names an index tying a person id to the a
 `privileged <field>` or `privileged <field> = <value>`, `status <field>` or `status <field> left <value>|<value>`,
 and for a periodic dump `people <array>` and `time <field>`; the paths the site's). The index is referred to by its
 type (`ElasticIndex` or `Index`, or "Elastic Index" or "Lucene Index", any case), then its name, its uuid in braces,
-or both; check_agents_doc resolves it (none or several of the name a problem whose fix is the uuid; a line without
+or both; check_instructions resolves it (none or several of the name a problem whose fix is the uuid; a line without
 its type or uuid, or with a stale name, offered written in full) and checks its fields. An Elastic Index with nested
 accounts or a people array is read by a nested query, a flat one (a document an account) by ES|QL, a Lucene index
 by Stroom's search; a dump is read as of the latest at or before the period's end, a person in an earlier dump and
