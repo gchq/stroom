@@ -49,7 +49,8 @@ final class SkillJudgement {
                                  + "\"evidence\": \"<StreamId:EventId;... of events in the results, at most "
                                  + Findings.MAX_EVIDENCE + ">\", \"why\": \"<one line>\", \"confidence\": \"high|"
                                  + "medium|low\"}]}, with an empty list where the steps find nothing. Cite only "
-                                 + "events that are in the results.";
+                                 + "events that are in the results; every finding cites at least one (a finding of "
+                                 + "an absence the timeline it rests on, as timeline:<its folder>).";
 
     private SkillJudgement() {
         // Static only.
