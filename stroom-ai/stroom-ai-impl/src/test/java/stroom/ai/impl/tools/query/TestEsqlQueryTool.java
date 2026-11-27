@@ -23,6 +23,8 @@ import stroom.ai.api.ElasticEsql.Refusal;
 import stroom.ai.api.ElasticEsql.Request;
 import stroom.ai.api.ElasticEsql.Result;
 import stroom.ai.impl.BuiltInToolWorld;
+import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.workspace.ColumnSummariser;
 import stroom.ai.impl.tools.workspace.TableTool;
@@ -474,14 +476,19 @@ class TestEsqlQueryTool {
     }
 
     @Test
-    void theResultAndTheDescriptionSayOnlyTheFieldsStroomListsAreRead() {
+    void theDescriptionSaysOnlyTheFieldsStroomListsAreRead() {
         // As a Stroom search reads them (decided by the user 2026-11-28): Stroom's Elasticsearch module keeps the
-        // query to them, and a field outside them is refused, the names suggested being Stroom's.
+        // query to them, and a field outside them is refused, the names suggested being Stroom's. The description
+        // says so; each result doesn't (decided by the user 2026-11-28).
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
+            final ToolResult json = execute(world);
 
-            assertThat(output).contains("It read only the fields Stroom lists for the index.");
+            assertThat(output).doesNotContain("It read only the fields");
+            assertThat(json.structuredContent()).containsKey("query").doesNotContainKey("fields_read");
+            assertThat(json.structuredContent()).doesNotContainKey("missing_fields");
+            assertThat(output).doesNotContain("lists fields its index doesn't have");
         }
         assertThat(new EsqlQueryTool(null, null, null, null, null).definition().description())
                 .contains("Only the fields Stroom lists for the index can be read (describe_data_source gives "
@@ -602,6 +609,34 @@ class TestEsqlQueryTool {
     }
 
     @Test
+    void fieldsTheDocListsThatTheIndexDoesntHaveAreNamed() {
+        // Left out by Stroom's Elasticsearch module and the query run again: the result names them, so the user can
+        // refresh the doc's fields (decided by the user 2026-11-28).
+        try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
+            Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(Result.builder()
+                    .query("FROM test-events\n| LIMIT 2")
+                    .indexName("test-events")
+                    .columns(List.of(new Column("n", "long")))
+                    .rows(List.of(List.of(1L)))
+                    .limit(2)
+                    .version("9.5.3")
+                    .missingFields(List.of("Gone", "Old.Name"))
+                    .build());
+            final String said = "Elastic Index 'Test elastic index' lists fields its index doesn't have, left "
+                                + "out: Gone, Old.Name (refresh the doc's fields from the index).";
+
+            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+                    "index", "elastic-index-uuid", "pipeline", "| LIMIT 2")));
+            final ToolResult json = execute(world);
+
+            assertThat(output).contains(said);
+            assertThat(json.structuredContent())
+                    .containsEntry("missing_fields", List.of("Gone", "Old.Name"))
+                    .containsEntry("missing_fields_note", said);
+        }
+    }
+
+    @Test
     void rowsNotes() {
         assertThat(EsqlQueryTool.rowsNote(result(List.of(List.of(1L)), 1000, false, false, null)))
                 .isEqualTo("1 row.");
@@ -639,6 +674,13 @@ class TestEsqlQueryTool {
                 .version("9.5.3")
                 .warnings(warnings)
                 .build();
+    }
+
+    // Runs the tool in a chat, for the result's data (MCP clients are given it as their text).
+    private static ToolResult execute(final BuiltInToolWorld world) {
+        return world.builtInTools().tool(EsqlQueryTool.NAME).orElseThrow().execute(ToolCalls.call(EsqlQueryTool.NAME,
+                BuiltInToolWorld.json(Map.of("index", "elastic-index-uuid", "pipeline", GROUPED))),
+                ToolCalls.inChat(1, world.workspace()));
     }
 
     private static Request request(final BuiltInToolWorld world) {

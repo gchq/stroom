@@ -117,7 +117,9 @@ class TestE2eObjectArrays extends AbstractE2eTest {
                 .doesNotContain("Headers")
                 .doesNotContain("Recipients");
         assertThat(String.valueOf(bare.get("query"))).doesNotContain("KEEP");
-        assertThat(bare.get("fields_read")).isEqualTo("It read only the fields Stroom lists for the index.");
+        // The tool's description says so, not each result (decided by the user 2026-11-28); the doc's fields are
+        // fresh, so none is left out.
+        assertThat(bare).doesNotContainKey("fields_read").doesNotContainKey("missing_fields");
         assertThat(McpTestClient.text(client.call("esql_query", args("index", mail.getUuid(), "pipeline",
                 "| WHERE Subject == \"Lunch\" | KEEP SentFrom, Headers"))))
                 .contains("'SentFrom', 'Headers' aren't fields Stroom lists for Elastic Index '" + mail.getName()

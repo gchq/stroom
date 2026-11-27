@@ -100,9 +100,6 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
     static final int SHOWN_ROWS = 100;
     private static final int FIELDS_NAMED = 60;
     private static final int MAX_FIELDS = 2_000;
-    // The query reads only the fields Stroom lists for the index, as a Stroom search does (decided by the user
-    // 2026-11-28): Stroom's Elasticsearch module keeps it to them, without showing the KEEP that does so.
-    static final String FIELDS_READ = "It read only the fields Stroom lists for the index.";
     private static final String FIELDS_HINT = "describe_data_source gives the index's fields";
     // Elasticsearch's warning that a single-value function or comparison met a multi-valued field.
     static final String MULTI_VALUE_WARNING = "single-value function encountered multi-value";
@@ -656,8 +653,10 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         final StringBuilder sb = new StringBuilder("Ran the ES|QL query on ")
                 .append(DataSourceAccess.describe(index))
                 .append(" (Elasticsearch ").append(result.version()).append(", ").append(result.tookMs())
-                .append(" ms):\n\n```\n").append(result.query()).append("\n```\n")
-                .append(FIELDS_READ).append('\n');
+                .append(" ms):\n\n```\n").append(result.query()).append("\n```\n");
+        if (!result.missingFields().isEmpty()) {
+            sb.append(missingFieldsNote(index, result)).append('\n');
+        }
         final String searched = searchedNote(terms, timeRange);
         if (!searched.isEmpty()) {
             sb.append("Filtered before the pipeline by:").append(searched.replace("\n", "\n- ")).append("\n");
@@ -680,6 +679,18 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
             sb.append(" The rows are in ").append(out).append('.');
         }
         return sb.toString();
+    }
+
+    /// What the result says of the fields the Elastic Index document lists that its index doesn't have: Stroom's
+    /// Elasticsearch module left them out and ran the query again (decided by the user 2026-11-28).
+    ///
+    /// @param index  The Elastic Index document.
+    /// @param result What the query gave, with the fields left out.
+    /// @return The note, naming the fields and saying to refresh the document's fields.
+    static String missingFieldsNote(final DocRef index, final Result result) {
+        return "Elastic Index '" + NullSafe.nonBlankStringElse(index.getName(), index.getUuid())
+               + "' lists fields its index doesn't have, left out: " + String.join(", ", result.missingFields())
+               + " (refresh the doc's fields from the index).";
     }
 
     /// @param zone The call's zone.
@@ -751,7 +762,10 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         final Map<String, Object> map = new LinkedHashMap<>();
         map.put("index", indexRef);
         map.put("query", result.query());
-        map.put("fields_read", FIELDS_READ);
+        if (!result.missingFields().isEmpty()) {
+            map.put("missing_fields", result.missingFields());
+            map.put("missing_fields_note", missingFieldsNote(index, result));
+        }
         if (!terms.isEmpty()) {
             map.put("filter", terms.stream().map(EsqlQueryTool::said).toList());
         }
