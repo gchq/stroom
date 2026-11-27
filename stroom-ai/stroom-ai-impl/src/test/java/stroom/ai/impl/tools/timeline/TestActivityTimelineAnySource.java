@@ -1729,8 +1729,15 @@ class TestActivityTimelineAnySource {
                             ? List.of(List.of(1_200_000L, "2026-10-02", "doc-read"), List.of(800_000L, "2026-10-03",
                             "vpn-up"))
                             : List.of(List.of(1_200_000L, "2026-10-02"), List.of(800_000L, "2026-10-03"));
-            return new ElasticEsql.Result("FROM x", "x", List.of(), rows, 1, 1, null, false, true, null, null,
-                    "9.5.3", List.of());
+            return ElasticEsql.Result.builder()
+                    .query("FROM x")
+                    .indexName("x")
+                    .rows(rows)
+                    .tookMs(1)
+                    .limit(1)
+                    .grouped(true)
+                    .version("9.5.3")
+                    .build();
         });
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("timeFrom", "2026-09-01T00:00:00Z")));
@@ -1759,10 +1766,16 @@ class TestActivityTimelineAnySource {
         Mockito.when(elasticEsql.query(Mockito.any())).thenAnswer(invocation -> {
             final ElasticEsql.Request request = invocation.getArgument(0);
             asked.add(request);
-            return new ElasticEsql.Result("FROM x", "x", List.of(new ElasticEsql.Column("first", "date"),
-                    new ElasticEsql.Column("last", "date"), new ElasticEsql.Column("events", "long")),
-                    List.of(List.of("2026-11-10T08:55:00.000Z", "2026-11-10T10:30:00.000Z", 11L)), 1, 1, null,
-                    false, false, null, null, "9.5.3", List.of());
+            return ElasticEsql.Result.builder()
+                    .query("FROM x")
+                    .indexName("x")
+                    .columns(List.of(new ElasticEsql.Column("first", "date"), new ElasticEsql.Column("last", "date"),
+                            new ElasticEsql.Column("events", "long")))
+                    .rows(List.of(List.of("2026-11-10T08:55:00.000Z", "2026-11-10T10:30:00.000Z", 11L)))
+                    .tookMs(1)
+                    .limit(1)
+                    .version("9.5.3")
+                    .build();
         });
         final Map<String, Object> arguments = arguments(Map.of("timeFrom", "2026-11-20T00:00:00Z", "timeTo",
                 "2026-11-21T00:00:00Z"));

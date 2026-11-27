@@ -614,8 +614,18 @@ class TestKeyStreamSequence {
     }
 
     private static ElasticEsql.Result result(final List<List<Object>> rows, final Long total) {
-        return new ElasticEsql.Result("FROM x", "x", List.of(new ElasticEsql.Column("n", "long")), rows, 1,
-                rows.size(), null, total != null, true, total, null, "9.5.3", List.of());
+        return ElasticEsql.Result.builder()
+                .query("FROM x")
+                .indexName("x")
+                .columns(List.of(new ElasticEsql.Column("n", "long")))
+                .rows(rows)
+                .tookMs(1)
+                .limit(rows.size())
+                .truncated(total != null)
+                .grouped(true)
+                .totalRows(total)
+                .version("9.5.3")
+                .build();
     }
 
     private static AiWorkspaceConfig config(final int workers,

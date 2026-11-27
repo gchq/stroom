@@ -242,9 +242,16 @@ class TestActivityTimelineTool {
                                                                 && request.pipeline().contains("COUNT_DISTINCT"))))
                 .thenAnswer(invocation -> {
                     counts.add(invocation.getArgument(0));
-                    return new ElasticEsql.Result("FROM x", "x", List.of(new ElasticEsql.Column("events", "long"),
-                            new ElasticEsql.Column("hosts", "long")), List.of(List.of(340L, 3L)), 1, 1, null, false,
-                            false, null, null, "9.5.3", List.of());
+                    return ElasticEsql.Result.builder()
+                            .query("FROM x")
+                            .indexName("x")
+                            .columns(List.of(new ElasticEsql.Column("events", "long"),
+                                    new ElasticEsql.Column("hosts", "long")))
+                            .rows(List.of(List.of(340L, 3L)))
+                            .tookMs(1)
+                            .limit(1)
+                            .version("9.5.3")
+                            .build();
                 });
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("timeTo", "2026-11-10T15:00:00Z")));
@@ -274,8 +281,14 @@ class TestActivityTimelineTool {
         Mockito.reset(elasticEsql);
         Mockito.when(elasticEsql.query(Mockito.argThat(request -> request != null
                                                                 && request.pipeline().contains("COUNT_DISTINCT"))))
-                .thenReturn(new ElasticEsql.Result("FROM x", "x", List.of(), List.of(List.of(0L, 0L)), 1, 1, null,
-                        false, false, null, null, "9.5.3", List.of()));
+                .thenReturn(ElasticEsql.Result.builder()
+                        .query("FROM x")
+                        .indexName("x")
+                        .rows(List.of(List.of(0L, 0L)))
+                        .tookMs(1)
+                        .limit(1)
+                        .version("9.5.3")
+                        .build());
         final Map<String, Object> outage = json(mcp(), arguments(Map.of("timeTo", "2026-11-10T15:00:00Z")));
 
         assertThat((List<String>) outage.get("silences")).hasSize(2).allSatisfy(silence -> assertThat(silence)

@@ -215,8 +215,15 @@ class TestIndexDataCheck {
     }
 
     private static ElasticEsql.Result result(final long n) {
-        return new ElasticEsql.Result("FROM x | STATS n = COUNT(*)", "x", List.of(new ElasticEsql.Column("n",
-                "long")), List.of(List.of(n)), 1, 1, null, false, false, null, null, "9.5.0", List.of());
+        return ElasticEsql.Result.builder()
+                .query("FROM x | STATS n = COUNT(*)")
+                .indexName("x")
+                .columns(List.of(new ElasticEsql.Column("n", "long")))
+                .rows(List.of(List.of(n)))
+                .tookMs(1)
+                .limit(1)
+                .version("9.5.0")
+                .build();
     }
 
     private void shards(final IndexShard... shards) {

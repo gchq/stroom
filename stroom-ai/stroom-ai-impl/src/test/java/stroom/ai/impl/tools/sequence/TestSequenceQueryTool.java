@@ -183,10 +183,15 @@ class TestSequenceQueryTool {
         });
         Mockito.when(elasticEsql.query(Mockito.any())).thenAnswer(invocation -> {
             final ElasticEsql.Request request = invocation.getArgument(0);
-            return new ElasticEsql.Result("FROM x " + request.pipeline(), "x",
-                    List.of(new ElasticEsql.Column("n", "long")),
-                    List.of(List.of(counts.getOrDefault(request.index(), 10L))), 1, 1, null, false, false, null,
-                    null, "9.5.3", List.of());
+            return ElasticEsql.Result.builder()
+                    .query("FROM x " + request.pipeline())
+                    .indexName("x")
+                    .columns(List.of(new ElasticEsql.Column("n", "long")))
+                    .rows(List.of(List.of(counts.getOrDefault(request.index(), 10L))))
+                    .tookMs(1)
+                    .limit(1)
+                    .version("9.5.3")
+                    .build();
         });
         Mockito.when(dataSourceAccess.timeField(Mockito.any())).thenAnswer(invocation ->
                 Optional.of(QueryField.createDate(LUCENE.equals(invocation.getArgument(0))

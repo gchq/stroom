@@ -959,20 +959,18 @@ public final class BuiltInToolWorld implements AutoCloseable {
 
     // An ES|QL query of the Elastic Index: events by user, cut short at two of three groups.
     private void stubElasticEsql() {
-        Mockito.when(elasticEsql.query(Mockito.any())).thenReturn(new ElasticEsql.Result(
-                "FROM test-events\n| STATS n = COUNT(*) BY UserId\n| SORT n DESC\n| LIMIT 2",
-                "test-events",
-                List.of(new ElasticEsql.Column("n", "long"), new ElasticEsql.Column("UserId", "keyword")),
-                List.of(List.of(5L, "alice"), List.of(3L, "bob")),
-                4,
-                2,
-                null,
-                true,
-                true,
-                3L,
-                null,
-                "9.5.3",
-                List.of()));
+        Mockito.when(elasticEsql.query(Mockito.any())).thenReturn(ElasticEsql.Result.builder()
+                .query("FROM test-events\n| STATS n = COUNT(*) BY UserId\n| SORT n DESC\n| LIMIT 2")
+                .indexName("test-events")
+                .columns(List.of(new ElasticEsql.Column("n", "long"), new ElasticEsql.Column("UserId", "keyword")))
+                .rows(List.of(List.of(5L, "alice"), List.of(3L, "bob")))
+                .tookMs(4)
+                .limit(2)
+                .truncated(true)
+                .grouped(true)
+                .totalRows(3L)
+                .version("9.5.3")
+                .build());
     }
 
     // An EQL sequence over the Elastic Index: one sequence of two of alice's events, a minute apart.

@@ -225,8 +225,15 @@ class TestIdentityReader {
     }
 
     private static ElasticEsql.Result result(final List<ElasticEsql.Column> columns, final List<List<Object>> rows) {
-        return new ElasticEsql.Result("q", "people", columns, rows, 1, 10_000, null, false, false, null, null,
-                "9.5.0", List.of());
+        return ElasticEsql.Result.builder()
+                .query("q")
+                .indexName("people")
+                .columns(columns)
+                .rows(rows)
+                .tookMs(1)
+                .limit(10_000)
+                .version("9.5.0")
+                .build();
     }
 
     private static IdentityLine line(final String text) {

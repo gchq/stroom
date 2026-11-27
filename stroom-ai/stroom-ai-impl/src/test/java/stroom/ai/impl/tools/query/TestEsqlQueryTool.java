@@ -218,9 +218,16 @@ class TestEsqlQueryTool {
     @Test
     void aPipelineRunInTheZoneSaysNothingOfUtc() throws Exception {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(new Result("FROM i", "i",
-                    List.of(new Column("d", "date")), List.of(List.of("2026-01-01T00:00:00.000+11:00")), 1, 10,
-                    null, false, false, null, null, "9.5.3", List.of(), "Australia/Canberra"));
+            Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(Result.builder()
+                    .query("FROM i")
+                    .indexName("i")
+                    .columns(List.of(new Column("d", "date")))
+                    .rows(List.of(List.of("2026-01-01T00:00:00.000+11:00")))
+                    .tookMs(1)
+                    .limit(10)
+                    .version("9.5.3")
+                    .timeZone("Australia/Canberra")
+                    .build());
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| STATS BY d = DATE_TRUNC(1 day, t)",
                     "timeZone", "Australia/Canberra")));
@@ -460,9 +467,14 @@ class TestEsqlQueryTool {
         assertThat(EsqlQueryTool.unescapedAtInRlike("| WHERE @timestamp > \"2026\" AND x RLIKE \"a.*\"")).isFalse();
 
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(new Result(
-                    "FROM i\n| WHERE email RLIKE \".*@x\\\\.com\"", "i", List.of(new Column("n", "long")),
-                    List.of(), 1, 1000, null, false, false, null, null, "9.5.3", List.of()));
+            Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(Result.builder()
+                    .query("FROM i\n| WHERE email RLIKE \".*@x\\\\.com\"")
+                    .indexName("i")
+                    .columns(List.of(new Column("n", "long")))
+                    .tookMs(1)
+                    .limit(1000)
+                    .version("9.5.3")
+                    .build());
 
             assertThat(world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| WHERE email RLIKE \".*@x\\\\.com\""))))
@@ -646,8 +658,19 @@ class TestEsqlQueryTool {
                                  final boolean grouped,
                                  final Long total,
                                  final List<String> warnings) {
-        return new Result("FROM i", "i", List.of(new Column("n", "long")), rows, 1, limit, null, truncated,
-                grouped, total, null, "9.5.3", warnings);
+        return Result.builder()
+                .query("FROM i")
+                .indexName("i")
+                .columns(List.of(new Column("n", "long")))
+                .rows(rows)
+                .tookMs(1)
+                .limit(limit)
+                .truncated(truncated)
+                .grouped(grouped)
+                .totalRows(total)
+                .version("9.5.3")
+                .warnings(warnings)
+                .build();
     }
 
     private static Request request(final BuiltInToolWorld world) {

@@ -318,36 +318,139 @@ public interface ElasticEsql {
                             .toList();
         }
 
-        /// What a query in UTC gave.
-        ///
-        /// @param query     The ES|QL query run.
-        /// @param indexName The index (or pattern) the query read.
-        /// @param columns   The columns.
-        /// @param rows      The rows.
-        /// @param tookMs    How long Elasticsearch took, in milliseconds.
-        /// @param limit     The most rows the query could return.
-        /// @param limitNote What was done to the limit, or null.
-        /// @param truncated True if the rows reached the limit.
-        /// @param grouped   True if the query's last `STATS` groups its rows.
-        /// @param totalRows How many rows the query gives without its limits, or null.
-        /// @param totalNote Why the total isn't known when it was asked for, or null.
-        /// @param version   The cluster's version.
-        /// @param warnings  What Elasticsearch warned of.
-        public Result(final String query,
-                      final String indexName,
-                      final List<Column> columns,
-                      final List<List<Object>> rows,
-                      final long tookMs,
-                      final int limit,
-                      final String limitNote,
-                      final boolean truncated,
-                      final boolean grouped,
-                      final Long totalRows,
-                      final String totalNote,
-                      final String version,
-                      final List<String> warnings) {
-            this(query, indexName, columns, rows, tookMs, limit, limitNote, truncated, grouped, totalRows,
-                    totalNote, version, warnings, null);
+        /// @return A builder for what a query in UTC gave, with no columns, rows or warnings.
+        public static Builder builder() {
+            return new Builder();
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        /// Builds a [Result]; each value starts empty (null, 0, false, or an empty list).
+        public static final class Builder {
+
+            private String query;
+            private String indexName;
+            private List<Column> columns = List.of();
+            private List<List<Object>> rows = List.of();
+            private long tookMs;
+            private int limit;
+            private String limitNote;
+            private boolean truncated;
+            private boolean grouped;
+            private Long totalRows;
+            private String totalNote;
+            private String version;
+            private List<String> warnings = List.of();
+            private String timeZone;
+
+            private Builder() {
+            }
+
+            /// @param query The ES|QL query run.
+            /// @return This builder.
+            public Builder query(final String query) {
+                this.query = query;
+                return this;
+            }
+
+            /// @param indexName The index (or pattern) the query read.
+            /// @return This builder.
+            public Builder indexName(final String indexName) {
+                this.indexName = indexName;
+                return this;
+            }
+
+            /// @param columns The columns.
+            /// @return This builder.
+            public Builder columns(final List<Column> columns) {
+                this.columns = columns;
+                return this;
+            }
+
+            /// @param rows The rows.
+            /// @return This builder.
+            public Builder rows(final List<List<Object>> rows) {
+                this.rows = rows;
+                return this;
+            }
+
+            /// @param tookMs How long Elasticsearch took, in milliseconds.
+            /// @return This builder.
+            public Builder tookMs(final long tookMs) {
+                this.tookMs = tookMs;
+                return this;
+            }
+
+            /// @param limit The most rows the query could return.
+            /// @return This builder.
+            public Builder limit(final int limit) {
+                this.limit = limit;
+                return this;
+            }
+
+            /// @param limitNote What was done to the limit, or null.
+            /// @return This builder.
+            public Builder limitNote(final String limitNote) {
+                this.limitNote = limitNote;
+                return this;
+            }
+
+            /// @param truncated True if the rows reached the limit.
+            /// @return This builder.
+            public Builder truncated(final boolean truncated) {
+                this.truncated = truncated;
+                return this;
+            }
+
+            /// @param grouped True if the query's last `STATS` groups its rows.
+            /// @return This builder.
+            public Builder grouped(final boolean grouped) {
+                this.grouped = grouped;
+                return this;
+            }
+
+            /// @param totalRows How many rows the query gives without its limits, or null.
+            /// @return This builder.
+            public Builder totalRows(final Long totalRows) {
+                this.totalRows = totalRows;
+                return this;
+            }
+
+            /// @param totalNote Why the total isn't known when it was asked for, or null.
+            /// @return This builder.
+            public Builder totalNote(final String totalNote) {
+                this.totalNote = totalNote;
+                return this;
+            }
+
+            /// @param version The cluster's version.
+            /// @return This builder.
+            public Builder version(final String version) {
+                this.version = version;
+                return this;
+            }
+
+            /// @param warnings What Elasticsearch warned of.
+            /// @return This builder.
+            public Builder warnings(final List<String> warnings) {
+                this.warnings = warnings;
+                return this;
+            }
+
+            /// @param timeZone The time zone the query's date work was in, or null for UTC.
+            /// @return This builder.
+            public Builder timeZone(final String timeZone) {
+                this.timeZone = timeZone;
+                return this;
+            }
+
+            /// @return What the query gave.
+            public Result build() {
+                return new Result(query, indexName, columns, rows, tookMs, limit, limitNote, truncated, grouped,
+                        totalRows, totalNote, version, warnings, timeZone);
+            }
         }
     }
 
