@@ -47,7 +47,8 @@ import java.util.Set;
 /// Additive: nothing else in Stroom uses it.
 ///
 /// A page is a search with no scoring: its matches as filters (a match inside a nested field a `nested` query on the
-/// innermost nested path holding it, each value a case-insensitive `term`), its range a `range` filter, its source
+/// innermost nested path holding it, each value a case-insensitive `term`), its range a `range` filter, its ids an
+/// `ids` filter, its source
 /// limited to the fields asked for, sorted by the sort fields and paged by `search_after`. It is sent, waited for in
 /// slices, stopped and cancelled as [ElasticAggregatePagesService] sends a page of aggregates.
 public class ElasticDocumentPagesService implements ElasticDocumentPages {
@@ -147,6 +148,9 @@ public class ElasticDocumentPagesService implements ElasticDocumentPages {
         if (request.range() != null && (request.range().from() != null || request.range().to() != null)) {
             filters.add(range(indexDoc, mapping, timeField, request.range()));
         }
+        if (!request.ids().isEmpty()) {
+            filters.add(ids(request.ids()));
+        }
         final ArrayNode includes = MAPPER.createArrayNode();
         for (final String field : request.fields()) {
             if (NullSafe.isBlankString(field)) {
@@ -164,7 +168,9 @@ public class ElasticDocumentPagesService implements ElasticDocumentPages {
                 throw new Refusal(Reason.INVALID, "Elastic Index '" + indexDoc.getName() + "' has no time field to "
                                                   + "sort by");
             }
-            checkKnown(indexDoc, mapping, field, false);
+            if (!DOC_ORDER.equals(field)) {
+                checkKnown(indexDoc, mapping, field, false);
+            }
             final ObjectNode order = MAPPER.createObjectNode();
             order.put("order", one.descending()
                     ? "desc"
@@ -207,7 +213,9 @@ public class ElasticDocumentPagesService implements ElasticDocumentPages {
         for (final JsonNode hit : response.path("hits").path("hits")) {
             final Map<String, Object> source = new LinkedHashMap<>();
             hit.path("_source").properties().forEach(entry -> source.put(entry.getKey(), value(entry.getValue())));
-            hits.add(new Hit(hit.path("_id").asString(""), source));
+            hits.add(new Hit(hit.path("_id").asString(""), source, hit.path("_index").isMissingNode()
+                    ? null
+                    : hit.path("_index").asString()));
             final List<Object> sortValues = new ArrayList<>();
             hit.path("sort").forEach(value -> sortValues.add(value(value)));
             after = sortValues;
@@ -259,6 +267,25 @@ public class ElasticDocumentPagesService implements ElasticDocumentPages {
         nested.set("query", any);
         final ObjectNode out = MAPPER.createObjectNode();
         out.set("nested", nested);
+        return out;
+    }
+
+    // The documents of the ids given.
+    private static ObjectNode ids(final List<String> ids) {
+        final List<String> distinct = ids.stream().filter(NullSafe::isNonBlankString).distinct().toList();
+        if (distinct.isEmpty()) {
+            throw new Refusal(Reason.INVALID, "The ids to read are all blank");
+        }
+        if (distinct.size() > MAX_PAGE) {
+            throw new Refusal(Reason.INVALID, distinct.size() + " ids were given: at most " + MAX_PAGE + " may be "
+                                              + "read at once");
+        }
+        final ArrayNode values = MAPPER.createArrayNode();
+        distinct.forEach(values::add);
+        final ObjectNode on = MAPPER.createObjectNode();
+        on.set("values", values);
+        final ObjectNode out = MAPPER.createObjectNode();
+        out.set("ids", on);
         return out;
     }
 

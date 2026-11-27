@@ -47,6 +47,10 @@ public interface ElasticDocumentPages {
     /// The most values one match may hold.
     int MAX_VALUES = 1_000;
 
+    /// The sort field for the order the documents are held in (Elasticsearch's `_doc`): for an index with no time
+    /// field, or where the order doesn't matter.
+    String DOC_ORDER = "_doc";
+
     /// Reads a page of documents.
     ///
     /// @param request The index, the matches, the time range, the fields, the order, the position, the page's size
@@ -131,7 +135,8 @@ public interface ElasticDocumentPages {
 
     /// A field the documents are sorted by.
     ///
-    /// @param field      The field (a keyword, number or date), or null for the document's time field.
+    /// @param field      The field (a keyword, number or date), [#DOC_ORDER], or null for the document's time
+    ///                   field.
     /// @param descending True for the latest or greatest first.
     record Sort(String field, boolean descending) {
 
@@ -154,6 +159,8 @@ public interface ElasticDocumentPages {
     /// @param size      The most documents; at most [#MAX_PAGE].
     /// @param timeLimit How long the page may take, or null for none.
     /// @param stopped   True once the caller wants the read stopped; null for never.
+    /// @param ids       The documents' ids the page is limited to (at most [#MAX_PAGE]), e.g. the events a caller
+    ///                  already holds; empty for any.
     record PageRequest(DocRef index,
                        List<Match> matches,
                        Range range,
@@ -162,13 +169,17 @@ public interface ElasticDocumentPages {
                        List<Object> after,
                        int size,
                        Duration timeLimit,
-                       BooleanSupplier stopped) {
+                       BooleanSupplier stopped,
+                       List<String> ids) {
 
         /// Copies the lists; a null `stopped` is never stopped.
         public PageRequest {
             matches = matches == null
                     ? List.of()
                     : List.copyOf(matches);
+            ids = ids == null
+                    ? List.of()
+                    : List.copyOf(ids);
             fields = fields == null
                     ? List.of()
                     : List.copyOf(fields);
@@ -182,6 +193,29 @@ public interface ElasticDocumentPages {
                     ? () -> false
                     : stopped;
         }
+
+        /// A page of any documents.
+        ///
+        /// @param index     The Elastic Index document.
+        /// @param matches   What the documents must hold.
+        /// @param range     A range the documents must be in, or null for none.
+        /// @param fields    The fields of each document's source to give.
+        /// @param sort      The order.
+        /// @param after     The sort values the page starts after, or null for the first.
+        /// @param size      The most documents.
+        /// @param timeLimit How long the page may take, or null for none.
+        /// @param stopped   True once the caller wants the read stopped; null for never.
+        public PageRequest(final DocRef index,
+                           final List<Match> matches,
+                           final Range range,
+                           final List<String> fields,
+                           final List<Sort> sort,
+                           final List<Object> after,
+                           final int size,
+                           final Duration timeLimit,
+                           final BooleanSupplier stopped) {
+            this(index, matches, range, fields, sort, after, size, timeLimit, stopped, null);
+        }
     }
 
 
@@ -193,13 +227,23 @@ public interface ElasticDocumentPages {
     /// @param id     Its id.
     /// @param source The fields of its source asked for, as held: a map of names to a `String`, `Long`, `Double`,
     ///               `Boolean`, a map (an object) or a list (an array).
-    record Hit(String id, Map<String, Object> source) {
+    /// @param index  The concrete index it is in (an index name may be a pattern or alias of several), or null if
+    ///               not known.
+    record Hit(String id, Map<String, Object> source, String index) {
 
         /// Copies the map.
         public Hit {
             source = source == null
                     ? Map.of()
                     : Collections.unmodifiableMap(new LinkedHashMap<>(source));
+        }
+
+        /// A document whose concrete index isn't known.
+        ///
+        /// @param id     Its id.
+        /// @param source The fields of its source asked for.
+        public Hit(final String id, final Map<String, Object> source) {
+            this(id, source, null);
         }
     }
 

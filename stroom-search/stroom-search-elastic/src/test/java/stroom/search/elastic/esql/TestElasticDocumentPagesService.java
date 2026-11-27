@@ -16,6 +16,7 @@
 
 package stroom.search.elastic.esql;
 
+import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.api.ElasticDocumentPages.Hit;
 import stroom.ai.api.ElasticDocumentPages.Match;
 import stroom.ai.api.ElasticDocumentPages.Page;
@@ -178,6 +179,33 @@ class TestElasticDocumentPagesService {
         assertThat(body.path("search_after").toString()).isEqualTo("[1780000000000]");
         // At most a thousand a page.
         assertThat(body.path("size").asInt()).isEqualTo(1_000);
+    }
+
+    @Test
+    void thePageCanBeLimitedToDocumentIdsInTheOrderTheyAreHeld() {
+        stubSearch("""
+                {"took": 1, "hits": {"hits": [
+                  {"_index": "people-2026", "_id": "a", "_source": {"Persona": {"Id": "P1"}}, "sort": [0]}]}}""");
+
+        final Page page = service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
+                List.of(new Sort(ElasticDocumentPages.DOC_ORDER, false)), null, 10, null, null, List.of("a", "b",
+                "a", " ")));
+
+        final JsonNode body = onlyBody();
+        assertThat(body.path("query").path("bool").path("filter").toString())
+                .isEqualTo("[{\"ids\":{\"values\":[\"a\",\"b\"]}}]");
+        assertThat(body.path("sort").toString()).isEqualTo("[{\"_doc\":{\"order\":\"asc\"}}]");
+        assertThat(page.hits()).extracting(Hit::index).containsExactly("people-2026");
+    }
+
+    @Test
+    void tooManyOrOnlyBlankIdsAreRefused() {
+        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
+                List.of(new Sort(null, false)), null, 10, null, null, List.of(" "))), Reason.INVALID);
+        assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of("Persona"),
+                List.of(new Sort(null, false)), null, 10, null, null, IntStream.range(0, 1_001)
+                .mapToObj(String::valueOf).toList())), Reason.INVALID);
+        ELASTIC.verify(0, WireMock.postRequestedFor(WireMock.anyUrl()));
     }
 
     @Test
