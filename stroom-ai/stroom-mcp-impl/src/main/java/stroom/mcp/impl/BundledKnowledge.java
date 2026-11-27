@@ -46,6 +46,7 @@ public class BundledKnowledge implements AgentKnowledge {
     static final List<String> GUIDES = List.of(
             "agent-instructions",
             "aggregated-feeds",
+            "analytics",
             "cef",
             "data-splitter",
             "documentation",

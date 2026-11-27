@@ -76,6 +76,21 @@ final class ActivityScoring {
     static final int MIN_DRIFT_MONTHS = 4;
     /// The fewest peers compared with.
     static final int MIN_PEERS = 5;
+    /// The least change in a day's (or a window's daily) events worth a finding.
+    static final double MIN_EVENTS_CHANGE = 10;
+    /// The least change in active hours worth a finding.
+    static final double MIN_HOURS_CHANGE = 2;
+    /// The least change in a count of values (distinct, new, a category's) worth a finding.
+    static final double MIN_COUNT_CHANGE = 1;
+    /// The least change in a time of day (the first or last activity), in minutes, worth a finding.
+    static final double MIN_TIME_CHANGE = 60;
+    /// The least change worth a finding relative to the baseline's median (or the level before a shift): a half.
+    static final double MIN_RELATIVE_CHANGE = 0.5;
+    /// The share of the person's relative change everyone else's must reach, the same way, for a change to be the
+    /// source's.
+    static final double SOURCE_SHARE = 0.5;
+    /// The least total variation distance past the baseline months' median for a month's rhythm to be a finding.
+    static final double MIN_RHYTHM_DISTANCE = 0.1;
     /// A field with at most this many values has its started and stopped values listed.
     static final int LISTED_VALUES = 50;
 
@@ -371,7 +386,7 @@ final class ActivityScoring {
                                        final Score theirs) {
         return Math.signum(theirs.z()) == Math.signum(score.z())
                && Math.abs(theirs.z()) >= Z_THRESHOLD
-               && relativeChange(others, theirs.median()) >= 0.5 * relativeChange(value, score.median());
+               && relativeChange(others, theirs.median()) >= SOURCE_SHARE * relativeChange(value, score.median());
     }
 
     private static double relativeChange(final double value, final double baseline) {
@@ -749,7 +764,7 @@ final class ActivityScoring {
                 && Math.signum(sourceShift.get().shift().after() - sourceShift.get().shift().before())
                    == Math.signum(s.after() - s.before())
                 && sourceShift.get().shift().score() >= Z_THRESHOLD
-                && relative(sourceShift.get().shift()) >= 0.5 * relative(s)) {
+                && relative(sourceShift.get().shift()) >= SOURCE_SHARE * relative(s)) {
                 alternative = "Everyone else's events per person shifted the same way from "
                               + sourceShift.get().date() + ": a change in the source (collection, a pipeline), "
                               + "not the person's.";
@@ -845,9 +860,9 @@ final class ActivityScoring {
     private static boolean lasting(final String feature, final Shift shift) {
         final double difference = Math.abs(shift.after() - shift.before());
         if (isTime(feature)) {
-            return difference >= 60;
+            return difference >= MIN_TIME_CHANGE;
         }
-        return difference >= minimum(feature) && difference >= 0.5 * Math.abs(shift.before());
+        return difference >= minimum(feature) && difference >= MIN_RELATIVE_CHANGE * Math.abs(shift.before());
     }
 
     // Month-on-month drifts of the monthly medians (first and last activity) and means (the rest).
@@ -884,8 +899,8 @@ final class ActivityScoring {
             final double start = ActivityStatistics.median(y.subList(0, Math.min(3, y.size())).stream()
                     .mapToDouble(Double::doubleValue).toArray());
             final double threshold = isTime(feature.getKey())
-                    ? 60
-                    : Math.max(minimum(feature.getKey()), 0.5 * Math.abs(start));
+                    ? MIN_TIME_CHANGE
+                    : Math.max(minimum(feature.getKey()), MIN_RELATIVE_CHANGE * Math.abs(start));
             // A drift needs a scale: from nothing, with no least change, it can't be sized.
             if (Double.isNaN(slope) || threshold <= 0 || total == 0 || Math.abs(total) < threshold) {
                 continue;
@@ -946,7 +961,7 @@ final class ActivityScoring {
                 continue;
             }
             final Score score = ActivityStatistics.robustZ(distance, referenceValues).orElseThrow();
-            if (score.z() >= Z_THRESHOLD && distance - score.median() >= 0.1) {
+            if (score.z() >= Z_THRESHOLD && distance - score.median() >= MIN_RHYTHM_DISTANCE) {
                 findings.add(new Finding(data.source(), RHYTHM, month.getKey().toString(), score.median(), distance,
                         capped(score.z()), "The hour-of-week pattern in " + month.getKey()
                                            + " differs from the baseline's by " + round(distance)
@@ -1199,19 +1214,19 @@ final class ActivityScoring {
         }
         final double difference = Math.abs(value - score.median());
         if (isTime(feature)) {
-            return difference >= 60;
+            return difference >= MIN_TIME_CHANGE;
         }
-        return difference >= minimum(feature) && difference >= 0.5 * Math.abs(score.median());
+        return difference >= minimum(feature) && difference >= MIN_RELATIVE_CHANGE * Math.abs(score.median());
     }
 
     // The least change in a feature worth a finding, in its own units.
     private static double minimum(final String feature) {
         if (feature.equals(EVENTS)) {
-            return 10;
+            return MIN_EVENTS_CHANGE;
         } else if (feature.equals(ACTIVE_HOURS)) {
-            return 2;
+            return MIN_HOURS_CHANGE;
         } else if (feature.startsWith(DISTINCT) || feature.startsWith(NOVEL) || feature.startsWith(CATEGORY)) {
-            return 1;
+            return MIN_COUNT_CHANGE;
         } else if (ExcludedPatterns.isExcluded(feature)) {
             return ExcludedPatterns.minimum(feature);
         } else if (feature.startsWith(ScreenRoles.CONSISTENCY)) {
