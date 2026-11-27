@@ -182,6 +182,16 @@ class TestE2eCompareActivity extends AbstractE2eTest {
                 .containsEntry("2026-05-09", "0");
         assertThat(esqlValues).contains("destination.domain,48,45,0,new-2026-05-11-0.example; ");
         assertThat(stroomQlValues).contains("Destination,48,45,0,new-2026-05-11-0.example; ");
+        // Each finding's workings in the JSON; explained on request from what the comparison scored.
+        assertThat((List<Map<String, Object>>) viaStroomQl.get("findings")).anySatisfy(finding ->
+                assertThat((Map<String, Object>) finding.get("workings")).containsKeys("baseline", "median",
+                        "robust_z", "threshold", "guards"));
+        final Map<String, Object> explained = json("compare_activity", args("person", "p1", "explain",
+                Map.of("feature", "events")));
+        LOGGER.info(() -> "compare_activity explain: " + JsonUtil.writeValueAsString(explained, true));
+        assertThat(explained).containsEntry("feature", "events").containsEntry("flagged", true);
+        assertThat((List<String>) explained.get("steps")).anySatisfy(step -> assertThat(step)
+                .startsWith("Baseline: ")).anySatisfy(step -> assertThat(step).startsWith("Flagged: "));
     }
 
     @Test

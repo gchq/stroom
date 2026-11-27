@@ -187,6 +187,33 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
     }
 
     @Test
+    void theDetailViewsLanesAreByAnIndexedFieldOrAnEventsXmlValueOnceTheUserAgrees() {
+        // An indexed field, read in the one scan: counted among the candidates a recommendation is made from.
+        final Map<String, Object> byField = json("activity_timeline", timeline("pnguyen", Map.of("lanes",
+                "UserName")));
+        dump("activity_timeline, lanes by a field", byField);
+        final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) byField.get("view"))
+                .get("lanes");
+        assertThat(lanes).containsEntry("by", "UserName");
+        assertThat((List<Map<String, Object>>) lanes.get("lane_candidates")).anySatisfy(candidate -> {
+            assertThat(candidate).containsEntry("lanes", "UserName");
+            assertThat(number(candidate.get("values"))).isEqualTo(1);
+            assertThat(number(candidate.get("events_covered_percent"))).isEqualTo(100);
+        });
+        assertThat(spanLanes("pnguyen")).containsOnly("pnguyen");
+
+        // An Events XML value: said first and read only with runAnyway over MCP (a form in the chat).
+        final String asked = McpTestClient.text(client.call("activity_timeline", timeline("pnguyen", Map.of(
+                "lanes", "EventSource/User/Id"))));
+        assertThat(asked).startsWith("Lanes by EventSource/User/Id mean reading each event's Events XML")
+                .contains("call again with runAnyway: true");
+        final Map<String, Object> agreed = json("activity_timeline", timeline("pnguyen", Map.of("lanes",
+                "EventSource/User/Id", "runAnyway", true)));
+        dump("activity_timeline, lanes by an Events XML value", agreed);
+        assertThat(spanLanes("pnguyen")).containsOnly("CORP\\PNGUYEN");
+    }
+
+    @Test
     void aMixedUsersPairsAreTheSchemasAndAVendorsTunnelsInferredFromTheirAlternation() {
         final Map<String, Object> result = json("activity_timeline", timeline("mlee", Map.of("view", "both")));
         dump("activity_timeline, mixed", result);
@@ -224,6 +251,19 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
     }
 
     // ------------------------------------------------------------------------------------------------
+
+    // The lanes of the person's own spans (not the periods') in their spans.csv.
+    private List<String> spanLanes(final String user) {
+        final List<String> lines = read(timelineFolder(user) + "spans.csv").lines().toList();
+        final List<String> header = List.of(lines.getFirst().split(",", -1));
+        return lines.subList(1, lines.size()).stream()
+                .map(line -> List.of(line.split(",", -1)))
+                .filter(cells -> cells.size() == header.size() && "actor".equals(cells.get(header.indexOf("role")))
+                                 && !"period".equals(cells.get(header.indexOf("kind"))))
+                .map(cells -> cells.get(header.indexOf("lane")))
+                .distinct()
+                .toList();
+    }
 
     private static String timelineFolder(final String user) {
         return "/outputs/timelines/" + user + "/";

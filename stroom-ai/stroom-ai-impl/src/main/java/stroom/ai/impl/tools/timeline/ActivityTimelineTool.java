@@ -649,9 +649,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                              + "this investigation so a re-run keeps them.")
                                 .build())
                         .addBooleanProperty(RUN_ANYWAY_ARG, "True where the user has agreed to classify every "
-                                                            + "loose item: the form asking them first then "
+                                                            + "loose item (the form asking them first then "
                                                             + "offers all; where no form can be shown, the only "
-                                                            + "way any is sent to the model.")
+                                                            + "way any is sent to the model), or to lanes by an "
+                                                            + "Events XML value where no form can be shown.")
                         .addEnumProperty(EVENTS_XML_ARG, List.of(EVENTS_XML_AS_NEEDED, EVENTS_XML_EACH),
                                 "Optional: each to read every event's Events XML (within the cap) and classify "
                                 + "each from its own: slower; for sources whose codes don't settle an event's "
@@ -678,6 +679,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final long capMs = idleCap(request, config);
         final View view = view(request);
         final TimelineLanes.Choice asked = lanes(request);
+        if (view == View.ACTIVITIES && asked != null && !TimelineLanes.DAY.equals(asked.text())
+            && !TimelineLanes.ACTIVITY.equals(asked.text())) {
+            throw new WorkspaceException(LANES_ARG + " " + asked.text() + " is the detail view's: the activities "
+                                         + "view's lanes are day or activity (view both draws each).");
+        }
         final EventsXml eventsXml = eventsXml(request);
         final Instant deadline = Instant.now().plus(timeLimit(context));
         final SkillInUse skill = skillInUse(request, context);

@@ -905,6 +905,10 @@ class TestActivityTimelineAnySource {
     @Test
     void lanesByAFieldNoSourceHasAreRefusedBeforeAnythingIsRead() {
         week();
+        // The activities view keeps day and activity only.
+        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("lanes", "account", "view", "activities")), false)), mcp()).text())
+                .startsWith("Error: lanes account is the detail view's");
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "no.such.field")), false)), mcp()).text();

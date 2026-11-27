@@ -218,8 +218,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "array"
     },
     "lanes" : {
-      "description" : "Optional: the lanes: activities by day (default) or activity; detail by host (default) or source.",
-      "enum" : [ "day", "activity", "host", "source" ],
+      "description" : "Optional: the lanes: activities by day (default) or activity; detail by host (default), source, account, combined (one lane), a pair (host+account), an indexed field (read in the one scan) or an Events XML path below Event (each event's XML read, the user asked first). The result's lane_candidates count each choice's values and events covered (keepFields adds fields to them): recommend one, the user decides.",
       "type" : "string"
     },
     "logonForms" : {
@@ -246,7 +245,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "runAnyway" : {
-      "description" : "True where the user has agreed to classify every loose item: the form asking them first then offers all; where no form can be shown, the only way any is sent to the model.",
+      "description" : "True where the user has agreed to classify every loose item (the form asking them first then offers all; where no form can be shown, the only way any is sent to the model), or to lanes by an Events XML value where no form can be shown.",
       "type" : "boolean"
     },
     "skill" : {
@@ -987,6 +986,12 @@ Compares one person's activity in a window with their own baseline, from index a
         "type" : "string"
       },
       "type" : "array"
+    },
+    "explain" : {
+      "description" : "Only when the user asks how a finding was scored or why someone wasn't flagged: {feature, source?, day?} of the person's last comparison in this chat, explained step by step with no new query.",
+      "properties" : { },
+      "required" : [ ],
+      "type" : "object"
     },
     "includeTargets" : {
       "description" : "Also score what was done to the person (their target fields), as its own findings group, never in their volume, rhythm, breadth or peers (default false).",
