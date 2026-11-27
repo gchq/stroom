@@ -2570,8 +2570,10 @@ slice is cut short and the ranking reads as complete while it isn't. Proposed: p
 person, each person scored as their rows arrive with a running top N kept (memory flat whatever the population), the
 screen a background task with progress, each day's per-person aggregates kept so a re-screen fetches only the new
 day, and peers only from an indexed group field. The scale changes are adopted (the user, 2026-11-27), and the
-features decided with them (the user, 2026-11-27): periods by kind and hour, and the consistency proxies, from per-day
-counts and first and last times by role; staging chain counts, opt-in; themes and runs only in the deep dive.
+features decided with them (the user, 2026-11-27). The pages are read by a paged composite aggregation (person,
+then day), a new additive method in Stroom's Elasticsearch module beside the ES|QL service, with no change to
+existing behaviour (the user chose it over ES|QL by person ranges, 2026-11-27). The features: periods by kind and
+hour, and the consistency proxies, from per-day counts and first and last times by role; staging chain counts, opt-in; themes and runs only in the deep dive.
 * **Asked first.** Before a large screen starts, the person count (a cardinality count of the person field over the
   window, one query), the aggregates' pages and an estimated time are put to the user in a short form (proceed, or
   narrow it: fewer sources, a shorter window, a filter); over MCP, the estimate is returned and the call needs
