@@ -2634,7 +2634,11 @@ person decoration): where the person id is indexed, every account carrying it is
   top), or a periodic dump (a document a day or period, its people in an array, e.g. `Persona[]`, each with its id and
   accounts), the line then naming the array (`people Persona`) and the dump's time field; a dump is read as of the
   latest at or before the period's end, and earlier dumps say when a person or an account first and last appeared
-  (so a leaver is one in an earlier dump and not the latest). It gives every account of a person (each linked, as above, in lanes and baselines
+  (so a leaver is one in an earlier dump and not the latest). Named (the user, 2026-11-27) by an AGENTS doc's line
+  (where the activity indexes are, or at the root; a fact of the site, used by every tool and chat unasked, checked by
+  check_agents_doc), which a skill's own `identity:` line overrides for its runs (e.g. another directory for a
+  contractor review); where neither names one, an index found to hold a person id and accounts is only offered (the
+  line for an AGENTS doc, or for the one call), never used unasked. It gives every account of a person (each linked, as above, in lanes and baselines
   of its own) and the person behind any account (so a screen groups a person's accounts, one person with a baseline
   an account). Precedence: links the user confirmed in the chat, the exceptions, the identity source, `never:`, then
   the naming rules; where the identity source and a naming rule disagree, the identity source decides and the
