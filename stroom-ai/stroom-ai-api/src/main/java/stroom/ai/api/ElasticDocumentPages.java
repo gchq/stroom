@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /// Reads the documents of an Elastic Index document's index a page at a time, as the user: each document's own
@@ -54,6 +55,15 @@ public interface ElasticDocumentPages {
     /// @throws Refusal saying why it wasn't read, or why Elasticsearch refused it.
     /// @throws stroom.util.shared.PermissionException if the user may not use the document.
     Page page(PageRequest request);
+
+    /// The nested fields of the document's mapping, for a caller to tell whether a field is inside one (which ES|QL
+    /// can't read).
+    ///
+    /// @param index The Elastic Index document.
+    /// @return Its nested fields' names, e.g. `Persona.Accounts`; empty for none.
+    /// @throws Refusal if the document can't be read.
+    /// @throws stroom.util.shared.PermissionException if the user may not use the document.
+    Set<String> nestedFields(DocRef index);
 
 
     // --------------------------------------------------------------------------------

@@ -217,6 +217,14 @@ class TestElasticDocumentPagesService {
     }
 
     @Test
+    void theNestedFieldsAreThoseOfTheMapping() {
+        assertThat(service.nestedFields(PEOPLE)).containsExactly("Persona", "Persona.Accounts");
+
+        when(securityContext.hasDocumentPermission(PEOPLE, DocumentPermission.USE)).thenReturn(false);
+        assertThatThrownBy(() -> service.nestedFields(PEOPLE)).isInstanceOf(PermissionException.class);
+    }
+
+    @Test
     void badRequestsAreRefusedBeforeAnythingIsSent() {
         assertRefused(() -> service.page(new PageRequest(PEOPLE, List.of(), null, List.of(),
                 List.of(new Sort("Persona.Id", false)), null, 10, null, null)), Reason.INVALID);

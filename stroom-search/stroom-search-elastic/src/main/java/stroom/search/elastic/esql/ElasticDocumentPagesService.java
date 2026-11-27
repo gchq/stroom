@@ -19,6 +19,7 @@ package stroom.search.elastic.esql;
 import stroom.ai.api.ElasticAggregatePages;
 import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.api.ElasticEql;
+import stroom.docref.DocRef;
 import stroom.search.elastic.ElasticClientCache;
 import stroom.search.elastic.ElasticClusterStore;
 import stroom.search.elastic.ElasticIndexStore;
@@ -35,9 +36,11 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /// Reads the documents of an Elastic Index document a page at a time ([ElasticDocumentPages]), as the user: Use on
 /// the document is checked on every call, as for a search, and each call runs with the cluster's connection.
@@ -102,6 +105,20 @@ public class ElasticDocumentPagesService implements ElasticDocumentPages {
                     }
                     return page(response, request.size(), body.toString());
                 }));
+    }
+
+    @Override
+    public Set<String> nestedFields(final DocRef index) {
+        if (index == null) {
+            throw new Refusal(Reason.INVALID, "No Elastic Index was given");
+        }
+        final ElasticDocs.Checked docs = ElasticDocs.check(securityContext, elasticIndexStore, elasticClusterStore,
+                List.of(index), RULES, (problem, message, names) -> new Refusal(reason(problem), message, names));
+        final Set<String> out = new LinkedHashSet<>();
+        ElasticEqlService.fields(docs.first()).values().stream()
+                .filter(field -> NESTED_TYPE.equals(field.nativeType()))
+                .forEach(field -> out.add(field.name()));
+        return out;
     }
 
     /// The body of a page: no scoring, the matches and range as filters, the source limited to the fields, sorted,
