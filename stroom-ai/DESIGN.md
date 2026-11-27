@@ -2508,6 +2508,25 @@ first as characterisation's is (a chat's form, `runAnyway` over MCP), the run is
 audited as a direct call is; `check_skill` says which way a skill runs (`runs: code` or `runs: model`, the judgement
 steps named).
 
+**6. A skill's scoring policy** (`## Scoring`, decided by the user 2026-11-27). The methodology stays in code
+(robust z-scores, change points, drifts, rhythm distance, and the guards: leave, data gaps, quiet runs, source-wide
+and population-wide change), for correctness, repeatability, scale and so no skill can turn a guard off; what is
+context-specific is a skill's, applied by `compare_activity` in code as `## Exclusions` is by the timeline, and
+checked by `check_skill`:
+* `- features: volume, novelty, rhythm` (those scored; default all) and `- weight <feature>: <n>` (in ranking);
+* `- threshold: <z>` (the finding threshold; default 3.5, at least 2.5);
+* `- window: <n> days against <m>` (the window and its baseline; default 182 against 365);
+* `- extra: <field>:<value>, ...` (extra daily features scored as volume, e.g. `category:webmail`);
+* `- working hours: <days> <from>-<to>` and `- exception: <from>..<to>: <reason>` (as the call's leave and
+  exceptions);
+* `- rank: top <n> features` or `- rank: any over <z>` (the ranking rule; default the top 3 different features);
+* `- peers: <field>` (the peer group's indexed field, as `## Fields`' `group`).
+
+A skill only chooses what is scored and how it ranks; the guards always apply, and a skill adds to them, never
+removes one. Every result names the scoring profile used (the skill's, or the default) and how it differs from the
+default (e.g. "threshold 4.5, not 3.5; rhythm not scored"), so a weakened screen is visible in every result, not
+only in a doc. A call's own arguments, where given, take precedence over the skill's and are said too.
+
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
   distinct objects under a prefix) in `compare_activity`'s aggregates; an excluded pattern whose volume, hour of day or
@@ -2517,8 +2536,8 @@ steps named).
 * **Why a person was looked at.** Not now (the user, 2026-11-27): the audit stays as it is (the person and the period
   of each call); a purpose or case argument on the person-level tools may be taken up later.
 
-**Order.** 1 and 2 (small, generic, unlock most checks); 3 and 4 (findings and cases); the exclusion guards; 5 last
-(most complex). Each with unit tests, a skill eval case using it (e.g. a site-presence skill over case 113's data, a
+**Order.** 1 and 2 (small, generic, unlock most checks); 3 and 4 (findings and cases); 6 (the scoring policy);
+the exclusion guards; 5 last (most complex). Each with unit tests, a skill eval case using it (e.g. a site-presence skill over case 113's data, a
 data-movement skill over a scene with bytes), and the TOOLS.md entries.
 
 ### Stop and Elasticsearch errors (built 2026-11-16)
