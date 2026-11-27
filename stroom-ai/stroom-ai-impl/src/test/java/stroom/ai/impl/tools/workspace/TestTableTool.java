@@ -87,7 +87,9 @@ class TestTableTool {
         assertThatThrownBy(() -> TableTool.refuseUnlessATable(WorkspacePath.parse("/outputs/delinea_shapes.json")))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessage("/outputs/delinea_shapes.json is JSON, not a table: query it with jq. table reads .csv, "
-                            + ".tsv and .md tables.");
+                            + ".tsv and .md tables, and JSON Lines (.jsonl).");
+        assertThatCode(() -> TableTool.refuseUnlessATable(WorkspacePath.parse("/outputs/events.jsonl")))
+                .doesNotThrowAnyException();
         assertThatThrownBy(() -> TableTool.refuseUnlessATable(WorkspacePath.parse("/outputs/raw.xml")))
                 .hasMessageContaining("read it with read_file or grep");
         assertThatCode(() -> TableTool.refuseUnlessATable(WorkspacePath.parse("/outputs/rows.csv")))
@@ -315,6 +317,38 @@ class TestTableTool {
                 .contains("making 6 joined rows")
                 .contains("4 of 6 joined rows matched")
                 .contains("| user | n | right.n |");
+    }
+
+    @Test
+    void aJsonLinesTableIsExplodedARowAnObjectWithItsAncestorsAndQueried() {
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/events.jsonl"), """
+                {"StreamId":"7","EventId":"1","resources":[{"name":"r1","grants":[{"role":"admin","user":"bob"},\
+                {"role":"read","user":"ann"}]},{"name":"r2","grants":[{"role":"admin","user":"ann"}]}]}
+                {"StreamId":"7","EventId":"2","resources":[]}
+                not json
+                """, null);
+
+        final String result = run("{\"path\":\"/outputs/events.jsonl\",\"explode\":\"resources[*].grants[*]\","
+                                  + "\"with\":[\"resources[*].name\"],\"where\":[{\"column\":\"role\",\"op\":\"=\","
+                                  + "\"value\":\"admin\"}],\"select\":[\"EventId\",\"resources[*].name\",\"user\"]}");
+
+        assertThat(result).startsWith("Read 3 JSON line(s) as 3 row(s), a row an object at resources[*].grants[*] "
+                                      + "(1 line(s) had none). 1 line(s) weren't a JSON object, so made no row. 2 of 3 "
+                                      + "rows matched")
+                .contains("| 1 | r1 | bob |", "| 1 | r2 | ann |")
+                .doesNotContain("| read |");
+    }
+
+    @Test
+    void explodeOnATableThatIsntJsonLinesOrAJoinOfOneIsRefused() {
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/e.jsonl"), "{\"a\":1}\n", null);
+
+        assertThat(run("{\"path\":\"" + TABLE + "\",\"explode\":\"a[*]\"}"))
+                .contains("explode and with read a JSON Lines table (.jsonl, an object a line)");
+        assertThat(run("{\"path\":\"" + TABLE + "\",\"join\":{\"path\":\"/outputs/e.jsonl\",\"on\":[\"a\"]}}"))
+                .contains("join.path /outputs/e.jsonl is JSON Lines");
+        assertThat(run("{\"path\":\"/outputs/e.jsonl\",\"explode\":\"a[0]\"}")).contains("isn't a path");
+        assertThat(run("{\"path\":\"/outputs/e.jsonl\",\"with\":[\"a\"]}")).contains("give explode too");
     }
 
     private String run(final String arguments) {

@@ -653,7 +653,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                         + "every source that has them (at most 10 "
                                                                         + "a source), as columns of events.csv: a "
                                                                         + "measure per span is then a table step "
-                                                                        + "(groupBy span, sum bytes)."))
+                                                                        + "(groupBy span, sum bytes). An object or "
+                                                                        + "array of objects (not a leaf) is written "
+                                                                        + "whole to events.jsonl, keyed by StreamId "
+                                                                        + "and EventId, for table's explode."))
                         .addProperty(TimelineAccounts.ACCOUNT_LINKS_ARG, ObjectSchema.builder()
                                 .description("Optional: the user's word on the person's other accounts, {<account>: "
                                              + "true (theirs) or false (not theirs)}, kept for the chat; only as "

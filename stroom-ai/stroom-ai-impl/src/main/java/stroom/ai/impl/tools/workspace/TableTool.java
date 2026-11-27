@@ -83,6 +83,8 @@ public class TableTool extends AbstractWorkspaceTool {
     public static final String NAME = "table";
     static final String HELP_ARG = "help";
     static final String JOIN_ARG = "join";
+    static final String EXPLODE_ARG = "explode";
+    static final String WITH_ARG = "with";
     /// Examples of expressions, in the tool's description (each is checked to work).
     static final String EXAMPLES = "eval {\"as\": \"rate\", \"expression\": \"round(${bytes} / ${seconds}, 1)\"}, "
                                    + "{\"as\": \"site\", \"expression\": \"upperCase(substring(${host}, 0, 3))\"}, "
@@ -91,8 +93,7 @@ public class TableTool extends AbstractWorkspaceTool {
                                    + "\"round(sum(if(${status} = 'ERROR', 1, 0)) / count() * 100, 1)\"}";
     private static final LazyValue<String> CATALOGUE = LazyValue.initialisedBy(ExpressionFunctions::catalogue);
     // Kinds of file that are never tables.
-    private static final Set<String> NOT_TABLES = Set.of("json", "jsonl", "ndjson", "xml", "xsl", "xslt", "txt",
-            "log", "yaml", "yml");
+    private static final Set<String> NOT_TABLES = Set.of("json", "xml", "xsl", "xslt", "txt", "log", "yaml", "yml");
     static final int PREVIEW_ROWS = 10;
     // What list arguments hold, for errors.
     private static final String OBJECTS = "objects";
@@ -222,6 +223,12 @@ public class TableTool extends AbstractWorkspaceTool {
                         .addIntegerProperty("limit", "The most rows to return.")
                         .addStringProperty(UserTimeZones.ARG, UserTimeZones.DESCRIPTION)
                         .addProperty(JOIN_ARG, join)
+                        .addStringProperty(EXPLODE_ARG, "JSON Lines only: an array path to make a row of each "
+                                                        + "object of, e.g. resources[*].grants[*]; each row keeps "
+                                                        + "the line's own values (e.g. StreamId, EventId).")
+                        .addProperty(WITH_ARG, stringArraySchema("With explode: ancestor fields each row carries, "
+                                                                 + "e.g. resources[*].name (the name of the "
+                                                                 + "resource holding the grant)."))
                         .addStringProperty(OUT_ARG, ToolDescription.builder()
                                 .chatOnly("A file in /outputs/ to write the result to: .csv, .tsv or .md.")
                                 .build())
@@ -238,7 +245,7 @@ public class TableTool extends AbstractWorkspaceTool {
         return ToolDescription.builder()
                 .general("Queries a table")
                 .chatOnly(" in the workspace (an attached table in /attachments/, a tab's results that current_results "
-                          + "saved in /tabs/results/, or a .csv or .tsv file)")
+                          + "saved in /tabs/results/, or a .csv, .tsv or .jsonl file)")
                 .general(" exactly, in code: eval adds columns worked out for each row, where filters rows, then "
                          + "groupBy and aggregates (or distinct, for each distinct value with its count) summarise "
                          + "them, orderBy sorts and limit cuts the result. Use mask with distinct or groupBy to count "
@@ -282,25 +289,61 @@ public class TableTool extends AbstractWorkspaceTool {
         refuseUnlessATable(path);
         // Its expressions' dates (now(), day(), floorDay, formatDate, parseDate...) are in the call's zone.
         final ToolTimeZone zone = timeZone(request, context);
-        // Arguments in a shape that can't be read are refused here, before the query is run, so they don't count
-        // as failures of the query towards the fallback (seen: aggregates given as a JSON string in two parallel
-        // calls, the second refusal coming with an unasked-for summary of a column).
-        final Query query = query(args, () -> columns(sessionWorkspace(context), path))
-                .withDateTimeSettings(zone.dateTimeSettings(System.currentTimeMillis()))
-                .withExpressions(expression -> DateFunctionZones.withZone(expression, zone));
-        final WorkspacePath out = outArg(request);
-        final Map<?, ?> join = joinArg(args.get(JOIN_ARG));
+        final Source source = source(sessionWorkspace(context), path, args);
         try {
-            return ToolResult.text(join == null
-                    ? run(context, path, query, out, zone)
-                    : runJoined(context, path, join, query, out, zone));
-        } catch (final ExpressionException | Findings.NotKept e) {
-            // The model fixes its expression, or its findings' columns, from the message; a column's summary
-            // wouldn't help.
-            throw e;
-        } catch (final WorkspaceException e) {
-            return ToolResult.text(fallBack(request, context, path, e));
+            // Arguments in a shape that can't be read are refused here, before the query is run, so they don't
+            // count as failures of the query towards the fallback (seen: aggregates given as a JSON string in two
+            // parallel calls, the second refusal coming with an unasked-for summary of a column).
+            final Query query = query(args, () -> columns(source))
+                    .withDateTimeSettings(zone.dateTimeSettings(System.currentTimeMillis()))
+                    .withExpressions(expression -> DateFunctionZones.withZone(expression, zone));
+            final WorkspacePath out = outArg(request);
+            final Map<?, ?> join = joinArg(args.get(JOIN_ARG));
+            try {
+                return ToolResult.text(join == null
+                        ? run(context, path, source, query, out, zone)
+                        : runJoined(context, path, source, join, query, out, zone));
+            } catch (final ExpressionException | Findings.NotKept e) {
+                // The model fixes its expression, or its findings' columns, from the message; a column's summary
+                // wouldn't help.
+                throw e;
+            } catch (final WorkspaceException e) {
+                if (source.temp() != null) {
+                    // A JSON Lines table has no column to summarise as it is held.
+                    throw e;
+                }
+                return ToolResult.text(fallBack(request, context, path, e));
+            }
+        } finally {
+            if (source.temp() != null) {
+                ChatWorkspace.deleteQuietly(source.temp());
+            }
         }
+    }
+
+    /// The table a call queries: the file as it is; or a JSON Lines file read as a table (each line a row, or with
+    /// explode a row an object of an array), written to a temporary CSV file.
+    ///
+    /// @param workspace The session's workspace.
+    /// @param path      The file.
+    /// @param args      The call's arguments: explode and with.
+    /// @return The table.
+    /// @throws WorkspaceException if explode or with is given for a file that isn't JSON Lines, or isn't a path.
+    static Source source(final SessionWorkspace workspace, final WorkspacePath path, final Map<?, ?> args) {
+        final String explode = string(args.get(EXPLODE_ARG));
+        final List<String> with = strings(args.get(WITH_ARG), WITH_ARG);
+        if (!JsonLinesTable.isJsonLines(path.path())) {
+            if (explode != null || !with.isEmpty()) {
+                throw new WorkspaceException(EXPLODE_ARG + " and " + WITH_ARG + " read a JSON Lines table (.jsonl, "
+                                             + "an object a line); " + path + " isn't one.");
+            }
+            return new Source(workspace.localFile(path), Format.forPath(path), "", null);
+        }
+        final JsonLinesTable.Table table = JsonLinesTable.read(workspace.localFile(path), explode, with,
+                JsonLinesTable.MAX_ROWS);
+        final Path temp = workspace.tempFile();
+        ToolTables.writeCsv(temp, table.columns(), table.rows());
+        return new Source(temp, Format.CSV, table.said() + " ", temp);
     }
 
     /// A file of another kind isn't read as CSV, which it isn't (seen: a survey's JSON, its first line refused for
@@ -316,11 +359,10 @@ public class TableTool extends AbstractWorkspaceTool {
                 : name.substring(dot + 1);
         if (NOT_TABLES.contains(extension)) {
             throw new WorkspaceException(path + " is " + extension.toUpperCase(Locale.ROOT) + ", not a table: "
-                                         + ("json".equals(extension) || "jsonl".equals(extension)
-                                            || "ndjson".equals(extension)
+                                         + ("json".equals(extension)
                     ? "query it with jq."
                     : "read it with read_file or grep.")
-                                         + " table reads .csv, .tsv and .md tables.");
+                                         + " table reads .csv, .tsv and .md tables, and JSON Lines (.jsonl).");
         }
     }
 
@@ -374,7 +416,12 @@ public class TableTool extends AbstractWorkspaceTool {
 
     // The table's columns, read from its header.
     private static List<String> columns(final SessionWorkspace workspace, final WorkspacePath path) {
-        return TableEngine.run(workspace.localFile(path), Format.forPath(path),
+        return columns(new Source(workspace.localFile(path), Format.forPath(path), "", null));
+    }
+
+    // The table's columns, read from its header.
+    private static List<String> columns(final Source source) {
+        return TableEngine.run(source.file(), source.format(),
                 new Query(List.of(), List.of(), List.of(), List.of(), false, false, List.of(), 1)).columns();
     }
 
@@ -426,13 +473,14 @@ public class TableTool extends AbstractWorkspaceTool {
 
     private String run(final ToolCallContext context,
                        final WorkspacePath path,
+                       final Source source,
                        final Query query,
                        final WorkspacePath out,
                        final ToolTimeZone zone) {
         final SessionWorkspace workspace = sessionWorkspace(context);
-        final Result result = TableEngine.run(workspace.localFile(path), Format.forPath(path), query);
+        final Result result = TableEngine.run(source.file(), source.format(), query);
         // A snapshot of a table's results may hold only some of the rows its search found, which the answer must say.
-        final String summary = result.rowsMatched() + " of " + result.rowsRead() + " rows matched; the result has "
+        final String summary = source.said() + result.rowsMatched() + " of " + result.rowsRead() + " rows matched; the result has "
                                + result.rows().size() + " row(s)."
                                + CurrentResultsTool.coverage(workspace, path, result.rowsRead())
                                        .map(coverage -> " " + coverage)
@@ -466,6 +514,7 @@ public class TableTool extends AbstractWorkspaceTool {
     // Joins the other table to this one, then runs the query on the joined rows.
     private String runJoined(final ToolCallContext context,
                              final WorkspacePath path,
+                             final Source source,
                              final Map<?, ?> join,
                              final Query query,
                              final WorkspacePath out,
@@ -477,8 +526,12 @@ public class TableTool extends AbstractWorkspaceTool {
         }
         final WorkspacePath right = WorkspacePath.parse(rightName);
         refuseUnlessATable(right);
+        if (JsonLinesTable.isJsonLines(right.path())) {
+            throw new WorkspaceException("join.path " + right + " is JSON Lines: write it as a table first (table "
+                                         + "with its path, explode and out), then join that.");
+        }
         final Spec spec = spec(join);
-        final Joined joined = TableJoin.join(workspace.localFile(path), Format.forPath(path),
+        final Joined joined = TableJoin.join(source.file(), source.format(),
                 workspace.localFile(right), Format.forPath(right), spec);
         final Path temp = workspace.tempFile();
         try {
@@ -487,14 +540,14 @@ public class TableTool extends AbstractWorkspaceTool {
             // The file is checked again against the document a table came from when used: the left table's, or
             // the right's if only it came from one.
             final String leftSource = workspace.sourceDocUuid(path);
-            final String source = leftSource != null
+            final String sourceDoc = leftSource != null
                     ? leftSource
                     : workspace.sourceDocUuid(right);
-            final String summary = joinSummary(path, right, spec, joined) + " " + result.rowsMatched() + " of "
-                                   + result.rowsRead() + " joined rows matched; the result has "
-                                   + result.rows().size() + " row(s)." + zoneNote(query, zone);
+            final String summary = source.said() + joinSummary(path, right, spec, joined) + " "
+                                   + result.rowsMatched() + " of " + result.rowsRead() + " joined rows matched; the "
+                                   + "result has " + result.rows().size() + " row(s)." + zoneNote(query, zone);
             if (out != null) {
-                final String capped = writeTable(workspace, out, result, source);
+                final String capped = writeTable(workspace, out, result, sourceDoc);
                 return "Wrote the result to " + out + ". " + summary + capped + " The first rows:\n\n"
                        + markdown(context, result.columns(), result.rows(), PREVIEW_ROWS);
             }
@@ -857,5 +910,20 @@ public class TableTool extends AbstractWorkspaceTool {
         return value == null
                 ? null
                 : String.valueOf(value);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The table a call queries.
+    ///
+    /// @param file   Its local file.
+    /// @param format Its format.
+    /// @param said   What the result says of how it was read (a JSON Lines file's rows), ending in a space; else
+    ///               empty.
+    /// @param temp   The temporary file it was written to, to delete, or null.
+    record Source(Path file, Format format, String said, Path temp) {
+
     }
 }
