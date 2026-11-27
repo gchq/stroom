@@ -142,7 +142,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     static final String CATEGORY_FIELD_ARG = "categoryField";
     static final String CATEGORY_LIST_ARG = "categoryList";
     static final String CATEGORY_CORRECTIONS_ARG = "categoryCorrections";
-    static final String CATEGORIES_FILE = "categories.csv";
+    static final String CATEGORIES_FILE = "activity-categories.csv";
     static final String ACCESS_FIELD_ARG = "accessField";
     static final String COUNTRY_FIELD_ARG = "countryField";
     static final String LOCATION_ARG = "location";
@@ -200,11 +200,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// The longest period, in days.
     static final int MAX_DAYS = 3 * 366;
     static final String FOLDER = "/outputs/compare/";
-    static final String PROFILE_FILE = "profile.csv";
-    static final String MONTHLY_FILE = "monthly.csv";
-    static final String FINDINGS_FILE = "findings.csv";
-    static final String VALUES_FILE = "values.csv";
-    static final String CACHE_FILE = "aggregates.json";
+    static final String PROFILE_FILE = "daily-profile.csv";
+    static final String MONTHLY_FILE = "monthly-totals.csv";
+    static final String FINDINGS_FILE = "baseline-departures.csv";
+    static final String VALUES_FILE = "feature-values.csv";
+    static final String CACHE_FILE = "aggregates-cache.json";
     static final String PEERS_FORM = "compare-peers";
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern RANGE = Pattern.compile("\\s*(\\d{4}-\\d{2}-\\d{2})\\s*(?:(?:\\.\\.|/|\\s+to\\s+|"

@@ -344,14 +344,14 @@ class TestProposeAnnotationTool {
 
     @Test
     void aFindingsTablesEvidenceIsLinked() {
-        world.table("/outputs/run/findings.csv", """
+        world.table("/outputs/run/skill-findings.csv", """
                 indicator,person,time,end,source,evidence,why,confidence,skill
                 staging_chain,jsmith,2026-11-20T22:00:00Z,2026-11-20T22:05:30Z,edr,7:1;7:2,archive then upload,high,dm
                 source_silence,jsmith,2026-11-21T01:00:00Z,,edr,,silent on ws-01 only,medium,dm
                 """);
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final String summary = (String) json(call("{\"annotation\": 3, \"rows\": {\"path\": "
-                                                  + "\"/outputs/run/findings.csv\", \"select\": [\"indicator\", "
+                                                  + "\"/outputs/run/skill-findings.csv\", \"select\": [\"indicator\", "
                                                   + "\"time\", \"why\", \"confidence\"]}}",
                 world.mcp(BuildToolCalls.user(Map.of())))).get("table");
 

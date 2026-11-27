@@ -85,7 +85,7 @@ class TestE2eInsiderScreenStop extends AbstractInsiderE2eTest {
         assertThat(stoppedFor).as("nanoseconds from the Stop to the end").isLessThan(2_000_000_000L);
         final SessionWorkspace workspace = new SessionWorkspace(chatWorkspace, chatId);
         assertThat(asUser(admin, () -> workspace.find(WorkspacePath.parse(
-                "/outputs/compare/population/people.csv")))).isEmpty();
+                "/outputs/compare/population/people-ranked.csv")))).isEmpty();
     }
 
     @Test
@@ -128,7 +128,7 @@ class TestE2eInsiderScreenStop extends AbstractInsiderE2eTest {
         assertThat(asUser(admin, () -> workspace.find(WorkspacePath.parse(
                 "/outputs/compare/population/pages/index.json")))).isPresent();
         assertThat(asUser(admin, () -> workspace.find(WorkspacePath.parse(
-                "/outputs/compare/population/people.csv")))).isEmpty();
+                "/outputs/compare/population/people-ranked.csv")))).isEmpty();
     }
 
     private ToolResult screen(final Loaded loaded, final int chatId, final BooleanSupplier stop) {

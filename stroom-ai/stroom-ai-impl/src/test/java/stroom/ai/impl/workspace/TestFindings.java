@@ -47,8 +47,8 @@ class TestFindings {
     void aMissingColumnIsRefusedSayingTheConvention() {
         assertThatThrownBy(() -> Findings.checkCsv("indicator,person,time,source,evidence,why,confidence,skill\n"))
                 .isInstanceOf(Findings.NotKept.class)
-                .hasMessageStartingWith("Not written: a findings.csv keeps to the findings convention, and it lacks "
-                                        + "end.")
+                .hasMessageStartingWith("Not written: a skill-findings.csv keeps to the findings convention, and "
+                                        + "it lacks end.")
                 .hasMessageContaining("Its columns are " + String.join(", ", Findings.COLUMNS));
     }
 
@@ -90,10 +90,11 @@ class TestFindings {
 
     @Test
     void onlyFilesNamedFindingsAreFindings() {
-        assertThat(Findings.isFindings(WorkspacePath.parse("/outputs/run/findings.csv"))).isTrue();
-        assertThat(Findings.isFindings(WorkspacePath.parse("/outputs/Findings.CSV"))).isTrue();
-        assertThat(Findings.isFindings(WorkspacePath.parse("/outputs/my-findings.csv"))).isFalse();
-        assertThat(Findings.isFindings("/outputs/x/findings.csv")).isTrue();
+        assertThat(Findings.isFindings(WorkspacePath.parse("/outputs/run/skill-findings.csv"))).isTrue();
+        assertThat(Findings.isFindings(WorkspacePath.parse("/outputs/Skill-Findings.CSV"))).isTrue();
+        assertThat(Findings.isFindings(WorkspacePath.parse("/outputs/findings.csv"))).isFalse();
+        assertThat(Findings.isFindings(WorkspacePath.parse("/outputs/timeline-findings.csv"))).isFalse();
+        assertThat(Findings.isFindings("/outputs/x/skill-findings.csv")).isTrue();
         assertThat(Findings.isFindings("findings.tsv")).isFalse();
     }
 

@@ -256,16 +256,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String SPANS_FILE = "spans.csv";
     static final String ACTIONS_FILE = "actions.csv";
     static final String EVENTS_FILE = "events.csv";
-    static final String DAILY_FILE = "daily.csv";
-    static final String WINDOWS_FILE = "windows.csv";
-    static final String QUALITY_FILE = "quality.csv";
+    static final String DAILY_FILE = "daily-activity.csv";
+    static final String WINDOWS_FILE = "focus-windows.csv";
+    static final String QUALITY_FILE = "data-quality.csv";
     static final String ACTIVITIES_FILE = "activities.csv";
-    static final String ITEMS_FILE = "items.csv";
+    static final String ITEMS_FILE = "activity-items.csv";
     /// The periods' table.
     static final String PERIODS_FILE = "periods.csv";
     /// The activities view's every level: activities, thematic spans and runs, the finest spans and events.
     static final String LEVELS_FILE = "activity-levels.csv";
-    static final String OVERVIEW_FILE = "overview.csv";
+    static final String OVERVIEW_FILE = "period-overview.csv";
     static final String CORRECTIONS_FILE = "corrections.json";
     static final String CACHE_FILE = "characterisation-cache.json";
     /// The cache of the thematic spans' model answers, in the timeline's folder.
@@ -551,7 +551,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                  + "which (over MCP: the AGENTS doc's ## Sources, else the indexes holding the "
                                  + "user's events, at most 10). Data-quality flags for missing events; a "
                                  + "source silent on one host while reporting from others is a finding "
-                                 + "(findings.csv). A partial timeline leads 'Incomplete:'. "
+                                 + "(timeline-findings.csv). A partial timeline leads 'Incomplete:'. "
                                  + "includeTargets adds what was done to the person, apart from their activity.")
                         .chatOnly(" Its tables draw as timelines with gantt_chart (dashboards group) as they are; "
                                   + "the result gives the arguments for the view.")

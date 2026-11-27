@@ -114,7 +114,7 @@ class TestActivityCharacterisation {
         assertThat(result.asked()).isEqualTo(4);
         assertThat(result.counts().failed()).isZero();
         assertThat(result.counts().linked()).isEqualTo(result.allItems().size() - 4);
-        assertThat(TimelineResult.itemsText(result, "items.csv"))
+        assertThat(TimelineResult.itemsText(result, "activity-items.csv"))
                 .contains("4 sent to the model in 2 call(s) outside this conversation: 4 classified;")
                 .doesNotContain("not classified");
         assertThat(asked).hasSize(3);
@@ -337,10 +337,10 @@ class TestActivityCharacterisation {
         // Chat 195: the summary said the items were "classified by the model" when every call had failed.
         assertThat(result.counts().failed()).isEqualTo(result.asked()).isPositive();
         assertThat(result.counts().failedWhy()).isEqualTo("the model gave an empty answer");
-        assertThat(TimelineResult.itemsText(result, "items.csv"))
+        assertThat(TimelineResult.itemsText(result, "activity-items.csv"))
                 .contains(result.asked() + " sent to the model in 1 call(s) outside this conversation: 0 classified, "
                           + result.asked() + " not classified as the calls failed (the model gave an empty answer)")
-                .contains(" unclear in all (items.csv has each with its reason).");
+                .contains(" unclear in all (activity-items.csv has each with its reason).");
     }
 
     @Test

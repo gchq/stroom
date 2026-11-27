@@ -165,7 +165,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                 .description("A table the chat has, added as a table entry (its columns as the table names them), "
                              + "its rows' events linked (StreamId and EventId columns, or a findings evidence "
                              + "list). At most 500 rows and 50 columns.")
-                .addStringProperty("path", "The table in the workspace, e.g. a findings.csv or a query's results.")
+                .addStringProperty("path", "The table in the workspace, e.g. a skill-findings.csv or a query's "
+                                           + "results.")
                 .addProperty("where", ArraySchema.builder()
                         .items(ObjectSchema.builder()
                                 .addStringProperty("column", "The column.")

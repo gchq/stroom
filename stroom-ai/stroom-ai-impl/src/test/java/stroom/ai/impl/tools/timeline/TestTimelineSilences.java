@@ -70,7 +70,7 @@ class TestTimelineSilences {
         assertThat(asked).extracting(pair -> pair[1]).containsExactly("ws-01", "ws-02");
         assertThat(TimelineSilences.said(checked.get(0), OPTIONS)).isEqualTo("Proxy on ws-01 from "
                 + "2026-11-10T09:00 to 2026-11-10T10:30: silent on this host only (it reported 340 events from 3 "
-                + "other host(s) then), a finding in findings.csv");
+                + "other host(s) then), a finding in timeline-findings.csv");
         assertThat(TimelineSilences.said(checked.get(1), OPTIONS)).endsWith(": silent on every host, an outage of "
                                                                             + "the source, not the person");
     }

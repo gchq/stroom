@@ -45,8 +45,8 @@ final class ScreenResult {
     /// What every screen's result says first.
     static final String INDICATORS = CompareResult.INDICATORS + " A rank says only whose activity departs most "
                                      + "from their own baseline in these aggregates.";
-    static final String PEOPLE_FILE = "people.csv";
-    static final String RARE_FILE = "rare.csv";
+    static final String PEOPLE_FILE = "people-ranked.csv";
+    static final String RARE_FILE = "rare-values.csv";
     /// The findings shown a person.
     static final int SHOWN_FINDINGS = 3;
 

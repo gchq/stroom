@@ -33,14 +33,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// The findings convention: a skill's indicators, one row each, in a file named `findings.csv` with exactly the
+/// The findings convention: a skill's indicators, one row each, in a file named `skill-findings.csv` with exactly the
 /// columns [#COLUMNS] (in any order). Findings are indicators for an analyst to weigh, never conclusions about a
-/// person, so the columns hold no verdict or score. `write_file` and `table` (its `out`) refuse a `findings.csv`
+/// person, so the columns hold no verdict or score. `write_file` and `table` (its `out`) refuse a `skill-findings.csv`
 /// that doesn't keep to it, and `check_skill` checks a skill whose output names it writes these columns.
 public final class Findings {
 
     /// The file's name, wherever it is in the workspace.
-    public static final String FILE_NAME = "findings.csv";
+    public static final String FILE_NAME = "skill-findings.csv";
     /// The column of a finding's indicator, e.g. `staging_chain`.
     public static final String INDICATOR = "indicator";
     /// The column of the events a finding rests on: `StreamId:EventId`, `;`-separated.
@@ -72,7 +72,7 @@ public final class Findings {
         return path != null && path.isFile() && FILE_NAME.equalsIgnoreCase(path.segments().getLast());
     }
 
-    /// @param path A path as a call gives it, e.g. `/outputs/run/findings.csv`.
+    /// @param path A path as a call gives it, e.g. `/outputs/run/skill-findings.csv`.
     /// @return True if it names a findings file.
     public static boolean isFindings(final String path) {
         final String name = NullSafe.string(path).strip();

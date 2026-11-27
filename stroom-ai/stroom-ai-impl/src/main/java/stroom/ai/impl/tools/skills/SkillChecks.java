@@ -128,8 +128,9 @@ final class SkillChecks {
         return List.copyOf(findings);
     }
 
-    // A skill whose output names findings.csv writes it in the findings convention: a step's write_file (its content's
-    // first line) or table (its out, with the columns its select or groupBy and aggregates give) writes those columns.
+    // A skill whose output names skill-findings.csv writes it in the findings convention: a step's write_file (its
+    // content's first line) or table (its out, with the columns its select or groupBy and aggregates give) writes
+    // those columns.
     private static void findingsWritten(final Skill skill, final List<Finding> findings) {
         final String text = skill.output() + "\n" + NullSafe.string(skill.sections().get(SkillDoc.STEPS));
         if (!text.toLowerCase(Locale.ROOT).contains(Findings.FILE_NAME)) {

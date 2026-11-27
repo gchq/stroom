@@ -141,7 +141,7 @@ class TestE2eAccounts extends AbstractE2eTest {
                 "baselineFrom", FROM.toString(), "timeZone", ZONE.getId()));
         LOGGER.info(() -> "population screen: " + McpTestClient.text(screened));
         assertThat(screened.isError()).as(McpTestClient.text(screened)).isFalse();
-        final List<String> findings = read("/outputs/compare/population/findings.csv").lines().toList();
+        final List<String> findings = read("/outputs/compare/population/baseline-departures.csv").lines().toList();
         assertThat(findings).filteredOn(line -> line.contains("account:shared")).singleElement().asString()
                 .startsWith("duty,").contains("the hosts of 2 people (adoe, bkim)");
         assertThat(findings).filteredOn(line -> line.contains("account:orphan")).extracting(line ->

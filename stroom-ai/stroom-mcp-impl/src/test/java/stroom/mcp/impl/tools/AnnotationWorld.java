@@ -89,7 +89,7 @@ final class AnnotationWorld {
 
     /// Puts a table in the workspace.
     ///
-    /// @param path    Its path, e.g. `/outputs/findings.csv`.
+    /// @param path    Its path, e.g. `/outputs/skill-findings.csv`.
     /// @param content Its CSV.
     void table(final String path, final String content) {
         try {

@@ -40,7 +40,7 @@ import java.util.Map;
 import java.util.Set;
 
 /// The rows of a table in the chat's workspace (a query's or search's results, a `current_results` snapshot, a
-/// timeline's CSVs, a skill's `findings.csv`) picked for an annotation's table entry, as `table` picks them
+/// timeline's CSVs, a skill's `skill-findings.csv`) picked for an annotation's table entry, as `table` picks them
 /// (`where`, `select`, `limit`), with the events they give to link.
 ///
 /// The columns keep the table's own names, never renamed, in the order picked. Each row's events are read from the

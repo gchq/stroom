@@ -171,14 +171,14 @@ class TestCompareActivityScreen {
                 .isNotEmpty();
         assertThat(fixtures.aggregates().paged()).allSatisfy(query ->
                 assertThat(query.groups().getFirst()).isEqualTo("user.id"));
-        assertThat((List<String>) json.get("files")).contains("/outputs/compare/population/people.csv",
-                "/outputs/compare/population/findings.csv");
-        assertThat(files.content("/outputs/compare/population/people.csv").orElseThrow())
+        assertThat((List<String>) json.get("files")).contains("/outputs/compare/population/people-ranked.csv",
+                "/outputs/compare/population/baseline-departures.csv");
+        assertThat(files.content("/outputs/compare/population/people-ranked.csv").orElseThrow())
                 .startsWith("rank,person,score,findings,sources,top_finding")
                 .contains(",other0,0,0,");
-        assertThat(files.content("/outputs/compare/population/findings.csv").orElseThrow().lines().findFirst()
-                .orElseThrow()).isEqualTo("person,rank,source,kind,feature,window,baseline,value,score,ranked,"
-                                          + "source_wide,evidence,alternative");
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow().lines()
+                .findFirst().orElseThrow()).isEqualTo("person,rank,source,kind,feature,window,baseline,value,score,"
+                                                      + "ranked,source_wide,evidence,alternative");
         assertThat(String.valueOf(json.get("next_step"))).startsWith("Next: compare_activity with person ");
         assertThat(String.valueOf(json.get("notes"))).contains("Screened 12 people in 1 source(s)")
                 .contains("never a query a person")
@@ -360,9 +360,9 @@ class TestCompareActivityScreen {
         assertThat(values.getFirst()).containsEntry("people", 1).containsEntry("new_for", List.of("riser"));
         assertThat(values.get(1)).containsEntry("people", 3).containsEntry("new_for", List.of());
         assertThat(ranked(json)).filteredOn(person -> "riser".equals(person.get("person"))).singleElement()
-                .satisfies(person -> assertThat(files.content("/outputs/compare/population/findings.csv")
+                .satisfies(person -> assertThat(files.content("/outputs/compare/population/baseline-departures.csv")
                         .orElseThrow()).contains("riser,").contains(",rare,rare:destination.domain,"));
-        assertThat(files.content("/outputs/compare/population/rare.csv").orElseThrow())
+        assertThat(files.content("/outputs/compare/population/rare-values.csv").orElseThrow())
                 .startsWith("source,field,value,people,events,first,last,holders,new_for")
                 .contains("mydrive.personal-cloud.example,1,");
     }
@@ -435,7 +435,7 @@ class TestCompareActivityScreen {
 
         // Never the Events XML: the group is the indexed field's.
         Mockito.verifyNoInteractions(eventXml);
-        assertThat(files.content("/outputs/compare/population/findings.csv").orElseThrow())
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow())
                 .contains("riser,").contains(",peers,events_vs_peers,");
         assertThat(String.valueOf(json.get("notes"))).contains("peers from org: 12 people in 1 group(s)")
                 .contains("a sample of their org group");
@@ -451,7 +451,7 @@ class TestCompareActivityScreen {
         Mockito.verifyNoInteractions(eventXml);
         assertThat(String.valueOf(json.get("notes"))).contains("A screen's peers come only from an indexed group "
                                                                + "field: give peerField");
-        assertThat(files.content("/outputs/compare/population/findings.csv").orElseThrow())
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow())
                 .doesNotContain(",peers,");
     }
 
@@ -479,13 +479,13 @@ class TestCompareActivityScreen {
                                     + "their pages were read: nothing was ranked, as a ranking of some of the people "
                                     + "isn't the screen's\\. The pages already read are kept \\(/outputs/compare/"
                                     + "population/pages/, with the aggregates of everyone in /outputs/compare/"
-                                    + "population/aggregates\\.json\\), so a re-run resumes from them\\.");
+                                    + "population/aggregates-cache\\.json\\), so a re-run resumes from them\\.");
         // It stopped inside the scoring, promptly: once seen, the stop isn't asked again.
         assertThat(inScoring.get()).isEqualTo(51);
         // Nothing ranked or written as the screen's; the aggregates kept for a re-run.
-        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
-        assertThat(files.content("/outputs/compare/population/findings.csv")).isEmpty();
-        assertThat(files.content("/outputs/compare/population/aggregates.json")).isPresent();
+        assertThat(files.content("/outputs/compare/population/people-ranked.csv")).isEmpty();
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv")).isEmpty();
+        assertThat(files.content("/outputs/compare/population/aggregates-cache.json")).isPresent();
         assertThat(files.content("/outputs/compare/population/pages/index.json")).isPresent();
     }
 
@@ -508,7 +508,7 @@ class TestCompareActivityScreen {
             Thread.interrupted();
         }
         assertThat(inScoring.get()).isEqualTo(50);
-        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+        assertThat(files.content("/outputs/compare/population/people-ranked.csv")).isEmpty();
     }
 
     @Test
@@ -518,7 +518,7 @@ class TestCompareActivityScreen {
                 .isInstanceOf(ToolStoppedException.class)
                 .hasMessageStartingWith("The population screen stopped ")
                 .hasMessageContaining("no one was scored or ranked");
-        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+        assertThat(files.content("/outputs/compare/population/people-ranked.csv")).isEmpty();
     }
 
     @Test
@@ -638,7 +638,7 @@ class TestCompareActivityScreen {
                 .isInstanceOf(ToolStoppedException.class)
                 .hasMessageStartingWith("The population screen stopped after scoring everyone (12 people in all)")
                 .hasMessageContaining("nothing was ranked");
-        assertThat(files.content("/outputs/compare/population/people.csv")).isEmpty();
+        assertThat(files.content("/outputs/compare/population/people-ranked.csv")).isEmpty();
     }
 
     @Test
@@ -670,7 +670,7 @@ class TestCompareActivityScreen {
 
         final Map<String, Object> json = json(mcp(), arguments);
 
-        assertThat(files.content("/outputs/compare/population/findings.csv").orElseThrow())
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow())
                 .contains("remote,").contains(",consistency:remote during on site,");
         assertThat(people(json)).contains("remote");
     }

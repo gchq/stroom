@@ -155,12 +155,12 @@ class TestCompareActivityTool {
             assertThat(finding.get("alternative")).isNotNull();
         });
         assertThat(String.valueOf(json.get("months"))).contains("2026-05 Proxy (window)");
-        assertThat(json.get("files")).isEqualTo(List.of(FOLDER + "profile.csv", FOLDER + "monthly.csv",
-                FOLDER + "findings.csv", FOLDER + "values.csv"));
-        assertThat(files.content(FOLDER + "profile.csv").orElseThrow().lines().findFirst().orElseThrow())
+        assertThat(json.get("files")).isEqualTo(List.of(FOLDER + "daily-profile.csv", FOLDER + "monthly-totals.csv",
+                FOLDER + "baseline-departures.csv", FOLDER + "feature-values.csv"));
+        assertThat(files.content(FOLDER + "daily-profile.csv").orElseThrow().lines().findFirst().orElseThrow())
                 .isEqualTo("date,source,status,events,active_hours,first_activity,last_activity,"
                            + "distinct:host.name,new:host.name");
-        assertThat(files.content(FOLDER + "profile.csv").orElseThrow())
+        assertThat(files.content(FOLDER + "daily-profile.csv").orElseThrow())
                 .contains("2026-05-12,Proxy,scored,160,8,09:05,16:52,1,0");
         Mockito.verify(auditLog).searched(Mockito.any(), Mockito.eq(CompareFixtures.PROXY), Mockito.contains(
                 "more aggregates"), Mockito.anyLong(), Mockito.contains("by the compare_activity tool"));
@@ -189,7 +189,7 @@ class TestCompareActivityTool {
         final String feature = ExcludedPatterns.EVENTS + "beacon: https://telemetry.example.net/*";
         assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
                 .containsEntry("feature", feature));
-        assertThat(files.content(FOLDER + "profile.csv").orElseThrow().lines().findFirst().orElseThrow())
+        assertThat(files.content(FOLDER + "daily-profile.csv").orElseThrow().lines().findFirst().orElseThrow())
                 .contains(feature, ExcludedPatterns.OBJECTS + "beacon: https://telemetry.example.net/*");
         // The pattern's aggregate audited as the others are.
         Mockito.verify(auditLog, Mockito.times(2)).searched(Mockito.any(), Mockito.eq(CompareFixtures.PROXY),
@@ -399,7 +399,7 @@ class TestCompareActivityTool {
                 .containsEntry("feature", "category:Personal Cloud Storage"));
         assertThat(String.valueOf(json.get("notes"))).contains("categories from its field url.category, the site's "
                                                                + "list and corrections over it");
-        assertThat(files.content(FOLDER + "Proxy-categories.csv").orElseThrow())
+        assertThat(files.content(FOLDER + "Proxy-activity-categories.csv").orElseThrow())
                 .contains("destination.domain,drive.example,Personal Cloud Storage,field,")
                 .contains("destination.domain,intranet.example,work,site,");
     }
@@ -430,7 +430,7 @@ class TestCompareActivityTool {
         assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
                 .containsEntry("feature", "category:Job Search"));
         // Counted row by row from the field: the model isn't asked.
-        assertThat(files.content(FOLDER + "Proxy-categories.csv").orElseThrow())
+        assertThat(files.content(FOLDER + "Proxy-activity-categories.csv").orElseThrow())
                 .contains("host.name,ws-1,Business,field,")
                 .contains("host.name,ws-1,Job Search,field,");
         Mockito.verifyNoInteractions(model);
@@ -501,7 +501,7 @@ class TestCompareActivityTool {
         asked.put(CompareActivityTool.CATEGORIES_ARG, true);
         json(mcp(model), asked);
         Mockito.verify(model, Mockito.atLeastOnce()).ask(Mockito.any());
-        assertThat(files.content(FOLDER + "Proxy-categories.csv").orElseThrow())
+        assertThat(files.content(FOLDER + "Proxy-activity-categories.csv").orElseThrow())
                 .contains("host.name,ws-1,other,inferred,");
     }
 

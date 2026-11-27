@@ -263,8 +263,9 @@ class TestActivityTimelineTool {
         assertThat((List<String>) result.get("silences")).anySatisfy(silence -> assertThat(silence)
                 .startsWith("Endpoint on ws-01 from 2026-11-10T12:20 to ")
                 .contains("silent on this host only (it reported 340 events from 3 other host(s) then)"));
-        assertThat((Map<String, Object>) result.get("files")).containsEntry("findings", FOLDER + "findings.csv");
-        final List<String> findings = files.content(FOLDER + "findings.csv").orElseThrow().lines().toList();
+        assertThat((Map<String, Object>) result.get("files")).containsEntry("findings",
+                FOLDER + "timeline-findings.csv");
+        final List<String> findings = files.content(FOLDER + "timeline-findings.csv").orElseThrow().lines().toList();
         assertThat(findings.getFirst()).isEqualTo("indicator,person,time,end,source,evidence,why,confidence,skill");
         assertThat(findings).hasSize(3).anySatisfy(row -> assertThat(row)
                 .startsWith("targeted_silence,jsmith,2026-11-10T12:20:00Z,").contains(",Endpoint,").contains(",high,"));
@@ -280,7 +281,7 @@ class TestActivityTimelineTool {
         assertThat((List<String>) outage.get("silences")).hasSize(2).allSatisfy(silence -> assertThat(silence)
                 .endsWith(": silent on every host, an outage of the source, not the person"));
         // Its findings table the columns alone, so the earlier run's finding is gone.
-        assertThat(files.content(FOLDER + "findings.csv").orElseThrow().lines()).hasSize(1);
+        assertThat(files.content(FOLDER + "timeline-findings.csv").orElseThrow().lines()).hasSize(1);
         assertThat(files.content(FOLDER + ActivityTimelineTool.QUALITY_FILE).orElseThrow())
                 .contains("source_outage,1,\"a source silent on every host");
     }

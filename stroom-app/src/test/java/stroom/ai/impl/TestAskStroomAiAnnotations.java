@@ -61,7 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// retype), and the user approves it in the chat's own form, after which it is written.
 class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
 
-    private static final String TABLE = "/outputs/findings.csv";
+    private static final String TABLE = "/outputs/skill-findings.csv";
     private static final String FINDINGS = """
             indicator,person,time,end,source,evidence,why,confidence,skill
             staging_chain,jsmith,2026-11-20T22:00:00Z,2026-11-20T22:05:30Z,edr,,archive then upload,high,dm

@@ -50,10 +50,10 @@ A table in the chat, in time order.
   a value is quoted: `"{days}"`).
 - `## Output`: a table, a summary, or a chart. The chat draws only timelines (`gantt`); any other chart is a
   dashboard's.
-- Findings: a skill's indicators go in a `findings.csv`, a row an indicator, with exactly the columns `indicator`,
-  `person`, `time`, `end`, `source`, `evidence` (`StreamId:EventId`, `;`-separated, at most 50), `why` (one line),
-  `confidence` (high, medium, low) and `skill`: indicators for an analyst to weigh, never a verdict or score.
-  `write_file` and `table` (`out`) refuse one that doesn't keep to it; `propose_annotation` adds one to a case.
+- Findings: a skill's indicators go in a `skill-findings.csv`, a row an indicator, with exactly the columns
+  `indicator`, `person`, `time`, `end`, `source`, `evidence` (`StreamId:EventId`, `;`-separated, at most 50), `why`
+  (one line), `confidence` (high, medium, low) and `skill`: indicators for an analyst to weigh, never a verdict or
+  score. `write_file` and `table` (`out`) refuse one that doesn't keep to it; `propose_annotation` adds one to a case.
 - The steps are guidance the agent follows, not replayed exactly; the user's request comes first.
 - `[[...]]` in a template is a placeholder for what a site supplies (an index, its role conditions), to fill.
 - A timeline skill's `## Event chains`: what its sources' events mean beyond the schema, a line each:

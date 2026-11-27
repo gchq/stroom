@@ -34,20 +34,20 @@ import java.util.Locale;
 /// targeted silence: a source down on one host while the person is active there), only the third is an indicator.
 /// One aggregate count a silence ([Reach]) says which, of the source's own events (its roles' conditions, where it
 /// shares an index with others): the same source still reporting from other hosts over the interval makes it silent
-/// on this host only, a finding in `findings.csv`'s columns ([#COLUMNS]); silent everywhere,
-/// an outage, a data-quality note. A silence whose source has no host field, or that can't be counted, stays a
-/// data-quality flag only, said as unchecked. Tamper events themselves (an agent stopped, a log cleared) are
+/// on this host only, a finding in `timeline-findings.csv`, in the findings convention's columns ([#COLUMNS]); silent
+/// everywhere, an outage, a data-quality note. A silence whose source has no host field, or that can't be counted,
+/// stays a data-quality flag only, said as unchecked. Tamper events themselves (an agent stopped, a log cleared) are
 /// product and site specific: a skill names and reports them, never a list here.
 final class TimelineSilences {
 
     /// The most silences counted in a run (one aggregate each); the rest are said as unchecked.
     static final int MAX_CHECKED = 20;
-    /// A targeted silence's indicator, in `findings.csv`.
+    /// A targeted silence's indicator, in `timeline-findings.csv`.
     static final String INDICATOR = "targeted_silence";
     /// The flag of a silence that is an outage, in the data quality.
     static final String OUTAGE = "source_outage";
     /// The file a timeline's findings are written to, in its folder.
-    static final String FILE = "findings.csv";
+    static final String FILE = "timeline-findings.csv";
     /// The findings' columns, as the findings convention has them.
     static final List<String> COLUMNS = List.of("indicator", "person", "time", "end", "source", "evidence", "why",
             "confidence", "skill");

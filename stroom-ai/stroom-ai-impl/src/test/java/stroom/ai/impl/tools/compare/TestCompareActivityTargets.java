@@ -130,7 +130,7 @@ class TestCompareActivityTargets {
     @Test
     void whatWasDoneToThePersonIsItsOwnGroupAndNeverInTheirFindings() {
         final Map<String, Object> without = json(arguments(Map.of()));
-        final String profileWithout = files.content(FOLDER + "profile.csv").orElseThrow();
+        final String profileWithout = files.content(FOLDER + "daily-profile.csv").orElseThrow();
         // An admin, never seen acting on them, grants them a privileged group; then two failed logons against the
         // account, which no account did.
         target("admin1", "P9", "AddGroup", "p1", GRANTED.atTime(14, 0));
@@ -142,7 +142,7 @@ class TestCompareActivityTargets {
         // Off by default; the person's own findings and profile the same either way.
         assertThat(without).doesNotContainKey("done_to_them");
         assertThat(with.get("findings")).isEqualTo(without.get("findings"));
-        assertThat(files.content(FOLDER + "profile.csv").orElseThrow()).isEqualTo(profileWithout);
+        assertThat(files.content(FOLDER + "daily-profile.csv").orElseThrow()).isEqualTo(profileWithout);
         assertThat(list(with, "findings")).noneSatisfy(finding -> assertThat(String.valueOf(finding.get("feature")))
                 .startsWith(TargetScoring.PREFIX));
 
@@ -170,7 +170,8 @@ class TestCompareActivityTargets {
                                                                                    + "from 2026-05-11 (admin1)");
                 });
         // In the findings file, after the person's own.
-        assertThat(files.content(FOLDER + "findings.csv").orElseThrow()).contains(TargetScoring.TYPE + "AddGroup");
+        assertThat(files.content(FOLDER + "baseline-departures.csv").orElseThrow())
+                .contains(TargetScoring.TYPE + "AddGroup");
     }
 
     @Test

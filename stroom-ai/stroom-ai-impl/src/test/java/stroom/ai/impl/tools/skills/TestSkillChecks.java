@@ -240,12 +240,12 @@ class TestSkillChecks {
 
                 1. Write the findings:
                    ```json
-                   {"tool": "write_file", "arguments": {"path": "/outputs/findings.csv", "content": "%s\\n"}}
+                   {"tool": "write_file", "arguments": {"path": "/outputs/skill-findings.csv", "content": "%s\\n"}}
                    ```
 
                 ## Output
 
-                The indicators in findings.csv.
+                The indicators in skill-findings.csv.
                 """.formatted(header));
         assertThat(rules(SkillChecks.check(kept, null, SkillTestFacts.permissive()), Kind.PROBLEM))
                 .doesNotContain("findings_columns", "findings_not_written");
@@ -256,19 +256,19 @@ class TestSkillChecks {
                 1. Rank them:
                    ```json
                    {"tool": "table", "arguments": {"path": "/outputs/x.csv", "select": ["indicator", "person", \
-                "score"], "out": "/outputs/findings.csv"}}
+                "score"], "out": "/outputs/skill-findings.csv"}}
                    ```
 
                 ## Output
 
-                The indicators in findings.csv.
+                The indicators in skill-findings.csv.
                 """);
         final List<Finding> found = SkillChecks.check(scored, null, SkillTestFacts.permissive());
         assertThat(found).filteredOn(finding -> "findings_columns".equals(finding.rule())).singleElement()
                 .satisfies(finding -> {
                     assertThat(finding.kind()).isEqualTo(Kind.PROBLEM);
-                    assertThat(finding.message()).startsWith("Step 1 writes findings.csv, but it lacks time, end, "
-                                                             + "source, evidence, why, confidence, skill")
+                    assertThat(finding.message()).startsWith("Step 1 writes skill-findings.csv, but it lacks time, "
+                                                             + "end, source, evidence, why, confidence, skill")
                             .contains("score");
                 });
 
@@ -279,7 +279,7 @@ class TestSkillChecks {
 
                 ## Output
 
-                A findings.csv of the indicators.
+                A skill-findings.csv of the indicators.
                 """);
         assertThat(rules(SkillChecks.check(unwritten, null, SkillTestFacts.permissive()), Kind.PROBLEM))
                 .contains("findings_not_written");
