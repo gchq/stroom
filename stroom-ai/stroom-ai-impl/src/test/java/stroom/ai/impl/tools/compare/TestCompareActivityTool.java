@@ -61,6 +61,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -951,6 +952,42 @@ class TestCompareActivityTool {
                                 "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 07:30-08:00",
                                 "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 17:00-17:30",
                                 "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY] 23:30-24:00"));
+    }
+
+    @Test
+    void aSkillsWorkingHoursAreCountedToTheMinuteEitherSideOfAPartHourOffsetChange() {
+        // Lord Howe Island leaves daylight saving (UTC+11:00, Sydney's time, to +10:30, half an hour ahead of
+        // Sydney) on 5 April 2026, within the baseline: from then the hourly aggregate's hours start at half past
+        // there. From the step, p1 also works on past 18:00 there on weekdays, within 17:30-18:30, which by the hour
+        // alone is inside hours of 08:00-18:00 (it starts before 18:00); 17:31-17:59 in Sydney is 18:01-18:29 there.
+        for (LocalDate date = STEP; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() <= 5) {
+                fixtures.minutes("p1", date, 17 * 60 + 31, 17 * 60 + 59, 15);
+            }
+        }
+        tool.withSkills(skill("Hours review", """
+                - features: rhythm
+                - working hours: Mon-Fri 08:00-18:00
+                """));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Hours review");
+        arguments.put(CompareActivityTool.CATEGORIES_ARG, false);
+        arguments.put("timeZone", "Australia/Lord_Howe");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(list(json, "findings")).anySatisfy(finding -> assertThat(finding)
+                .containsEntry("feature", ActivityScoring.OUTSIDE_HOURS));
+        assertThat(String.valueOf(json.get("notes"))).doesNotContain("offset from UTC")
+                .doesNotContain("counted by the hour");
+        // The aggregate for the part of the period after the change only: before it every hour of 08:00-18:00 is
+        // on the hourly aggregate's hours there.
+        assertThat(fixtures.aggregates().ran()).filteredOn(query -> query.times() != null).isNotEmpty()
+                .allSatisfy(query -> {
+                    assertThat(query.from()).isAfterOrEqualTo(Instant.parse("2026-04-04T15:00:00Z"));
+                    assertThat(query.times().parts()).extracting(AggregateQuery.TimesOfDay.Part::text)
+                            .contains("[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 18:00-18:30");
+                });
     }
 
     @Test

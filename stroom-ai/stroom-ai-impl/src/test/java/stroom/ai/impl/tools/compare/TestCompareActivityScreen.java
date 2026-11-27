@@ -888,6 +888,55 @@ class TestCompareActivityScreen {
 
     @Test
     @SuppressWarnings("unchecked")
+    void aScreenCountsWorkingHoursToTheMinuteEitherSideOfAPartHourOffsetChange() {
+        // Lord Howe Island leaves daylight saving (UTC+11:00, Sydney's time, to +10:30, half an hour ahead of
+        // Sydney) on 5 April 2026, within the baseline. From the step, the late leaver also works on past 17:00
+        // there, within 16:30-17:30: by the hour alone inside hours of 08:15-17:00, as the hour starts before 17:00;
+        // 16:31-16:54 in Sydney is 17:01-17:24 there, before their usual last event. With 08:15, both sides of the
+        // change have an aggregate.
+        fixtures.workdays("lateleaver", FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "h",
+                DOMAIN, "intranet.corp.example"));
+        for (LocalDate date = STEP; date.isBefore(WINDOW_TO); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().getValue() <= 5) {
+                fixtures.minutes("lateleaver", date, 16 * 60 + 31, 16 * 60 + 54, 15);
+            }
+        }
+        fixtures.aggregates().pageSize(3);
+        tool.withSkills((name, context) -> Optional.of(new ScoringProfile.Named("Late work", """
+                - features: rhythm
+                - working hours: Mon-Fri 08:15-17:00
+                """)));
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SKILL_ARG, "Late work");
+        arguments.put("timeZone", "Australia/Lord_Howe");
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(people(json)).contains("lateleaver");
+        assertThat(ranked(json)).filteredOn(person -> "lateleaver".equals(person.get("person"))).singleElement()
+                .satisfies(person -> assertThat((List<Map<String, Object>>) person.get("findings"))
+                        .anySatisfy(finding -> assertThat(finding).containsEntry("feature",
+                                ActivityScoring.OUTSIDE_HOURS)));
+        assertThat(String.valueOf(json.get("notes"))).doesNotContain("offset from UTC");
+        // Read in pages by person, each part's times its own: 08:00-08:15 before the change, 07:30-08:15 and
+        // 17:00-17:30 after it.
+        final List<AggregateQuery> within = fixtures.aggregates().paged().stream()
+                .filter(query -> query.times() != null)
+                .toList();
+        final Instant change = Instant.parse("2026-04-04T15:00:00Z");
+        assertThat(within).allSatisfy(query -> assertThat(query.groups())
+                .containsExactly(CompareFixtures.PERSON_FIELD));
+        assertThat(within).filteredOn(query -> query.to().isAfter(change)).isNotEmpty()
+                .allSatisfy(query -> assertThat(query.times().parts()).extracting(AggregateQuery.TimesOfDay.Part::text)
+                        .contains("[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 07:30-08:15",
+                                "[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 17:00-17:30"));
+        assertThat(within).filteredOn(query -> !query.to().isAfter(change)).isNotEmpty()
+                .allSatisfy(query -> assertThat(query.times().parts()).extracting(AggregateQuery.TimesOfDay.Part::text)
+                        .containsExactly("[MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY] 08:00-08:15"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aScreenCountsWorkingHoursOnTheHourToTheMinuteInAHalfHourZone() {
         // In Adelaide (half an hour behind Sydney, UTC+09:30) the hourly aggregate's hours start at half past. From
         // the step, the late leaver also works on past 16:00 there, within 15:30-16:30: by the hour alone inside

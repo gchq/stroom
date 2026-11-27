@@ -35,6 +35,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
@@ -49,7 +50,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /// The scoring profile a `compare_activity` call scores under: a skill's `## Scoring` policy ([ScoringPolicy]) or
@@ -226,7 +226,7 @@ final class ScoringProfile {
         return daily;
     }
 
-    /// The aggregate of the events outside working hours within the hourly aggregate's hours that aren't counted
+    /// The aggregates of the events outside working hours within the hourly aggregate's hours that aren't counted
     /// wholly in or out of them ([#outsideHours]), a day in the zone, so those hours are counted to the minute. The
     /// hourly aggregate's hours are UTC's: in the zone each starts at its offset's minutes past the hour (on the hour
     /// where the offset is a whole number of hours, e.g. Australia/Sydney; at half past in Australia/Adelaide,
@@ -237,56 +237,78 @@ final class ScoringProfile {
     /// the days they are outside them on (e.g. 08:00-08:30 on Monday to Friday for 08:30 in Sydney, 07:30-08:00 for
     /// 08:00 in Adelaide). One person's, or each person's with the person field the first group.
     ///
+    /// One aggregate for the period, unless the zone's offset changes by part of an hour within it (e.g.
+    /// Australia/Lord_Howe, +10:30 and +11:00): then the period is split where the hourly aggregate's hours change
+    /// alignment ([#pieces]) and each part has its own aggregate, with that alignment's times of day, its days
+    /// merged with the others' by [#outsideHours]. A part none of whose hours needs it has none.
+    ///
     /// @param source  The index.
     /// @param filters The person's (or the screen's) filters.
     /// @param person  The person field to group by first, or null for one person.
     /// @param from    The start.
     /// @param to      The end.
     /// @param zone    The call's zone.
-    /// @return The aggregate; empty where the policy has no working hours, no hour needs it (every time on the hour
-    /// in a zone whose offset is a whole number of hours: the hourly aggregate is exact for them), or the zone's
-    /// offset changes by part of an hour within the period ([#outsideHoursNote]).
-    Optional<AggregateQuery> outsideHoursQuery(final AggregateQuery.Source source,
-                                               final Map<String, List<String>> filters,
-                                               final String person,
-                                               final Instant from,
-                                               final Instant to,
-                                               final ZoneId zone) {
-        final Set<Integer> alignments = alignments(zone, from, to);
-        if (policy.hours().isEmpty() || alignments.size() != 1) {
-            return Optional.empty();
+    /// @return The aggregates, in time order; empty where the policy has no working hours or no hour needs them
+    /// (every time on the hour in a zone whose offset is a whole number of hours: the hourly aggregate is exact for
+    /// them).
+    List<AggregateQuery> outsideHoursQueries(final AggregateQuery.Source source,
+                                             final Map<String, List<String>> filters,
+                                             final String person,
+                                             final Instant from,
+                                             final Instant to,
+                                             final ZoneId zone) {
+        if (policy.hours().isEmpty()) {
+            return List.of();
         }
-        final List<AggregateQuery.TimesOfDay.Part> parts = outsideParts(alignments.iterator().next());
-        if (parts.isEmpty()) {
-            return Optional.empty();
+        final List<AggregateQuery> queries = new ArrayList<>();
+        for (final Piece piece : pieces(zone, from, to)) {
+            final List<AggregateQuery.TimesOfDay.Part> parts = outsideParts(piece.alignment());
+            if (!parts.isEmpty()) {
+                queries.add(new AggregateQuery(source, filters, piece.from(), piece.to(), AggregateQuery.Bucket.DAY,
+                        person == null
+                                ? List.of()
+                                : List.of(person), List.of(new AggregateQuery.Metric(AggregateQuery.Kind.COUNT, null,
+                        ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS)
+                        .withTimes(new AggregateQuery.TimesOfDay(zone, parts)));
+            }
         }
-        return Optional.of(new AggregateQuery(source, filters, from, to, AggregateQuery.Bucket.DAY, person == null
-                ? List.of()
-                : List.of(person), List.of(new AggregateQuery.Metric(AggregateQuery.Kind.COUNT, null,
-                ActivityProfiles.EVENTS)), ActivityProfiles.MAX_ROWS)
-                .withTimes(new AggregateQuery.TimesOfDay(zone, parts)));
+        return List.copyOf(queries);
+    }
+
+    /// @param part The place of one of [#outsideHoursQueries]' aggregates.
+    /// @return Its key among a source's aggregates, e.g. `outside_working_hours:0`.
+    static String outsideHoursKey(final int part) {
+        return ActivityScoring.OUTSIDE_HOURS + ":" + part;
+    }
+
+    /// @param key A key among a source's aggregates.
+    /// @return True if it is one of [#outsideHoursQueries]' aggregates' ([#outsideHoursKey]).
+    static boolean isOutsideHoursKey(final String key) {
+        return key != null && key.startsWith(ActivityScoring.OUTSIDE_HOURS + ":");
     }
 
     /// The policy's working hours feature (a skill's `- working hours:` lines): the person's events each day outside
     /// those hours, in the zone. Each of the hourly aggregate's hours is read from their events by hour, counted on
     /// the day it starts on, wholly in or out of the hours by the time it starts, except those not counted wholly
-    /// ([#outsideHoursQuery]: an edge of the hours within it, or midnight where the hours don't start on the zone's),
-    /// which are read from the aggregate of the events outside the hours within them: so every hour is counted to
-    /// the minute, on each event's own day, in any zone. Every day with none is 0, as with any count; days not scored
-    /// (leave, exceptions, outages, quiet runs) are left out by the scoring as for every feature.
+    /// ([#outsideHoursQueries]: an edge of the hours within it, or midnight where the hours don't start on the
+    /// zone's), which are read from the aggregates of the events outside the hours within them: so every hour is
+    /// counted to the minute, on each event's own day, in any zone. Every day with none is 0, as with any count;
+    /// days not scored (leave, exceptions, outages, quiet runs) are left out by the scoring as for every feature.
     ///
     /// @param hourly The person's events by hour ([ActivityProfiles#hourly]), or null.
-    /// @param within The person's events a day outside the hours within the hours not counted wholly
-    ///               ([#outsideHoursQuery]), or null where it wasn't read (no hour needs it).
+    /// @param within The person's events a day outside the hours within the hours not counted wholly, one table for
+    ///               each of [#outsideHoursQueries]' aggregates (their days added together); empty or null where
+    ///               none was read (no hour needs them).
     /// @param zone   The person's zone.
     /// @return The feature [ActivityScoring#OUTSIDE_HOURS] with its days; empty where the policy has no working
     /// hours.
     Map<String, SortedMap<LocalDate, Double>> outsideHours(final AggregateRunner.Table hourly,
-                                                           final AggregateRunner.Table within,
+                                                           final List<AggregateRunner.Table> within,
                                                            final ZoneId zone) {
         if (policy.workingHours().isEmpty()) {
             return Map.of();
         }
+        final boolean read = !NullSafe.isEmptyCollection(within);
         final SortedMap<LocalDate, Double> days = new TreeMap<>();
         for (final Map<String, String> row : rows(hourly)) {
             final Instant hour = ActivityProfiles.instant(row.get(AggregateQuery.BUCKET_COLUMN));
@@ -295,41 +317,24 @@ final class ScoringProfile {
                 continue;
             }
             final ZonedDateTime local = ZonedDateTime.ofInstant(hour, zone);
-            // Not counted here where its events outside the hours are read from the extra aggregate.
-            final boolean counted = within != null && boundaries(alignment(zone.getRules().getOffset(hour)))
+            // Not counted here where its events outside the hours are read from an extra aggregate: the one for the
+            // part of the period with this hour's alignment ([#pieces]).
+            final boolean counted = read && boundaries(alignment(zone.getRules().getOffset(hour)))
                     .containsKey(new Hour(local.getDayOfWeek(), local.toLocalTime()));
             if (!counted && !policy.working(local)) {
                 days.merge(local.toLocalDate(), events, Double::sum);
             }
         }
-        for (final Map<String, String> row : rows(within)) {
-            final LocalDate date = ActivityProfiles.date(row.get(AggregateQuery.BUCKET_COLUMN));
-            final double events = ActivityProfiles.number(row.get(ActivityProfiles.EVENTS));
-            if (date != null && events > 0) {
-                days.merge(date, events, Double::sum);
+        for (final AggregateRunner.Table table : NullSafe.list(within)) {
+            for (final Map<String, String> row : rows(table)) {
+                final LocalDate date = ActivityProfiles.date(row.get(AggregateQuery.BUCKET_COLUMN));
+                final double events = ActivityProfiles.number(row.get(ActivityProfiles.EVENTS));
+                if (date != null && events > 0) {
+                    days.merge(date, events, Double::sum);
+                }
             }
         }
         return Map.of(ActivityScoring.OUTSIDE_HOURS, days);
-    }
-
-    /// The hourly aggregate's hours start at the same minutes past the zone's hours throughout a period unless its
-    /// offset changes by part of an hour within it (e.g. Australia/Lord_Howe, +10:30 and +11:00): there the extra
-    /// aggregate's times of day can't match every day's hours, so there is none and the working hours are counted
-    /// by the hour, each by the time it starts, and said. A change by whole hours (most daylight saving, including
-    /// Australia/Adelaide's) keeps them.
-    ///
-    /// @param zone The call's zone.
-    /// @param from The period's start.
-    /// @param to   The period's end.
-    /// @return What the result says where the policy has working hours and the zone's offset changes by part of an
-    /// hour within the period; else empty.
-    Optional<String> outsideHoursNote(final ZoneId zone, final Instant from, final Instant to) {
-        if (policy.workingHours().isEmpty() || alignments(zone, from, to).size() == 1) {
-            return Optional.empty();
-        }
-        return Optional.of("Working hours are counted by the hour, each by the time it starts, as " + zone.getId()
-                           + "'s offset from UTC changes by part of an hour in the period: an hour an edge of the "
-                           + "working hours falls in is counted wholly in or out.");
     }
 
     // The minutes past the zone's hours the hourly aggregate's (UTC) hours start at, at an offset: 0 for a whole
@@ -338,17 +343,32 @@ final class ScoringProfile {
         return Math.floorMod(offset.getTotalSeconds() / 60, 60);
     }
 
-    // Each alignment of the hourly aggregate's hours in the zone between two instants.
-    private static Set<Integer> alignments(final ZoneId zone, final Instant from, final Instant to) {
+    // The period split where the hourly aggregate's hours change alignment in the zone: one piece unless the offset
+    // changes by part of an hour within it (a change by whole hours keeps the alignment). Each piece starts at the
+    // first of the hourly aggregate's (UTC) hours at or after its change, so every hour is in the piece of the
+    // alignment it is read by ([#outsideHours]: by the offset at its start); an hour holding a change itself is
+    // counted by its start.
+    private static List<Piece> pieces(final ZoneId zone, final Instant from, final Instant to) {
         final ZoneRules rules = zone.getRules();
-        final Set<Integer> alignments = new TreeSet<>();
-        alignments.add(alignment(rules.getOffset(from)));
+        final List<Piece> pieces = new ArrayList<>();
+        Instant start = from;
+        int alignment = alignment(rules.getOffset(from));
         ZoneOffsetTransition next = rules.nextTransition(from);
         while (next != null && next.getInstant().isBefore(to)) {
-            alignments.add(alignment(next.getOffsetAfter()));
+            final int after = alignment(next.getOffsetAfter());
+            final Instant hour = next.getInstant().truncatedTo(ChronoUnit.HOURS);
+            final Instant change = hour.equals(next.getInstant())
+                    ? hour
+                    : hour.plus(1, ChronoUnit.HOURS);
+            if (after != alignment && change.isAfter(start) && change.isBefore(to)) {
+                pieces.add(new Piece(start, change, alignment));
+                start = change;
+                alignment = after;
+            }
             next = rules.nextTransition(next.getInstant());
         }
-        return alignments;
+        pieces.add(new Piece(start, to, alignment));
+        return pieces;
     }
 
     // The times outside working hours within the hours not counted wholly at an alignment, each on the days it is
@@ -634,6 +654,16 @@ final class ScoringProfile {
 
     // A run of minutes of a day of the week, from (inclusive) to (exclusive; 1440 for the day's end).
     private record Minutes(DayOfWeek day, int fromMinute, int toMinute) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A part of a period over which the hourly aggregate's hours start at the same minutes past the zone's hours,
+    // from (inclusive) to (exclusive).
+    private record Piece(Instant from, Instant to, int alignment) {
 
     }
 }
