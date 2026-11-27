@@ -2548,7 +2548,18 @@ screen's scale: it reads each aggregate through ES|QL's 10,000 rows, which holds
 slice is cut short and the ranking reads as complete while it isn't. Proposed: paged composite aggregations sorted by
 person, each person scored as their rows arrive with a running top N kept (memory flat whatever the population), the
 screen a background task with progress, each day's per-person aggregates kept so a re-screen fetches only the new
-day, and peers only from an indexed group field. Not yet decided.
+day, and peers only from an indexed group field. The scale changes are adopted (the user, 2026-11-27); the features
+are not yet decided.
+* **Asked first.** Before a large screen starts, the person count (a cardinality count of the person field over the
+  window, one query), the aggregates' pages and an estimated time are put to the user in a short form (proceed, or
+  narrow it: fewer sources, a shorter window, a filter); over MCP, the estimate is returned and the call needs
+  `runAnyway`. Past a few hundred people it is always asked, as characterisation's model calls are; a re-screen that
+  needs only the new days is said as such.
+* **Stopped by the chat's Stop.** The stop is checked between every page fetched, between every person scored and
+  inside the long loops of scoring (today it is checked only while the aggregates are read, never while the people
+  are scored); a query in flight is cancelled with it (the search's cancel, as `sequence_query`'s are). On a stop
+  nothing is ranked as if it were complete: the result says it stopped after N of M people, the days' aggregates
+  already read are kept, so a re-run resumes from them, and no partial ranking is offered as the screen's.
 
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
