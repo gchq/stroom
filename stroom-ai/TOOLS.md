@@ -1450,8 +1450,13 @@ index's mapping by the get-mapping API (`ElasticDocumentPages.unmappedFields`, w
 target's type, containers (`object`, `nested`, `passthrough`) give their fields, a name Stroom lists (ignoring case)
 is left out, at most 200 are listed, and nothing is said where the mapping can't be read. `field=` finds them too:
 one is described with its type, that no StroomQL search can name it, whether `esql_query` reads it, and its
-documentation and AGENTS lines. (esql_query's structured `where` names only fields Stroom lists; its `pipeline` is
-sent to Elasticsearch as written.)
+documentation and AGENTS lines. esql_query's structured `where` takes them too (decided 2026-11-27,
+`UnmappedConditions`): a condition on one is written as ES|QL in a `WHERE` put first in the pipeline (the conditions on
+listed fields stay the filter), only where ES|QL can compare the type: `IS_NULL`/`IS_NOT_NULL` on any type it reads,
+`semantic_text` as text (`EQUALS`, `*` wildcards by `LIKE`, `NOT_EQUALS`, `CONTAINS`, `STARTS_WITH`, `ENDS_WITH`, `IN`),
+`token_count` as a whole number (comparisons, `BETWEEN`, `IN`). Others are refused saying how to use them in the
+pipeline (spatial types with the `ST_` functions, the metrics in `STATS`, `flattened` read whole), and a type ES|QL
+can't read as "not readable by ES|QL".
 
 With `field`, one field is described alone, as the user names it (`FieldMatches`, loosely: "Recipient ID" finds
 `Email/Recipient/Id` or `email.recipient.id`). The words given and each field name are split into words ignoring

@@ -76,6 +76,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -148,6 +149,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
     private final DataSourceAccess dataSourceAccess;
     private final Provider<QueryService> queryServiceProvider;
     private final AiAuditLog auditLog;
+    private UnmappedFields unmappedFields;
 
     @Inject
     EsqlQueryTool(final ChatWorkspace workspace,
@@ -160,6 +162,13 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         this.dataSourceAccess = dataSourceAccess;
         this.queryServiceProvider = queryServiceProvider;
         this.auditLog = auditLog;
+    }
+
+    /// @param unmappedFields An Elastic Index's fields whose Elasticsearch type Stroom doesn't map: a where condition
+    ///                       on one ES|QL reads is written into the pipeline's first WHERE.
+    @Inject
+    void setUnmappedFields(final UnmappedFields unmappedFields) {
+        this.unmappedFields = unmappedFields;
     }
 
     @Override
@@ -286,7 +295,11 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         // The zone timeFrom, timeTo and the where conditions' times are read in, and the rows' times shown in.
         final ToolTimeZone zone = timeZone(request, context);
         final long referenceTime = System.currentTimeMillis();
-        final List<Term> terms = terms(request, index, fields, zone, referenceTime);
+        final Conditions conditions = terms(request, index, fields, zone, referenceTime, this::unmapped);
+        final List<Term> terms = conditions.filter();
+        final String query = conditions.esql().isEmpty()
+                ? pipeline
+                : "| WHERE " + String.join(" AND ", conditions.esql()) + "\n" + pipeline.strip();
         final ExpressionOperator filter = terms.isEmpty()
                 ? null
                 : expression(terms);
@@ -302,7 +315,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
 
         final Result result;
         try {
-            result = elasticEsqlProvider.get().query(new Request(index, pipeline, filter, timeRange,
+            result = elasticEsqlProvider.get().query(new Request(index, query, filter, timeRange,
                     Objects.requireNonNullElse(intArg(request, LIMIT_ARG), ElasticEsql.MAX_ROWS), timeLimit(context),
                     true, context.stopped(), zone.isUtc()
                     ? null
@@ -402,29 +415,56 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
                 .toList();
     }
 
+    // The index's fields of a type Stroom doesn't map, by name with their Elasticsearch type.
+    private Map<String, String> unmapped(final DocRef index, final List<QueryField> fields) {
+        return unmappedFields == null
+                ? Map.of()
+                : unmappedFields.of(index, fields.stream().map(QueryField::getFldName).toList());
+    }
+
     // The where conditions, checked as search_events checks them: on fields the index has, and refused where the
     // answer through Stroom's query builder would mislead (IS_NULL on Elasticsearch matches every document). A
     // condition's time on a date field is put in the call's zone, as timeFrom's is (Stroom's query builder reads
-    // one in UTC).
-    private static List<Term> terms(final ToolCall request,
+    // one in UTC). One on a field of a type Stroom doesn't map, which its query builder can't name, is written as
+    // an ES|QL condition where ES|QL can compare the type (UnmappedConditions).
+    private static Conditions terms(final ToolCall request,
                                     final DocRef index,
                                     final List<QueryField> fields,
                                     final ToolTimeZone zone,
-                                    final long referenceTime) {
-        final List<Term> given = SearchEventsTool.terms(request);
-        if (given.isEmpty()) {
-            return given;
+                                    final long referenceTime,
+                                    final BiFunction<DocRef, List<QueryField>, Map<String, String>> unmapped) {
+        final List<Term> all = SearchEventsTool.terms(request);
+        if (all.isEmpty()) {
+            return new Conditions(all, List.of());
         }
         final Set<String> names = new LinkedHashSet<>(fields.stream().map(QueryField::getFldName).toList());
+        final List<Term> given = new ArrayList<>(all);
+        final List<String> esql = new ArrayList<>();
         if (!names.isEmpty()) {
-            final List<String> unknown = given.stream()
+            final List<String> notListed = given.stream()
                     .map(Term::field)
                     .filter(field -> !names.contains(field))
                     .distinct()
                     .toList();
+            final Map<String, String> types = notListed.isEmpty()
+                    ? Map.of()
+                    : unmapped.apply(index, fields);
+            for (final Term term : all) {
+                final String type = types.get(term.field());
+                if (type != null) {
+                    esql.add(UnmappedConditions.condition(term, type));
+                    given.remove(term);
+                }
+            }
+            final List<String> unknown = notListed.stream()
+                    .filter(field -> !types.containsKey(field))
+                    .toList();
             if (!unknown.isEmpty()) {
                 throw new WorkspaceException("Not fields of index '" + index.getName() + "': "
                                              + said(unknown, names) + ". " + FIELDS_HINT + ".");
+            }
+            if (given.isEmpty()) {
+                return new Conditions(List.of(), esql);
             }
         }
         final Set<String> vectors = VectorFields.names(fields);
@@ -459,7 +499,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         if (misleading.isPresent()) {
             throw new WorkspaceException(misleading.get() + ". Or put the condition in the pipeline's WHERE.");
         }
-        return terms;
+        return new Conditions(terms, esql);
     }
 
     private static ExpressionOperator expression(final List<Term> terms) {
@@ -803,5 +843,18 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
     public boolean readsUntrustedContent() {
         // Stroom data can hold text written by anyone.
         return true;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The where conditions: those given to Stroom's query builder as the filter, and those written in ES|QL for the
+    /// pipeline's first WHERE (on fields of a type Stroom doesn't map).
+    ///
+    /// @param filter The conditions of the filter.
+    /// @param esql   The ES|QL conditions, all to be met.
+    private record Conditions(List<Term> filter, List<String> esql) {
+
     }
 }

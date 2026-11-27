@@ -2975,6 +2975,14 @@ field is a container (Stroom lists its fields), so it isn't listed itself. Tests
 `TestQueryTools`, `TestElasticDocumentPagesService`, and `TestE2eObjectArrays` (a `geo_point` and a `flattened`
 field, described, looked up and read by `esql_query`).
 
+`esql_query`'s structured `where` takes such a field where ES|QL can compare its type (decided by the user
+2026-11-27, `UnmappedConditions`): Stroom's query builder can't name it, so the condition is written in ES|QL in a
+`WHERE` put first in the pipeline (listed fields' conditions stay the filter). `IS_NULL`/`IS_NOT_NULL` on any type
+ES|QL reads; `semantic_text` as text, `token_count` as a whole number; any other condition is refused saying how to
+use the type in the pipeline (spatial types by the `ST_` functions, the metrics in `STATS`, `flattened` whole), and a
+type ES|QL can't read as "not readable by ES|QL". The tool's description is unchanged (describe_data_source's listing
+already says which ES|QL reads). Tests: `TestUnmappedConditions`, `TestEsqlQueryTool`, `TestE2eObjectArrays`.
+
 ### One stop signal for every tool (agreed 2026-11-27, built 2026-11-27)
 
 Found in an audit of the analysis tools (the user, 2026-11-27): the chat's Stop sets the run's stop flag and

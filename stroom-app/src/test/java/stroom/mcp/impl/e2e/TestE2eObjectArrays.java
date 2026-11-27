@@ -124,6 +124,17 @@ class TestE2eObjectArrays extends AbstractE2eTest {
                 "| WHERE Subject == \"Lunch\" | KEEP SentFrom, Headers"));
         LOGGER.info(() -> "esql_query unmapped: " + JsonUtil.writeValueAsString(read, true));
         assertThat(String.valueOf(read.get("rows"))).contains("POINT (", "x-mailer");
+        // Its where takes them where ES|QL can compare them (decided by the user 2026-11-27), as a WHERE first in
+        // the pipeline, beside a listed field's filter.
+        final Map<String, Object> present = json("esql_query", args("index", mail.getUuid(), "pipeline",
+                "| STATS n = COUNT(*)", "where", List.of(Map.of("field", "SentFrom", "condition", "IS_NOT_NULL"),
+                        Map.of("field", "Subject", "value", "Lunch"))));
+        LOGGER.info(() -> "esql_query where unmapped: " + JsonUtil.writeValueAsString(present, true));
+        assertThat(String.valueOf(present.get("query"))).contains("| WHERE SentFrom IS NOT NULL");
+        assertThat(String.valueOf(present.get("rows"))).isEqualTo("[[1]]");
+        assertThat(McpTestClient.text(client.call("esql_query", args("index", mail.getUuid(), "pipeline",
+                "| STATS n = COUNT(*)", "where", List.of(Map.of("field", "SentFrom", "value", "x"))))))
+                .contains("ST_ functions");
 
         // The ordinary array: a.pdf (clean) and b.exe (infected) in one mail match a.pdf AND infected, warned.
         final Map<String, Object> flattened = json("search_events", args("index", mail.getUuid(), "where",

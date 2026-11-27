@@ -351,6 +351,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
     private final ElasticIndexTemplates elasticIndexTemplates = Mockito.mock(ElasticIndexTemplates.class);
     private final ElasticEsql elasticEsql = Mockito.mock(ElasticEsql.class);
     private final ElasticEql elasticEql = Mockito.mock(ElasticEql.class);
+    private final ElasticDocumentPages elasticDocumentPages = Mockito.mock(ElasticDocumentPages.class);
     /// The workspace's files, by path.
     private final Map<String, String> files = new LinkedHashMap<>();
     private final Map<String, DocRef> docRefs = new LinkedHashMap<>();
@@ -416,6 +417,12 @@ public final class BuiltInToolWorld implements AutoCloseable {
     /// @return The ES|QL queries of Elastic Indexes (a mock, giving events by user cut short at two of three).
     public ElasticEsql elasticEsql() {
         return elasticEsql;
+    }
+
+    /// @return The pages of an Elastic Index's documents, and its fields of a type Stroom doesn't map (a mock,
+    /// giving none).
+    public ElasticDocumentPages elasticDocumentPages() {
+        return elasticDocumentPages;
     }
 
     /// @return The EQL sequences of Elastic Indexes (a mock, giving one sequence of two events by alice).
@@ -686,7 +693,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
                 bind(ElasticEql.class).toInstance(elasticEql);
                 bind(ElasticKeyStreams.class).toInstance(Mockito.mock(ElasticKeyStreams.class));
                 bind(ElasticAggregatePages.class).toInstance(Mockito.mock(ElasticAggregatePages.class));
-                bind(ElasticDocumentPages.class).toInstance(Mockito.mock(ElasticDocumentPages.class));
+                bind(ElasticDocumentPages.class).toInstance(elasticDocumentPages);
                 bind(AttributeMapFactory.class).toInstance(Mockito.mock(AttributeMapFactory.class));
                 bind(DataService.class).toInstance(Mockito.mock(DataService.class));
                 bind(FeedProperties.class).toInstance(Mockito.mock(FeedProperties.class));

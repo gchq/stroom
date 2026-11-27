@@ -52,7 +52,7 @@ public class UnmappedFields {
             "semantic_text", "token_count", "date_range", "histogram", "exponential_histogram",
             "aggregate_metric_double");
     // Read by ES|QL as one object: its keys aren't columns of their own.
-    private static final String FLATTENED = "flattened";
+    static final String FLATTENED = "flattened";
     // The types ES|QL gives as unsupported (checked against Elasticsearch 9.5).
     private static final Set<String> ESQL_CANT_READ = Set.of("search_as_you_type", "completion", "integer_range",
             "long_range", "float_range", "double_range", "ip_range", "sparse_vector", "rank_feature",
@@ -140,6 +140,18 @@ public class UnmappedFields {
             sb.append("- ").append(reading).append('\n');
         }
         return sb.toString();
+    }
+
+    /// @param type An Elasticsearch type Stroom doesn't map.
+    /// @return True if ES|QL reads a field of the type (a flattened one whole, as one object).
+    static boolean readByEsql(final String type) {
+        return ESQL_READS.contains(type) || FLATTENED.equals(type);
+    }
+
+    /// @param type An Elasticsearch type Stroom doesn't map.
+    /// @return True if ES|QL gives a field of the type as unsupported.
+    static boolean unreadableByEsql(final String type) {
+        return ESQL_CANT_READ.contains(type);
     }
 
     /// Whether esql_query reads a field of the type.
