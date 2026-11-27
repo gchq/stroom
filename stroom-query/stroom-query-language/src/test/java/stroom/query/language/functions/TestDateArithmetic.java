@@ -142,14 +142,17 @@ class TestDateArithmetic {
         assertThat(eval(expression)).isEqualTo(ValDateTime.create(expected));
     }
 
-    // A datetime or a duration is not a number: one is made by naming the unit.
+    // A datetime, a duration or a period is not a number: one is made by naming the unit.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "toLong(-1500us)|A duration is not a number. Divide it by a unit",
             "toDouble(1h)|A duration is not a number",
             "toInteger(1h)|A duration is not a number",
             "toLong(2024-01-01T00:00:00Z)|A datetime is not a number. Use toEpoch",
-            "toDouble(2024-01-01T00:00:00Z)|A datetime is not a number"})
+            "toDouble(2024-01-01T00:00:00Z)|A datetime is not a number",
+            "toLong(1d)|A period is not a number. Make a period of days a duration",
+            "toDouble(1M)|A period is not a number",
+            "toInteger(1d)|A period is not a number"})
     void notANumber(final String expression, final String message) throws ParseException {
         assertThat(eval(expression).toString()).contains(message);
     }
@@ -158,7 +161,8 @@ class TestDateArithmetic {
     @CsvSource(delimiter = '|', value = {
             "-1500us / 1ms|-1.5",
             "1h / 1s|3600",
-            "toEpoch(2024-01-01T00:00:00Z, 's')|1704067200"})
+            "toEpoch(2024-01-01T00:00:00Z, 's')|1704067200",
+            "toDuration(36d) / 24h|36"})
     void madeNumbersByTheirUnit(final String expression, final double expected) throws ParseException {
         assertThat(eval(expression).toDouble()).isEqualTo(expected);
     }
@@ -212,6 +216,7 @@ class TestDateArithmetic {
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.000000001Z")));
         assertThat(eval("stDev(1970-01-01T00:00:01Z, 1970-01-01T00:00:03Z)")).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("variance(1s, 3s)")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("variance(1d, 3d)")).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("sum(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)").toString())
                 .contains("Can't add a date to a date");
     }
@@ -378,7 +383,7 @@ class TestDateArithmetic {
             "round(1.5)|double",
             "1d|period",
             "negate(1h)|duration",
-            "toLong(1d)|long",
+            "toLong(toDuration(1d) / 24h)|long",
             "average(1h)|duration",
             "stDev(1h)|duration",
             "100m % 1h|duration"})
@@ -613,6 +618,8 @@ class TestDateArithmetic {
             "1ms < 1.5|true",
             "1500us = 1.5|true",
             "1500us > 1|true",
+            "1d = 86400000|true",
+            "1d < 86400000.5|true",
             "2024-01-01T00:00:00Z > 1704067199999.5|true",
             "2024-01-01T00:00:00Z < 1704067200000.5|true",
             "2024-01-01T00:00:00.000500Z = 1704067200000.5|true"})

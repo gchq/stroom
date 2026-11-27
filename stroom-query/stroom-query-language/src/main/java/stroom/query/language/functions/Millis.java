@@ -30,12 +30,13 @@ public final class Millis {
     ///
     /// @param val The value.
     /// @return The milliseconds since 1970 of a datetime, counted towards the earlier time, the whole milliseconds of
-    ///         a duration, counted towards zero, or the whole number of anything else, which is `null` if it has
-    ///         none.
+    ///         a duration, counted towards zero, those of a period of only days, or the whole number of anything
+    ///         else, which is `null` if it has none, as a period with months has none.
     public static Long cutOff(final Val val) {
         return switch (val) {
             case final ValDateTime dateTime -> dateTime.getEpochMs();
             case final ValDuration duration -> duration.toWholeMillis();
+            case final ValPeriod period -> period.toMillis();
             case null -> null;
             default -> val.toLong();
         };
@@ -49,6 +50,9 @@ public final class Millis {
         return switch (val) {
             case final ValDateTime dateTime -> (double) dateTime.getEpochMs();
             case final ValDuration duration -> (double) duration.toWholeMillis();
+            case final ValPeriod period -> period.hasOnlyDays()
+                    ? Double.valueOf(period.toMillis())
+                    : null;
             case null -> null;
             default -> val.toDouble();
         };

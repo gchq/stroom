@@ -17,11 +17,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 * A date and time and a duration are no longer numbers, so `isNumber()` of one is false. `toLong()`, `toDouble()`,
   `toInteger()` and `toBoolean()` of one are an error, as is arithmetic that mixes one with a plain number, such as
   `EventTime / 1000`, `EventTime + 1000` and `1h + 1000`, and a duration with a period, such as `1d + 2h`. `sum()` of dates and times is an error, `average()` of
-  them is a date and time, and `stDev()` of them and `variance()` of durations are null.
+  them is a date and time, and `stDev()` of them and `variance()` of durations are null. A period, such as `1d`, is no
+  longer a number either, so `toLong(1d)` is an error and `variance()` of periods is null.
 
   **Review expressions that use a date or duration as a number of milliseconds**, e.g. change `EventTime / 1000` to
   `toEpoch(EventTime, 's')`, `toLong(EventTime)` to `toEpoch(EventTime, 'ms')`, `Elapsed / 1000` to `Elapsed / 1s`,
-  `1h + 1000` to `1h + 1s` and `1d + 2h` to `toDuration(1d) + 2h`.
+  `1h + 1000` to `1h + 1s`, `1d + 2h` to `toDuration(1d) + 2h` and `toLong(1d)` to `toDuration(1d) / 1ms`.
 
 * Dates and times are now from the year 1 to 9999, and durations up to the difference of any two of them. Both are
   held to the nanosecond. A value outside that range, such as `makeDate(10000, 1, 1)` or `fromEpoch(1e15, 's')`, is

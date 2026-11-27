@@ -54,32 +54,25 @@ class TestValPeriod {
                 .isInstanceOf(ArithmeticException.class);
     }
 
+    // Not a number, so it has no numeric value. A store of milliseconds asks for those of a period of days by name.
     @Test
-    void onlyDaysHaveANumericValue() {
-        final ValPeriod days = ValPeriod.create(0, 0, 2);
-        assertThat(days.hasNumericValue()).isTrue();
-        assertThat(days.toLong()).isEqualTo(172_800_000L);
-        assertThat(days.toDouble()).isEqualTo(172_800_000D);
-        assertThat(days.toNumber()).isEqualTo(172_800_000L);
-
-        for (final ValPeriod other : List.of(ValPeriod.create(1, 0, 2), ValPeriod.create(0, 1, 2))) {
-            assertThat(other.hasNumericValue()).isFalse();
-            assertThat(other.toLong()).isNull();
-            assertThat(other.toInteger()).isNull();
-            assertThat(other.toDouble()).isNull();
-            assertThat(other.toFloat()).isNull();
-            assertThat(other.toNumber()).isNull();
+    void isNotANumber() {
+        for (final ValPeriod period : List.of(ValPeriod.create(0, 0, 2), ValPeriod.create(1, 0, 2),
+                ValPeriod.create(0, 1, 2), ValPeriod.create(0, 0, 0))) {
+            assertThat(period.type().isNumber()).isFalse();
+            assertThat(period.hasNumericValue()).isFalse();
+            assertThat(period.toLong()).isNull();
+            assertThat(period.toInteger()).isNull();
+            assertThat(period.toDouble()).isNull();
+            assertThat(period.toFloat()).isNull();
+            assertThat(period.toBoolean()).isNull();
+            assertThat(period.toNumber()).isNull();
         }
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-            "0,0,0,false",
-            "0,0,1,true",
-            "0,1,0,true",
-            "1,0,0,true"})
-    void asBoolean(final int years, final int months, final int days, final boolean expected) {
-        assertThat(ValPeriod.create(years, months, days).toBoolean()).isEqualTo(expected);
+        assertThat(ValPeriod.create(0, 0, 2).toMillis()).isEqualTo(172_800_000L);
+        assertThat(Millis.cutOff(ValPeriod.create(0, 0, 2))).isEqualTo(172_800_000L);
+        // A month has no fixed length.
+        assertThat(ValPeriod.create(0, 1, 2).toMillis()).isNull();
+        assertThat(Millis.cutOff(ValPeriod.create(0, 1, 2))).isNull();
     }
 
     @Test

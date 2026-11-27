@@ -196,7 +196,7 @@ public class ValComparators {
         addTypePair(Type.XML, Type.FLOAT, AS_DOUBLE_THEN_STRING_COMPARATOR_FACTORY);
 
         // By milliseconds, as they always have been, until a mix of types is refused.
-        for (final Type time : List.of(Type.DURATION, Type.DATETIME)) {
+        for (final Type time : List.of(Type.DURATION, Type.DATETIME, Type.PERIOD)) {
             for (final Type number : List.of(Type.BYTE, Type.SHORT, Type.INTEGER, Type.LONG, Type.FLOAT, Type.DOUBLE,
                     Type.DECIMAL)) {
                 addTypePair(time, number, AS_MILLIS_COMPARATOR);
@@ -447,8 +447,8 @@ public class ValComparators {
         };
     }
 
-    // The milliseconds of a datetime or a duration, with any part of one, or a number exactly, or the milliseconds
-    // of text that is a datetime, or null if it is none of these.
+    // The milliseconds of a datetime or a duration, with any part of one, or of a period of days, or a number
+    // exactly, or the milliseconds of text that is a datetime, or null if it is none of these.
     private static BigDecimal toExactMillis(final Val val) {
         if (val instanceof final ValDateTime dateTime) {
             final Instant instant = dateTime.toInstant();
@@ -456,6 +456,11 @@ public class ValComparators {
         } else if (val instanceof final ValDuration duration) {
             final Duration length = duration.toDuration();
             return toMillis(length.getSeconds(), length.getNano());
+        } else if (val instanceof final ValPeriod period) {
+            // A period of months has no fixed length.
+            return period.hasOnlyDays()
+                    ? BigDecimal.valueOf(period.toMillis())
+                    : null;
         }
         final BigDecimal number = toExactDecimal(val);
         if (number != null) {

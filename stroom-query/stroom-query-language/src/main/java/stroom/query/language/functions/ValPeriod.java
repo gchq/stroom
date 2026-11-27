@@ -122,7 +122,7 @@ public final class ValPeriod implements Val {
     /// @return The length in milliseconds. This is exact if the period has no years or months.
     public double estimateMillis() {
         return hasOnlyDays()
-                ? toDouble()
+                ? (double) toMillis()
                 : getEstimatedMicroDays() * MILLIS_PER_MICRO_DAY;
     }
 
@@ -130,37 +130,30 @@ public final class ValPeriod implements Val {
         return months * MICRO_DAYS_PER_MONTH + days * MICRO_DAYS_PER_DAY;
     }
 
+    // A period is not a number, so has no numeric value, as a duration and a datetime have none.
     @Override
     public Integer toInteger() {
-        return hasOnlyDays()
-                ? Integer.valueOf(toLong().intValue())
-                : null;
+        return null;
     }
 
     @Override
     public Long toLong() {
-        return hasOnlyDays()
-                ? Long.valueOf(Duration.ofDays(days).toMillis())
-                : null;
+        return null;
     }
 
     @Override
     public Float toFloat() {
-        return hasOnlyDays()
-                ? Float.valueOf(toLong().floatValue())
-                : null;
+        return null;
     }
 
     @Override
     public Double toDouble() {
-        return hasOnlyDays()
-                ? Double.valueOf(toLong().doubleValue())
-                : null;
+        return null;
     }
 
     @Override
     public Boolean toBoolean() {
-        return months != 0 || days != 0;
+        return null;
     }
 
     @Override
@@ -189,7 +182,16 @@ public final class ValPeriod implements Val {
 
     @Override
     public boolean hasNumericValue() {
-        return hasOnlyDays();
+        return false;
+    }
+
+    /// Gets the milliseconds of a period of only days, each of which is 24 hours.
+    ///
+    /// @return The milliseconds, or `null` if the period has months, which have no fixed length.
+    public Long toMillis() {
+        return hasOnlyDays()
+                ? Long.valueOf(Duration.ofDays(days).toMillis())
+                : null;
     }
 
     @Override

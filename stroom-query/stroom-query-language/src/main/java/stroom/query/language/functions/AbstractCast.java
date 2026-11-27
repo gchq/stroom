@@ -84,6 +84,9 @@ abstract class AbstractCast extends AbstractFunction {
                         "A datetime is not a number. Use toEpoch(x, 'ms'), or another unit, for its time since 1970");
                 case final ValDuration ignored -> ValErr.create(
                         "A duration is not a number. Divide it by a unit, as in x / 1ms");
+                case final ValPeriod ignored -> ValErr.create(
+                        "A period is not a number. Make a period of days a duration with toDuration(x), and divide "
+                        + "that by a unit, as in toDuration(x) / 24h");
                 default -> null;
             };
         }

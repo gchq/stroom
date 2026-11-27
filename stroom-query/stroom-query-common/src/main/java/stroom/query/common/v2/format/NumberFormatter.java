@@ -46,9 +46,10 @@ public class NumberFormatter implements Formatter {
         if (value == null || value.type().isNull()) {
             result = null;
         } else {
-            // A datetime or duration has no numeric value, so is its milliseconds in a column of numbers, as it has
-            // always been.
+            // A datetime, duration or period of days has no numeric value, so is its milliseconds in a column of
+            // numbers, as it has always been.
             final Number number = value instanceof ValDateTime || value instanceof ValDuration
+                                  || value instanceof ValPeriod
                     ? Millis.cutOff(value)
                     : value.toNumber();
 
@@ -69,7 +70,7 @@ public class NumberFormatter implements Formatter {
         Objects.requireNonNull(val);
         return switch (val) {
             case final ValDuration valDuration -> String.valueOf(Millis.cutOff(valDuration));
-            case final ValPeriod valPeriod -> String.valueOf(valPeriod.toLong());
+            case final ValPeriod valPeriod -> String.valueOf(Millis.cutOff(valPeriod));
             case final ValDateTime valDate -> String.valueOf(Millis.cutOff(valDate));
             default -> val.toString();
         };
