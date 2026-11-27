@@ -155,7 +155,7 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 | `config_properties` | Searches, gets and lists system properties, with overrides and their sources; secrets masked | administration | yes | administration | Manage Properties | | | |
 | `current_results` | Snapshots the results table of the attached query or dashboard tab as a workspace table | search | yes | | | | Use | chat |
 | `delete_file` | Deletes a file in the workspace's `/outputs/` | core | no | | | | | trusted |
-| `describe_data_source` | A data source's fields, conditions, documentation and AGENTS docs, and an index's searches that would mislead; an Elastic index's fields of a type Stroom doesn't map, apart; or one field, named loosely | search | yes | | | | View, Use | |
+| `describe_data_source` | A data source's fields, conditions, documentation and AGENTS docs, and an index's searches that would mislead; or one field, named loosely | search | yes | | | | View, Use | |
 | `document_documentation` | A document's Documentation tab | core | yes | | | | View | |
 | `document_info` | A document's type, path, tags, history, version and dependencies | core | yes | | | | View | |
 | `document_links` | Follows dependency links (dependants or dependencies) from documents | core | yes | | | Manage Processors | View | |
@@ -1403,7 +1403,7 @@ listed, the model is told to ask the user which to use rather than choose one.
 ### `describe_data_source`
 
 search · read-only · checks View and Use on the data source · Classes: `DescribeDataSourceTool`,
-`DataSourceAccess`, `DataSourceDocumentation`, `MisleadingSearches`, `AgentInstructions`, `UnmappedFields`
+`DataSourceAccess`, `DataSourceDocumentation`, `MisleadingSearches`, `AgentInstructions`
 
 Gives a data source's fields from Stroom's query service (`QueryService.findFields`, up to 1,000). For each field it
 gives the type, whether it can be queried, its condition set, and the document type it refers to (for a doc-ref
@@ -1438,25 +1438,9 @@ instead (`DescribeDataSourceTool.searchingNote`):
   nothing on a text field. IN finds nothing when a value holds a space.
 * **Either**: IN takes values separated by commas, and a field that isn't queryable is found by no search.
 
-For an Elastic index, the fields whose Elasticsearch type Stroom doesn't map to a field type (`ElasticNativeTypes`:
-e.g. `geo_point`, `geo_shape`, `point`, `shape`, `flattened`, `search_as_you_type`, `semantic_text`, the `*_range`
-types, `binary`), which Stroom lists none of, are listed apart (`UnmappedFields`) under "Not searchable by StroomQL
-(search_events, run_stroomql, dashboards)", each with its Elasticsearch type and, by type (checked against
-Elasticsearch 9.5), "esql_query's pipeline reads it" (spatial types, `flattened` whole as one object, `semantic_text`,
-`token_count`, `date_range`, the histograms, `aggregate_metric_double`; only where the cluster takes ES|QL) or "not
-readable by ES|QL either" (`search_as_you_type`, `completion`, the other ranges, `sparse_vector`, `rank_feature(s)`,
-`counted_keyword`, `binary`, `join`, `percolator`); nothing is said of a type not known here. They are read from the
-index's mapping by the get-mapping API (`ElasticDocumentPages.unmappedFields`, which reads only): an alias takes its
-target's type, containers (`object`, `nested`, `passthrough`) give their fields, a name Stroom lists (ignoring case)
-is left out, at most 200 are listed, and nothing is said where the mapping can't be read. `field=` finds them too:
-one is described with its type, that no StroomQL search can name it, whether `esql_query` reads it, and its
-documentation and AGENTS lines. esql_query's structured `where` takes them too (decided 2026-11-27,
-`UnmappedConditions`): a condition on one is written as ES|QL in a `WHERE` put first in the pipeline (the conditions on
-listed fields stay the filter), only where ES|QL can compare the type: `IS_NULL`/`IS_NOT_NULL` on any type it reads,
-`semantic_text` as text (`EQUALS`, `*` wildcards by `LIKE`, `NOT_EQUALS`, `CONTAINS`, `STARTS_WITH`, `ENDS_WITH`, `IN`),
-`token_count` as a whole number (comparisons, `BETWEEN`, `IN`). Others are refused saying how to use them in the
-pipeline (spatial types with the `ST_` functions, the metrics in `STATS`, `flattened` read whole), and a type ES|QL
-can't read as "not readable by ES|QL".
+For an Elastic index, only the fields Stroom lists are given: a field whose Elasticsearch type Stroom doesn't map
+(`ElasticNativeTypes`, e.g. `geo_point`, `flattened`, `binary`) isn't listed by Stroom, and no tool reads it, ES|QL
+included (decided by the user 2026-11-28, as Stroom's own searches).
 
 With `field`, one field is described alone, as the user names it (`FieldMatches`, loosely: "Recipient ID" finds
 `Email/Recipient/Id` or `email.recipient.id`). The words given and each field name are split into words ignoring
@@ -1637,6 +1621,17 @@ Runs an ES|QL query on an Elastic Index doc's index, as the user, through Stroom
 top N or grouped question is aggregated by Elasticsearch rather than by scrolling every document through Stroom's
 coprocessors, as `run_stroomql` does. The model gives `pipeline`, the commands after `FROM`; `FROM <index name>` is
 written from the doc, so a query never names another index.
+
+* **Fields**: a query reads only the fields the Elastic Index doc lists, as a Stroom search does (decided by the user
+  2026-11-28): `ElasticEsqlService` writes `| KEEP <those fields>` (backquoted, in name order) after `FROM` on the
+  query's first line, so a stage naming any other field (e.g. one of a type Stroom doesn't support) is refused as
+  `UNKNOWN_FIELD`, saying it isn't a field Stroom lists for the index (a type Stroom doesn't support, or the doc's
+  fields need refreshing) with close matches only from the doc's fields, and a query without a `KEEP` of its own
+  returns only those fields. Nested fields and the fields inside them are left out (ES|QL reads neither). A field
+  the doc lists that the index doesn't have (Elasticsearch names it on the first line) is left out and the query run
+  again, once; a doc listing no fields, or only nested ones, is refused as `NOT_QUERYABLE` before anything is sent.
+  The query the result gives, shown and audited, is the caller's without the `KEEP`; the result says "It read only
+  the fields Stroom lists for the index." Every caller of `ElasticEsql` gets the same.
 
 * **Commands**: `EsqlPipeline` reads the pipeline with a small lexer (strings, triple-quoted strings, backtick names,
   `//` and nested `/* */` comments, brackets) and splits it on top-level `|` only. Each stage's first word is its

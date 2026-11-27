@@ -2964,26 +2964,23 @@ grouped by their innermost array only, so a folder's `Path` and its nested `Acl.
 port's `Number` with a third port leaf searched) were not warned, though they matched across folders; the warning
 now goes by the innermost array holding both (`ObjectArrays.warnings`, `Shape#arrayOf(field, other)`).
 
-### Fields of a type Stroom doesn't map (decided 2026-11-27, built 2026-11-27)
+### Fields of a type Stroom doesn't map: not used (decided 2026-11-28, built 2026-11-28)
 
 Stroom lists no Elastic field whose Elasticsearch type `ElasticNativeTypes` doesn't map (e.g. `geo_point`,
-`flattened`, `binary`), so the model never knew they existed, though `esql_query` reads many. `describe_data_source`
-(and its `field=` lookup) lists them apart, compactly, with their Elasticsearch type, as not searchable by StroomQL
-(search_events, run_stroomql, dashboards), saying where `esql_query`'s pipeline reads the type, or that ES|QL can't
-either (each type checked against Elasticsearch 9.5's ES|QL: `FROM <index>` gives an unreadable one as
-`unsupported`). No core behaviour changes: the Elasticsearch module's document reader gained a read of the mapping
-(`ElasticDocumentPages.unmappedFields`, the get-mapping API), as the index doc's fields lack them. A `passthrough`
-field is a container (Stroom lists its fields), so it isn't listed itself. Tests: `TestUnmappedFields`,
-`TestQueryTools`, `TestElasticDocumentPagesService`, and `TestE2eObjectArrays` (a `geo_point` and a `flattened`
-field, described, looked up and read by `esql_query`).
-
-`esql_query`'s structured `where` takes such a field where ES|QL can compare its type (decided by the user
-2026-11-27, `UnmappedConditions`): Stroom's query builder can't name it, so the condition is written in ES|QL in a
-`WHERE` put first in the pipeline (listed fields' conditions stay the filter). `IS_NULL`/`IS_NOT_NULL` on any type
-ES|QL reads; `semantic_text` as text, `token_count` as a whole number; any other condition is refused saying how to
-use the type in the pipeline (spatial types by the `ST_` functions, the metrics in `STATS`, `flattened` whole), and a
-type ES|QL can't read as "not readable by ES|QL". The tool's description is unchanged (describe_data_source's listing
-already says which ES|QL reads). Tests: `TestUnmappedConditions`, `TestEsqlQueryTool`, `TestE2eObjectArrays`.
+`flattened`, `binary`), and its searches never read one. The AI tools now hold to the same (decided by the user
+2026-11-28, replacing the 2026-11-27 decision that listed them in `describe_data_source` and let `esql_query`'s
+`where` take them): `describe_data_source` lists only Stroom's fields, and every ES|QL query reads only the fields the
+Elastic Index doc lists. `ElasticEsqlService` writes `| KEEP <the doc's fields>` after `FROM`, on the query's first
+line (the caller's stages on the lines after), with no mapping read: a stage naming another field is refused by
+Elasticsearch, told as `UNKNOWN_FIELD` (not a field Stroom lists for the index: a type Stroom doesn't support, or the
+doc's fields need refreshing), and a query with no `KEEP` of its own gives only those fields. Nested fields and their
+leaves are left out of the `KEEP` (ES|QL reads neither, and would refuse the query). A field the doc lists that the
+index lacks (Elasticsearch names it on line 1) is dropped and the query run once more; a doc with no fields, or only
+nested ones, is refused as `NOT_QUERYABLE` before anything runs. The result's query (shown to the model and audited)
+is the caller's, without the `KEEP`. Removed: `UnmappedFields`, `UnmappedConditions`,
+`ElasticDocumentPages.unmappedFields` and the get-mapping read. Tests: `TestElasticEsqlService`, `TestEsqlQueryTool`,
+`TestElasticEsql_EndToEnd` (a `geo_point` field), `TestE2eObjectArrays` (its `geo_point` and `flattened` fields
+absent from a bare query and refused by name).
 
 ### One stop signal for every tool (agreed 2026-11-27, built 2026-11-27)
 
