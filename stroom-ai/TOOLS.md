@@ -1589,6 +1589,15 @@ result ends with a "Semantic search:" line saying what it found. Refused, before
 a vector field with no embedding model, a condition other than `=`, or a wildcard for the text (`VectorFields`; see
 DESIGN.md, "Dense vector fields").
 
+**Rerank order (2026-11-27).** Where the query's own search (not a joined one's) has a condition on a vector field
+with a rerank score to sort by (`VectorField.rerankSelect`), the query is given `sort by <score field> desc` before
+its first `having`/`limit`/`select`/`show`, and the score field is added to its select where it isn't named there
+(Stroom sorts only selected columns; on Lucene the `<field>__rerank_value` field too) (`RerankOrder`). The limit then
+keeps the highest scored, and the result says the hits are ordered by the rerank score, highest first. With several
+such fields the first condition's orders them, and the result names the others. A query that sorts its own rows keeps
+its sort (the result says the rerank order wasn't applied); one that groups or windows its rows, or has no select, is
+left as it is.
+
 ### `esql_query`
 
 search · read-only · Use on the Elastic Index doc (`DataSourceAccess`, and again by `ElasticEsqlService`) · takes a
@@ -2834,7 +2843,9 @@ neither is given.
 **Dense vector fields (2026-11-27).** As `run_stroomql`: a condition on a vector field is checked (EQUALS with text, an
 embedding model set; IS_NOT_NULL is not turned into EQUALS `*` on one), the vector's numbers are not a column, and
 `semantic_search` says what was found (the hits are still newest first: Stroom gives them in no order of similarity)
-(`VectorFields`; see DESIGN.md, "Dense vector fields").
+(`VectorFields`; see DESIGN.md, "Dense vector fields"). Where a searched vector field has a rerank score to sort by
+(2026-11-27), the score field is a column sorted first (highest first; then the time field, newest first; on Lucene
+the value field is a column too), `order` says so, and `next` says the hits are by rerank score.
 
 ## Streams and processing
 

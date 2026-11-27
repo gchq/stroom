@@ -3474,6 +3474,17 @@ step (`stroom-search-extraction`'s `ExtractionDecorator` / `StreamEventMap`, a s
 stream and event-id order, for every backend. Ordering them would need an ordered mode there, shared by all
 searches; the user declined it, so the tools keep saying "the k nearest, in no order of similarity".
 
+**Except by a rerank score** (the user, 2026-11-27). Where the searched field has a rerank model, Stroom writes each
+hit's rerank score to the field's rerank score field (Elasticsearch: the field settings' `rerankScoreField`, from
+`ElasticSearchTaskHandler.createRerankTargets`; Lucene: `<field>__rerank_score`, filled only when the query has
+`<field>__rerank_value` too, the text the model scores). `run_stroomql` adds `sort by <score field> desc` to the query
+(selecting the score field, as Stroom sorts only selected columns) and `search_events` sorts by a score column, so
+limits and paging are by rerank score and the results say "ordered by the rerank score, highest first"
+(`RerankOrder`). A query's own sort is kept, saying the rerank order wasn't applied; a grouped or windowed query is
+left alone (its rows aren't the hits). With several such fields the first condition's score orders the hits. Without
+a rerank model nothing changes. On Lucene the sort is added only where the index lists the `<field>__rerank_value`
+field (else Stroom can't fill the score); a value field the extraction pipeline writes instead isn't seen.
+
 Dense vector fields (Elasticsearch `dense_vector`, Stroom Lucene `DENSE_VECTOR` fields) are built by hand-edited
 indexing pipelines for now (the user, 2026-11-27): on Elasticsearch the indexing XSLT calls `stroom:http-call()` to
 an embeddings API and writes the field as an `<array>` of numbers; on Lucene the pipeline writes text and Stroom
