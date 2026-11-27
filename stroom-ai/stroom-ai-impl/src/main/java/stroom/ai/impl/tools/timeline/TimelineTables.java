@@ -73,7 +73,10 @@ final class TimelineTables {
     /// The columns of `activity-levels.csv`: every level of the activities view, each row with its id, level and
     /// parent, how its members were chosen and how many events it holds.
     static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "activity", "activity_label", "day",
-            "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event");
+            "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
+            "reason");
+    /// The most ids a level's row lists of what it was made from; the rest are counted.
+    static final int MADE_OF_LISTED = 50;
     /// The membership columns of `events.csv`: each event's detail spans, its thematic span or run, its activity,
     /// and the periods it fell in.
     static final List<String> MEMBERSHIP_COLUMNS = List.of("span", "merged", "activity", "periods");
@@ -354,6 +357,15 @@ final class TimelineTables {
                 distinct(spanRows, SPAN_SOURCE), findingsPath);
     }
 
+    // What a level's row was made of, `;`-separated: at most MADE_OF_LISTED ids, the rest counted.
+    private static String madeOf(final List<String> ids) {
+        final List<String> listed = NullSafe.list(ids).stream().limit(MADE_OF_LISTED).toList();
+        final int more = NullSafe.list(ids).size() - listed.size();
+        return String.join("; ", listed) + (more > 0
+                ? "; and " + more + " more"
+                : "");
+    }
+
     /// The activities rolled up from their spans: an activity's spans following each other within the idle cap,
     /// across sources and hosts, merge into one interval, keeping its spans and evidence; an interval over midnight
     /// (in the user's zone) is split at it, so a day's row holds that day's.
@@ -540,6 +552,10 @@ final class TimelineTables {
         final ZoneId zone = run.zone().zone();
         final Map<String, Span> spansById = new HashMap<>();
         run.built().spans().forEach(span -> spansById.put(span.id(), span));
+        // The model's reason for each activity's name, where it gave one.
+        final Map<String, String> reasons = new HashMap<>();
+        NullSafe.list(NullSafe.get(run.characterised(), Characterised::activities)).forEach(activity ->
+                NullSafe.consume(activity.reason(), reason -> reasons.put(activity.id(), reason)));
         final List<List<String>> rows = new ArrayList<>();
         for (final ActivityRow row : rolledUp) {
             ToolDeadline.checkStop();
@@ -557,7 +573,8 @@ final class TimelineTables {
                     row.activity().startsWith("pr")
                             ? "period"
                             : "characterisation", String.valueOf(events), String.join("; ", row.evidence()),
-                    NullSafe.string(row.startEvent()), NullSafe.string(row.endEvent())));
+                    NullSafe.string(row.startEvent()), NullSafe.string(row.endEvent()), madeOf(row.spans()),
+                    NullSafe.string(reasons.get(row.activity()))));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             final String activity = NullSafe.string(unit.activity());
@@ -569,10 +586,14 @@ final class TimelineTables {
                     .map(Event::ref).toList()
                     : unit.spans().stream().limit(3).map(spansById::get).filter(Objects::nonNull)
                     .map(Span::shownLabel).toList();
+            // What it was made of: its spans, or a run's events; and the model's reason, where it described it.
             rows.add(List.of(unit.id(), String.valueOf(ThematicSpans.MERGED), activity, activity, label,
                     day(unit.start(), zone), iso(unit.start()), iso(unit.end()), unit.label(), unit.lane(),
                     unit.how(), String.valueOf(membership.eventsOf(unit).size()), String.join("; ", evidence), "",
-                    ""));
+                    "", madeOf(ThematicSpans.Unit.RUN.equals(unit.kind())
+                            ? unit.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
+                            .map(Event::ref).toList()
+                            : unit.spans()), unit.reason()));
         }
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
@@ -588,7 +609,8 @@ final class TimelineTables {
                             : labels.getOrDefault(activity, activity), day(span.start(), zone), iso(span.start()),
                     iso(span.end()), span.shownLabel(), span.lane(), span.how(),
                     String.valueOf(span.eventIds().size()), "", NullSafe.string(span.startEvent()),
-                    NullSafe.string(span.endEvent())));
+                    NullSafe.string(span.endEvent()), madeOf(span.eventIds().stream().map(id -> run.byId().get(id))
+                            .filter(Objects::nonNull).map(Event::ref).toList()), ""));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             if (!ThematicSpans.Unit.RUN.equals(unit.kind())) {
@@ -606,7 +628,7 @@ final class TimelineTables {
                                 : labels.getOrDefault(activity, activity), day(event.time(), zone),
                         iso(event.time()), iso(event.time()), eventLabel(event), NullSafe.nonBlankStringElse(
                                 event.host(), run.sourceName(event.source())), "event of the run", "1", event.ref(),
-                        "", ""));
+                        "", "", "", ""));
             }
         }
         rows.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));

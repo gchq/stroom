@@ -75,6 +75,10 @@ final class TimelineResult {
                                          + "with the same sources and they're asked which";
 
     // Why a source's events weren't deduplicated.
+    /// Where what each level was made of, and why, is: shown only when the user asks.
+    static final String WORKINGS_SAID = "Each row of the levels table names what it was made of (made_of: spans, "
+                                        + "or a run's events) and, where the model described it, its one-line "
+                                        + "reason; show them only when the user asks.";
     /// How the detail view's lanes are chosen.
     static final String LANES_CHOOSE = "Other lanes (lanes: account, combined, a pair, any field) are the user's "
                                        + "choice: recommend one fitting their question, few values and most events "
@@ -712,6 +716,7 @@ final class TimelineResult {
             one.put("sessions", activity.sessionCount());
             one.put("items", activity.items());
             one.put("active_minutes", Math.round(activity.activeMs() / 6_000.0) / 10.0);
+            NullSafe.consume(activity.reason(), reason -> one.put("reason", reason));
             one.put("applications", activity.applications());
             one.put("artifacts", activity.artifacts());
             if (!activity.minorParts().isEmpty()) {
@@ -1111,6 +1116,7 @@ final class TimelineResult {
             }
             NullSafe.consume(levels.note(), note -> map.put("note", note));
         }
+        map.put("made_of", WORKINGS_SAID);
         return map;
     }
 

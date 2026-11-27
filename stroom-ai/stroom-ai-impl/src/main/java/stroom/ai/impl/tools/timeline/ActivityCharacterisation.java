@@ -106,6 +106,8 @@ final class ActivityCharacterisation {
     static final int ANSWER_TOKENS = 4_000;
     /// The reasons of unclear items a result lists.
     static final int UNCLEAR_SHOWN = 5;
+    /// The reason of an activity's name the analyst gave.
+    static final String RENAMED = "named by the analyst";
     /// The longest reason kept.
     static final int MAX_REASON_CHARS = 160;
     // Why an item the model's answers didn't give was left unclear.
@@ -136,7 +138,8 @@ final class ActivityCharacterisation {
 
             Each artifact's share is of the activity's active time: name the activity for what most of its time went on.
 
-            Answer with a JSON object and nothing else: {"<activity id>": "<a short name, at most six words>"}.""";
+            Answer with a JSON object and nothing else: {"<activity id>": {"name": "<a short name, at most six \
+            words>", "reason": "<one short line: what in its evidence the name rests on>"}}.""";
     /// What a naming call is told of the periods an activity fell in, where any did.
     static final String NAMING_DURING = """
 
@@ -278,10 +281,11 @@ final class ActivityCharacterisation {
         final boolean modelAsked = choice != Choice.NONE && choice != Choice.UNASKED;
         final Map<String, Placement> placedSoFar = new LinkedHashMap<>(placements);
         placedSoFar.putAll(classified.placements());
+        final Map<String, String> reasons = new LinkedHashMap<>();
         final Map<String, String> labels = labels(activities, during(placedSoFar, sessions, settings.periods()),
                 classified.cache(), modelAsked
                         ? sideCalls
-                        : ModelSideCalls.NONE, notes);
+                        : ModelSideCalls.NONE, notes, reasons);
         // The periods worded by the model, under the same choice; their plain labels otherwise.
         final PeriodWording.Worded worded = PeriodWording.word(settings.periods(), modelAsked
                 ? sideCalls
@@ -294,7 +298,8 @@ final class ActivityCharacterisation {
                     : "the user wasn't asked."));
         }
         final List<Activity> named = activities.stream()
-                .map(activity -> activity.labelled(labels.getOrDefault(activity.id(), activity.label())))
+                .map(activity -> activity.labelled(labels.getOrDefault(activity.id(), activity.label()))
+                        .because(reasons.get(activity.id())))
                 .toList();
 
         // The analyst's corrections, last.
@@ -1170,13 +1175,14 @@ final class ActivityCharacterisation {
     // ------------------------------------------------------------------------------------------------
     // Labels
 
-    // The activities' names from the model, cached with the answers; none (the names from the evidence kept)
-    // without a model, or if its answer can't be read.
+    // The activities' names from the model, cached with the answers, and its one-line reason for each (into
+    // reasons); none (the names from the evidence kept) without a model, or if its answer can't be read.
     private static Map<String, String> labels(final List<Activity> activities,
                                               final Map<String, List<String>> during,
                                               final Map<String, Map<String, Object>> cache,
                                               final ModelSideCalls sideCalls,
-                                              final List<String> notes) {
+                                              final List<String> notes,
+                                              final Map<String, String> reasons) {
         if (activities.isEmpty()) {
             return Map.of();
         }
@@ -1184,7 +1190,7 @@ final class ActivityCharacterisation {
         final Map<String, String> labels = new LinkedHashMap<>();
         final Map<String, Object> cached = cache.get(key);
         if (cached != null) {
-            cached.forEach((id, label) -> labels.put(id, String.valueOf(label)));
+            cached.forEach((id, label) -> named(id, label, labels, reasons));
             return labels;
         }
         if (!sideCalls.available()) {
@@ -1202,8 +1208,8 @@ final class ActivityCharacterisation {
                     ? Map.of()
                     : JsonUtil.readValue(text.substring(start, end + 1), Map.class);
             read.forEach((id, label) -> {
-                if (ids.contains(String.valueOf(id)) && label != null && !String.valueOf(label).isBlank()) {
-                    labels.put(String.valueOf(id), shortReason(label));
+                if (ids.contains(String.valueOf(id))) {
+                    named(String.valueOf(id), label, labels, reasons);
                 }
             });
         } catch (final SideCallException e) {
@@ -1219,9 +1225,31 @@ final class ActivityCharacterisation {
         if (labels.isEmpty()) {
             notes.add("The activities keep the names made from their evidence: the model's names couldn't be read.");
         } else {
-            cache.put(key, new LinkedHashMap<>(labels));
+            final Map<String, Object> kept = new LinkedHashMap<>();
+            labels.forEach((id, label) -> kept.put(id, reasons.containsKey(id)
+                    ? Map.of("name", label, "reason", reasons.get(id))
+                    : label));
+            cache.put(key, kept);
         }
         return labels;
+    }
+
+    // An activity's name as the model gave it: a name alone, or a name with its reason.
+    private static void named(final String id,
+                              final Object given,
+                              final Map<String, String> labels,
+                              final Map<String, String> reasons) {
+        final Object name = given instanceof final Map<?, ?> map
+                ? map.get("name")
+                : given;
+        if (name == null || String.valueOf(name).isBlank()) {
+            return;
+        }
+        labels.put(id, shortReason(name));
+        if (given instanceof final Map<?, ?> map && map.get("reason") != null
+            && !String.valueOf(map.get("reason")).isBlank()) {
+            reasons.put(id, shortReason(map.get("reason")));
+        }
     }
 
     /// @param activities The activities.
@@ -1331,7 +1359,7 @@ final class ActivityCharacterisation {
                     .toList();
             result.add(new Activity(activity.id(), activity.label(), activity.artifacts(), activity.terms(),
                     List.copyOf(applications), members, ms, (int) items, members.size(), activity.fromModel(),
-                    parts));
+                    parts, activity.reason()));
         }
         return result;
     }
@@ -1490,6 +1518,7 @@ final class ActivityCharacterisation {
     /// @param sessionCount How many sessions.
     /// @param fromModel    True if the model found it (a new theme), not the graph.
     /// @param parts        Each artifact of its sessions with their active time, the most first.
+    /// @param reason       The model's one-line reason for its name, or null where it gave none.
     record Activity(String id,
                     String label,
                     List<String> artifacts,
@@ -1500,7 +1529,36 @@ final class ActivityCharacterisation {
                     int items,
                     int sessionCount,
                     boolean fromModel,
-                    List<Part> parts) {
+                    List<Part> parts,
+                    String reason) {
+
+        /// With no reason of the model's for its name.
+        ///
+        /// @param id           Its id.
+        /// @param label        Its name.
+        /// @param artifacts    Its top artifacts.
+        /// @param terms        Its key terms.
+        /// @param applications Its applications.
+        /// @param sessions     Its sessions' ids.
+        /// @param activeMs     Its sessions' active time.
+        /// @param items        Its items placed in it.
+        /// @param sessionCount How many sessions.
+        /// @param fromModel    True if the model found it.
+        /// @param parts        Its parts.
+        Activity(final String id,
+                 final String label,
+                 final List<String> artifacts,
+                 final List<String> terms,
+                 final List<String> applications,
+                 final List<String> sessions,
+                 final long activeMs,
+                 final int items,
+                 final int sessionCount,
+                 final boolean fromModel,
+                 final List<Part> parts) {
+            this(id, label, artifacts, terms, applications, sessions, activeMs, items, sessionCount, fromModel,
+                    parts, null);
+        }
 
         /// Copies the lists.
         Activity {
@@ -1517,7 +1575,16 @@ final class ActivityCharacterisation {
         /// @return It named so.
         Activity labelled(final String newLabel) {
             return new Activity(id, newLabel, artifacts, terms, applications, sessions, activeMs, items,
-                    sessionCount, fromModel, parts);
+                    sessionCount, fromModel, parts, reason);
+        }
+
+        /// @param newReason The model's reason for its name, or null to keep its own.
+        /// @return It with the reason.
+        Activity because(final String newReason) {
+            return newReason == null
+                    ? this
+                    : new Activity(id, label, artifacts, terms, applications, sessions, activeMs, items,
+                            sessionCount, fromModel, parts, newReason);
         }
 
         /// @return Its parts of at least [#MINOR_PERCENT] of its time: what it is about.
@@ -1770,7 +1837,8 @@ final class ActivityCharacterisation {
                         notes.add("Correction not applied: no activity " + id + " to rename.");
                         continue;
                     }
-                    byId.put(id, activity.labelled(String.valueOf(correction.get(LABEL)).strip()));
+                    byId.put(id, activity.labelled(String.valueOf(correction.get(LABEL)).strip())
+                            .because(RENAMED));
                     applied++;
                 } else {
                     notes.add("Correction not applied, not one of move/to, merge or rename/label: "

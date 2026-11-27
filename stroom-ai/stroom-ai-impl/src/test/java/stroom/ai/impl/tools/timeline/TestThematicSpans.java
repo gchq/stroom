@@ -140,6 +140,43 @@ class TestThematicSpans {
     }
 
     @Test
+    void theModelsOneLineReasonIsKeptWithWhatItDescribedAndCodesUnitsHaveNone() {
+        for (int i = 0; i < 4; i++) {
+            command("10:0" + i, "pid-7", i < 2
+                    ? "Get-ADUser -Filter * | Select Name"
+                    : "Copy-Item users.csv E:\\");
+        }
+        web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
+        web("09:06", "09:10", "https://homes.example.net/", Map.of());
+        final ModelSideCalls model = model(question -> JsonUtil.writeValueAsString(List.of(
+                Map.of("id", "c1", "answer", "one", "description", "viewed real-estate websites", "reason",
+                        "both are property listing sites", "confidence", "high", "evidence",
+                        List.of("realestate.example.com.au", "homes.example.net")),
+                Map.of("id", "r1", "description", "listed directory users", "confidence", "high", "evidence",
+                        List.of("e1"), "parts", List.of(
+                                Map.of("from", "e1", "description", "listed directory users", "reason",
+                                        "Get-ADUser lists accounts", "evidence", List.of("e1", "e2")),
+                                // A reason with a time is dropped, as a description's is.
+                                Map.of("from", "e3", "description", "copied the users file to E:", "reason",
+                                        "copied at 10:02", "evidence", List.of("e3"))))), false));
+
+        final Levels levels = ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model,
+                new LinkedHashMap<>());
+
+        assertThat(levels.units()).extracting(Unit::id, Unit::reason).containsExactly(
+                tuple("t1", "both are property listing sites"),
+                tuple("r1-1", "Get-ADUser lists accounts"),
+                tuple("r1-2", ""));
+        assertThat(asked.getFirst().system()).contains("\"reason\"");
+        // Code's units: their how says code's rule, with no reason of the model's.
+        assertThat(ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, ModelSideCalls.NONE,
+                new LinkedHashMap<>()).units()).allSatisfy(unit -> {
+                    assertThat(unit.reason()).isEmpty();
+                    assertThat(unit.how()).startsWith("code:");
+                });
+    }
+
+    @Test
     void anAnswerFailingItsChecksLeavesCodesResult() {
         for (int i = 0; i < 3; i++) {
             message("10:0" + i, "budget", "Q3 budget " + i);

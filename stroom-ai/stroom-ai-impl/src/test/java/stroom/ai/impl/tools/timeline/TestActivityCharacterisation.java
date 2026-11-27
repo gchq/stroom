@@ -267,6 +267,38 @@ class TestActivityCharacterisation {
     }
 
     @Test
+    void theModelsOneLineReasonForAnActivitysNameIsKeptWithIt() {
+        final ModelSideCalls named = model(question -> {
+            if (!question.system().equals(ActivityCharacterisation.NAMING)) {
+                return answers(question);
+            }
+            // a1 named with its reason; the other by a name alone, as before.
+            final Map<String, Object> names = new LinkedHashMap<>();
+            for (final Object profile : JsonUtil.readValue(question.user(), List.class)) {
+                final String id = String.valueOf(((Map<?, ?>) profile).get("id"));
+                names.put(id, "a1".equals(id)
+                        ? Map.of("name", "Q3 finance proposal", "reason", "most of its time on the proposal document")
+                        : "Personal travel");
+            }
+            return JsonUtil.writeValueAsString(names, false);
+        });
+
+        final Characterised result = characterise(settings(50, 500, List.of()), named);
+
+        assertThat(activity(result, "a1")).extracting(Activity::label, Activity::reason)
+                .containsExactly("Q3 finance proposal", "most of its time on the proposal document");
+        assertThat(result.activities().stream().filter(Activity::fromModel).findFirst().orElseThrow().reason())
+                .isNull();
+        assertThat(ActivityCharacterisation.NAMING).contains("\"reason\"");
+        // A re-run reads both from the cache.
+        asked.clear();
+        final Characterised again = characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(),
+                result.cache(), null), named);
+        assertThat(asked).isEmpty();
+        assertThat(activity(again, "a1").reason()).isEqualTo("most of its time on the proposal document");
+    }
+
+    @Test
     void aBatchWhoseAnswerCantBeReadIsAskedAgainOnce() {
         final AtomicInteger calls = new AtomicInteger();
         final Characterised result = characterise(settings(50, 500, List.of()), model(question -> {

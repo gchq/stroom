@@ -840,6 +840,21 @@ class TestActivityTimelineAnySource {
         levels.stream().filter(row -> "3".equals(row.get("level")) && row.get("id").startsWith("s"))
                 .forEach(row -> assertThat(events).filteredOn(event -> List.of(event.get("span").split(" "))
                         .contains(row.get("id"))).hasSize(Integer.parseInt(row.get("events"))));
+        // What each was made of, in its row: a merged span's spans (its children), a finest span's events; code's
+        // rows have no reason of the model's.
+        for (final Map<String, String> row : merged) {
+            assertThat(List.of(row.get("made_of").split("; "))).containsExactlyInAnyOrderElementsOf(levels.stream()
+                    .filter(child -> row.get("id").equals(child.get("parent")))
+                    .map(child -> child.get("id"))
+                    .toList());
+            assertThat(row.get("reason")).isEmpty();
+        }
+        levels.stream().filter(row -> "3".equals(row.get("level")) && row.get("id").startsWith("s"))
+                .forEach(row -> assertThat(row.get("made_of").split("; "))
+                        .hasSize(Integer.parseInt(row.get("events")))
+                        .allSatisfy(ref -> assertThat(ref).startsWith(STREAM + ":")));
+        assertThat(((Map<String, Object>) result.get("levels")).get("made_of"))
+                .isEqualTo(TimelineResult.WORKINGS_SAID);
         assertThat(((Map<String, Object>) result.get("files")).get("membership"))
                 .isEqualTo(TimelineResult.MEMBERSHIP);
     }

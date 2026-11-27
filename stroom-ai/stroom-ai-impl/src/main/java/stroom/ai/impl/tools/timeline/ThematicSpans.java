@@ -102,10 +102,12 @@ final class ThematicSpans {
             are one theme (e.g. "viewed real-estate websites"), else "separate". For "one" give a description and, \
             as "evidence", the labels or domains it rests on.
 
+            For each description give a "reason": one short line saying what in the evidence it rests on.
+
             Never give times or dates, and never name an id not given. Answer with a JSON list and nothing else:
             [{"id": "<question id>", "answer": "one|separate" (chains only), "description": "...", \
-            "confidence": "high|medium|low", "evidence": [...], "parts": [{"from": "<event id>", \
-            "description": "...", "evidence": [...]}] (runs only, optional)}]""";
+            "reason": "...", "confidence": "high|medium|low", "evidence": [...], "parts": [{"from": \
+            "<event id>", "description": "...", "reason": "...", "evidence": [...]}] (runs only, optional)}]""";
 
     private static final Pattern TIME_OR_DATE = Pattern.compile("\\b\\d{1,2}:\\d{2}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b");
     private static final Pattern SYNTAX = Pattern.compile("[#;%\"'`{}<>\\\\]");
@@ -473,7 +475,7 @@ final class ThematicSpans {
             if (description != null) {
                 made++;
                 out.add(chain.unit("t" + made, description, String.valueOf(answer.get("confidence")),
-                        evidenceText(answer.get("evidence"))));
+                        evidenceText(answer.get("evidence")), reason(answer.get("reason"))));
                 chain.units().forEach(unit -> absorbed.add(unit.id()));
             }
         }
@@ -554,6 +556,7 @@ final class ThematicSpans {
             final List<int[]> bounds = new ArrayList<>();
             final List<String> descriptions = new ArrayList<>();
             final List<String> hows = new ArrayList<>();
+            final List<String> reasons = new ArrayList<>();
             for (final Object part : parts) {
                 if (!(part instanceof final Map<?, ?> map)) {
                     return null;
@@ -568,6 +571,9 @@ final class ThematicSpans {
                 descriptions.add(description);
                 // Each part cites its own evidence.
                 hows.add("model (" + answer.get("confidence") + "): " + evidenceText(map.get("evidence")));
+                reasons.add(reason(map.get("reason") != null
+                        ? map.get("reason")
+                        : answer.get("reason")));
                 previous = from;
             }
             for (int i = 0; i < bounds.size(); i++) {
@@ -578,7 +584,7 @@ final class ThematicSpans {
                 final List<String> ids = run.eventIds().subList(from, to);
                 out.add(new Unit(run.id() + "-" + (i + 1), Unit.RUN, run.lane(), events.get(ids.getFirst()).time(),
                         events.get(ids.getLast()).time(), descriptions.get(i), hows.get(i), List.of(), ids,
-                        null, null));
+                        null, null, reasons.get(i)));
             }
             return out;
         }
@@ -587,7 +593,7 @@ final class ThematicSpans {
             return null;
         }
         out.add(new Unit(run.id(), Unit.RUN, run.lane(), run.start(), run.end(), description, modelHow(answer),
-                List.of(), run.eventIds(), null, null));
+                List.of(), run.eventIds(), null, null, reason(answer.get("reason"))));
         return out;
     }
 
@@ -626,6 +632,18 @@ final class ThematicSpans {
         return line.isEmpty() || TIME_OR_DATE.matcher(line).find()
                 ? null
                 : shortened(line, MAX_DESCRIPTION_CHARS);
+    }
+
+    // The model's reason for a description: one line (at most a characterisation's reason's length) with no clock
+    // time or date; empty where it gave none or it fails the checks.
+    private static String reason(final Object text) {
+        if (!(text instanceof final String given)) {
+            return "";
+        }
+        final String line = SYNTAX.matcher(given).replaceAll("").replaceAll("\\s+", " ").strip();
+        return line.isEmpty() || TIME_OR_DATE.matcher(line).find()
+                ? ""
+                : shortened(line, ActivityCharacterisation.MAX_REASON_CHARS);
     }
 
     /// @param line A description on one line.
@@ -702,6 +720,8 @@ final class ThematicSpans {
     /// @param eventIds Its events' ids: a run's events (its spans' are theirs).
     /// @param activity Its activity (its parent), once placed; null before.
     /// @param activityLabel Its activity's label, once placed.
+    /// @param reason   The model's one-line reason for its description, or empty where code made it (its how says
+    ///                 code's rule) or the model gave none.
     record Unit(String id,
                 String kind,
                 String lane,
@@ -712,7 +732,8 @@ final class ThematicSpans {
                 List<String> spans,
                 List<String> eventIds,
                 String activity,
-                String activityLabel) {
+                String activityLabel,
+                String reason) {
 
         /// Spans merged.
         static final String SPANS = "spans";
@@ -723,13 +744,41 @@ final class ThematicSpans {
         Unit {
             spans = List.copyOf(spans);
             eventIds = List.copyOf(eventIds);
+            reason = NullSafe.string(reason);
+        }
+
+        /// Made by code, with no reason of the model's.
+        ///
+        /// @param id            Its id.
+        /// @param kind          [#SPANS] or [#RUN].
+        /// @param lane          Its lane.
+        /// @param start         Its start.
+        /// @param end           Its end.
+        /// @param label         Its description.
+        /// @param how           How its members were chosen.
+        /// @param spans         Its finest spans' ids.
+        /// @param eventIds      Its events' ids.
+        /// @param activity      Its activity, or null.
+        /// @param activityLabel Its activity's label, or null.
+        Unit(final String id,
+             final String kind,
+             final String lane,
+             final long start,
+             final long end,
+             final String label,
+             final String how,
+             final List<String> spans,
+             final List<String> eventIds,
+             final String activity,
+             final String activityLabel) {
+            this(id, kind, lane, start, end, label, how, spans, eventIds, activity, activityLabel, "");
         }
 
         /// @param newActivity Its activity's id.
         /// @param newLabel    Its activity's label.
         /// @return It placed.
         Unit placed(final String newActivity, final String newLabel) {
-            return new Unit(id, kind, lane, start, end, label, how, spans, eventIds, newActivity, newLabel);
+            return new Unit(id, kind, lane, start, end, label, how, spans, eventIds, newActivity, newLabel, reason);
         }
     }
 
@@ -797,7 +846,11 @@ final class ThematicSpans {
             return question;
         }
 
-        Unit unit(final String unitId, final String description, final String confidence, final String evidence) {
+        Unit unit(final String unitId,
+                  final String description,
+                  final String confidence,
+                  final String evidence,
+                  final String reason) {
             final List<String> spanIds = new ArrayList<>();
             long start = Long.MAX_VALUE;
             long end = Long.MIN_VALUE;
@@ -818,7 +871,7 @@ final class ThematicSpans {
             }
             return new Unit(unitId, Unit.SPANS, lane, start, end, description, "model (" + confidence + "): "
                                                                                 + evidence, spanIds, List.of(),
-                    null, null);
+                    null, null, reason);
         }
     }
 
