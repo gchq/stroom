@@ -251,8 +251,8 @@ final class ActivityProfiles {
                                       final Instant to) {
         return new AggregateQuery(source, target.filter(), from, to, Bucket.DAY, typeField == null
                 ? List.of()
-                : List.of(typeField), List.of(new Metric(Kind.COUNT, null, EVENTS)), MAX_ROWS, target.excludes(),
-                Map.of());
+                : List.of(typeField), List.of(new Metric(Kind.COUNT, null, EVENTS)), MAX_ROWS)
+                .withExcludes(target.excludes());
     }
 
     /// @return Each account that acted on the person, with its first and last times: those acting on them for the
@@ -265,7 +265,8 @@ final class ActivityProfiles {
         return new AggregateQuery(source, target.filter(), from, to, Bucket.NONE, List.of(actorField), List.of(
                 new Metric(Kind.MIN_TIME, null, FIRST),
                 new Metric(Kind.MAX_TIME, null, LAST),
-                new Metric(Kind.COUNT, null, EVENTS)), MAX_ROWS, target.excludes(), Map.of());
+                new Metric(Kind.COUNT, null, EVENTS)), MAX_ROWS)
+                .withExcludes(target.excludes());
     }
 
     /// @return Everyone's events done to them by someone else, and the people they were done to, by day: the
@@ -275,11 +276,10 @@ final class ActivityProfiles {
                                            final String actorField,
                                            final Instant from,
                                            final Instant to) {
-        final Map<String, String> differing = new LinkedHashMap<>();
-        differing.put(targetField, actorField);
         return new AggregateQuery(source, Map.of(), from, to, Bucket.DAY, List.of(), List.of(
                 new Metric(Kind.COUNT, null, EVENTS),
-                new Metric(Kind.DISTINCT, targetField, PEOPLE)), MAX_ROWS, Map.of(), differing);
+                new Metric(Kind.DISTINCT, targetField, PEOPLE)), MAX_ROWS)
+                .withDiffering(targetField, actorField);
     }
 
     // --------------------------------------------------------------------------------

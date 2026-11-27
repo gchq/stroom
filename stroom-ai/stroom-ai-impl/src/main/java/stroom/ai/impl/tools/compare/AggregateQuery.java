@@ -91,88 +91,6 @@ record AggregateQuery(Source source,
         prefixes = new LinkedHashMap<>(NullSafe.map(prefixes));
     }
 
-    /// At any time of day.
-    ///
-    /// @param source      The index.
-    /// @param filters     Each field's values, a document matching one of them for every field; empty for all.
-    /// @param from        The range's start (inclusive).
-    /// @param to          The range's end (exclusive).
-    /// @param bucket      The time bucket grouped by, if any.
-    /// @param groups      The fields grouped by, besides the bucket.
-    /// @param metrics     What each group gives.
-    /// @param limit       The most rows.
-    /// @param excludes    Each field's values a document must not hold.
-    /// @param differing   Fields a document must hold a value of, each other than its paired field's.
-    /// @param transformed Filter fields whose values are transformed before they are compared.
-    /// @param prefixes    Fields whose value must start with a prefix.
-    AggregateQuery(final Source source,
-                   final Map<String, List<String>> filters,
-                   final Instant from,
-                   final Instant to,
-                   final Bucket bucket,
-                   final List<String> groups,
-                   final List<Metric> metrics,
-                   final int limit,
-                   final Map<String, List<String>> excludes,
-                   final Map<String, String> differing,
-                   final Map<String, List<Transform>> transformed,
-                   final Map<String, String> prefixes) {
-        this(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing, transformed, prefixes,
-                null);
-    }
-
-    /// With no prefix.
-    ///
-    /// @param source      The index.
-    /// @param filters     Each field's values, a document matching one of them for every field; empty for all.
-    /// @param from        The range's start (inclusive).
-    /// @param to          The range's end (exclusive).
-    /// @param bucket      The time bucket grouped by, if any.
-    /// @param groups      The fields grouped by, besides the bucket.
-    /// @param metrics     What each group gives.
-    /// @param limit       The most rows.
-    /// @param excludes    Each field's values a document must not hold.
-    /// @param differing   Fields a document must hold a value of, each other than its paired field's.
-    /// @param transformed Filter fields whose values are transformed before they are compared.
-    AggregateQuery(final Source source,
-                   final Map<String, List<String>> filters,
-                   final Instant from,
-                   final Instant to,
-                   final Bucket bucket,
-                   final List<String> groups,
-                   final List<Metric> metrics,
-                   final int limit,
-                   final Map<String, List<String>> excludes,
-                   final Map<String, String> differing,
-                   final Map<String, List<Transform>> transformed) {
-        this(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing, transformed, Map.of());
-    }
-
-    /// With no field transformed.
-    ///
-    /// @param source    The index.
-    /// @param filters   Each field's values, a document matching one of them for every field; empty for all.
-    /// @param from      The range's start (inclusive).
-    /// @param to        The range's end (exclusive).
-    /// @param bucket    The time bucket grouped by, if any.
-    /// @param groups    The fields grouped by, besides the bucket.
-    /// @param metrics   What each group gives.
-    /// @param limit     The most rows.
-    /// @param excludes  Each field's values a document must not hold.
-    /// @param differing Fields a document must hold a value of, each other than its paired field's.
-    AggregateQuery(final Source source,
-                   final Map<String, List<String>> filters,
-                   final Instant from,
-                   final Instant to,
-                   final Bucket bucket,
-                   final List<String> groups,
-                   final List<Metric> metrics,
-                   final int limit,
-                   final Map<String, List<String>> excludes,
-                   final Map<String, String> differing) {
-        this(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing, Map.of());
-    }
-
     /// Without exclusions or differing fields.
     ///
     /// @param source  The index.
@@ -191,7 +109,8 @@ record AggregateQuery(Source source,
                    final List<String> groups,
                    final List<Metric> metrics,
                    final int limit) {
-        this(source, filters, from, to, bucket, groups, metrics, limit, Map.of(), Map.of());
+        this(source, filters, from, to, bucket, groups, metrics, limit, Map.of(), Map.of(), Map.of(), Map.of(),
+                null);
     }
 
     /// @param from The new start.
@@ -199,6 +118,25 @@ record AggregateQuery(Source source,
     /// @return The same query over another range, e.g. a month's slice.
     AggregateQuery between(final Instant from, final Instant to) {
         return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
+                transformed, prefixes, times);
+    }
+
+    /// @param excludes Each field's values a document must not hold (one without the field is kept); empty for
+    ///                 none.
+    /// @return The same query with those exclusions in place of its own.
+    AggregateQuery withExcludes(final Map<String, List<String>> excludes) {
+        return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, differing,
+                transformed, prefixes, times);
+    }
+
+    /// @param field  A field a document must hold a value of.
+    /// @param paired The field whose value it must differ from (a document with no value in it is kept), or null
+    ///               for any value.
+    /// @return The same query, its documents only those whose field differs from the paired field.
+    AggregateQuery withDiffering(final String field, final String paired) {
+        final Map<String, String> more = new LinkedHashMap<>(differing);
+        more.put(field, paired);
+        return new AggregateQuery(source, filters, from, to, bucket, groups, metrics, limit, excludes, more,
                 transformed, prefixes, times);
     }
 
