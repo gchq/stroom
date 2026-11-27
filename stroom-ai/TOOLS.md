@@ -804,7 +804,8 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
   by the **model**, each person's calls made by code and then one side call (`SkillJudgement`, `ModelSideCalls`,
   outside the chat; results cut to 12,000 characters each and 60,000 in all) applying the judgement steps to that
   person's results alone, its answer findings checked against the convention in code, the person and skill set by
-  code (at most 10 people a call; refused where no model can be asked). Each step's call is made as a direct call
+  code (at most 10 people a call; refused where no model can be asked), each judgement audited
+  (`AiAuditLog.modelJudgement`: the skill, the person, the model and the outcome). Each step's call is made as a direct call
   (`SkillStepCalls`): the tool offered to the user and allowed by their policies, the consent rules' verdict,
   `ToolCallGuard` and the audit (`run_skill '<skill>' for <person>, step <n>`); a call that isn't read-only (a
   write, even to the workspace) or that the consent rules would ask about is refused, checked for the first person

@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.skills;
 
+import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ModelSideCalls;
@@ -57,6 +58,7 @@ import stroom.util.shared.NullSafe;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -121,17 +123,21 @@ public class RunSkillTool extends AbstractBuiltInTool {
     private final SkillCatalogue catalogue;
     private final DocumentAccess documentAccess;
     private final SkillStepCalls stepCalls;
+    private final Provider<AiAuditLog> auditLogProvider;
 
-    /// @param catalogue      Finds the skill.
-    /// @param documentAccess Logs the skill's doc as read.
-    /// @param stepCalls      Makes each step's call as a direct call is made.
+    /// @param catalogue        Finds the skill.
+    /// @param documentAccess   Logs the skill's doc as read.
+    /// @param stepCalls        Makes each step's call as a direct call is made.
+    /// @param auditLogProvider Audits each person's model judgement.
     @Inject
     RunSkillTool(final SkillCatalogue catalogue,
                  final DocumentAccess documentAccess,
-                 final SkillStepCalls stepCalls) {
+                 final SkillStepCalls stepCalls,
+                 final Provider<AiAuditLog> auditLogProvider) {
         this.catalogue = catalogue;
         this.documentAccess = documentAccess;
         this.stepCalls = stepCalls;
+        this.auditLogProvider = auditLogProvider;
     }
 
     @Override
@@ -287,12 +293,13 @@ public class RunSkillTool extends AbstractBuiltInTool {
         if (agreed.startsWith("Not run:")) {
             return ToolResult.text(agreed);
         }
-        return runAll(context, workspace, plan, bound, personParameter, people, agreed);
+        return runAll(context, workspace, listed.doc(), plan, bound, personParameter, people, agreed);
     }
 
     // Runs everyone, then gathers their findings; a stop or the time limit ends it, said, with no gathered file.
     private ToolResult runAll(final ToolCallContext context,
                               final SessionWorkspace workspace,
+                              final DocRef skillDoc,
                               final SkillRunPlan plan,
                               final SkillParameters.Bound bound,
                               final String personParameter,
@@ -312,7 +319,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                 checkStop(context);
                 context.progress().report("Running '" + skillName + "' for " + person + " (" + (done + 1)
                                           + " of " + people.size() + ")");
-                final PersonRun run = runPerson(context, plan, bound, personParameter, person);
+                final PersonRun run = runPerson(context, skillDoc, plan, bound, personParameter, person);
                 if (!run.findings().isEmpty()) {
                     SkillRunFindings.writeGathered(workspace, WorkspacePath.parse(dir + "/" + personFolder(done,
                             person) + "/" + Findings.FILE_NAME), run.findings());
@@ -357,6 +364,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
 
     // One person's run: their calls as written, by code, then (a model run) the judgement steps by the model.
     private PersonRun runPerson(final ToolCallContext context,
+                                final DocRef skillDoc,
                                 final SkillRunPlan plan,
                                 final SkillParameters.Bound bound,
                                 final String personParameter,
@@ -405,15 +413,20 @@ public class RunSkillTool extends AbstractBuiltInTool {
                     SkillParameters.substitute(NullSafe.string(plan.skill().sections().get(SkillDoc.STEPS)),
                             values),
                     SkillParameters.substitute(plan.skill().output(), values), results);
+            // Each judgement audited, as the person's results go to the model outside the chat's conversation.
+            final String via = context.sideCalls().via();
             try {
                 final ModelSideCalls.Answer answer = context.sideCalls().ask(question);
-                findings.addAll(SkillJudgement.findings(answer.text(), person, skillName));
+                final List<List<String>> judged = SkillJudgement.findings(answer.text(), person, skillName);
+                findings.addAll(judged);
+                auditLogProvider.get().modelJudgement(context.session(), skillDoc, NAME, skillName, person, via,
+                        judged.size() + " finding(s)", true);
             } catch (final ModelSideCalls.SideCallException e) {
-                return new PersonRun("failed", "the model couldn't be asked: " + firstLine(e.getMessage()),
-                        List.of(), null);
+                return judgementFailed(context, skillDoc, skillName, person, via,
+                        "the model couldn't be asked: " + firstLine(e.getMessage()));
             } catch (final Findings.NotKept | IllegalArgumentException e) {
-                return new PersonRun("failed", "the model's findings weren't kept: " + firstLine(e.getMessage()),
-                        List.of(), null);
+                return judgementFailed(context, skillDoc, skillName, person, via,
+                        "the model's findings weren't kept: " + firstLine(e.getMessage()));
             }
         }
         // Findings citing an incomplete timeline's events carry at most medium confidence, saying why, whether
@@ -423,6 +436,17 @@ public class RunSkillTool extends AbstractBuiltInTool {
         return new PersonRun("ran", plan.calls().size() + " call(s)" + (plan.way() == Way.MODEL
                 ? " and the model's judgement"
                 : "") + capped.note().map(note -> "; " + note).orElse(""), capped.rows(), null, capped.marked());
+    }
+
+    // A person's model judgement that failed: audited, and their run failed saying why.
+    private PersonRun judgementFailed(final ToolCallContext context,
+                                      final DocRef skillDoc,
+                                      final String skillName,
+                                      final String person,
+                                      final String via,
+                                      final String why) {
+        auditLogProvider.get().modelJudgement(context.session(), skillDoc, NAME, skillName, person, via, why, false);
+        return new PersonRun("failed", why, List.of(), null);
     }
 
     // A run that didn't reach everyone: its summary written, the people not reached said, and no gathered file.

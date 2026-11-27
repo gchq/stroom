@@ -218,6 +218,24 @@ class TestAiAuditLog {
     }
 
     @Test
+    void testModelJudgementNamesTheSkillAndPerson() {
+        auditLog.modelJudgement(ToolSession.chat(7), new DocRef("Documentation", "s1", "Skills"), "run_skill",
+                "Transfer review", "P1", "the chat's model", "1 finding(s)", true);
+
+        final ArgumentCaptor<ProcessEventAction> action = ArgumentCaptor.forClass(ProcessEventAction.class);
+        Mockito.verify(eventLoggingService).log(Mockito.eq(AiAuditLog.PROCESS_TYPE_ID),
+                Mockito.eq("Ask Stroom AI asked a model for skill 'Transfer review''s judgement of P1 in chat 7"),
+                action.capture());
+        assertThat(action.getValue().getCommand()).isEqualTo("run_skill");
+        assertThat(action.getValue().getOutcome().getDescription()).isEqualTo("1 finding(s)");
+        assertThat(action.getValue().getData())
+                .extracting(Data::getName, Data::getValue)
+                .contains(tuple("Skill", "Transfer review"), tuple("Person", "P1"), tuple("Model", "the chat's model"),
+                        tuple("DocumentUuid", "s1"));
+        assertValid(action.getValue());
+    }
+
+    @Test
     void testProcessedDocumentsNamesEachJoinedDocument() {
         auditLog.processedDocuments(ToolSession.chat(7), List.of(new DocRef("View", "v1", "Windows events"),
                         new DocRef("DataConnection", "d1", "HR")), "validate_stroomql", "from x join y", "OK", true);

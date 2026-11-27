@@ -522,6 +522,48 @@ public class AiAuditLog {
         log(PROCESS_TYPE_ID, "Ask Stroom AI ran " + command + " in " + where(session), builder.build());
     }
 
+    /// Records a model's judgement for one person in a skill run: a side call outside the chat's conversation that
+    /// gives the model that person's results, as a Process event naming the skill and the person.
+    ///
+    /// @param session  The session, e.g. the chat.
+    /// @param skillDoc The document holding the skill, or null if not known.
+    /// @param command  The tool that asked, e.g. "run_skill".
+    /// @param skill    The skill's name.
+    /// @param person   The person judged.
+    /// @param via      The model asked, e.g. "the chat's model (Claude)".
+    /// @param outcome  What happened, e.g. "2 finding(s)".
+    /// @param success  False if the model couldn't be asked or its answer wasn't kept.
+    public void modelJudgement(final ToolSession session,
+                               final DocRef skillDoc,
+                               final String command,
+                               final String skill,
+                               final String person,
+                               final String via,
+                               final String outcome,
+                               final boolean success) {
+        final ProcessEventAction.Builder<Void> builder = ProcessEventAction.builder()
+                .withType(ProcessType.APPLICATION)
+                .withAction(ProcessAction.EXECUTE)
+                .withCommand(command)
+                .withArguments(shorten("The judgement of skill '" + skill + "' for " + person + ", asked of "
+                                       + via))
+                .withOutcome(Outcome.builder()
+                        .withSuccess(success)
+                        .withDescription(shorten(outcome))
+                        .build())
+                .addData(sessionData(session))
+                .addData(data("Skill", NullSafe.string(skill)))
+                .addData(data("Person", NullSafe.string(person)))
+                .addData(data("Model", NullSafe.string(via)));
+        if (skillDoc != null) {
+            builder.addData(data("DocumentType", skillDoc.getType()))
+                    .addData(data("DocumentUuid", skillDoc.getUuid()))
+                    .addData(data("DocumentName", NullSafe.string(skillDoc.getName())));
+        }
+        log(PROCESS_TYPE_ID, "Ask Stroom AI asked a model for skill '" + skill + "''s judgement of " + person
+                             + " in " + where(session), builder.build());
+    }
+
     private void log(final String typeId, final String description, final EventAction action) {
         try {
             eventLoggingServiceProvider.get().log(typeId, description, action);

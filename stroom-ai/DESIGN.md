@@ -2908,7 +2908,9 @@ the TOOLS.md entries.
 * `run_skill`'s summary is a separate `summary.csv`, not summary rows in the gathered `skill-findings.csv`.
 * A Destination field taken as session-like makes "measure per span" count per stretch between destination changes,
   not per session.
-* A model run's per-person judgement (a side call) is not audited as a tool call; each step's call is.
+* A model run's per-person judgement (a side call) is audited (the user, 2026-11-27): `AiAuditLog.modelJudgement`, a
+  Process event naming the skill (and its doc), the person, the model asked and the outcome (findings kept, or why
+  not), as well as each step's call.
 * Workspace-file arguments aren't expanded in `run_skill`'s steps: a step's call is made with its arguments as
   written, only `{person}` and the skill's parameters filled in.
 

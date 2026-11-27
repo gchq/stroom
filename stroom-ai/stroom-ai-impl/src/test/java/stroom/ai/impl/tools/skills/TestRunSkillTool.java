@@ -101,7 +101,7 @@ class TestRunSkillTool {
                 .map(markdown -> new Listed(DOC, FOLDER, "/Hunts", SkillDoc.parse(markdown).skills().getFirst(),
                         -1))
                 .toList());
-        tool = new RunSkillTool(catalogue, documentAccess, world.stepCalls());
+        tool = new RunSkillTool(catalogue, documentAccess, world.stepCalls(), () -> world.auditLog);
     }
 
     @Test
@@ -221,6 +221,24 @@ class TestRunSkillTool {
     }
 
     @Test
+    void eachPersonsModelJudgementIsAuditedWithThePersonAndSkill() {
+        // Before, the side call giving the model a person's results wasn't audited; each step's call was.
+        final ModelSideCalls model = sideCalls(question -> question.user().contains("Person: P1")
+                ? "{\"findings\": [{\"indicator\": \"unusual_transfer\", \"evidence\": \"1:2\", "
+                  + "\"why\": \"at night\", \"confidence\": \"low\"}]}"
+                : "no JSON here");
+
+        run(mcp(model), arguments("Transfer review", List.of("P1", "P2")));
+
+        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC), Mockito.eq(RunSkillTool.NAME),
+                Mockito.eq("Transfer review"), Mockito.eq("P1"), Mockito.eq("a test model"),
+                Mockito.eq("1 finding(s)"), Mockito.eq(true));
+        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC), Mockito.eq(RunSkillTool.NAME),
+                Mockito.eq("Transfer review"), Mockito.eq("P2"), Mockito.eq("a test model"),
+                Mockito.eq("the model's findings weren't kept: the model's answer wasn't JSON"), Mockito.eq(false));
+    }
+
+    @Test
     void aModelsFindingsThatDontKeepTheConventionFailThatPersonsRunAlone() {
         final ModelSideCalls model = sideCalls(question -> question.user().contains("Person: P1")
                 ? "{\"findings\": [{\"indicator\": \"x\", \"evidence\": \"not-an-event\", \"why\": \"y\", "
@@ -295,7 +313,7 @@ class TestRunSkillTool {
             stop.set(true);
             return ToolResult.text("Wrote it");
         });
-        tool = new RunSkillTool(catalogue, documentAccess, world.stepCalls());
+        tool = new RunSkillTool(catalogue, documentAccess, world.stepCalls(), () -> world.auditLog);
 
         assertThatThrownBy(() -> stoppable(stop, world.mcp(), arguments))
                 .isInstanceOf(ToolStoppedException.class)
