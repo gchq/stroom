@@ -190,6 +190,48 @@ class TestElasticSearchTaskHandler {
     }
 
     @Test
+    void testGetFieldValue_twoLevelsOfNestingGatheredAcrossBothLevels() {
+        // `resources` and `resources.grants` both nested: each resource's grants are grouped within it
+        final Map<String, JsonData> fields = fields("""
+                {"resources": [
+                  {"name": ["r1"],
+                   "grants": [{"role": ["admin"], "user": ["bob"]}, {"role": ["read"], "user": ["ann"]}]},
+                  {"name": ["r2"], "grants": [{"role": ["admin"], "user": ["ann"]}]}
+                ]}""");
+
+        assertThat(ElasticSearchTaskHandler.getFieldValue(fields, "resources.name"))
+                .isEqualTo(List.of("r1", "r2"));
+        // In the order of the objects, a repeated value kept
+        assertThat(ElasticSearchTaskHandler.getFieldValue(fields, "resources.grants.user"))
+                .isEqualTo(List.of("bob", "ann", "ann"));
+        assertThat(ElasticSearchTaskHandler.getFieldValue(fields, "resources.grants.role"))
+                .isEqualTo(List.of("admin", "read", "admin"));
+    }
+
+    @Test
+    void testGetFieldValue_nestedInsideAnOrdinaryObjectArray() {
+        // `folders` is an ordinary object array (flattened) holding a nested `acl`: the nested objects are keyed
+        // by their full path, the ordinary leaves returned flat
+        final Map<String, JsonData> fields = fields("""
+                {"folders.path": ["/a", "/b"],
+                 "folders.acl": [{"role": ["owner"], "user": ["bob"]}, {"role": ["read"], "user": ["ann"]}]}""");
+
+        assertThat(ElasticSearchTaskHandler.getFieldValue(fields, "folders.path"))
+                .isEqualTo(List.of("/a", "/b"));
+        assertThat(ElasticSearchTaskHandler.getFieldValue(fields, "folders.acl.user"))
+                .isEqualTo(List.of("bob", "ann"));
+    }
+
+    @Test
+    void testGetFieldValue_valuesHoldingTheJoinsSeparatorAreKeptWhole() {
+        final Map<String, JsonData> fields = fields("""
+                {"tags": ["red", "x, y"]}""");
+
+        assertThat(ElasticSearchTaskHandler.getFieldValue(fields, "tags"))
+                .isEqualTo(List.of("red", "x, y"));
+    }
+
+    @Test
     void testGetFieldValue_multiFieldInsideNested() {
         final Map<String, JsonData> fields = fields("""
                 {"user": [{"name.keyword": ["x"]}, {"name.keyword": ["y"]}]}""");

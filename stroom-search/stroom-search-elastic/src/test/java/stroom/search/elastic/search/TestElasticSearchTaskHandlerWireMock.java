@@ -224,6 +224,47 @@ class TestElasticSearchTaskHandlerWireMock {
     }
 
     @Test
+    void testMultiValuedLeavesAreACellEachTheirValuesJoined() {
+        fieldIndex.create("tags");
+        fieldIndex.create("resources.name");
+        fieldIndex.create("resources.grants.user");
+        fieldIndex.create("folders.path");
+        fieldIndex.create("folders.acl.user");
+        // An ordinary multi-valued leaf, one value holding a comma; two levels of nested objects; an ordinary
+        // object array's leaf; a nested array inside an ordinary one.
+        stubSearch(ElasticWireMock.elasticResponse(200, searchResponse("""
+                {"_index": "test-index", "_id": "1",
+                 "fields": {"tags": ["red", "x, y", "blue"],
+                  "resources": [{"name": ["r1"], "grants": [{"user": ["bob"]}, {"user": ["ann"]}]},
+                                {"name": ["r2"], "grants": [{"user": ["ann"]}]}],
+                  "folders.path": ["/a", "/b"],
+                  "folders.acl": [{"user": ["bob"]}, {"user": ["ann"]}]}},
+                {"_index": "test-index", "_id": "2",
+                 "fields": {"tags": ["green"], "resources": [{"name": ["r3"], "grants": [{"user": ["bob"]}]}]}}""")));
+        stubScrollPages(searchResponse(""));
+
+        searchSlice(index(1, 10), 0);
+
+        final int tags = fieldIndex.getPos("tags");
+        final int names = fieldIndex.getPos("resources.name");
+        final int users = fieldIndex.getPos("resources.grants.user");
+        final int paths = fieldIndex.getPos("folders.path");
+        final int acl = fieldIndex.getPos("folders.acl.user");
+        final List<Val[]> rows = captureRows(2);
+        // Joined with ", ", so a value holding ", " can't be told from two values.
+        assertThat(rows.getFirst()[tags]).isEqualTo(ValString.create("red, x, y, blue"));
+        assertThat(rows.getFirst()[names]).isEqualTo(ValString.create("r1, r2"));
+        assertThat(rows.getFirst()[users]).isEqualTo(ValString.create("bob, ann, ann"));
+        assertThat(rows.getFirst()[paths]).isEqualTo(ValString.create("/a, /b"));
+        assertThat(rows.getFirst()[acl]).isEqualTo(ValString.create("bob, ann"));
+        // A single value is the value, not joined.
+        assertThat(rows.get(1)[tags]).isEqualTo(ValString.create("green"));
+        assertThat(rows.get(1)[users]).isEqualTo(ValString.create("bob"));
+        assertThat(rows.get(1)[paths]).isNull();
+        verify(errorConsumer, never()).add(any(Throwable.class));
+    }
+
+    @Test
     void testEmptyInitialPage() {
         stubSearch(ElasticWireMock.elasticResponse(200, searchResponse("")));
 
