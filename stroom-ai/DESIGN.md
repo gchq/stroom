@@ -2574,6 +2574,23 @@ are not yet decided.
 the exclusion guards; 5 last (most complex). Each with unit tests, a skill eval case using it (e.g. a site-presence skill over case 113's data, a
 data-movement skill over a scene with bytes), and the TOOLS.md entries.
 
+### One stop signal for every tool (agreed 2026-11-27, queued)
+
+Found in an audit of the analysis tools (the user, 2026-11-27): the chat's Stop sets the run's stop flag and
+interrupts nothing (`AiChatRunManager.stopRun`: "ask it to stop at its next safe point"), which `context.stopped()`
+sees and `ToolDeadline.check()` doesn't; an MCP client's cancel interrupts the serving thread (`RunningCalls`), which
+`ToolDeadline.check()` sees and `context.stopped()` doesn't. So the timeline's reading and the comparisons'
+aggregates stop for the chat but not for an MCP cancel, and `table`'s join and engine, `grep` and `jq` the other way
+round. Agreed fix, queued:
+1. One signal: `ToolDeadline.check()` also honours the run's stop flag (held per thread, as its deadline is),
+   throwing `TaskTerminatedException` for a stop; `context.stopped()` also true once the serving thread is
+   interrupted.
+2. A cheap check per event, person or iteration in the long in-memory loops: `TimelineSessions`, `TimelineSpans`,
+   `PairInference`, `Leiden`, `TimelineNoise`, `ThematicSpans`, `TimelineTables` (up to 200,000 events),
+   `ActivityScoring`, `RareValues`, `PopulationScreen`, `KeyStreamJoin`.
+3. Tests a tool each: a stop mid-phase, from the chat and from an MCP cancel, ends it promptly as stopped, never a
+   partial answer read as complete.
+
 ### Stop and Elasticsearch errors (built 2026-11-16)
 
 * **Stop reaches the query.** Stop sets the run's flag (`AiChatRunManager.LocalRun.requestStop`), which the agent
