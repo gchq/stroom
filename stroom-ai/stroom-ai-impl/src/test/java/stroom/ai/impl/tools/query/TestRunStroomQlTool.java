@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.query;
 
+import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ChatToolCallContexts;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -27,8 +28,8 @@ import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
-import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.UserTimeZone;
 import stroom.query.api.datasource.FieldType;
@@ -283,6 +284,31 @@ class TestRunStroomQlTool {
                 .hasValueSatisfying(refusal -> assertThat(refusal)
                         .contains("SrcIp is a text field in Lucene")
                         .contains("the joined data source Index 'events'"));
+    }
+
+    @Test
+    void conditionsOnTwoLeavesOfAFlattenedObjectArrayAreNotedInTheResult() {
+        final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
+        Mockito.when(documents.page(Mockito.any())).thenReturn(new ElasticDocumentPages.Page(List.of(
+                new ElasticDocumentPages.Hit("1", Map.of("Recipients", List.of(Map.of("Name", "bob"))))), null,
+                "{}", 1));
+        final ObjectArrays objectArrays = new ObjectArrays(() -> documents);
+        final ExpressionOperator paired = ExpressionOperator.builder()
+                .addTerm("Recipients.Name", Condition.EQUALS, "bob")
+                .addTerm("Recipients.Type", Condition.EQUALS, "bcc")
+                .build();
+
+        assertThat(RunStroomQlTool.arraysNote(objectArrays, List.of(new StroomQlSources.Source(ELASTIC, paired,
+                false)), () -> false))
+                .startsWith("\n\nArrays of objects: Recipients.Name and Recipients.Type are leaves of Recipients")
+                .contains("may match different objects");
+        // On a Lucene index, or with one leaf searched: nothing.
+        assertThat(RunStroomQlTool.arraysNote(objectArrays, List.of(new StroomQlSources.Source(LUCENE, paired,
+                false)), () -> false)).isEmpty();
+        assertThat(RunStroomQlTool.arraysNote(objectArrays, List.of(new StroomQlSources.Source(ELASTIC,
+                ExpressionOperator.builder().addTerm("Recipients.Name", Condition.EQUALS, "bob").build(), false)),
+                () -> false)).isEmpty();
+        assertThat(RunStroomQlTool.arraysNote(null, List.of(), () -> false)).isEmpty();
     }
 
     private void query(final ExpressionOperator expression) {

@@ -104,6 +104,7 @@ public class IndexEvents {
     private final Provider<MetaService> metaServiceProvider;
     private LuceneTextFields luceneTextFields;
     private VectorFields vectorFields;
+    private ObjectArrays objectArrays;
 
     /// @param dataSourceAccess     Finds the index, checking Use.
     /// @param queryServiceProvider Lists its fields.
@@ -139,11 +140,17 @@ public class IndexEvents {
         this.vectorFields = vectorFields;
     }
 
+    /// @param objectArrays Says where a search names two leaves of one array of objects.
+    @Inject
+    void setObjectArrays(final ObjectArrays objectArrays) {
+        this.objectArrays = objectArrays;
+    }
+
     /// Finds the events in an index that meet the conditions.
     ///
     /// @param context The call, told what each search is doing as it runs.
     /// @param find    What to find.
-    /// @return The result: `{index, searched, total, hits, by_stream, affected?, errors?, next}`.
+    /// @return The result: `{index, searched, total, hits, by_stream, affected?, errors?, arrays_of_objects?, next}`.
     /// @throws WorkspaceException saying why, for an index that isn't one the user can use, a field it doesn't
     ///                            have, a search whose answer would mislead, or nothing to search for.
     public Map<String, Object> find(final ToolCallContext context, final Find find) {
@@ -275,6 +282,12 @@ public class IndexEvents {
                     .distinct()
                     .map(vector -> vector.name() + " is a " + vector.describe())
                     .toList());
+        }
+        final List<String> arrays = objectArrays == null
+                ? List.of()
+                : objectArrays.searchWarnings(ref, terms.stream().map(Term::field).toList(), context.stopped());
+        if (!arrays.isEmpty()) {
+            result.put("arrays_of_objects", arrays);
         }
         result.put("next", next(hits, listed));
         return result;

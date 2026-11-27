@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.query;
 
+import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -30,8 +31,8 @@ import stroom.index.shared.LuceneIndexDoc;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
 import stroom.query.api.Column;
-import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.ExpressionTerm;
 import stroom.query.api.datasource.DataSourceProvider;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
@@ -134,6 +135,32 @@ class TestIndexEvents {
         assertThat(doings).containsExactly(
                 "Searching web for user.name EQUALS alice AND @timestamp BETWEEN day()-7d,day()+1d",
                 "Grouping the matching events in web by stream");
+    }
+
+    @Test
+    void conditionsOnTwoLeavesOfAFlattenedObjectArrayAreWarnedTheyMayMatchDifferentObjects() {
+        fields(QueryField.createKeyword("StreamId"), QueryField.createKeyword("EventId"),
+                QueryField.createKeyword("Recipients.Name"), QueryField.createKeyword("Recipients.Type"));
+        searchesFind(List.of(), List.of());
+        Mockito.when(indexSearches.count(Mockito.any(), Mockito.any(), Mockito.anyString()))
+                .thenReturn(new Counted(1L, List.of(), true));
+        final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
+        Mockito.when(documents.page(Mockito.any())).thenReturn(new ElasticDocumentPages.Page(List.of(
+                new ElasticDocumentPages.Hit("1", Map.of("Recipients", List.of(Map.of("Name", "bob"),
+                        Map.of("Type", "bcc"))))), null, "{}", 1));
+        indexEvents.setObjectArrays(new ObjectArrays(() -> documents));
+
+        final Map<String, Object> found = find(List.of(new Term("Recipients.Name", null, "bob"),
+                new Term("Recipients.Type", null, "bcc")), null, false);
+
+        assertThat(found.get("arrays_of_objects")).asString()
+                .contains("Recipients.Name and Recipients.Type are leaves of Recipients", "may match different "
+                                                                                          + "objects");
+        // One leaf searched: nothing read, nothing said.
+        Mockito.clearInvocations(documents);
+        assertThat(find(List.of(new Term("Recipients.Name", null, "bob")), null, false))
+                .doesNotContainKey("arrays_of_objects");
+        Mockito.verifyNoInteractions(documents);
     }
 
     @Test

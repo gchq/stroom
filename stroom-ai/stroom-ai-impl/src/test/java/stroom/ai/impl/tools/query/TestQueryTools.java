@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.query;
 
+import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.UserActions;
@@ -80,6 +81,7 @@ class TestQueryTools {
     private static final DocRef WINDOWS = new DocRef("View", "windows-uuid", "Windows events");
     private static final DocRef SECRET = new DocRef("Index", "secret-uuid", "Secret events");
     private static final DocRef LINUX = new DocRef("Index", "linux-uuid", "Linux events");
+    private static final DocRef MAIL = new DocRef(ElasticIndexDoc.TYPE, "mail-uuid", "Mail");
 
     private IndexDataCheck indexDataCheck = IndexDataChecks.allHoldData();
     private static final String QUERY = "from \"Windows events\" select User";
@@ -105,9 +107,9 @@ class TestQueryTools {
         Mockito.when(workspace.limits()).thenReturn(new AiWorkspaceConfig());
         Mockito.when(workspace.withTimeLimit(Mockito.any(Duration.class), Mockito.any()))
                 .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(1)).get());
-        Mockito.when(registry.getDataSourceDocRefs()).thenReturn(List.of(WINDOWS, SECRET, LINUX));
+        Mockito.when(registry.getDataSourceDocRefs()).thenReturn(List.of(WINDOWS, SECRET, LINUX, MAIL));
         Mockito.when(registry.findDataSourceByUuid(Mockito.anyString())).thenAnswer(invocation ->
-                List.of(WINDOWS, SECRET, LINUX).stream()
+                List.of(WINDOWS, SECRET, LINUX, MAIL).stream()
                         .filter(docRef -> docRef.getUuid().equals(invocation.getArgument(0)))
                         .findFirst());
         Mockito.when(registry.fetchDocumentation(Mockito.any())).thenReturn(Optional.empty());
@@ -208,6 +210,33 @@ class TestQueryTools {
                 QueryField.createText("UserId"))));
         assertThat(run(tool, "{\"data_source\":\"linux-uuid\"}")).doesNotContain("dense vector");
         Mockito.verify(vectorFields, Mockito.times(2)).of(LINUX);
+    }
+
+    @Test
+    void describeDataSourceGroupsAnElasticIndexsArraysOfObjectsSayingWhetherEachKeepsItsPairing() {
+        usable.add(MAIL.getUuid());
+        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.createKeyword("Recipients.Name"), QueryField.createKeyword("Recipients.Type"),
+                QueryField.createKeyword("Grants.Role"), QueryField.createKeyword("Grants.User"),
+                QueryField.createKeyword("Subject"))));
+        final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
+        Mockito.when(documents.nestedFields(MAIL)).thenReturn(Set.of("Recipients"));
+        Mockito.when(documents.page(Mockito.any())).thenReturn(new ElasticDocumentPages.Page(List.of(
+                new ElasticDocumentPages.Hit("1", Map.of("Grants", List.of(Map.of("Role", "admin"))))), null, "{}",
+                1));
+        final DescribeDataSourceTool tool = describeTool();
+        tool.setObjectArrays(new ObjectArrays(() -> documents));
+
+        assertThat(run(tool, "{\"data_source\":\"mail-uuid\"}"))
+                .contains("Arrays of objects (from the mapping's nested fields and a sample of 1 documents)")
+                .contains("- Recipients: nested (conditions on its leaves joined by AND match within one object): "
+                          + "Name, Type")
+                .contains("- Grants: an ordinary object array, flattened (conditions on two of its leaves may "
+                          + "match different objects; Events XML keeps each object whole): Role, User");
+        // Not an Elastic Index: nothing read, nothing said.
+        Mockito.clearInvocations(documents);
+        assertThat(run(tool, "{\"data_source\":\"linux-uuid\"}")).doesNotContain("Arrays of objects");
+        Mockito.verifyNoInteractions(documents);
     }
 
     @Test

@@ -83,6 +83,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -105,6 +106,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     private LuceneTextFields luceneTextFields;
     private VectorFields vectorFields;
     private Provider<ElasticEsql> elasticEsqlProvider;
+    private ObjectArrays objectArrays;
 
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     /// @param queryServiceProvider    Runs the query.
@@ -137,6 +139,12 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     @Inject
     void setVectorFields(final VectorFields vectorFields) {
         this.vectorFields = vectorFields;
+    }
+
+    /// @param objectArrays Says where the query's conditions name two leaves of one array of objects.
+    @Inject
+    void setObjectArrays(final ObjectArrays objectArrays) {
+        this.objectArrays = objectArrays;
     }
 
     /// @param elasticEsqlProvider Runs ES|QL on an Elastic Index, for the hint that an aggregation there is
@@ -286,11 +294,40 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
             return ToolResult.text(results(workspace, searchRequest, response, started, out, sourceDocUuid, given,
                     new Written(limited, changed, zone, datePoints,
                             QuotedSelectFields.note(queryService, dataSource, given)), maxRows)
-                                   + semantic + esqlHint(queryService, dataSource, given, context));
+                                   + semantic + esqlHint(queryService, dataSource, given, context)
+                                   + arraysNote(objectArrays, sources, context.stopped()));
         } finally {
             // The search is the agent's own, and is never left running, e.g. when the time limit is reached.
             agentSearches.destroy(queryKey);
         }
+    }
+
+    /// What the result says where the query's conditions name two or more leaves of one array of objects in an
+    /// Elastic Index: that they may match different objects, or are matched within one ([ObjectArrays]).
+    ///
+    /// @param objectArrays Finds the arrays of objects, or null for none.
+    /// @param sources      The data sources the query searches, with their conditions.
+    /// @param stopped      True once the caller wants it stopped.
+    /// @return The note, or empty for none.
+    static String arraysNote(final ObjectArrays objectArrays,
+                             final List<StroomQlSources.Source> sources,
+                             final BooleanSupplier stopped) {
+        if (objectArrays == null) {
+            return "";
+        }
+        final List<String> lines = new ArrayList<>();
+        for (final StroomQlSources.Source source : NullSafe.list(sources)) {
+            try {
+                lines.addAll(objectArrays.searchWarnings(source.dataSource(), MisleadingSearches.searches(
+                        source.expression()).stream().map(MisleadingSearches.Search::field).toList(),
+                        stopped));
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Unable to check the query's arrays: {}", e.getMessage()), e);
+            }
+        }
+        return lines.isEmpty()
+                ? ""
+                : "\n\nArrays of objects: " + String.join(" ", lines);
     }
 
     // Every data source the query searches (the first, then each joined one), with what is pushed down to it; none

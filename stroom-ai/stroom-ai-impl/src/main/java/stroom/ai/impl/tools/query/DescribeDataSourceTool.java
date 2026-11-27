@@ -74,6 +74,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     private final AiAuditLog auditLog;
     private Provider<ElasticEsql> elasticEsqlProvider;
     private VectorFields vectorFields;
+    private ObjectArrays objectArrays;
 
     @Inject
     DescribeDataSourceTool(final ChatWorkspace workspace,
@@ -123,6 +124,8 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
                                  + "choose.")
                         .chatOnly(" To find an event the user describes in an index, use search_events with "
                                   + "index.")
+                        .general(" An Elastic index's arrays of objects are listed with their leaves, each saying "
+                                 + "whether it keeps which values belong together (nested) or not.")
                         .build())
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(DATA_SOURCE_ARG, ToolDescription.builder()
@@ -193,6 +196,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
             sb.append("(Only the first ").append(MAX_FIELDS).append(" fields are given.)\n");
         }
         MisleadingSearches.backendOf(dataSource).ifPresent(backend -> sb.append(searchingNote(backend, values)));
+        sb.append(arraysNote(context, dataSource, values));
         if (ElasticIndexDoc.TYPE.equals(dataSource.getType()) && elasticEsqlProvider != null) {
             elasticEsqlProvider.get().esqlVersion(dataSource)
                     .ifPresent(version -> sb.append(esqlNote(version, values)));
@@ -377,6 +381,22 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         return vectorFields == null || VectorFields.names(fields).isEmpty()
                 ? Map.of()
                 : vectorFields.of(dataSource);
+    }
+
+    /// @param objectArrays Finds an Elastic Index's arrays of objects, and whether each keeps its pairing.
+    @Inject
+    void setObjectArrays(final ObjectArrays objectArrays) {
+        this.objectArrays = objectArrays;
+    }
+
+    // An Elastic Index's arrays of objects, each with its leaves and whether its pairing is kept.
+    private String arraysNote(final ToolCallContext context, final DocRef dataSource, final List<QueryField> fields) {
+        if (objectArrays == null || !ElasticIndexDoc.TYPE.equals(dataSource.getType())) {
+            return "";
+        }
+        final List<String> names = fields.stream().map(QueryField::getFldName).filter(NullSafe::isNonBlankString)
+                .toList();
+        return ObjectArrays.note(objectArrays.shape(dataSource, names, null, context.stopped()), names);
     }
 
     /// The line for an Elastic Index whose cluster takes ES|QL: aggregations go to esql_query, with an example from
