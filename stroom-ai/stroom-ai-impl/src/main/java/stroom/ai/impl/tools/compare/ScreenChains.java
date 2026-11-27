@@ -28,6 +28,8 @@ import stroom.ai.impl.tools.sequence.KeyGroupSource;
 import stroom.ai.impl.tools.sequence.KeyGroupSource.KeyGroup;
 import stroom.ai.impl.tools.sequence.StreamFilters;
 import stroom.ai.impl.tools.sequence.StreamSequences;
+import stroom.ai.impl.tools.accounts.Identity;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.timeline.EventChains.Chain;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.docref.DocRef;
@@ -44,9 +46,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,7 +63,9 @@ import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 
 /// A population screen's staging chain counts (DESIGN item 8, decided by the user 2026-11-27): opt-in, only from the
 /// `## Event chains` chain lines of the skill the screen runs under ([Chain]), none otherwise. Each person's
@@ -235,7 +241,7 @@ final class ScreenChains {
             }
             byStep.forEach((chain, steps) -> {
                 for (int i = 0; i < chain.steps().size(); i++) {
-                    if (matches(chain.steps().get(i), types, values)) {
+                    if (matches(chain.stepType(i), types, values)) {
                         steps.get(i).merge(date, new Instant[]{first, last}, ScreenChains::widest);
                     }
                 }
@@ -309,6 +315,41 @@ final class ScreenChains {
         if (candidates.people().isEmpty()) {
             return new Scanned(0, 0, 0, null);
         }
+        final Set<String> stepTypes = new LinkedHashSet<>();
+        chains.forEach(chain -> stepTypes.addAll(chain.stepTypes()));
+        final int[] cut = new int[1];
+        final Pass pass = scanPeople(stepTypes, read, candidates.people(), streams, (who, group) -> {
+            if (group.count() > group.rows().size()) {
+                uncounted.add(who);
+                cut[0]++;
+                return;
+            }
+            final SortedMap<LocalDate, Map<String, Double>> days = chainsADay(chains, read.types(), group.rows(),
+                    read.zone());
+            if (!days.isEmpty()) {
+                counted.put(who, days);
+            }
+        });
+        if (pass.ended() == null) {
+            return new Scanned(pass.events(), cut[0], 0, null);
+        }
+        // Everyone the scan didn't finish: the person it was on when it ended may be part read.
+        final int before = uncounted.size();
+        candidates.people().keySet().stream().filter(who -> !pass.reached().contains(who)).forEach(uncounted::add);
+        NullSafe.consume(pass.lastReached(), last -> {
+            uncounted.add(last);
+            counted.remove(last);
+        });
+        return new Scanned(pass.events(), cut[0], uncounted.size() - before, pass.ended());
+    }
+
+    // One scan of an index's events of the step types for the people given (by its person field), a chunk of people
+    // at a time in person order, each person's events handed on as they arrive; within the caps and the time limit.
+    private static Pass scanPeople(final Collection<String> stepTypes,
+                                   final Read read,
+                                   final Map<String, SortedSet<LocalDate>> candidates,
+                                   final ElasticKeyStreams streams,
+                                   final BiConsumer<String, KeyGroup> each) {
         final ElasticKeyStreams.Target target = streams.target(List.of(read.doc()));
         final Map<String, ElasticEql.Field> mapping = target.docs().isEmpty()
                 ? Map.of()
@@ -318,15 +359,15 @@ final class ScreenChains {
                 ? null
                 : personField.nativeType()), JoinKeys.Kind.TEXT);
         final Comparator<List<Object>> order = JoinKeys.comparator(List.of(kind));
-        final List<String> people = new ArrayList<>(candidates.people().keySet());
+        final List<String> people = new ArrayList<>(candidates.keySet());
         people.sort((a, b) -> order.compare(List.of(a), List.of(b)));
-        final ExpressionOperator filter = filter(chains, read.types(), read.where());
+        final ExpressionOperator filter = filterTypes(stepTypes, read.types(), read.where());
         final List<Side> chunks = new ArrayList<>();
         for (int from = 0; from < people.size(); from += CHUNK_PEOPLE) {
             final List<String> chunk = people.subList(from, Math.min(people.size(), from + CHUNK_PEOPLE));
-            final LocalDate first = chunk.stream().map(who -> candidates.people().get(who).first())
+            final LocalDate first = chunk.stream().map(who -> candidates.get(who).first())
                     .min(Comparator.naturalOrder()).orElseThrow();
-            final LocalDate last = chunk.stream().map(who -> candidates.people().get(who).last())
+            final LocalDate last = chunk.stream().map(who -> candidates.get(who).last())
                     .max(Comparator.naturalOrder()).orElseThrow();
             final Instant start = later(read.from(), first.atStartOfDay(read.zone()).toInstant());
             final Instant end = earlier(read.to(), last.plusDays(2).atStartOfDay(read.zone()).toInstant());
@@ -336,7 +377,6 @@ final class ScreenChains {
         }
         final JoinBudget budget = new JoinBudget(MAX_EVENTS, Long.MAX_VALUE, read.deadline(), read.stopped());
         final Set<String> reached = new LinkedHashSet<>();
-        int cut = 0;
         long events = 0;
         try (final KeyGroupSource source = KeyGroupSource.scan(streams, chunks, read.types().groups(), PAGE_SIZE,
                 order, budget)) {
@@ -347,42 +387,273 @@ final class ScreenChains {
                         ? null
                         : group.key().getFirst());
                 events += group.rows().size();
-                if (who == null || !candidates.people().containsKey(who)) {
+                if (who == null || !candidates.containsKey(who)) {
                     continue;
                 }
                 reached.add(who);
-                if (group.count() > group.rows().size()) {
-                    uncounted.add(who);
-                    cut++;
-                    continue;
-                }
-                final SortedMap<LocalDate, Map<String, Double>> days = chainsADay(chains, read.types(),
-                        group.rows(), read.zone());
-                if (!days.isEmpty()) {
-                    counted.put(who, days);
-                }
+                each.accept(who, group);
             }
         }
         if (budget.reached() == JoinBudget.Limit.STOPPED) {
             ToolDeadline.checkStop();
         }
         if (budget.reached() == null) {
-            return new Scanned(events, cut, 0, null);
-        }
-        // Everyone the scan didn't finish: the person it was on when it ended may be part read.
-        final int before = uncounted.size();
-        people.stream().filter(who -> !reached.contains(who)).forEach(uncounted::add);
-        if (!reached.isEmpty()) {
-            final String lastReached = List.copyOf(reached).getLast();
-            uncounted.add(lastReached);
-            counted.remove(lastReached);
+            return new Pass(events, reached, null, null);
         }
         final String ended = switch (budget.reached()) {
             case ROWS -> "the scan's cap of " + MAX_EVENTS + " events";
             case TIME -> "the time limit";
             default -> "the scan was stopped";
         };
-        return new Scanned(events, cut, uncounted.size() - before, ended);
+        return new Pass(events, reached, reached.isEmpty()
+                ? null
+                : List.copyOf(reached).getLast(), ended);
+    }
+
+    /// Counts a chain whose steps are of several indexes (`<index>:<type>`; decided by the user 2026-11-27): each
+    /// index's steps pre-filtered by day from that index's own aggregate, and the candidates' events of its steps
+    /// scanned from it, as a chain of one index is (the same pre-filter, and the same caps an index), the events
+    /// merged by person ([PersonKeys]: the person id where an index holds one, else the person of a linked account)
+    /// before the chain is matched in time order. An Elastic Index only, each index typed, and each one the screen
+    /// reads; otherwise not counted, said.
+    ///
+    /// @param chain  The chain.
+    /// @param reads  How each index the screen reads is read, by its name in lower case.
+    /// @param people Each of those indexes' aggregate ([#AGGREGATE]) a person at a time, by its name in lower case;
+    ///               closed here.
+    /// @param keys   The person each index's person value is of.
+    /// @param streams Reads the candidates' events, or null where there is none (then not counted).
+    /// @return The counts, keyed by the person the chain's first step's index gives ([Counts#features]).
+    static Counts countAcross(final Chain chain,
+                              final Map<String, Read> reads,
+                              final Map<String, PopulationScreen.People> people,
+                              final PersonKeys keys,
+                              final ElasticKeyStreams streams) {
+        final List<String> notes = new ArrayList<>();
+        final String named = "The skill's chain across indexes (" + chain.line().substring(2) + ")";
+        final List<String> indexes = chain.indexes();
+        String why = null;
+        for (final String index : indexes) {
+            final Read read = reads.get(index.toLowerCase(Locale.ROOT));
+            if (read == null) {
+                why = index + " isn't one of the sources screened";
+            } else if (streams == null || !read.elastic()) {
+                why = index + " isn't an Elastic Index (counting a chain in order reads each of its events, which "
+                      + "only an Elastic Index can be scanned for)";
+            } else if (!read.types().usable()) {
+                why = index + " has no event type field (nor element and Action fields) to read its steps' types "
+                      + "from";
+            }
+            if (why != null) {
+                break;
+            }
+        }
+        if (why != null) {
+            NullSafe.map(people).values().forEach(PopulationScreen.People::close);
+            notes.add(named + " isn't counted: " + why + ".");
+            return Counts.notCounted(notes);
+        }
+
+        // 1. The day pre-filter, an index at a time: each person's steps' first and last times a day, by the person
+        // their index's value is of.
+        final Map<String, List<Map<LocalDate, Instant[]>>> byPerson = new HashMap<>();
+        final Map<String, Map<String, String>> personOf = new LinkedHashMap<>();
+        final List<String> cutShort = new ArrayList<>();
+        for (final String index : indexes) {
+            final String lower = index.toLowerCase(Locale.ROOT);
+            final Read read = reads.get(lower);
+            final List<Integer> own = positions(chain, index);
+            final PopulationScreen.People theirs = people.get(lower);
+            final Map<String, String> raw = personOf.computeIfAbsent(lower, k -> new HashMap<>());
+            if (theirs == null) {
+                continue;
+            }
+            try {
+                Optional<ScreenPages.Person> next = theirs.next();
+                while (next.isPresent()) {
+                    ToolDeadline.checkStop();
+                    final String who = next.get().person();
+                    final List<Map<String, String>> rows = NullSafe.list(next.get().rows().get(AGGREGATE));
+                    next = theirs.next();
+                    final String person = keys.of(index, who);
+                    if (person == null) {
+                        continue;
+                    }
+                    final List<Map<LocalDate, Instant[]>> steps = byPerson.getOrDefault(person, emptySteps(chain));
+                    if (stepDays(chain, own, read.types(), rows, read.zone(), steps)) {
+                        byPerson.putIfAbsent(person, steps);
+                        raw.put(who, person);
+                    }
+                }
+                if (theirs.cutShort(AGGREGATE)) {
+                    cutShort.add(index);
+                }
+            } finally {
+                theirs.close();
+            }
+        }
+        if (!cutShort.isEmpty()) {
+            notes.add(named + ": the aggregate of event types reached the row limit in " + String.join(", ",
+                    cutShort) + ", so some people's chains may be missed.");
+        }
+        final Candidates candidates = new Candidates();
+        new TreeMap<>(byPerson).forEach((person, steps) -> {
+            final SortedSet<LocalDate> days = new TreeSet<>();
+            steps.getFirst().forEach((date, opening) -> {
+                if (couldStart(chain, steps, date, opening)) {
+                    days.add(date);
+                }
+            });
+            if (!days.isEmpty()) {
+                candidates.add(person, days);
+            }
+        });
+
+        // 2. The candidates' events of each index's steps, merged by person.
+        final Map<String, List<List<Row>>> stepRows = new HashMap<>();
+        final Set<String> uncounted = new LinkedHashSet<>(candidates.leftOut());
+        final List<String> ended = new ArrayList<>();
+        long events = 0;
+        int cut = 0;
+        for (final String index : indexes) {
+            final String lower = index.toLowerCase(Locale.ROOT);
+            final Read read = reads.get(lower);
+            final List<Integer> own = positions(chain, index);
+            final Map<String, SortedSet<LocalDate>> wanted = new LinkedHashMap<>();
+            NullSafe.map(personOf.get(lower)).forEach((who, person) -> {
+                if (candidates.people().containsKey(person)) {
+                    wanted.put(who, candidates.people().get(person));
+                }
+            });
+            if (wanted.isEmpty()) {
+                continue;
+            }
+            final List<String> stepTypes = own.stream().map(chain::stepType).toList();
+            final int[] cutHere = new int[1];
+            final Pass pass = scanPeople(stepTypes, read, wanted, streams, (who, group) -> {
+                final String person = personOf.get(lower).get(who);
+                if (group.count() > group.rows().size()) {
+                    uncounted.add(person);
+                    cutHere[0]++;
+                    return;
+                }
+                final List<List<Row>> steps = stepRows.computeIfAbsent(person, k -> {
+                    final List<List<Row>> empty = new ArrayList<>();
+                    chain.steps().forEach(step -> empty.add(new ArrayList<>()));
+                    return empty;
+                });
+                for (final Row row : group.rows()) {
+                    if (row.time() == null) {
+                        continue;
+                    }
+                    final List<String> values = values(row, read.types());
+                    for (final int step : own) {
+                        if (matches(chain.stepType(step), read.types(), values)) {
+                            steps.get(step).add(row);
+                        }
+                    }
+                }
+            });
+            events += pass.events();
+            cut += cutHere[0];
+            if (pass.ended() != null) {
+                ended.add(index + ": " + pass.ended());
+                wanted.keySet().stream()
+                        .filter(who -> !pass.reached().contains(who))
+                        .forEach(who -> uncounted.add(personOf.get(lower).get(who)));
+                NullSafe.consume(pass.lastReached(), last -> uncounted.add(personOf.get(lower).get(last)));
+            }
+        }
+        final Map<String, SortedMap<LocalDate, Map<String, Double>>> counted = new HashMap<>();
+        final List<StreamSequences.Rule> rules = new ArrayList<>();
+        chain.steps().forEach(step -> rules.add(new StreamSequences.Rule(false, 1)));
+        stepRows.forEach((person, steps) -> {
+            ToolDeadline.checkStop();
+            if (uncounted.contains(person) || steps.stream().anyMatch(List::isEmpty)) {
+                return;
+            }
+            final List<List<Row>> ordered = steps.stream()
+                    .map(rows -> rows.stream().sorted(Comparator.comparingLong(Row::time)).toList())
+                    .toList();
+            for (final List<List<Row>> found : StreamSequences.match(rules, ordered, List.of(),
+                    chain.within().toMillis())) {
+                final LocalDate day = Instant.ofEpochMilli(found.getFirst().getFirst().time())
+                        .atZone(reads.get(indexes.getFirst().toLowerCase(Locale.ROOT)).zone()).toLocalDate();
+                counted.computeIfAbsent(person, k -> new TreeMap<>()).computeIfAbsent(day,
+                        k -> new LinkedHashMap<>()).merge(chain.feature(), 1.0, Double::sum);
+            }
+        });
+        final List<String> because = new ArrayList<>();
+        if (!candidates.leftOut().isEmpty()) {
+            because.add(candidates.leftOut().size() + " past the cap of " + MAX_CANDIDATE_DAYS + " candidate days");
+        }
+        if (cut > 0) {
+            because.add(cut + " with more than " + KeyGroupSource.MAX_KEY_ROWS + " step events of their own");
+        }
+        if (!ended.isEmpty()) {
+            because.add("not reached (" + String.join("; ", ended) + ")");
+        }
+        notes.add(named + " counted a day for everyone screened, a daily feature under " + indexes.getFirst()
+                  + " (its first step's index), the events of " + String.join(", ", indexes) + " merged by person: "
+                  + "a day's event types ruled it out for all but " + (candidates.people().size()
+                                                                        + candidates.leftOut().size())
+                  + " people, whose steps' events were read in order (" + events + " events)"
+                  + (uncounted.isEmpty()
+                ? "."
+                : "; " + uncounted.size() + " of them have no chain feature, as not all their events were read ("
+                  + String.join(", ", because) + "): " + String.join(", ", uncounted.stream()
+                        .limit(RareValues.LISTED).toList()) + (uncounted.size() > RareValues.LISTED
+                        ? ", ..."
+                        : "") + "."));
+        final String first = indexes.getFirst();
+        return new Counts(List.of(chain), counted, uncounted, notes, true, who -> keys.of(first, who));
+    }
+
+    // The positions of the chain's steps of an index.
+    private static List<Integer> positions(final Chain chain, final String index) {
+        final List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < chain.steps().size(); i++) {
+            if (chain.stepSource(i).equalsIgnoreCase(index)) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    private static List<Map<LocalDate, Instant[]>> emptySteps(final Chain chain) {
+        final List<Map<LocalDate, Instant[]>> out = new ArrayList<>();
+        chain.steps().forEach(step -> out.add(new HashMap<>()));
+        return out;
+    }
+
+    // Adds a person's rows of an index's aggregate to their steps' first and last times a day (only the index's own
+    // steps); true if any row was of one.
+    private static boolean stepDays(final Chain chain,
+                                    final List<Integer> own,
+                                    final ScreenRoles.TypeFields types,
+                                    final List<Map<String, String>> rows,
+                                    final ZoneId zone,
+                                    final List<Map<LocalDate, Instant[]>> steps) {
+        boolean any = false;
+        for (final Map<String, String> row : NullSafe.list(rows)) {
+            final LocalDate date = date(row.get(AggregateQuery.BUCKET_COLUMN));
+            final Instant first = ActivityProfiles.instant(row.get(ActivityProfiles.FIRST));
+            final Instant last = ActivityProfiles.instant(row.get(ActivityProfiles.LAST));
+            if (date == null || first == null || last == null) {
+                continue;
+            }
+            final List<String> values = new ArrayList<>();
+            for (int i = 0; i < types.groups().size(); i++) {
+                values.add(NullSafe.trim(row.get(AggregateQuery.groupColumn(i))));
+            }
+            for (final int step : own) {
+                if (matches(chain.stepType(step), types, values)) {
+                    steps.get(step).merge(date, new Instant[]{first, last}, ScreenChains::widest);
+                    any = true;
+                }
+            }
+        }
+        return any;
     }
 
     /// A person's completed chains a day, from their steps' events in time order.
@@ -400,7 +671,7 @@ final class ScreenChains {
         for (final Chain chain : chains) {
             final List<List<Row>> steps = new ArrayList<>();
             final List<StreamSequences.Rule> rules = new ArrayList<>();
-            for (final String step : chain.steps()) {
+            for (final String step : chain.stepTypes()) {
                 steps.add(rows.stream()
                         .filter(row -> row.time() != null && matches(step, types, values(row, types)))
                         .toList());
@@ -437,7 +708,21 @@ final class ScreenChains {
                                      final ScreenRoles.TypeFields types,
                                      final Map<String, List<String>> where) {
         final Set<String> steps = new LinkedHashSet<>();
-        chains.forEach(chain -> chain.steps().forEach(step -> steps.add(step.toLowerCase(Locale.ROOT))));
+        chains.forEach(chain -> chain.stepTypes().forEach(steps::add));
+        return filterTypes(steps, types, where);
+    }
+
+    /// The scan's filter: an event of any of the types (ignoring case), and the call's `where`.
+    ///
+    /// @param stepTypes The steps' types.
+    /// @param types     The fields the types are read from.
+    /// @param where     Each field's values an event must hold; empty for all.
+    /// @return The filter.
+    static ExpressionOperator filterTypes(final Collection<String> stepTypes,
+                                          final ScreenRoles.TypeFields types,
+                                          final Map<String, List<String>> where) {
+        final Set<String> steps = new LinkedHashSet<>();
+        stepTypes.forEach(step -> steps.add(step.toLowerCase(Locale.ROOT)));
         final List<ExpressionItem> anyStep = new ArrayList<>();
         for (final String step : steps) {
             if (types.typeField() != null) {
@@ -551,21 +836,64 @@ final class ScreenChains {
         private final Set<String> uncounted;
         private final List<String> notes;
         private final boolean read;
+        private final UnaryOperator<String> keyOf;
+        private final List<Counts> more;
 
         private Counts(final List<Chain> chains,
                        final Map<String, SortedMap<LocalDate, Map<String, Double>>> counted,
                        final Set<String> uncounted,
                        final List<String> notes,
                        final boolean read) {
+            this(chains, counted, uncounted, notes, read, UnaryOperator.identity(), List.of());
+        }
+
+        private Counts(final List<Chain> chains,
+                       final Map<String, SortedMap<LocalDate, Map<String, Double>>> counted,
+                       final Set<String> uncounted,
+                       final List<String> notes,
+                       final boolean read,
+                       final UnaryOperator<String> keyOf) {
+            this(chains, counted, uncounted, notes, read, keyOf, List.of());
+        }
+
+        private Counts(final List<Chain> chains,
+                       final Map<String, SortedMap<LocalDate, Map<String, Double>>> counted,
+                       final Set<String> uncounted,
+                       final List<String> notes,
+                       final boolean read,
+                       final UnaryOperator<String> keyOf,
+                       final List<Counts> more) {
             this.chains = List.copyOf(chains);
             this.counted = counted;
-            this.uncounted = Set.copyOf(uncounted);
+            this.uncounted = new HashSet<>(uncounted);
             this.notes = List.copyOf(notes);
             this.read = read;
+            this.keyOf = keyOf;
+            this.more = List.copyOf(more);
         }
 
         private static Counts notCounted(final List<String> notes) {
             return new Counts(List.of(), Map.of(), Set.of(), notes, false);
+        }
+
+        /// @param others Other counts of the same source (e.g. a chain across indexes), or null.
+        /// @return These with theirs: each person's features from both, and both's notes.
+        Counts with(final Counts others) {
+            if (others == null || others == NONE) {
+                return this;
+            }
+            if (this == NONE) {
+                return others;
+            }
+            final List<Counts> all = new ArrayList<>(more);
+            all.add(others);
+            return new Counts(chains, counted, uncounted, concat(notes, others.notes), read, keyOf, all);
+        }
+
+        private static List<String> concat(final List<String> a, final List<String> b) {
+            final List<String> out = new ArrayList<>(a);
+            out.addAll(b);
+            return out;
         }
 
         /// @return What the result says of them.
@@ -577,12 +905,14 @@ final class ScreenChains {
         /// @return Their chain features: each chain's completed chains a day (a day with none not held, so 0); none
         /// where the chains weren't counted, or not all of the person's events were read.
         Map<String, SortedMap<LocalDate, Double>> features(final String person) {
-            if (!read || uncounted.contains(person)) {
-                return Map.of();
-            }
             final Map<String, SortedMap<LocalDate, Double>> features = new TreeMap<>();
+            more.forEach(other -> features.putAll(other.features(person)));
+            final String key = keyOf.apply(person);
+            if (!read || key == null || uncounted.contains(key)) {
+                return Collections.unmodifiableMap(features);
+            }
             chains.forEach(chain -> features.put(chain.feature(), new TreeMap<>()));
-            NullSafe.map(counted.get(person)).forEach((day, byChain) -> byChain.forEach((feature, count) ->
+            NullSafe.map(counted.get(key)).forEach((day, byChain) -> byChain.forEach((feature, count) ->
                     features.computeIfAbsent(feature, k -> new TreeMap<>()).put(day, count)));
             return Collections.unmodifiableMap(features);
         }
@@ -626,5 +956,83 @@ final class ScreenChains {
     // and why it ended early (null if it didn't).
     private record Scanned(long events, int cut, int unreached, String ended) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // One index's scan: its events, the people it reached, the last of them (part read where it ended early), and why
+    // it ended early (null if it didn't).
+    private record Pass(long events, Set<String> reached, String lastReached, String ended) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The person an index's person value is of, so a chain across indexes merges each person's events: the value
+    /// itself where the index holds a person id, else the person of a linked account (by the identity source, or an
+    /// `## Accounts` line).
+    @FunctionalInterface
+    interface PersonKeys {
+
+        /// Each value its own person, whatever the case.
+        PersonKeys AS_IS = (index, value) -> value == null
+                ? null
+                : value.strip().toLowerCase(Locale.ROOT);
+
+        /// @param index The index's name.
+        /// @param value Its person field's value.
+        /// @return The person, in lower case; null for none.
+        String of(String index, String value);
+
+        /// @param identity     The identity source in force, or null.
+        /// @param linesByIndex Each index's `## Accounts` lines (by its name in lower case), for one read by logon id.
+        /// @return The person each value is of: the identity source's person holding the account (or whose id it
+        /// is), else the account a `linked:` line names it to, else the account a naming rule's shape is of, else
+        /// the value itself.
+        static PersonKeys of(final Identity identity, final Map<String, List<AccountRules.Line>> linesByIndex) {
+            return (index, value) -> {
+                if (value == null) {
+                    return null;
+                }
+                if (identity != null) {
+                    final Set<String> held = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                    identity.holders(value).forEach(holding -> held.add(holding.person().id()));
+                    if (held.size() == 1) {
+                        return held.iterator().next().toLowerCase(Locale.ROOT);
+                    }
+                    final Optional<Identity.Person> person = identity.person(value);
+                    if (held.isEmpty() && person.isPresent()) {
+                        return person.get().id().toLowerCase(Locale.ROOT);
+                    }
+                }
+                final List<AccountRules.Line> lines = NullSafe.list(NullSafe.map(linesByIndex)
+                        .get(NullSafe.string(index).toLowerCase(Locale.ROOT)));
+                for (final AccountRules.Line line : lines) {
+                    for (final AccountRules.Link link : line.links()) {
+                        if (AccountRules.sameAccount(link.account(), value)) {
+                            return AS_IS.of(index, link.to());
+                        }
+                    }
+                }
+                final String domain = AccountRules.domainOf(value);
+                for (final AccountRules.Line line : lines) {
+                    if (line.kind() == AccountRules.Kind.ANY_DOMAIN || (line.kind() == AccountRules.Kind.DOMAIN
+                                                                       && AccountRules.sameDomain(line.domain(),
+                            domain))) {
+                        for (final AccountRules.Shape shape : line.shapes()) {
+                            final Optional<String> base = shape.baseOf(AccountRules.bareOf(value));
+                            if (base.isPresent()) {
+                                return AS_IS.of(index, base.get());
+                            }
+                        }
+                    }
+                }
+                return AS_IS.of(index, AccountRules.bareOf(value));
+            };
+        }
     }
 }

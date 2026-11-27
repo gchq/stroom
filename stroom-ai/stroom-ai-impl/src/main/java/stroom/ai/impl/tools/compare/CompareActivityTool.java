@@ -1160,6 +1160,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         // The accounts of no one person (shared, or privileged with no person), where a source is read by logon id.
         final Map<Integer, List<AccountRules.Line>> accountLines = screenAccounts(context, usable, where, windowStart,
                 to, batch);
+        // With an identity source, the person behind any account: their accounts grouped, and its orphans in place
+        // of the rule-shape ones (and a chain across indexes merged by it).
+        final Identity identity = identity(request, context, accountLines.keySet().stream()
+                .map(i -> usable.get(i).doc())
+                .toList(), null, to, notes);
+        final Map<String, List<AccountRules.Line>> linesByIndex = new LinkedHashMap<>();
+        accountLines.forEach((i, lines) -> linesByIndex.put(usable.get(i).source().name().toLowerCase(Locale.ROOT),
+                lines));
+        final ScreenChains.PersonKeys personKeys = ScreenChains.PersonKeys.of(identity, linesByIndex);
 
         // Asked first: the people, the pages and the time, before anything else is read.
         stop.counting();
@@ -1226,7 +1235,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             final long counted = estimate.people(i);
             // The skill's chains, counted before anyone is scored so each is a daily feature of its own.
             final ScreenChains.Counts chainCounts = screenChains(chains, source, types, where, from, to, zone,
-                    pages, paged.get(i), runContext, config, progress, notes);
+                    pages, paged.get(i), runContext, config, progress, notes)
+                    .with(chainsAcross(chains, usable, typeFields, paged, source, where, from, to, zone, pages,
+                            runContext, config, progress, personKeys, notes));
             stop.scoring(name, i, usable.size(), counted);
             final int pagesBefore = pages.pagesRead();
             final int queriesBefore = pages.queries();
@@ -1382,11 +1393,6 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final String accountsWindow = periods.windowFrom() + " to " + periods.windowTo().minusDays(1);
         final Kept keptLinks = AccountLinksKept.read(workspace);
         final ScreenAccounts.Window window = new ScreenAccounts.Window(periods.windowFrom(), accountsWindow);
-        // With an identity source, the person behind any account: their accounts grouped, and its orphans in place
-        // of the rule-shape ones.
-        final Identity identity = identity(request, context, accountLines.keySet().stream()
-                .map(i -> usable.get(i).doc())
-                .toList(), null, to, notes);
         final Map<String, Instant> firstOfAll = new LinkedHashMap<>();
         firstActive.forEach(first -> first.forEach((who, time) -> firstOfAll.merge(who, time,
                 (a, b) -> a.isBefore(b)
@@ -1771,6 +1777,57 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 : keyStreams.get());
         notes.addAll(counts.notes());
         return counts;
+    }
+
+    // The counts of the skill's chains across indexes whose first step is of this source (their feature is its), each
+    // read from every index it names; what is said of them added to the notes.
+    private ScreenChains.Counts chainsAcross(final List<EventChains.Chain> chains,
+                                             final List<Planned> usable,
+                                             final List<ScreenRoles.TypeFields> typeFields,
+                                             final List<Map<String, AggregateQuery>> paged,
+                                             final Planned source,
+                                             final Map<String, List<String>> where,
+                                             final Instant from,
+                                             final Instant to,
+                                             final ToolTimeZone zone,
+                                             final ScreenPages pages,
+                                             final Context runContext,
+                                             final AiWorkspaceConfig config,
+                                             final CallProgress progress,
+                                             final ScreenChains.PersonKeys keys,
+                                             final List<String> notes) {
+        final String name = source.source().name();
+        ScreenChains.Counts out = ScreenChains.Counts.NONE;
+        for (final EventChains.Chain chain : chains) {
+            if (!chain.acrossIndexes() || !chain.stepSource(0).equalsIgnoreCase(name)) {
+                continue;
+            }
+            progress.say("Counting the skill's chain across " + String.join(", ", chain.indexes()));
+            final Map<String, ScreenChains.Read> reads = new LinkedHashMap<>();
+            final Map<String, PopulationScreen.People> people = new LinkedHashMap<>();
+            for (int j = 0; j < usable.size(); j++) {
+                final Planned one = usable.get(j);
+                final String lower = one.source().name().toLowerCase(Locale.ROOT);
+                if (chain.indexes().stream().noneMatch(index -> index.equalsIgnoreCase(lower))) {
+                    continue;
+                }
+                reads.put(lower, new ScreenChains.Read(one.source().name(), one.doc(), one.source().elastic(),
+                        one.scope().field(), typeFields.get(j), where, from, to, zone.zone(),
+                        Instant.now().plus(config.getQueryTimeLimit().getDuration()), runContext.stopped()));
+                final AggregateQuery roles = paged.get(j).get(ScreenRoles.ROLES);
+                if (roles != null) {
+                    people.put(lower, ScreenPages.merged(openCursors(pages, Map.of(ScreenChains.AGGREGATE,
+                            roles))));
+                }
+            }
+            final ScreenChains.Counts counts = ScreenChains.countAcross(chain, reads, people, keys,
+                    keyStreams == null
+                            ? null
+                            : keyStreams.get());
+            notes.addAll(counts.notes());
+            out = out.with(counts);
+        }
+        return out;
     }
 
     // The fields a source's event types are read from: its event type field, else its element and Action fields.

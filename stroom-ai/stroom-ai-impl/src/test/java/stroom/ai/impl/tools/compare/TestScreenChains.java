@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.compare;
 
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
+import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.sequence.InMemoryKeyStreams;
 import stroom.ai.impl.tools.timeline.EventChains;
 import stroom.ai.impl.tools.timeline.EventChains.Chain;
@@ -46,6 +47,7 @@ class TestScreenChains {
     private static final ZoneId ZONE = ZoneId.of("Australia/Sydney");
     private static final LocalDate DAY = LocalDate.of(2026, 5, 13);
     private static final DocRef ENDPOINT = new DocRef(ElasticIndexDoc.TYPE, "endpoint-uuid", "Endpoint");
+    private static final DocRef PROXY = new DocRef(ElasticIndexDoc.TYPE, "proxy-uuid", "Proxy");
     private static final ScreenRoles.TypeFields TYPED = new ScreenRoles.TypeFields("event.action", null, null);
     private static final Chain STAGING = EventChains.parse(
             "- Endpoint: chain collect -> package -> upload within 1h").chains().getFirst();
@@ -185,6 +187,83 @@ class TestScreenChains {
         assertThat(ScoringProfile.group(FEATURE)).isEqualTo("volume");
     }
 
+    @Test
+    void aChainAcrossIndexesMergesEachPersonsStepsByPersonAndCountsThemInOrder() {
+        final InMemoryKeyStreams both = new InMemoryKeyStreams();
+        final List<Map<String, Object>> endpoint = both.add(ENDPOINT, "@timestamp", Map.of("@timestamp", "date",
+                "user.id", "keyword", "event.action", "keyword"));
+        final List<Map<String, Object>> proxy = both.add(PROXY, "@timestamp", Map.of("@timestamp", "date",
+                "user.name", "keyword", "event.action", "keyword"));
+        final List<Map<String, String>> endpointRows = new ArrayList<>();
+        final List<Map<String, String>> proxyRows = new ArrayList<>();
+        // jsmith on the endpoint, CORP\jsmith on the proxy: the same person by the account's own name.
+        across(endpoint, endpointRows, "user.id", "jsmith", "collect", "10:00");
+        across(endpoint, endpointRows, "user.id", "jsmith", "package", "10:20");
+        across(proxy, proxyRows, "user.name", "CORP\\jsmith", "upload", "10:40");
+        // adoe on the endpoint, their admin account adoe_a (an any domain rule's shape) on the proxy.
+        across(endpoint, endpointRows, "user.id", "adoe", "collect", "11:00");
+        across(endpoint, endpointRows, "user.id", "adoe", "package", "11:10");
+        across(proxy, proxyRows, "user.name", "adoe_a", "upload", "11:30");
+        // bkim staged on the endpoint but never uploaded; cmo uploaded before collecting.
+        across(endpoint, endpointRows, "user.id", "bkim", "collect", "09:00");
+        across(endpoint, endpointRows, "user.id", "bkim", "package", "09:10");
+        across(proxy, proxyRows, "user.name", "cmo", "upload", "08:00");
+        across(endpoint, endpointRows, "user.id", "cmo", "collect", "09:00");
+        across(endpoint, endpointRows, "user.id", "cmo", "package", "09:10");
+        final Chain chain = EventChains.parse("- any: chain Endpoint:collect -> Endpoint:package -> Proxy:upload "
+                                              + "within 1h").chains().getFirst();
+        final ScreenChains.PersonKeys keys = ScreenChains.PersonKeys.of(null, Map.of("proxy", AccountRules.parse(
+                "- any domain: admin {user}_a", "the AGENTS doc in /")));
+
+        final ScreenChains.Counts counts = ScreenChains.countAcross(chain, Map.of("endpoint", read(),
+                "proxy", new ScreenChains.Read("Proxy", PROXY, true, "user.name", TYPED, Map.of(),
+                        DAY.minusDays(30).atStartOfDay(ZONE).toInstant(), DAY.plusDays(5).atStartOfDay(ZONE)
+                        .toInstant(), ZONE, Instant.now().plusSeconds(60), () -> false)), Map.of("endpoint",
+                people(endpointRows), "proxy", people(proxyRows)), keys, both);
+
+        // Keyed by the first step's index's person values.
+        assertThat(counts.features("jsmith").get(chain.feature())).containsExactly(Map.entry(DAY, 1.0));
+        assertThat(counts.features("adoe").get(chain.feature())).containsExactly(Map.entry(DAY, 1.0));
+        assertThat(counts.features("bkim").get(chain.feature())).isEmpty();
+        assertThat(counts.features("cmo").get(chain.feature())).isEmpty();
+        assertThat(counts.notes()).singleElement().asString().contains("merged by person");
+        // An index the screen doesn't read: not counted, said.
+        final ScreenChains.Counts unread = ScreenChains.countAcross(chain, Map.of("endpoint", read()),
+                Map.of("endpoint", people(endpointRows)), keys, both);
+        assertThat(unread.features("jsmith")).isEmpty();
+        assertThat(unread.notes()).singleElement().asString().contains("Proxy isn't one of the sources screened");
+        // Combined with a source's own chains, a person has both's features.
+        assertThat(ScreenChains.Counts.NONE.with(counts).features("jsmith")).containsKey(chain.feature());
+    }
+
+    @Test
+    void aPersonValueIsOfThePersonItsIndexHoldsOrALinkedAccountsOwner() {
+        final ScreenChains.PersonKeys keys = ScreenChains.PersonKeys.of(null, Map.of("proxy", AccountRules.parse(
+                "- any domain: admin {user}_a\n- linked: ops-js to jsmith", null)));
+
+        assertThat(keys.of("Endpoint", "JSmith")).isEqualTo("jsmith");
+        assertThat(keys.of("Proxy", "ops-js")).isEqualTo("jsmith");
+        assertThat(keys.of("Proxy", "CORP\\jsmith_a")).isEqualTo("jsmith");
+        // A shape applies only where its index's lines give it.
+        assertThat(keys.of("Endpoint", "jsmith_a")).isEqualTo("jsmith_a");
+        assertThat(keys.of("Proxy", null)).isNull();
+    }
+
+    // One event of a person on DAY in an index, both as the index holds it and as its day's aggregate by type gives
+    // it.
+    private static void across(final List<Map<String, Object>> events,
+                               final List<Map<String, String>> rows,
+                               final String personField,
+                               final String person,
+                               final String type,
+                               final String time) {
+        final Map<String, Object> event = event(person, type, DAY, time);
+        event.remove("user.id");
+        event.put(personField, person);
+        events.add(event);
+        rows.add(row(person, DAY, type, time, time));
+    }
+
     // A person's events on DAY, given as type then local time pairs, both as the index holds them and as the day's
     // aggregate by type gives them.
     private void add(final String person, final String... typesAndTimes) {
@@ -255,6 +334,10 @@ class TestScreenChains {
     }
 
     private PopulationScreen.People people() {
+        return people(rows);
+    }
+
+    private static PopulationScreen.People people(final List<Map<String, String>> rows) {
         final Map<String, Table> tables = new LinkedHashMap<>();
         tables.put(ScreenChains.AGGREGATE, new Table(rows, false, 1, List.of(), null));
         return PopulationScreen.people(tables);

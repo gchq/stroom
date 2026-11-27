@@ -219,17 +219,27 @@ final class SkillChecks {
                                                          + "timeline leaves it out.",
                     "Write it as '- <index>: pair <start type> -> <end type> by <key path>', '- <index>: <type> "
                     + "is active|idle|focus|open|close|action|ignore' or '- <index>: chain <type> -> <type> within "
-                    + "<window>' (" + EventChains.MIN_CHAIN_STEPS + " to " + EventChains.MAX_CHAIN_STEPS + " steps, "
+                    + "<window>' (a step of another index written <index>:<type>, every step so where the line is "
+                    + "'- any:'; " + EventChains.MIN_CHAIN_STEPS + " to " + EventChains.MAX_CHAIN_STEPS + " steps, "
                     + "the window at most 24h, e.g. 1h)."));
         }
         // A chain is the population screen's (compare_activity under the skill), so its index must be one the
         // reader can use, and a skill with chains but no compare_activity step naming it never counts them.
         for (final EventChains.Chain chain : parsed.chains()) {
-            if (!EventChains.ANY.equalsIgnoreCase(chain.source()) && !facts.dataSource(chain.source()).usable()) {
-                findings.add(Finding.problem("event_chains", "Event chains line '" + chain.line().substring(2)
-                                                             + "' names '" + chain.source() + "', which isn't a data "
-                                                             + "source you can use.",
-                        "Name the index as list_data_sources gives it."));
+            // A chain across indexes: each step's index (a step written <index>:<type>, else the line's).
+            final List<String> indexes = chain.acrossIndexes()
+                    ? chain.indexes()
+                    : List.of(chain.source());
+            for (final String index : indexes) {
+                if (!EventChains.ANY.equalsIgnoreCase(index) && !facts.dataSource(index).usable()) {
+                    findings.add(Finding.problem("event_chains", "Event chains line '" + chain.line().substring(2)
+                                                                 + "' names '" + index + "'" + (chain.acrossIndexes()
+                            ? " as a step's index"
+                            : "") + ", which isn't a data source you can use.",
+                            "Name the index as list_data_sources gives it" + (chain.acrossIndexes()
+                                    ? ", each step as <index>:<type>"
+                                    : "") + "."));
+                }
             }
         }
         if (!parsed.chains().isEmpty() && skill.calls().stream().noneMatch(call -> call.problem() == null

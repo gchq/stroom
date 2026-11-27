@@ -146,4 +146,36 @@ class TestEventChains {
         assertThat(parsed.entries()).containsExactly(Entry.pair("Proxy", "Tun-Up", "Tun-Down", "Tunnel/Id", null));
         assertThat(EventChains.parse(null).chains()).isEmpty();
     }
+
+    @Test
+    void aChainsStepsMayNameTheirIndexesAcrossSeveral() {
+        final Parsed parsed = EventChains.parse("""
+                - any: chain Endpoint:File/Read -> Endpoint:Archive/Create -> Proxy:Upload within 1h
+                - Endpoint: chain File/Read -> Proxy:Upload within 30m
+                - any: chain Endpoint:File/Read -> Upload within 1h
+                - Endpoint: chain :File/Read -> Upload within 1h
+                - Endpoint: chain File/Read -> Proxy: within 1h
+                """);
+
+        assertThat(parsed.chains()).hasSize(2);
+        final EventChains.Chain across = parsed.chains().getFirst();
+        assertThat(across.acrossIndexes()).isTrue();
+        assertThat(across.indexes()).containsExactly("Endpoint", "Proxy");
+        assertThat(across.stepSource(2)).isEqualTo("Proxy");
+        assertThat(across.stepType(2)).isEqualTo("Upload");
+        assertThat(across.stepTypes()).containsExactly("File/Read", "Archive/Create", "Upload");
+        // Counted across its indexes, never as one index's chain.
+        assertThat(across.appliesTo("Endpoint")).isFalse();
+        assertThat(across.appliesTo("Proxy")).isFalse();
+        // A step without an index is the line's.
+        final EventChains.Chain mixed = parsed.chains().get(1);
+        assertThat(mixed.stepSource(0)).isEqualTo("Endpoint");
+        assertThat(mixed.indexes()).containsExactly("Endpoint", "Proxy");
+        // A step of no index on an any line beside steps naming theirs, an empty index or an empty type: unread.
+        assertThat(parsed.unread()).containsExactly("- any: chain Endpoint:File/Read -> Upload within 1h",
+                "- Endpoint: chain :File/Read -> Upload within 1h", "- Endpoint: chain File/Read -> Proxy: within 1h");
+        // A chain of one index is still one.
+        assertThat(EventChains.parse("- Endpoint: chain A -> B within 1h").chains().getFirst().acrossIndexes())
+                .isFalse();
+    }
 }

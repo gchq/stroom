@@ -185,6 +185,42 @@ class TestSkillChecks {
     }
 
     @Test
+    void aChainAcrossIndexesHasEachStepsIndexChecked() {
+        final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
+            @Override
+            public DataSource dataSource(final String dataSource) {
+                return new DataSource(List.of("Proxy", "Endpoint").contains(dataSource), null);
+            }
+        };
+        final Skill skill = SkillDoc.parse("""
+                # Staging chains
+
+                Finds staging chains.
+
+                ## Steps
+
+                1. Screen everyone:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"scope": "population", "skill": "Staging chains"}}
+                   ```
+
+                ## Event chains
+
+                - any: chain Endpoint:collect -> Gone:package -> Proxy:upload within 1h
+                - any: chain Endpoint:collect -> Proxy:upload within 1h
+                """).skills().getFirst();
+
+        final List<String> found = SkillChecks.check(skill, null, facts).stream()
+                .filter(finding -> "event_chains".equals(finding.rule()))
+                .map(Finding::message)
+                .toList();
+
+        assertThat(found).containsExactly("Event chains line 'any: chain Endpoint:collect -> Gone:package -> "
+                                          + "Proxy:upload within 1h' names 'Gone' as a step's index, which isn't a "
+                                          + "data source you can use.");
+    }
+
+    @Test
     void aSkillsScoringLinesTheToolsCantReadOrThatTurnAGuardOffAreProblems() {
         final Skill skill = SkillDoc.parse("""
                 # Leaver review

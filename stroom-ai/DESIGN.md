@@ -2685,6 +2685,17 @@ chain feature (named in the notes), never a count too low. Built differently in 
 sequence over the index was replaced by the streaming scan, as EQL returns at most 10,000 sequences a query, which
 can't count a population's chains a day. Checked by `check_skill` (`event_chains`: the index; a skill with chains
 and no `compare_activity` step naming it).
+Across indexes (decided by the user 2026-11-27): a chain's steps may be of different indexes, a step written
+`<index>:<type>` (e.g. `- any: chain Endpoint:File/Read -> Endpoint:Archive/Create -> Proxy:Upload within 1h`), a
+step with no index the line's (refused on an `any` line beside steps naming theirs). `ScreenChains.countAcross`:
+each index's steps pre-filtered by day from that index's own `roles` pages and its candidates' step events scanned
+from it, with the same pre-filter and caps an index, the events merged by person (`ScreenChains.PersonKeys`: the
+person id where an index holds one; else the person of an account, by the identity source in force, then an
+`## Accounts` `linked:` line, then a naming rule's shape, then the account's own name without its domain) before
+the chain is matched in time order. Its feature is the first step's index's, scored under that source; an index it
+names that isn't screened, isn't an Elastic Index or has no event types leaves it uncounted, said. The identity
+source is now read before the screen's scoring (it was read after) so the merge can use it. `check_skill` checks
+each step's index.
 
 **9. A partial timeline marked incomplete** (decided by the user 2026-11-27). Past a threshold (a quarter of its
 events unclassified, or its user field found by a guess and not confirmed, or a source read with its events cap

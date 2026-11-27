@@ -2501,7 +2501,11 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   (`ElasticKeyStreams`), pushed down to those people in chunks of 5,000, at most 2,000,000 events and the query time
   limit. A person whose events weren't all read (the cap, the time limit, more than 100,000 step events, past
   200,000 candidate days) has no chain feature, named in the notes, never too few; a Lucene index or a source with
-  no event types isn't counted, said. `check_skill` checks each chain line's index and that a `compare_activity`
+  no event types isn't counted, said. A chain may span indexes (2026-11-27): a step `<index>:<type>` is of that
+  index (`- any: chain Endpoint:File/Read -> Proxy:Upload within 1h`), each index pre-filtered and scanned for its
+  own steps with the same caps, the events merged by person (the person id; else an account's person by the
+  identity source, a `linked:` line, a naming rule's shape, or its own name), scored under the first step's index.
+  `check_skill` checks each chain line's index (each step's, across indexes) and that a `compare_activity`
   step names the skill.
 * **Coverage and exclusions watched** (item 7, the guards): `coverage`, a daily feature a usual source (one reporting
   the person on half or more of their active days in the baseline, at least 10 of them): 1 on a day the person was

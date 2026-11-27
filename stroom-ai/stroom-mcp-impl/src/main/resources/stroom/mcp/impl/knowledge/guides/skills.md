@@ -64,7 +64,10 @@ A table in the chat, in time order.
   activity_timeline (with `skill`) applies them first and offers to add what it learns; check_skill checks them
   against the index's recent events. A chain line, `- <index>: chain <type> -> <type> [-> ...] within <window>`
   (2 to 5 steps, at most 24h), is a staging chain: a population screen (`compare_activity` with `skill`) counts
-  each person's completed chains a day as a feature of its own; the timeline doesn't read it.
+  each person's completed chains a day as a feature of its own; the timeline doesn't read it. A step written
+  `<index>:<type>` is of that index, so a chain may span indexes (`- any: chain Endpoint:File/Read ->
+  Proxy:Upload within 1h`; every step so on an `any` line), each person's events merged by person id, else by the
+  person a linked account is of.
 - A timeline skill's `## Fields to keep`: `- <index>: <field>, <field>` (or `- *:` for every source), at most 10 a
   source, read with each event as columns of `events.csv`, so a measure per span or activity is a `table` step
   (`groupBy span`, `sum bytes_out`); check_skill checks the index has them.

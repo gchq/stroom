@@ -51,6 +51,11 @@ import java.util.regex.Pattern;
 /// are. Not the timeline's: `compare_activity`'s population screen run under the skill counts each person's
 /// completed chains a day, a daily feature of its own (DESIGN item 8). Between [#MIN_CHAIN_STEPS] and
 /// [#MAX_CHAIN_STEPS] steps; the window as `sequence_query`'s `maxspan` is written, at most 24 hours.
+///
+/// A chain may span several indexes (decided by the user 2026-11-27): a step written `<index>:<type>` is of that
+/// index (`- any: chain Endpoint:File/Read -> Endpoint:Archive/Create -> Proxy:Upload within 1h`), a step with no
+/// index the line's (so the line's source must be an index, not `any`, where any step names one). Each index's
+/// steps are read from it, and the people's events merged by person.
 public final class EventChains {
 
     /// The section's heading, as a skill's sections are keyed (lower case).
@@ -273,6 +278,18 @@ public final class EventChains {
                 || each.stream().anyMatch(String::isEmpty)) {
                 return Optional.empty();
             }
+            final boolean named = each.stream().anyMatch(step -> step.contains(":"));
+            for (final String step : each) {
+                final int colon = step.indexOf(':');
+                if (colon >= 0 && (step.substring(0, colon).isBlank() || step.substring(colon + 1).isBlank())) {
+                    // An index with no type, or a type with no index.
+                    return Optional.empty();
+                }
+                if (colon < 0 && named && ANY.equalsIgnoreCase(source)) {
+                    // A step of no index on a line for every index, beside steps naming theirs.
+                    return Optional.empty();
+                }
+            }
             try {
                 return Optional.of(new Chain(source, each, EqlQueryWriter.maxspan(within)));
             } catch (final WorkspaceException e) {
@@ -292,9 +309,57 @@ public final class EventChains {
         }
 
         /// @param sourceName An index's name.
-        /// @return True if it applies to that source.
+        /// @return True if it is a chain of one index that applies to that source (a chain across indexes applies to
+        /// none alone: [#acrossIndexes]).
         public boolean appliesTo(final String sourceName) {
-            return ANY.equalsIgnoreCase(source) || source.equalsIgnoreCase(sourceName);
+            return !acrossIndexes() && (ANY.equalsIgnoreCase(source) || source.equalsIgnoreCase(sourceName));
+        }
+
+        /// @param step A step's position.
+        /// @return The index it is of: the one it names (`<index>:<type>`), else the line's.
+        public String stepSource(final int step) {
+            final String text = steps.get(step);
+            final int colon = text.indexOf(':');
+            return colon < 0
+                    ? source
+                    : text.substring(0, colon).strip();
+        }
+
+        /// @param step A step's position.
+        /// @return Its event type, without the index it names.
+        public String stepType(final int step) {
+            final String text = steps.get(step);
+            final int colon = text.indexOf(':');
+            return colon < 0
+                    ? text
+                    : text.substring(colon + 1).strip();
+        }
+
+        /// @return The steps' event types, in order, without the indexes they name.
+        public List<String> stepTypes() {
+            final List<String> out = new ArrayList<>();
+            for (int i = 0; i < steps.size(); i++) {
+                out.add(stepType(i));
+            }
+            return out;
+        }
+
+        /// @return True if any step names its index (`<index>:<type>`): a chain whose steps may be of several
+        /// indexes, counted across them.
+        public boolean acrossIndexes() {
+            return steps.stream().anyMatch(step -> step.contains(":"));
+        }
+
+        /// @return The indexes its steps are of, each once, in order (the line's alone for a chain of one index).
+        public List<String> indexes() {
+            final List<String> out = new ArrayList<>();
+            for (int i = 0; i < steps.size(); i++) {
+                final String index = stepSource(i);
+                if (out.stream().noneMatch(index::equalsIgnoreCase)) {
+                    out.add(index);
+                }
+            }
+            return out;
         }
     }
 
