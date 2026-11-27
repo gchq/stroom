@@ -139,10 +139,16 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         final Map<String, Object> quality = (Map<String, Object>) result.get("data_quality");
         assertThat(quality).containsOnlyKeys("open_without_close", "idle_start_without_end", "source_silence");
         assertThat((Map<String, Object>) quality.get("idle_start_without_end")).containsEntry("count", 1);
-        assertThat((List<String>) ((Map<String, Object>) quality.get("source_silence")).get("examples"))
-                .singleElement().asString()
-                .startsWith("Endpoint has no events on ws-jsmith-01 from 2026-11-12T14:10")
-                .contains("Proxy");
+        // The planted silence: the endpoint, while the proxy shows browsing. Since any source that usually reports
+        // from a host is watched (by its own cadence there), the proxy's gaps between browsing blocks are flagged
+        // too (nine of them on this data: an open question for the user). Each is told apart by one
+        // count of its source from other hosts: here every one an outage, the generated sources reporting from
+        // this user's hosts alone, so no finding.
+        final List<String> silences = (List<String>) result.get("silences");
+        assertThat(silences).anySatisfy(silence -> assertThat(silence)
+                .startsWith("Endpoint on ws-jsmith-01 from 2026-11-12T14:10"));
+        assertThat(silences).hasSize(((Number) ((Map<String, Object>) quality.get("source_silence")).get("count"))
+                .intValue()).allSatisfy(silence -> assertThat(silence).doesNotContain("not told apart"));
         assertThat((List<String>) ((Map<String, Object>) quality.get("open_without_close")).get("examples"))
                 .singleElement().asString().startsWith("EXCEL.EXE on ws-jsmith-01 opened at 2026-11-10T09:19:30");
 

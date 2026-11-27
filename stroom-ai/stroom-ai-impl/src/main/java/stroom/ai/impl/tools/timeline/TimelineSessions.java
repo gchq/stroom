@@ -218,13 +218,13 @@ final class TimelineSessions {
                         .toList();
                 final boolean focus = events.stream()
                         .anyMatch(event -> event.source() == source && event.role() == Role.FOCUS);
-                // A source of focus is expected to report while the user is active whatever its events; any other
-                // only once it has enough events on the host for its own cadence there to be known. With fewer, a
-                // source of focus is judged by the cap alone.
+                // A source of focus is expected to report while the user is active (attention moves), so it is judged
+                // by the cap, as before; any other only once it has enough events on the host for its own cadence
+                // there to be known, and by that cadence (never less than the cap).
                 if (times.isEmpty() || (!focus && times.size() < CADENCE_EVENTS)) {
                     continue;
                 }
-                final long usualGap = times.size() < CADENCE_EVENTS
+                final long usualGap = focus
                         ? 0
                         : usualGap(times, idle);
                 final long threshold = Math.max(options.capMs(), SILENCE_GAPS * usualGap);

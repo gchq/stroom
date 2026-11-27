@@ -279,6 +279,24 @@ class TestTimelineSessions {
     }
 
     @Test
+    void aSourceOfFocusIsStillJudgedByTheCapHoweverOftenItReports() {
+        // Focus every 5 minutes to 10:00, then an hour without (past the cap, short of ten of its gaps) while the
+        // proxy shows browsing from the host.
+        for (int minute = 0; minute <= 60; minute += 5) {
+            focus("ws-01", "WINWORD.EXE", String.format("%02d:%02d", 9 + minute / 60, minute % 60), "Report");
+        }
+        for (int minute = 5; minute < 60; minute += 5) {
+            proxy("ws-01", at("10:00") + minute * 60_000L, "https://example.org/p" + minute);
+        }
+        focus("ws-01", "WINWORD.EXE", "11:00", "Report");
+
+        assertThat(build("12:00").silences()).singleElement().satisfies(silence -> {
+            assertThat(silence.source()).isEqualTo(ENDPOINT);
+            assertThat(silence.usualGapMs()).isZero();
+        });
+    }
+
+    @Test
     void aSilenceShorterThanTenOfTheSourcesUsualGapsIsntOneEvenPastTheCap() {
         // Every 5 minutes, then 45 minutes without (past the 30-minute cap, short of ten 5-minute gaps).
         for (int minute = 0; minute <= 60; minute += 5) {
