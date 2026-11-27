@@ -2533,8 +2533,8 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   arguments take precedence and are said.
 * **Explainable** (item 12): each finding's `Workings` (the baseline and its count, median, median absolute
   deviation, how the spread was estimated, the robust z and threshold, each guard and its outcome) are in its row of
-  `baseline-departures.csv` and the JSON, not the chat's text. `explain` (`{feature, source?, day?}`, only when the
-  user asks how a finding was scored or why someone wasn't flagged) explains one feature of the person's last
+  `baseline-departures.csv` and the JSON, not the chat's text. `explain` (`{feature, source?, day?}`, each declared in the
+  schema, `feature` required, since 2026-11-27; only when the user asks how a finding was scored or why someone wasn't flagged) explains one feature of the person's last
   comparison in the chat step by step from `scored.json` (`CompareExplain`), with no new query: the value, each
   baseline day's value (and why one wasn't scored), the median, the deviation, the spread, z against the threshold,
   each guard, flagged or not and why; a feature that isn't daily by its finding's workings. The facts behind it are

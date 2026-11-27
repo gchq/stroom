@@ -993,8 +993,21 @@ Compares one person's activity in a window with their own baseline, from index a
     },
     "explain" : {
       "description" : "Only when the user asks how a finding was scored or why someone wasn't flagged: {feature, source?, day?} of the person's last comparison in this chat, explained step by step with no new query.",
-      "properties" : { },
-      "required" : [ ],
+      "properties" : {
+        "day" : {
+          "description" : "Optional: a day, yyyy-MM-dd.",
+          "type" : "string"
+        },
+        "feature" : {
+          "description" : "The feature, as a finding names it, e.g. events.",
+          "type" : "string"
+        },
+        "source" : {
+          "description" : "Optional: the source, as a finding names it.",
+          "type" : "string"
+        }
+      },
+      "required" : [ "feature" ],
       "type" : "object"
     },
     "identity" : {

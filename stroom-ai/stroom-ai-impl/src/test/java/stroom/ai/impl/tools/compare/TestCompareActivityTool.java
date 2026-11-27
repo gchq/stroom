@@ -377,6 +377,18 @@ class TestCompareActivityTool {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void explainsArgumentDeclaresItsFeatureRequiredAndItsSourceAndDay() {
+        final Map<String, Object> schema = JsonUtil.readValue(JsonUtil.writeValueAsString(tool.definition()
+                .parameters(), false), Map.class);
+        final Map<String, Object> explain = (Map<String, Object>) ((Map<String, Object>) schema.get("properties"))
+                .get(CompareActivityTool.EXPLAIN_ARG);
+
+        assertThat((Map<String, Object>) explain.get("properties")).containsOnlyKeys("feature", "source", "day");
+        assertThat((List<String>) explain.get("required")).containsExactly("feature");
+    }
+
+    @Test
     void comparesInAChat() {
         final String text = tool.execute(call(arguments()), chat()).text();
 

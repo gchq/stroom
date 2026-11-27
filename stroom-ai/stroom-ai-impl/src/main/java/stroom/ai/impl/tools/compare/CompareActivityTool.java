@@ -450,6 +450,12 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                              + "wasn't flagged: {feature, source?, day?} of the person's last "
                                              + "comparison in this chat, explained step by step with no new "
                                              + "query.")
+                                .addStringProperty(CompareExplain.FEATURE_KEY, "The feature, as a finding names "
+                                                                               + "it, e.g. events.")
+                                .addStringProperty(CompareExplain.SOURCE_KEY, "Optional: the source, as a "
+                                                                              + "finding names it.")
+                                .addStringProperty(CompareExplain.DAY_KEY, "Optional: a day, yyyy-MM-dd.")
+                                .required(CompareExplain.FEATURE_KEY)
                                 .build())
                         .addStringProperty(SKILL_ARG, "Optional: the name of the skill being run, whose ## Scoring "
                                                       + "policy (features, weights, threshold, window, rank, "

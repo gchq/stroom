@@ -2819,7 +2819,8 @@ they were made from and the model's one-line reason, in the files, shown when as
 each part names the profile and how it differs from the default.
 Built: (a) the `analytics` guide (`stroom-mcp-impl` guides), its constants held to the code's by a test; (b)
 `Workings`, in each finding's row of `baseline-departures.csv` and the JSON; (c) `CompareExplain`, `explain`
-`{feature, source?, day?}` from the person's last comparison in the chat, kept in their folder as `scored.json` (a
+`{feature, source?, day?}` (the three declared as the argument's schema properties, `feature` required: the user,
+2026-11-27) from the person's last comparison in the chat, kept in their folder as `scored.json` (a
 feature that isn't daily explained by its finding's workings); (d) `activity-levels.csv`'s rows naming what each
 level was made of and the model's one-line reason (`ThematicSpans`).
 
