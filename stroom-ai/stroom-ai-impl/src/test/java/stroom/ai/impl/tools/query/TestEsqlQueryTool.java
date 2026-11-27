@@ -30,9 +30,11 @@ import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.TableEngine;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.PermissionException;
+import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -201,6 +203,24 @@ class TestEsqlQueryTool {
 
             assertThat(output).contains("Not fields of index").contains("UserID (like UserId)")
                     .contains("describe_data_source");
+            Mockito.verifyNoInteractions(world.elasticEsql());
+        }
+    }
+
+    @Test
+    void aConditionOnAVectorFieldIsRefusedForTheToolsThatRunStroomsSemanticSearch() {
+        // ES|QL's filter can't take Stroom's semantic search (the text embedded by the field's model): refused
+        // before Stroom asks the model for an embedding.
+        try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
+            Mockito.when(world.queryService().findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                    QueryField.createDate("EventTime"), QueryField.createText("UserId"),
+                    QueryField.builder().fldName("message").fldType(FieldType.DENSE_VECTOR).build())));
+            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+                    "index", "elastic-index-uuid", "pipeline", GROUPED,
+                    "where", List.of(Map.of("field", "message", "value", "door left open")))));
+
+            assertThat(output).contains("message: a dense vector field, which esql_query can't search")
+                    .contains("use run_stroomql or search_events with index");
             Mockito.verifyNoInteractions(world.elasticEsql());
         }
     }

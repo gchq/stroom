@@ -164,6 +164,47 @@ class TestIndexEvents {
     }
 
     @Test
+    void aConditionOnAVectorFieldIsStroomsSemanticSearchNearestFirstWithoutItsValuesShown() {
+        // Asked for by the user: a site's dense vector field, searched by meaning (kNN) with its embedding model.
+        fields(QueryField.createKeyword("StreamId"), QueryField.createKeyword("EventId"),
+                QueryField.createDate("@timestamp"), QueryField.builder().fldName("message")
+                        .fldType(FieldType.DENSE_VECTOR).queryable(true).build());
+        final VectorFields vectorFields = Mockito.mock(VectorFields.class);
+        Mockito.when(vectorFields.of(WEB)).thenReturn(Map.of("message", new VectorFields.VectorField("message", 3,
+                "cosine", "Embed", 2, null)));
+        indexEvents.setVectorFields(vectorFields);
+        final List<Probe> probes = new ArrayList<>();
+        Mockito.when(indexSearches.search(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.anyString()))
+                .thenAnswer(invocation -> {
+                    probes.add(invocation.getArgument(1));
+                    return new Found(List.of(), List.of(), true);
+                });
+        Mockito.when(indexSearches.count(Mockito.any(), Mockito.any(), Mockito.anyString()))
+                .thenReturn(new Counted(0L, List.of(), true));
+
+        final Map<String, Object> found = find(List.of(new Term("message", null, "door left open")), null, false);
+
+        final Probe hits = probes.getFirst();
+        // The text as given: Stroom embeds it.
+        assertThat(hits.expression().getChildren()).singleElement().asString().contains("door left open");
+        // The vector's numbers are not shown, and the hits are left in the order Stroom found them.
+        assertThat(hits.columns()).extracting(Column::getName).containsExactly("StreamId", "EventId", "@timestamp");
+        assertThat(hits.columns()).allMatch(column -> column.getSort() == null);
+        assertThat(found.get("semantic_search")).asString().contains("message is a dense vector (3 dims, cosine, "
+                                                                    + "embedding model 'Embed', 2 nearest "
+                                                                    + "neighbours)",
+                "not newest first");
+
+        // IS_NOT_NULL is not searched as the text '*', and a field with no model can't be searched.
+        assertThatThrownBy(() -> find(List.of(new Term("message", Condition.IS_NOT_NULL, null)), null, false))
+                .hasMessageStartingWith(VectorFields.REFUSAL + "message IS_NOT_NULL");
+        Mockito.when(vectorFields.of(WEB)).thenReturn(Map.of("message", new VectorFields.VectorField("message", 3,
+                "cosine", null, 0, null)));
+        assertThatThrownBy(() -> find(List.of(new Term("message", null, "door")), null, false))
+                .hasMessageContaining("no embedding model set");
+    }
+
+    @Test
     void isNotNullIsSearchedAsANonEmptyValueOnAnElasticsearchStringField() {
         // EQUALS '*' is Elasticsearch's exists, which an empty string meets: on a string field IS_NOT_NULL is a
         // non-empty value, on a number any value (it can't be empty).

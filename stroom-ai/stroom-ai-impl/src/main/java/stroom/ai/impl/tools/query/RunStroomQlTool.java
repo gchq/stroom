@@ -75,10 +75,14 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -99,6 +103,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     private final Provider<ResourceStore> resourceStoreProvider;
     private final AgentSearches agentSearches;
     private LuceneTextFields luceneTextFields;
+    private VectorFields vectorFields;
     private Provider<ElasticEsql> elasticEsqlProvider;
 
     /// @param workspace The chats' workspaces, which the tool reads and writes.
@@ -125,6 +130,13 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     @Inject
     void setLuceneTextFields(final LuceneTextFields luceneTextFields) {
         this.luceneTextFields = luceneTextFields;
+    }
+
+    /// @param vectorFields An index's dense vector fields: a condition on one is checked as Stroom can search it
+    ///                     (EQUALS with text, an embedding model set), and the result says it is a semantic search.
+    @Inject
+    void setVectorFields(final VectorFields vectorFields) {
+        this.vectorFields = vectorFields;
     }
 
     /// @param elasticEsqlProvider Runs ES|QL on an Elastic Index, for the hint that an aggregation there is
@@ -237,13 +249,19 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
         final QueryService queryService = queryServiceProvider.get();
         final DocRef dataSource = queryService.getReferencedDataSource(query).orElse(null);
         final String sourceDocUuid = NullSafe.get(dataSource, DocRef::getUuid);
-        final Optional<String> misleading = misleading(queryService, sources(query), source ->
+        final List<StroomQlSources.Source> sources = sources(query);
+        final Map<DocRef, Map<String, VectorFields.VectorField>> vectors = new LinkedHashMap<>();
+        final Optional<String> misleading = misleading(queryService, sources, source ->
                 luceneTextFields == null
                         ? Map.of()
-                        : luceneTextFields.of(source));
+                        : luceneTextFields.of(source), source -> vectors.computeIfAbsent(source, ref ->
+                vectorFields == null
+                        ? Map.of()
+                        : vectorFields.of(ref)));
         if (misleading.isPresent()) {
             throw new WorkspaceException(misleading.get());
         }
+        final String semantic = semanticNote(sources, vectors);
 
         final QuerySearchRequest searchRequest = QuerySearchRequest.builder()
                 .searchRequestSource(SearchRequestSource.builder().sourceType(SourceType.API).build())
@@ -268,7 +286,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
             return ToolResult.text(results(workspace, searchRequest, response, started, out, sourceDocUuid, given,
                     new Written(limited, changed, zone, datePoints,
                             QuotedSelectFields.note(queryService, dataSource, given)), maxRows)
-                                   + esqlHint(queryService, dataSource, given, context));
+                                   + semantic + esqlHint(queryService, dataSource, given, context));
         } finally {
             // The search is the agent's own, and is never left running, e.g. when the time limit is reached.
             agentSearches.destroy(queryKey);
@@ -300,9 +318,25 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     static Optional<String> misleading(final QueryService queryService,
                                        final List<StroomQlSources.Source> sources,
                                        final Function<DocRef, Map<String, String>> luceneText) {
+        return misleading(queryService, sources, luceneText, dataSource -> Map.of());
+    }
+
+    /// As [#misleading(QueryService, List, Function)], with each data source's dense vector fields checked too
+    /// ([VectorFields#problems]).
+    ///
+    /// @param queryService Lists each index's fields.
+    /// @param sources      The data sources the query searches ([StroomQlSources]).
+    /// @param luceneText   A Lucene index's text fields and their analyzers ([LuceneTextFields]), or none, by data
+    ///                     source.
+    /// @param vectors      An index's dense vector fields ([VectorFields]), or none, by data source.
+    /// @return The refusal for the first source whose search would mislead, or empty.
+    static Optional<String> misleading(final QueryService queryService,
+                                       final List<StroomQlSources.Source> sources,
+                                       final Function<DocRef, Map<String, String>> luceneText,
+                                       final Function<DocRef, Map<String, VectorFields.VectorField>> vectors) {
         for (final StroomQlSources.Source source : NullSafe.list(sources)) {
             final Optional<String> refusal = misleading(queryService, source.expression(), source.dataSource(),
-                    luceneText.apply(source.dataSource()));
+                    luceneText.apply(source.dataSource()), vectors);
             if (refusal.isPresent()) {
                 return refusal.map(text -> text + (source.joined()
                         ? ". They are in the search of the joined data source "
@@ -325,6 +359,16 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                                        final ExpressionOperator expression,
                                        final DocRef dataSource,
                                        final Map<String, String> luceneText) {
+        return misleading(queryService, expression, dataSource, luceneText, ref -> Map.of());
+    }
+
+    // As above, with the data source's dense vector fields checked too, read only where it lists one.
+    private static Optional<String> misleading(final QueryService queryService,
+                                               final ExpressionOperator expression,
+                                               final DocRef dataSource,
+                                               final Map<String, String> luceneText,
+                                               final Function<DocRef, Map<String, VectorFields.VectorField>>
+                                                       vectors) {
         final Optional<String> backend = MisleadingSearches.backendOf(dataSource);
         if (backend.isEmpty()) {
             return Optional.empty();
@@ -344,9 +388,45 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
             LOGGER.debug(() -> LogUtil.message("Unable to check the query's searches: {}", e.getMessage()), e);
             return Optional.empty();
         }
-        return MisleadingSearches.refusal(backend.get(), searches, MisleadingSearches.ipFields(fields), List.of(),
+        final Set<String> vectorNames = VectorFields.names(fields);
+        final List<String> vectorProblems = searches.stream().anyMatch(search -> vectorNames.contains(search.field()))
+                ? VectorFields.problems(searches, vectors.apply(dataSource))
+                : List.of();
+        if (!vectorProblems.isEmpty()) {
+            return Optional.of(VectorFields.REFUSAL + String.join("; ", vectorProblems));
+        }
+        return MisleadingSearches.refusal(backend.get(), searches.stream()
+                        .filter(search -> !vectorNames.contains(search.field()))
+                        .toList(), MisleadingSearches.ipFields(fields), List.of(),
                 luceneText, MisleadingSearches.unindexed(dataSource, fields,
                         searches.stream().map(MisleadingSearches.Search::field).toList()));
+    }
+
+    // For a query with a condition on a dense vector field: what it found (the documents nearest the text by the
+    // field's model, ranked by similarity), so the rows aren't read as all that match.
+    private static String semanticNote(final List<StroomQlSources.Source> sources,
+                                       final Map<DocRef, Map<String, VectorFields.VectorField>> vectors) {
+        final List<String> notes = new ArrayList<>();
+        for (final StroomQlSources.Source source : NullSafe.list(sources)) {
+            final Map<String, VectorFields.VectorField> fields = vectors.getOrDefault(source.dataSource(), Map.of());
+            if (fields.isEmpty()) {
+                continue;
+            }
+            final List<MisleadingSearches.Search> searches;
+            try {
+                searches = MisleadingSearches.searches(source.expression());
+            } catch (final RuntimeException e) {
+                continue;
+            }
+            searches.stream()
+                    .map(search -> fields.get(search.field()))
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .forEach(vector -> notes.add(vector.name() + " is a " + vector.describe()));
+        }
+        return notes.isEmpty()
+                ? ""
+                : "\n\nSemantic search: " + String.join("; ", notes) + ".";
     }
 
     // For an aggregation on an Elastic Index that translates exactly to ES|QL: the esql_query pipeline that gives the

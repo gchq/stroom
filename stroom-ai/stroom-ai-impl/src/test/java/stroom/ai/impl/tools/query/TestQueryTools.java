@@ -183,6 +183,34 @@ class TestQueryTools {
     }
 
     @Test
+    void describeDataSourceSaysAVectorFieldIsASemanticSearchByItsModel() {
+        // Asked for by the user: a site's dense vector field (written by its own indexing XSLT) is searched by
+        // meaning, nearest first, not as a filter.
+        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.builder().fldName("Dense").fldType(FieldType.DENSE_VECTOR)
+                        .conditionSet(ConditionSet.DEFAULT_DENSE_VECTOR).queryable(true).build(),
+                QueryField.createText("UserId"))));
+        final VectorFields vectorFields = Mockito.mock(VectorFields.class);
+        Mockito.when(vectorFields.of(LINUX)).thenReturn(Map.of("Dense", new VectorFields.VectorField("Dense", null,
+                "cosine", "Embed", 4, null)));
+        final DescribeDataSourceTool tool = describeTool();
+        tool.setVectorFields(vectorFields);
+
+        final String vector = "dense vector (cosine, embedding model 'Embed', 4 nearest neighbours): Dense = \"text\" "
+                              + "is a semantic search, not a filter";
+        assertThat(run(tool, "{\"data_source\":\"linux-uuid\"}")).contains("- Dense (DENSE_VECTOR)")
+                .contains(vector);
+        assertThat(run(tool, "{\"data_source\":\"linux-uuid\", \"field\": \"Dense\"}"))
+                .contains("Field: Dense (DENSE_VECTOR)")
+                .contains("- " + vector);
+        // No vector field: none read.
+        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.createText("UserId"))));
+        assertThat(run(tool, "{\"data_source\":\"linux-uuid\"}")).doesNotContain("dense vector");
+        Mockito.verify(vectorFields, Mockito.times(2)).of(LINUX);
+    }
+
+    @Test
     void describeDataSourceSaysWhichSearchesOfAnIndexWouldMislead() {
         // As search_events refuses them.
         Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(

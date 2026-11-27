@@ -31,6 +31,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.UserTimeZone;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
 import stroom.query.shared.QuerySearchRequest;
@@ -96,6 +97,32 @@ class TestRunStroomQlTool {
                 .hasValueSatisfying(refusal -> assertThat(refusal).contains("Stroom finds nothing with IN on a "
                                                                             + "Lucene index when a value holds a "
                                                                             + "space"));
+    }
+
+    @Test
+    void aConditionOnADenseVectorFieldReachesStroomsSemanticSearchOnlyAsItCanRunIt() {
+        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.builder().fldName("message").fldType(FieldType.DENSE_VECTOR).queryable(true).build())));
+        final Map<String, VectorFields.VectorField> vectors = Map.of("message", new VectorFields.VectorField("message",
+                3, "cosine", "Embed", 5, null));
+
+        // Text, by EQUALS: Stroom's own kNN search, run as given.
+        query(ExpressionOperator.builder().addTerm("message", Condition.EQUALS, "door left open").build());
+        assertThat(RunStroomQlTool.misleading(queryService, first(ELASTIC), NO_LUCENE_TEXT, ref -> vectors))
+                .isEmpty();
+        // IS_NOT_NULL on Elasticsearch is not turned into EQUALS '*' (a search for the text '*'): refused as the
+        // vector field's.
+        query(ExpressionOperator.builder().addTerm("message", Condition.IS_NOT_NULL, null).build());
+        assertThat(RunStroomQlTool.misleading(queryService, first(ELASTIC), NO_LUCENE_TEXT, ref -> vectors))
+                .hasValueSatisfying(refusal -> assertThat(refusal).startsWith(VectorFields.REFUSAL
+                                                                              + "message IS_NOT_NULL: a dense "
+                                                                              + "vector field is searched by "
+                                                                              + "meaning only"));
+        // No embedding model: Stroom would fail the search.
+        query(ExpressionOperator.builder().addTerm("message", Condition.EQUALS, "door").build());
+        assertThat(RunStroomQlTool.misleading(queryService, first(LUCENE), NO_LUCENE_TEXT, ref -> Map.of("message",
+                new VectorFields.VectorField("message", null, null, null, 0, null))))
+                .hasValueSatisfying(refusal -> assertThat(refusal).contains("no embedding model set"));
     }
 
     @Test

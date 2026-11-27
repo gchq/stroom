@@ -73,6 +73,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     private final DataSourceDocumentation dataSourceDocumentation;
     private final AiAuditLog auditLog;
     private Provider<ElasticEsql> elasticEsqlProvider;
+    private VectorFields vectorFields;
 
     @Inject
     DescribeDataSourceTool(final ChatWorkspace workspace,
@@ -166,9 +167,10 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
             sb.append("It has no fields you can see.");
             return ToolResult.text(sb.append(contextNote(context, dataSource)).toString());
         }
+        final Map<String, VectorFields.VectorField> vectors = vectors(dataSource, values);
         final String wanted = stringArg(request, FIELD_ARG);
         if (NullSafe.isNonBlankString(wanted)) {
-            return ToolResult.text(sb.append(oneField(context, dataSource, values, wanted)).toString()
+            return ToolResult.text(sb.append(oneField(context, dataSource, values, wanted, vectors)).toString()
                     .stripTrailing());
         }
         sb.append("Fields (").append(values.size()).append("):\n");
@@ -184,6 +186,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
             if (NullSafe.isNonBlankString(field.getDocRefType())) {
                 sb.append(", refers to ").append(field.getDocRefType()).append(" documents");
             }
+            NullSafe.consume(vectors.get(field.getFldName()), vector -> sb.append(", ").append(vector.describe()));
             sb.append('\n');
         }
         if (values.size() >= MAX_FIELDS) {
@@ -203,7 +206,8 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     private String oneField(final ToolCallContext context,
                             final DocRef dataSource,
                             final List<QueryField> fields,
-                            final String wanted) {
+                            final String wanted,
+                            final Map<String, VectorFields.VectorField> vectors) {
         final List<DataSourceDocumentation.Documented> docs = dataSourceDocumentation.find(context.session(),
                 dataSource, "Documentation read by the " + NAME + " tool");
         final Map<String, Map<String, String>> rows = DataSourceDocumentation.fieldRows(docs);
@@ -218,7 +222,8 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         switch (matched.kind()) {
             case ONE -> {
                 final FieldMatches.Candidate one = matched.candidates().getFirst();
-                sb.append(described(context, dataSource, byName.get(one.name()), rows.get(one.name()), one));
+                sb.append(described(context, dataSource, byName.get(one.name()), rows.get(one.name()), one,
+                        vectors.get(one.name())));
             }
             case SEVERAL -> {
                 sb.append("Several fields could be '").append(wanted).append("'. Ask the user which they mean "
@@ -250,7 +255,8 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
                              final DocRef dataSource,
                              final QueryField field,
                              final Map<String, String> row,
-                             final FieldMatches.Candidate matched) {
+                             final FieldMatches.Candidate matched,
+                             final VectorFields.VectorField vector) {
         final StringBuilder sb = new StringBuilder("Field: ").append(field.getFldName()).append(" (")
                 .append(NullSafe.get(field.getFldType(), Object::toString)).append(')');
         if (!"its name".equals(matched.why())) {
@@ -265,6 +271,9 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         }
         if (NullSafe.isNonBlankString(field.getDocRefType())) {
             sb.append("- refers to ").append(field.getDocRefType()).append(" documents\n");
+        }
+        if (vector != null) {
+            sb.append("- ").append(vector.describe()).append('\n');
         }
         // Every feeding pipeline's plan: each may write the field from another source.
         final List<DataSourceDocumentation.Planned> plans = dataSourceDocumentation.feedingPlans(dataSource)
@@ -354,6 +363,20 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     @Inject
     void setElasticEsql(final Provider<ElasticEsql> elasticEsqlProvider) {
         this.elasticEsqlProvider = elasticEsqlProvider;
+    }
+
+    /// @param vectorFields An index's dense vector fields, each described with how a condition on it is searched (by
+    ///                     meaning, with its embedding model), not as a filter.
+    @Inject
+    void setVectorFields(final VectorFields vectorFields) {
+        this.vectorFields = vectorFields;
+    }
+
+    // The data source's dense vector fields, if it has any.
+    private Map<String, VectorFields.VectorField> vectors(final DocRef dataSource, final List<QueryField> fields) {
+        return vectorFields == null || VectorFields.names(fields).isEmpty()
+                ? Map.of()
+                : vectorFields.of(dataSource);
     }
 
     /// The line for an Elastic Index whose cluster takes ES|QL: aggregations go to esql_query, with an example from

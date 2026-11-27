@@ -414,6 +414,18 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
                                              + said(unknown, names) + ". " + FIELDS_HINT + ".");
             }
         }
+        final Set<String> vectors = VectorFields.names(fields);
+        final List<String> onVectors = given.stream()
+                .map(Term::field)
+                .filter(vectors::contains)
+                .distinct()
+                .toList();
+        if (!onVectors.isEmpty()) {
+            // Stroom's semantic search embeds the text with the field's model; ES|QL's filter can't take it.
+            throw new WorkspaceException(String.join(", ", onVectors) + ": a dense vector field, which esql_query "
+                                         + "can't search (a semantic search needs the text embedded by the field's "
+                                         + "model): use run_stroomql or search_events with index");
+        }
         final Map<String, String> types = new LinkedHashMap<>();
         fields.forEach(field -> types.put(field.getFldName(), NullSafe.get(field.getFldType(), Enum::name)));
         final List<Term> terms = given.stream()

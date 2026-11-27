@@ -408,6 +408,11 @@ public final class BuiltInToolWorld implements AutoCloseable {
         return auditLog;
     }
 
+    /// @return Stroom's query service (a mock, listing EventTime and UserId as every data source's fields).
+    public QueryService queryService() {
+        return queryService;
+    }
+
     /// @return The ES|QL queries of Elastic Indexes (a mock, giving events by user cut short at two of three).
     public ElasticEsql elasticEsql() {
         return elasticEsql;

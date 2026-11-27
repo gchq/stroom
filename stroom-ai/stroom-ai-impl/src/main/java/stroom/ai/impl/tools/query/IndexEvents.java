@@ -56,6 +56,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -102,6 +103,7 @@ public class IndexEvents {
     private final IndexSearches indexSearches;
     private final Provider<MetaService> metaServiceProvider;
     private LuceneTextFields luceneTextFields;
+    private VectorFields vectorFields;
 
     /// @param dataSourceAccess     Finds the index, checking Use.
     /// @param queryServiceProvider Lists its fields.
@@ -130,6 +132,13 @@ public class IndexEvents {
         this.luceneTextFields = luceneTextFields;
     }
 
+    /// @param vectorFields An index's dense vector fields: a condition on one is a semantic search (the documents
+    ///                     nearest the text by the field's embedding model), checked as Stroom can run it.
+    @Inject
+    void setVectorFields(final VectorFields vectorFields) {
+        this.vectorFields = vectorFields;
+    }
+
     /// Finds the events in an index that meet the conditions.
     ///
     /// @param context The call, told what each search is doing as it runs.
@@ -149,18 +158,35 @@ public class IndexEvents {
         final Map<String, String> unindexed = MisleadingSearches.unindexed(ref, info,
                 terms.stream().map(Term::field).toList());
         refuseUnknown(ref, listed, terms, find.fields());
+        // A condition on a dense vector field is Stroom's semantic search (kNN), checked as it can be run, and
+        // left as given; its values (numbers) are not shown.
+        final Set<String> vectorNames = VectorFields.names(info);
+        final Map<String, VectorFields.VectorField> vectors = terms.stream()
+                .anyMatch(term -> vectorNames.contains(term.field())) && vectorFields != null
+                ? vectorFields.of(ref)
+                : Map.of();
+        final List<String> vectorProblems = VectorFields.problems(terms.stream()
+                .map(term -> new MisleadingSearches.Search(term.field(), term.condition(), term.value()))
+                .toList(), vectors);
+        if (!vectorProblems.isEmpty()) {
+            throw new WorkspaceException(VectorFields.REFUSAL + String.join("; ", vectorProblems));
+        }
+        final boolean semantic = terms.stream().anyMatch(term -> vectorNames.contains(term.field()));
         if (MisleadingSearches.ELASTICSEARCH.equals(backend)) {
             // A value or none, which IS_NOT_NULL and IS_NULL mean: Stroom matches every document with them on
             // Elasticsearch. A non-empty value on a string field, as EQUALS '*' finds an empty string too.
             final Map<String, String> types = new LinkedHashMap<>();
             info.forEach(field -> types.put(field.getFldName(), NullSafe.get(field.getFldType(), Enum::name)));
             terms = terms.stream()
-                    .map(term -> MisleadingSearches.elasticsearchNullAs(term.condition(), types.get(term.field()))
-                            .map(search -> new Term(term.field(), search.condition(), search.value()))
-                            .orElse(term))
+                    .map(term -> vectorNames.contains(term.field())
+                            ? term
+                            : MisleadingSearches.elasticsearchNullAs(term.condition(), types.get(term.field()))
+                                    .map(search -> new Term(term.field(), search.condition(), search.value()))
+                                    .orElse(term))
                     .toList();
         }
         final Optional<String> refusal = MisleadingSearches.refusal(backend, terms.stream()
+                .filter(term -> !vectorNames.contains(term.field()))
                 .map(term -> new MisleadingSearches.Search(term.field(), term.condition(), term.value()))
                 .toList(), MisleadingSearches.ipFields(info), List.of(), luceneTextFields == null
                 ? Map.of()
@@ -185,8 +211,10 @@ public class IndexEvents {
                                          + "an event, it doesn't list the index");
         }
         final ExpressionOperator expression = expression(children);
+        // Nearest first for a semantic search, as Stroom finds them; else newest first.
         final List<Column> columns = shown(listed, timeField, terms, find.fields()).stream()
-                .map(name -> name.equals(timeField)
+                .filter(name -> !vectorNames.contains(name))
+                .map(name -> name.equals(timeField) && !semantic
                         ? IndexSearches.column(name).copy()
                                 .sort(new Sort(0, SortDirection.DESCENDING)).build()
                         : IndexSearches.column(name))
@@ -240,6 +268,15 @@ public class IndexEvents {
         }
         if (!errors.isEmpty()) {
             result.put("errors", List.copyOf(errors));
+        }
+        if (semantic) {
+            result.put("semantic_search", terms.stream()
+                    .map(term -> vectors.get(term.field()))
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .map(vector -> vector.name() + " is a " + vector.describe()
+                                   + ". The hits are in the order Stroom found them, not newest first")
+                    .toList());
         }
         result.put("next", next(hits, listed));
         return result;
