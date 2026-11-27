@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.time.DateFunctionZones;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
+import stroom.ai.impl.tools.timeline.FindingsCompleteness;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.ExpressionException;
 import stroom.ai.impl.workspace.ExpressionFunctions;
@@ -439,8 +440,8 @@ public class TableTool extends AbstractWorkspaceTool {
                                + esqlNote(workspace.sourceDocUuid(path), query, result.rowsRead())
                                + zoneNote(query, zone);
         if (out != null) {
-            writeTable(workspace, out, result, workspace.sourceDocUuid(path));
-            return "Wrote the result to " + out + ". " + summary + " The first rows:\n\n"
+            final String capped = writeTable(workspace, out, result, workspace.sourceDocUuid(path));
+            return "Wrote the result to " + out + ". " + summary + capped + " The first rows:\n\n"
                    + markdown(context, result.columns(), result.rows(), PREVIEW_ROWS);
         }
         return summary + "\n\n" + markdown(context, result.columns(), result.rows(),
@@ -493,8 +494,8 @@ public class TableTool extends AbstractWorkspaceTool {
                                    + result.rowsRead() + " joined rows matched; the result has "
                                    + result.rows().size() + " row(s)." + zoneNote(query, zone);
             if (out != null) {
-                writeTable(workspace, out, result, source);
-                return "Wrote the result to " + out + ". " + summary + " The first rows:\n\n"
+                final String capped = writeTable(workspace, out, result, source);
+                return "Wrote the result to " + out + ". " + summary + capped + " The first rows:\n\n"
                        + markdown(context, result.columns(), result.rows(), PREVIEW_ROWS);
             }
             return summary + "\n\n" + markdown(context, result.columns(), result.rows(),
@@ -671,13 +672,21 @@ public class TableTool extends AbstractWorkspaceTool {
         return sb.append('\n').toString();
     }
 
-    private void writeTable(final SessionWorkspace workspace, final WorkspacePath out, final Result result,
+    // Writes the result; a findings file kept to the convention, those of its findings from an incomplete timeline
+    // capped (said, in what is returned: empty, or a sentence with a leading space).
+    private String writeTable(final SessionWorkspace workspace, final WorkspacePath out, final Result result,
             final String source) {
         if (Findings.isFindings(out)) {
-            // A skill's findings keep to the convention, whoever writes them.
+            // A skill's findings keep to the convention, whoever writes them, and those from an incomplete
+            // timeline carry at most medium confidence, saying why.
             Findings.check(result.columns(), result.rows());
+            final FindingsCompleteness.Capped capped = FindingsCompleteness.of(workspace).cap(result.columns(),
+                    result.rows());
+            ToolTables.write(workspace, out, result.columns(), capped.rows(), source);
+            return capped.note().map(note -> " " + note).orElse("");
         }
         ToolTables.write(workspace, out, result.columns(), result.rows(), source);
+        return "";
     }
 
     private static List<String> strings(final Object value, final String name) {

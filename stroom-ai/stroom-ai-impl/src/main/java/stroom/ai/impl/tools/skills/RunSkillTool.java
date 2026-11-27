@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.skills.SkillCatalogue.Listed;
 import stroom.ai.impl.tools.skills.SkillJudgement.Result;
 import stroom.ai.impl.tools.skills.SkillRunPlan.PlannedCall;
 import stroom.ai.impl.tools.skills.SkillRunPlan.Way;
+import stroom.ai.impl.tools.timeline.FindingsCompleteness;
 import stroom.ai.impl.workspace.Findings;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.TableEngine;
@@ -305,6 +306,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                 ? "code"
                 : "model";
         int done = 0;
+        int capped = 0;
         try {
             for (final String person : people) {
                 checkStop(context);
@@ -316,6 +318,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                             person) + "/" + Findings.FILE_NAME), run.findings());
                 }
                 gathered.addAll(run.findings());
+                capped += run.capped();
                 summary.add(SkillRunFindings.summaryRow(run.findings(), person, run.status(), run.detail()));
                 done++;
                 if (run.refusal() != null) {
@@ -344,6 +347,9 @@ public class RunSkillTool extends AbstractBuiltInTool {
         return ToolResult.text("Ran '" + skillName + "' (runs: " + runs + ") for " + people.size() + " people "
                                + "(" + agreed + "): " + gathered.size() + " finding(s)" + (failed > 0
                 ? ", " + failed + " person's run(s) failed (summary.csv says why)"
+                : "") + (capped > 0
+                ? ", " + capped + " of them citing events of an incomplete timeline, so at most "
+                  + FindingsCompleteness.CAP + " confidence with their " + Findings.WHY + " naming what is missing"
                 : "") + ". " + gatheredPath + " gathers every person's findings; " + summaryPath + " has a row "
                                + "each. Findings are indicators for an analyst to weigh, never conclusions.\n\n"
                                + ToolTables.preview(SkillRunFindings.SUMMARY_COLUMNS, summary, people.size()));
@@ -410,9 +416,13 @@ public class RunSkillTool extends AbstractBuiltInTool {
                         List.of(), null);
             }
         }
+        // Findings citing an incomplete timeline's events carry at most medium confidence, saying why, whether
+        // the calls or the model wrote them.
+        final FindingsCompleteness.Capped capped = FindingsCompleteness.of(stepWorkspace).cap(Findings.COLUMNS,
+                findings);
         return new PersonRun("ran", plan.calls().size() + " call(s)" + (plan.way() == Way.MODEL
                 ? " and the model's judgement"
-                : ""), List.copyOf(findings), null);
+                : "") + capped.note().map(note -> "; " + note).orElse(""), capped.rows(), null, capped.marked());
     }
 
     // A run that didn't reach everyone: its summary written, the people not reached said, and no gathered file.
@@ -641,7 +651,14 @@ public class RunSkillTool extends AbstractBuiltInTool {
     /// @param detail   What the summary says of it.
     /// @param findings Their findings, in the convention's column order.
     /// @param refusal  Why the run stopped here (a call refused), or null.
-    private record PersonRun(String status, String detail, List<List<String>> findings, String refusal) {
+    private record PersonRun(String status, String detail, List<List<String>> findings, String refusal,
+                             int capped) {
 
+        private PersonRun(final String status,
+                          final String detail,
+                          final List<List<String>> findings,
+                          final String refusal) {
+            this(status, detail, findings, refusal, 0);
+        }
     }
 }

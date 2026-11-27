@@ -20,6 +20,7 @@ import stroom.util.shared.NullSafe;
 
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVPrinter;
 import org.apache.commons.csv.CSVRecord;
 
 import java.io.IOException;
@@ -130,8 +131,9 @@ public final class Findings {
     /// Checks CSV text as a findings file holds it.
     ///
     /// @param csv The file's content.
+    /// @return The text read, its columns and rows.
     /// @throws NotKept saying what is wrong.
-    public static void checkCsv(final String csv) {
+    public static Table checkCsv(final String csv) {
         final List<String> columns = new ArrayList<>();
         final List<List<String>> rows = new ArrayList<>();
         try (final CSVParser parser = CSVParser.parse(new StringReader(NullSafe.string(csv)), CSVFormat.DEFAULT)) {
@@ -148,6 +150,23 @@ public final class Findings {
             throw new NotKept(refusal("it can't be read as CSV (" + e.getMessage() + ")"));
         }
         check(columns, rows);
+        return new Table(columns, rows);
+    }
+
+    /// @param columns A findings table's columns.
+    /// @param rows    Its rows, a cell per column.
+    /// @return It as CSV text, as a findings file holds it.
+    public static String csv(final List<String> columns, final List<List<String>> rows) {
+        final StringBuilder out = new StringBuilder();
+        try (final CSVPrinter printer = new CSVPrinter(out, CSVFormat.DEFAULT)) {
+            printer.printRecord(NullSafe.list(columns));
+            for (final List<String> row : NullSafe.list(rows)) {
+                printer.printRecord(row);
+            }
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toString();
     }
 
     /// @param cell A findings row's evidence cell.
@@ -212,6 +231,23 @@ public final class Findings {
                + "';'-separated, at most " + MAX_EVIDENCE + "; " + WHY + " one line; " + CONFIDENCE + " "
                + String.join(", ", CONFIDENCES) + "). Findings are indicators for an analyst to weigh, never "
                + "conclusions, so there is no verdict or score.";
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A findings table read from CSV text.
+    ///
+    /// @param columns Its columns.
+    /// @param rows    Its rows, a cell per column.
+    public record Table(List<String> columns, List<List<String>> rows) {
+
+        /// Copies the lists.
+        public Table {
+            columns = List.copyOf(columns);
+            rows = List.copyOf(rows);
+        }
     }
 
 

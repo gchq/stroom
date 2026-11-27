@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolDescription;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.timeline.FindingsCompleteness;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.Findings;
 import stroom.ai.impl.workspace.SessionWorkspace;
@@ -81,12 +82,21 @@ public class WriteFileTool extends AbstractWorkspaceTool {
         if (content == null) {
             throw new WorkspaceException("Give the content to write.");
         }
+        String written = content;
+        String capNote = "";
         if (Findings.isFindings(path)) {
-            // A skill's findings keep to the convention, whoever writes them.
-            Findings.checkCsv(content);
+            // A skill's findings keep to the convention, whoever writes them, and those from an incomplete
+            // timeline carry at most medium confidence, saying why.
+            final Findings.Table table = Findings.checkCsv(content);
+            final FindingsCompleteness.Capped capped = FindingsCompleteness.of(workspace).cap(table.columns(),
+                    table.rows());
+            if (capped.marked() > 0) {
+                written = Findings.csv(table.columns(), capped.rows());
+                capNote = " " + capped.note().orElse("");
+            }
         }
-        workspace.write(path, content, null);
-        return ToolResult.text("Wrote " + path + " (" + content.lines().count() + " lines).");
+        workspace.write(path, written, null);
+        return ToolResult.text("Wrote " + path + " (" + written.lines().count() + " lines)." + capNote);
     }
 
     @Override

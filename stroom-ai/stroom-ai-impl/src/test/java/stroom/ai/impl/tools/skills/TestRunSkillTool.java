@@ -235,6 +235,34 @@ class TestRunSkillTool {
     }
 
     @Test
+    void aModelsFindingFromAnIncompleteTimelineIsGatheredAtMostMediumSayingWhy() {
+        // P1's timeline was cut short at the events cap; its events.csv holds event 1:2, which the finding cites.
+        world.put("/outputs/timelines/p1/timeline.json", "{\"entity\":\"P1\",\"fromMs\":0,\"toMs\":1,"
+                                                         + "\"incomplete\":[\"not every event of the period was "
+                                                         + "read\"]}");
+        world.put("/outputs/timelines/p1/events.csv", "time,StreamId,EventId\n2026-01-01T02:00:00Z,1,2\n");
+        final ModelSideCalls model = sideCalls(question -> question.user().contains("Person: P1")
+                ? "{\"findings\": [{\"indicator\": \"unusual_transfer\", \"time\": \"2026-01-01T02:00:00Z\", "
+                  + "\"source\": \"logons\", \"evidence\": \"1:2\", \"why\": \"at night\", "
+                  + "\"confidence\": \"high\"}]}"
+                : "{\"findings\": [{\"indicator\": \"unusual_transfer\", \"evidence\": \"5:6\", "
+                  + "\"why\": \"by day\", \"confidence\": \"high\"}]}");
+
+        final String result = run(mcp(model), arguments("Transfer review", List.of("P1", "P2")));
+
+        assertThat(result).contains("2 finding(s), 1 of them citing events of an incomplete timeline, so at most "
+                                    + "medium confidence");
+        assertThat(world.files.get(runDir() + "/skill-findings.csv"))
+                .contains("unusual_transfer,P1,2026-01-01T02:00:00Z,,logons,1:2,at night; the timeline is incomplete "
+                          + "(not every event of the period was read),medium,Transfer review")
+                // P2's finding cites no event of it: as the model gave it.
+                .contains("unusual_transfer,P2,,,,5:6,by day,high,Transfer review");
+        assertThat(world.files.get(runDir() + "/summary.csv")).contains("P1,ran,1,unusual_transfer 1,"
+                + "\"1 call(s) and the model's judgement; 1 finding(s) cite events of an incomplete timeline "
+                + "(/outputs/timelines/p1/)");
+    }
+
+    @Test
     void aModelRunWithNoModelToAskIsRefused() {
         assertThat(run(world.mcp(), arguments("Transfer review", List.of("P1"))))
                 .startsWith("Not run: 'Transfer review' has judgement steps (2), which a model applies, and there "

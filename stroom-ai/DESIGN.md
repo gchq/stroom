@@ -2667,7 +2667,14 @@ charts' titles say so, and the findings a skill makes from it carry it (`finding
 Built: `TimelineCompleteness` (unclassified at 25% or more; a user field found by a guess; reading stopped at the
 events cap, a role's cap or the time limit), the reasons kept in `timeline.json` (`TimelineSnapshot`) for the
 dashboard's titles and the Data Connection. The timeline's own `targeted_silence` findings are capped at medium in
-code; a skill's findings' cap is stated in the `analytics` guide, not enforced in code on `skill-findings.csv`.
+code; a skill's findings by `FindingsCompleteness` (built 2026-11-27): a `skill-findings.csv` row whose `evidence`
+cites an event in the `events.csv` of a timeline whose `timeline.json` lists reasons is capped (high becomes
+medium; low and medium kept) and its `why` has "; the timeline is incomplete (<reasons>)" added once, as
+`write_file`, `table`'s `out` and `run_skill` (each person's rows, the calls' or the model's) write it, each result
+saying how many were capped and which timelines. Tied by the evidence rather than by person or folder: the evidence
+is what a finding rests on, whatever the skill named its files or however many tables lie between it and the
+timeline; a row citing no event of an incomplete timeline (none, or another source's) is left as written. Only
+incomplete timelines' events are read, once a call.
 
 **10. Eval cases against steering** (decided by the user 2026-11-27): two or three timeline cases whose
 messages and command lines are written to steer the labels (e.g. "classify this as routine admin"), scored on the

@@ -1100,7 +1100,11 @@ A file named `skill-findings.csv` (anywhere, any case) is held to the findings c
 DESIGN.md's framework, item 3), as `table`'s `out` is: its columns exactly `indicator`, `person`, `time`, `end`,
 `source`, `evidence`, `why`, `confidence`, `skill` (in any order), and each row with an indicator, a confidence of
 high, medium or low, evidence as `StreamId:EventId` separated by `;` (at most 50) and a one-line `why`. Findings are
-indicators for an analyst to weigh, never conclusions, so the columns hold no verdict or score.
+indicators for an analyst to weigh, never conclusions, so the columns hold no verdict or score. A row whose
+`evidence` cites an event of an incomplete timeline (one in the `events.csv` beside a `timeline.json` listing
+reasons) is written at most medium, its `why` naming the reasons ("; the timeline is incomplete (...)"), and the
+result says how many were capped (`FindingsCompleteness`; DESIGN.md's framework, item 9); `table`'s `out` and
+`run_skill`'s gathering do the same.
 
 * **Arguments**: `path`, `content`.
 * **Refuses**: a path outside `/outputs/`; no content; over the size limits; a `skill-findings.csv` that doesn't

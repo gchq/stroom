@@ -412,6 +412,49 @@ class TestWorkspaceTools {
     }
 
     @Test
+    void findingsCitingAnIncompleteTimelineAreWrittenAtMostMediumSayingWhy() {
+        workspace.write(chatId, WorkspacePath.parse("/outputs/timelines/jsmith/timeline.json"),
+                "{\"entity\":\"jsmith\",\"fromMs\":0,\"toMs\":1,\"incomplete\":[\"not every event was read\"]}",
+                null);
+        workspace.write(chatId, WorkspacePath.parse("/outputs/timelines/jsmith/events.csv"),
+                "time,StreamId,EventId\n2026-11-20T23:00:00Z,7,1\n", null);
+        final String header = "indicator,person,time,end,source,evidence,why,confidence,skill\\n";
+
+        // write_file: the row citing the timeline's event capped, the other as written.
+        assertThat(run(new WriteFileTool(workspace), "{\"path\":\"/outputs/run/skill-findings.csv\",\"content\":\""
+                                                    + header + "late_logon,jsmith,,,auth,7:1,at night,high,hours\\n"
+                                                    + "late_logon,jsmith,,,auth,8:1,at night,high,hours\\n\"}"))
+                .isEqualTo("Wrote /outputs/run/skill-findings.csv (3 lines). 1 finding(s) cite events of an "
+                           + "incomplete timeline (/outputs/timelines/jsmith/), so their confidence is at most "
+                           + "medium (1 lowered from high) and their why names what is missing.");
+        assertThat(workspace.readLines(chatId, WorkspacePath.parse("/outputs/run/skill-findings.csv"), 1, 2))
+                .containsExactly("late_logon,jsmith,,,auth,7:1,at night; the timeline is incomplete (not every "
+                                 + "event was read),medium,hours", "late_logon,jsmith,,,auth,8:1,at night,high,hours");
+
+        // table's out: likewise, from a table of the skill's own.
+        workspace.write(chatId, WorkspacePath.parse("/outputs/run/spans.csv"), "first,events,bytes\n"
+                                                                              + "2026-11-20T23:00:00Z,7:1,900\n",
+                null);
+        assertThat(run(tableTool(), "{\"path\":\"/outputs/run/spans.csv\",\"eval\":["
+                                    + "{\"as\":\"indicator\",\"expression\":\"'upload'\"},"
+                                    + "{\"as\":\"person\",\"expression\":\"'jsmith'\"},"
+                                    + "{\"as\":\"time\",\"expression\":\"${first}\"},"
+                                    + "{\"as\":\"end\",\"expression\":\"''\"},"
+                                    + "{\"as\":\"source\",\"expression\":\"'proxy'\"},"
+                                    + "{\"as\":\"evidence\",\"expression\":\"${events}\"},"
+                                    + "{\"as\":\"why\",\"expression\":\"concat(${bytes}, ' bytes')\"},"
+                                    + "{\"as\":\"confidence\",\"expression\":\"'high'\"},"
+                                    + "{\"as\":\"skill\",\"expression\":\"'moved'\"}],"
+                                    + "\"select\":[\"indicator\",\"person\",\"time\",\"end\",\"source\","
+                                    + "\"evidence\",\"why\",\"confidence\",\"skill\"],"
+                                    + "\"out\":\"/outputs/run2/skill-findings.csv\"}"))
+                .contains("1 finding(s) cite events of an incomplete timeline (/outputs/timelines/jsmith/)");
+        assertThat(workspace.readLines(chatId, WorkspacePath.parse("/outputs/run2/skill-findings.csv"), 1, 1))
+                .singleElement().asString()
+                .endsWith(",7:1,900 bytes; the timeline is incomplete (not every event was read),medium,moved");
+    }
+
+    @Test
     void testResultsGiveTheFilesTheCallWrote() {
         final ToolResult grep = new GrepTool(workspace).execute(request("{\"path\":\"/outputs/events.log\","
                                                                         + "\"pattern\":\"ERROR\","
