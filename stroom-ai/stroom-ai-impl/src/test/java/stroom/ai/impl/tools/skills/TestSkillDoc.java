@@ -110,6 +110,28 @@ class TestSkillDoc {
     }
 
     @Test
+    void aTableExpressionsColumnIsNotAParameter() {
+        // ${StreamId} names a column in a table step's expression (seen in the run_skill e2e: check_skill took it
+        // for a parameter, and the skill for one that couldn't be run).
+        final Skill skill = SkillDoc.parse("""
+                # Findings
+
+                Writes findings.
+
+                ## Steps
+                1. Write them:
+                   ```json
+                   {"tool": "table", "arguments": {"eval": [{"as": "evidence", "expression": \
+                "concat(${StreamId}, ':', ${EventId})"}, {"as": "person", "expression": "'{person}'"}]}}
+                   ```
+                """).skills().getFirst();
+
+        assertThat(skill.used()).containsExactly("person");
+        assertThat(SkillParameters.substitute("${person} is {person}", Map.of("person", "P1")))
+                .isEqualTo("${person} is P1");
+    }
+
+    @Test
     void aDocsFrontMatterMarksItAndHoldsItsHistory() {
         final SkillDoc doc = SkillDoc.parse(DOC.formatted("x", TIMELINE));
 

@@ -101,8 +101,8 @@ public final class SkillDoc {
     private static final Pattern PARAMETER_ITEM = Pattern.compile(
             "^`?([A-Za-z][A-Za-z0-9_]*)`?\\s*(?:\\(([^)]*)\\)\\s*(?:[:\u2013\u2014-]\\s*)?|[:\u2013\u2014-]\\s*)(.*)$");
     private static final Pattern DEFAULT = Pattern.compile("^default\\s*[:=]?\\s*(.*)$", Pattern.CASE_INSENSITIVE);
-    /// A parameter used in a skill's steps or output.
-    public static final Pattern PARAMETER_USE = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]*)}");
+    /// A parameter used in a skill's steps or output; never `${name}`, a column in a table step's expression.
+    public static final Pattern PARAMETER_USE = Pattern.compile("(?<!\\$)\\{([A-Za-z][A-Za-z0-9_]*)}");
     /// A template's placeholder, for what a site supplies, still to fill.
     public static final Pattern PLACEHOLDER = Pattern.compile("\\[\\[([^\\]\\n]+)]]");
     private static final Pattern TOP_LEVEL_KEY = Pattern.compile("^([A-Za-z0-9_-]+)\\s*:");
