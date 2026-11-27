@@ -260,6 +260,123 @@ class TestCompareActivityTool {
     }
 
     @Test
+    void eachFindingsWorkingsAreInItsRowAndTheJsonNotTheChatsText() {
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        // The step to 20 an hour from Monday 11 May against the baseline's weeks: a constant baseline.
+        assertThat(list(json, "findings")).filteredOn(finding -> "week".equals(finding.get("kind"))
+                                                                 && "events".equals(finding.get("feature")))
+                .first().satisfies(finding -> {
+                    final Map<String, Object> workings = (Map<String, Object>) finding.get("workings");
+                    assertThat(workings).containsEntry("baseline_values", 17).containsEntry("median", "28.57")
+                            .containsEntry("threshold", ActivityScoring.Z_THRESHOLD);
+                    assertThat(String.valueOf(workings.get("baseline"))).startsWith("the baseline's weeks");
+                    assertThat(String.valueOf(workings.get("spread"))).startsWith("none: the baseline is constant");
+                    assertThat((List<Map<String, Object>>) workings.get("guards")).extracting(guard ->
+                                    guard.get("guard"), guard -> guard.get("passed"))
+                            .containsExactly(org.assertj.core.groups.Tuple.tuple("days scored", true),
+                                    org.assertj.core.groups.Tuple.tuple("least change", true),
+                                    org.assertj.core.groups.Tuple.tuple("least relative change (0.5 of the median)",
+                                            true),
+                                    org.assertj.core.groups.Tuple.tuple(ActivityScoring.SOURCE_WIDE, true));
+                });
+        // The change point's: the weeks before it and its size in the sides' pooled spread.
+        assertThat(list(json, "findings")).filteredOn(finding -> "change".equals(finding.get("kind")))
+                .first().satisfies(finding -> assertThat(String.valueOf(((Map<String, Object>) finding
+                        .get("workings")).get("spread"))).startsWith("the two sides' pooled MAD"));
+        final List<String> rows = files.content(FOLDER + CompareActivityTool.FINDINGS_FILE).orElseThrow().lines()
+                .toList();
+        assertThat(rows.getFirst()).isEqualTo(String.join(",", CompareResult.FINDING_COLUMNS)).endsWith(",workings");
+        assertThat(rows).anySatisfy(row -> assertThat(row).contains("baseline: the baseline's weeks")
+                .contains("guards: days scored: "));
+        // By day: against the previous same weekdays.
+        json(mcp(), byDay());
+        assertThat(files.content(FOLDER + CompareActivityTool.FINDINGS_FILE).orElseThrow())
+                .contains("baseline: the 8 previous Mondays scored (of 8)");
+        // Never in the chat's text.
+        assertThat(tool.execute(call(arguments()), chat()).text()).doesNotContain("baseline: the baseline's")
+                .doesNotContain("guards:");
+    }
+
+    @Test
+    void explainGivesAFlaggedFeaturesArithmeticFromTheLastComparisonWithNoNewQuery() {
+        json(mcp(), arguments());
+        final int ran = fixtures.aggregates().ran().size();
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "events"));
+
+        final Map<String, Object> json = json(mcp(), asked);
+
+        assertThat(fixtures.aggregates().ran()).hasSize(ran);
+        assertThat(json).containsEntry("source", "Proxy").containsEntry("feature", "events")
+                .containsEntry("flagged", true).containsEntry("window", "2026-05-11 to 2026-05-17");
+        assertThat((List<String>) json.get("steps"))
+                .anySatisfy(step -> assertThat(step).startsWith("Events in the week 2026-05-11 to 2026-05-17: "
+                                                                + "114.29"))
+                .anySatisfy(step -> assertThat(step).startsWith("Baseline: the baseline's weeks: 2026-01-05 to "
+                                                                + "2026-01-11 28.57"))
+                .anySatisfy(step -> assertThat(step).startsWith("The baseline is constant, so the value scores 10"))
+                .last().asString().isEqualTo("Flagged: a finding scored 10 (|z|, at most 50).");
+        assertThat((List<String>) json.get("other_findings")).anySatisfy(line -> assertThat(line)
+                .startsWith("change ").contains("weekly means"));
+
+        // In the chat, the same as numbered steps.
+        final String text = tool.execute(call(asked), chat()).text();
+        assertThat(text).startsWith("How events in Proxy was scored").contains("\n1. ")
+                .contains(CompareResult.INDICATORS);
+    }
+
+    @Test
+    void explainGivesADaysArithmeticAgainstItsSameWeekdays() {
+        json(mcp(), byDay());
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "events"));
+
+        final Map<String, Object> json = json(mcp(), asked);
+
+        assertThat(json).containsEntry("flagged", true).containsEntry("day", STEP.toString());
+        assertThat((List<String>) json.get("steps"))
+                .anySatisfy(step -> assertThat(step).startsWith("Events on Monday " + STEP + ": 160."))
+                .anySatisfy(step -> assertThat(step).startsWith("Baseline: the 8 previous Mondays: "
+                                                                + STEP.minusWeeks(1) + " 40"))
+                .anySatisfy(step -> assertThat(step).startsWith("Median of the 8 values"))
+                .anySatisfy(step -> assertThat(step).isEqualTo("Guard, least change: a change of 120, at least 10."));
+    }
+
+    @Test
+    void explainSaysWhyAFeatureWasntFlagged() {
+        json(mcp(), byDay());
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "active_hours", "day", "2026-05-12"));
+
+        final Map<String, Object> json = json(mcp(), asked);
+
+        assertThat(json).containsEntry("flagged", false).containsEntry("day", "2026-05-12");
+        assertThat((List<String>) json.get("steps")).anySatisfy(step -> assertThat(step)
+                        .startsWith("|z| 0 is under the threshold of 3.5"))
+                .last().asString().isEqualTo("Not flagged: |z| under the threshold.");
+    }
+
+    @Test
+    void explainNeedsAComparisonAndAFeatureItScored() {
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "events"));
+        assertThat(error(asked)).contains("No comparison of this person in the chat to explain");
+
+        json(mcp(), arguments());
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "bytes"));
+        assertThat(error(asked)).contains("No source compared has the feature 'bytes'").contains("events");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "events", "day", "2026-01-05"));
+        assertThat(error(asked)).contains("isn't in the window compared (2026-05-04 to 2026-05-31)");
+        asked.put(CompareActivityTool.EXPLAIN_ARG, "events");
+        assertThat(error(asked)).contains("explain is {feature, source?, day?}");
+    }
+
+    @Test
     void comparesInAChat() {
         final String text = tool.execute(call(arguments()), chat()).text();
 
@@ -663,6 +780,12 @@ class TestCompareActivityTool {
         arguments.put(CompareActivityTool.WINDOW_TO_ARG, WINDOW_TO.minusDays(1).toString());
         arguments.put(CompareActivityTool.BASELINE_FROM_ARG, FROM.toString());
         arguments.put("timeZone", ZONE.getId());
+        return arguments;
+    }
+
+    private Map<String, Object> byDay() {
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.UNIT_ARG, "day");
         return arguments;
     }
 

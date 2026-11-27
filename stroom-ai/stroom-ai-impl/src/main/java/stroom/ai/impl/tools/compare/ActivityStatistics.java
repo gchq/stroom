@@ -217,8 +217,9 @@ final class ActivityStatistics {
         return CONSTANT_BASELINE_Z;
     }
 
-    // The mean absolute deviation from the median.
-    private static double meanAd(final double[] values) {
+    /// @param values The values.
+    /// @return Their mean absolute deviation from their median.
+    static double meanAd(final double[] values) {
         final double median = median(values);
         double sum = 0;
         for (final double value : values) {

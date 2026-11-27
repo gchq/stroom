@@ -780,7 +780,11 @@ final class PopulationScreen {
                                                          .toLowerCase(Locale.ROOT)
                                                          + " per person moved as far the same way: the "
                                                          + "population's (the source, or everyone's work), not the "
-                                                         + "person's.", finding.kind(), true)
+                                                         + "person's.", finding.kind(), true,
+                    NullSafe.get(finding.workings(), workings -> workings.with(new Workings.Guard(
+                            "population-wide", "everyone else's " + ActivityScoring.label(feature)
+                                    .toLowerCase(Locale.ROOT) + " per person moved as far the same way: the "
+                                                + "population's, listed apart", false))))
                     : finding;
         }
 

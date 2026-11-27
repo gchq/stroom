@@ -91,6 +91,13 @@ final class ActivityScoring {
     static final double SOURCE_SHARE = 0.5;
     /// The least total variation distance past the baseline months' median for a month's rhythm to be a finding.
     static final double MIN_RHYTHM_DISTANCE = 0.1;
+    /// The guard of a finding of scored days only.
+    static final Workings.Guard SCORED_DAYS = new Workings.Guard("days scored", "only days that aren't leave, an "
+                                                                                + "approved exception, a quiet run "
+                                                                                + "or without data in the source",
+            true);
+    /// The source-wide guard's name.
+    static final String SOURCE_WIDE = "source-wide";
     /// A field with at most this many values has its started and stopped values listed.
     static final int LISTED_VALUES = 50;
 
@@ -122,24 +129,7 @@ final class ActivityScoring {
         }
         final Map<LocalDate, Status> status = status(spec, data, dates);
         final Map<String, Map<LocalDate, Double>> features = features(spec, data, dates, status);
-        // Everyone else's events per person each day: the person's own left out, so their change can't make it.
-        final Map<LocalDate, Double> population = new TreeMap<>();
-        for (final LocalDate date : dates) {
-            ToolDeadline.checkStop();
-            final Population p = data.population().get(date);
-            final Day own = data.days().get(date);
-            final double ownEvents = own == null
-                    ? 0
-                    : own.events();
-            final double others = p == null
-                    ? 0
-                    : p.people() - (ownEvents > 0
-                            ? 1
-                            : 0);
-            if (p != null && others > 0) {
-                population.put(date, Math.max(0, p.events() - ownEvents) / others);
-            }
-        }
+        final Map<LocalDate, Double> population = othersPerPerson(data, dates);
         final List<Finding> findings = new ArrayList<>();
         if (data.days().isEmpty()) {
             notes.add("Nothing matched " + data.label() + " in this source in the period.");
@@ -183,6 +173,32 @@ final class ActivityScoring {
         findings.sort(Comparator.comparingDouble(Finding::score).reversed());
         return new Scored(data.source(), findings, status, features, months(spec, data, features, status), notes,
                 values(spec, data));
+    }
+
+    /// Everyone else's events per person each day: the person's own left out, so their change can't make it.
+    ///
+    /// @param data  The source's aggregates.
+    /// @param dates The days.
+    /// @return Everyone else's events per person, on the days anyone else was active.
+    static Map<LocalDate, Double> othersPerPerson(final SourceData data, final List<LocalDate> dates) {
+        final Map<LocalDate, Double> population = new TreeMap<>();
+        for (final LocalDate date : dates) {
+            ToolDeadline.checkStop();
+            final Population p = data.population().get(date);
+            final Day own = data.days().get(date);
+            final double ownEvents = own == null
+                    ? 0
+                    : own.events();
+            final double others = p == null
+                    ? 0
+                    : p.people() - (ownEvents > 0
+                            ? 1
+                            : 0);
+            if (p != null && others > 0) {
+                population.put(date, Math.max(0, p.events() - ownEvents) / others);
+            }
+        }
+        return population;
     }
 
     // --------------------------------------------------------------------------------
@@ -324,7 +340,9 @@ final class ActivityScoring {
                 }
                 final String weekday = date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.UK);
                 String alternative = alternative(feature.getKey(), score.get().z());
-                final boolean shared = sharedBySource(feature.getKey(), population, date, value, score.get());
+                final Optional<Score> others = othersScore(feature.getKey(), population, date);
+                final boolean shared = others.isPresent() && sharedShift(value, score.get(), population.get(date),
+                        others.get());
                 if (shared) {
                     alternative = "Everyone else's events per person shifted as far the same way that day: a change "
                                   + "in the source (collection, a pipeline), not the person's.";
@@ -335,7 +353,8 @@ final class ActivityScoring {
                                                         + shown(feature.getKey(), score.get().median()) + " on the "
                                                         + score.get().n() + " previous " + weekday + "s (robust z "
                                                         + robustZText(score.get().z()) + ")", alternative, Kind.DAY,
-                        shared));
+                        shared, Workings.of(sameWeekdays(date, score.get().n()), score.get(),
+                        dayGuards(feature.getKey(), value, score.get().median(), others, shared))));
             }
         }
         return findings;
@@ -353,23 +372,112 @@ final class ActivityScoring {
         return values.stream().mapToDouble(Double::doubleValue).toArray();
     }
 
-    // Whether everyone else's events per person moved the same way on that day, past the threshold and by at least
-    // half as much relative to their level as the person's did.
-    private static boolean sharedBySource(final String feature,
-                                          final Map<LocalDate, Double> population,
-                                          final LocalDate date,
-                                          final double value,
-                                          final Score score) {
+    /// @param feature    A feature.
+    /// @param population Everyone else's events per person, by day.
+    /// @param date       A day.
+    /// @return Everyone else's events per person that day scored against their same weekdays; empty where the
+    /// feature isn't one the source's volume explains, or there is no count of them that day.
+    static Optional<Score> othersScore(final String feature,
+                                       final Map<LocalDate, Double> population,
+                                       final LocalDate date) {
         if (!comparableWithSource(feature)) {
-            return false;
+            return Optional.empty();
         }
         final Double others = population.get(date);
         if (others == null) {
-            return false;
+            return Optional.empty();
         }
-        return ActivityStatistics.robustZ(others, sameWeekday(population, date))
-                .map(theirs -> sharedShift(value, score, others, theirs))
-                .orElse(false);
+        return ActivityStatistics.robustZ(others, sameWeekday(population, date));
+    }
+
+    /// @param date  A window day.
+    /// @param count How many of its previous same weekdays were scored.
+    /// @return Its baseline, in words, e.g. `the 8 previous Mondays scored (of 8)`.
+    static String sameWeekdays(final LocalDate date, final int count) {
+        return "the " + count + " previous " + date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.UK)
+               + "s scored (of " + SAME_WEEKDAY_WEEKS + ")";
+    }
+
+    /// The guards a day's value is held to, each with its outcome: only scored days, the least change, the least
+    /// relative change of the median (a time of day, the least time change), and the source's own change.
+    ///
+    /// @param feature The feature.
+    /// @param value   The day's value.
+    /// @param median  The baseline's median.
+    /// @param others  Everyone else's score that day, if compared.
+    /// @param shared  True if everyone else moved as far the same way.
+    /// @return The guards.
+    static List<Workings.Guard> dayGuards(final String feature,
+                                          final double value,
+                                          final double median,
+                                          final Optional<Score> others,
+                                          final boolean shared) {
+        final List<Workings.Guard> guards = new ArrayList<>();
+        guards.add(SCORED_DAYS);
+        guards.addAll(changeGuards(feature, Math.abs(value - median), median));
+        guards.add(sourceGuard(feature, others, shared));
+        return guards;
+    }
+
+    // A window's guards: a day's, and where a field it reads is held over only part of the source's days, those days
+    // alone.
+    private static List<Workings.Guard> windowGuards(final String feature,
+                                                     final double value,
+                                                     final double median,
+                                                     final Optional<Score> others,
+                                                     final boolean shared,
+                                                     final Optional<HeldDays> held) {
+        final List<Workings.Guard> guards = new ArrayList<>(dayGuards(feature, value, median, others, shared));
+        held.ifPresent(days -> guards.add(new Workings.Guard("fields held", String.join(", ", days.fields())
+                                                                            + " held from "
+                                                                            + NullSafe.getOrElse(days.from(),
+                Object::toString, "the source's start") + " to " + NullSafe.getOrElse(days.until(),
+                Object::toString, "its end") + ": scored over those days alone", true)));
+        return guards;
+    }
+
+    /// @param feature    The feature.
+    /// @param difference The change from the baseline's median (or the level before).
+    /// @param median     The baseline's median (or the level before).
+    /// @return The least change guards, each with its outcome.
+    static List<Workings.Guard> changeGuards(final String feature, final double difference, final double median) {
+        if (isTime(feature)) {
+            return List.of(atLeast("least time change", difference, MIN_TIME_CHANGE, " minutes"));
+        }
+        return List.of(atLeast("least change", difference, minimum(feature), ""),
+                atLeast("least relative change (" + round(MIN_RELATIVE_CHANGE) + " of the median)", difference,
+                        MIN_RELATIVE_CHANGE * Math.abs(median), ""));
+    }
+
+    private static Workings.Guard atLeast(final String name,
+                                          final double difference,
+                                          final double least,
+                                          final String unit) {
+        final boolean passed = difference >= least;
+        return new Workings.Guard(name, "a change of " + round(difference) + unit + (passed
+                ? ", at least "
+                : ", under ") + round(least) + unit, passed);
+    }
+
+    /// @param feature The feature.
+    /// @param others  Everyone else's score, if compared.
+    /// @param shared  True if everyone else moved as far the same way.
+    /// @return The source-wide guard, with its outcome.
+    static Workings.Guard sourceGuard(final String feature, final Optional<Score> others, final boolean shared) {
+        if (!comparableWithSource(feature)) {
+            return new Workings.Guard(SOURCE_WIDE, "not compared: the source's volume doesn't explain this "
+                                                   + "feature", true);
+        }
+        if (others.isEmpty()) {
+            return new Workings.Guard(SOURCE_WIDE, "not compared: too few days of everyone else's events to score "
+                                                   + "them", true);
+        }
+        return shared
+                ? new Workings.Guard(SOURCE_WIDE, "everyone else's events per person moved as far the same way "
+                                                  + "(robust z " + round(others.get().z()) + "): the source's "
+                                                  + "change, listed apart", false)
+                : new Workings.Guard(SOURCE_WIDE, "everyone else's robust z " + round(others.get().z())
+                                                  + ": not the source's", true);
     }
 
     /// Two departures from their baselines (the person's, everyone else's) the same way, everyone else's past the
@@ -431,8 +539,9 @@ final class ActivityScoring {
             // A field the feature reads held over only part of the source's days: scored over those days alone
             // (decided by the user, 2026-11-25: distinct destinations rising from nothing where the field starts
             // being held is no finding).
-            final Map<LocalDate, Double> series = heldDays(spec, data, feature.getKey())
-                    .map(held -> held.only(feature.getValue()))
+            final Optional<HeldDays> held = heldDays(spec, data, feature.getKey());
+            final Map<LocalDate, Double> series = held
+                    .map(days -> days.only(feature.getValue()))
                     .orElse(feature.getValue());
             final Function<Block, Double> value = block -> aggregate(feature.getKey(), series, block);
             final double[] baseValues = baseline.stream()
@@ -461,10 +570,11 @@ final class ActivityScoring {
                 }
                 String alternative = alternative(feature.getKey(), score.z());
                 final Double populationValue = aggregate(EVENTS, population, window);
-                final boolean shared = populationValue != null && comparableWithSource(feature.getKey())
-                                       && ActivityStatistics.robustZ(populationValue, basePopulation)
-                                               .map(theirs -> sharedShift(v, score, populationValue, theirs))
-                                               .orElse(false);
+                final Optional<Score> others = populationValue != null && comparableWithSource(feature.getKey())
+                        ? ActivityStatistics.robustZ(populationValue, basePopulation)
+                        : Optional.empty();
+                final boolean shared = others.map(theirs -> sharedShift(v, score, populationValue, theirs))
+                        .orElse(false);
                 if (shared) {
                     alternative = "Everyone else's events per person moved as far the same way in that "
                                   + spec.unit().word() + ": a change in the source, not the person's.";
@@ -477,7 +587,9 @@ final class ActivityScoring {
                                            + "s (robust z " + robustZText(score.z()) + ")", alternative,
                         spec.unit() == Unit.WEEK
                                 ? Kind.WEEK
-                                : Kind.MONTH, shared));
+                                : Kind.MONTH, shared, Workings.of("the baseline's " + spec.unit().word() + "s with "
+                                                                  + "at least " + MIN_WINDOW_DAYS + " days scored",
+                        score, windowGuards(feature.getKey(), v, score.median(), others, shared, held))));
             }
         }
         if (tooFew) {
@@ -535,12 +647,15 @@ final class ActivityScoring {
         return new Finding(largest.source(), largest.feature(), from + " to " + to, largest.baseline(),
                 largest.value(), largest.score(), "In " + run.size() + " " + unit.word() + "s in a row from " + from
                                                   + " to " + to + "; the largest: " + largest.evidence(),
-                largest.alternative(), largest.kind(), largest.sourceWide());
+                largest.alternative(), largest.kind(), largest.sourceWide(), largest.workings());
     }
 
-    // A feature over a block: the median of the first and last activity, else the mean per scored day; null if the
-    // block has too few scored days.
-    private static Double aggregate(final String feature, final Map<LocalDate, Double> series, final Block block) {
+    /// @param feature A feature.
+    /// @param series  Its values by day.
+    /// @param block   A week or month.
+    /// @return It over the block: the median of the first and last activity, else the mean per scored day; null if
+    /// the block has too few scored days.
+    static Double aggregate(final String feature, final Map<LocalDate, Double> series, final Block block) {
         final List<Double> values = new ArrayList<>();
         for (LocalDate d = block.from(); d.isBefore(block.to()); d = d.plusDays(1)) {
             final Double value = series.get(d);
@@ -776,9 +891,38 @@ final class ActivityScoring {
                                      + shown(feature.getKey(), s.before()) + " to "
                                      + shown(feature.getKey(), s.after()) + perDay(feature.getKey()) + " from "
                                      + shift.get().date() + " (" + beforeWindow + " days before the window's end; "
-                                     + "size " + robustZText(s.score()) + ")", alternative, Kind.CHANGE, shared));
+                                     + "size " + robustZText(s.score()) + ")", alternative, Kind.CHANGE, shared,
+                    changeWorkings(feature.getKey(), s, shared, sourceShift)));
         }
         return findings;
+    }
+
+    // A change point's workings: the weeks before it, the level before, its size in the sides' pooled spread, the
+    // least change guards, the source's own change and the coverage edges.
+    private static Workings changeWorkings(final String feature,
+                                           final Shift shift,
+                                           final boolean shared,
+                                           final Optional<Dated> sourceShift) {
+        final List<Workings.Guard> guards = new ArrayList<>(changeGuards(feature,
+                Math.abs(shift.after() - shift.before()), shift.before()));
+        guards.add(!comparableWithSource(feature)
+                ? new Workings.Guard(SOURCE_WIDE, "not compared: the source's volume doesn't explain this feature",
+                true)
+                : shared
+                        ? new Workings.Guard(SOURCE_WIDE, "everyone else's events per person shifted the same way "
+                                                          + "from " + sourceShift.map(Dated::date).orElse(null)
+                                                          + ", within " + SOURCE_SHIFT_DAYS + " days: the source's "
+                                                          + "change, listed apart", false)
+                        : new Workings.Guard(SOURCE_WIDE, sourceShift.isEmpty()
+                                ? "everyone else's events per person had no lasting shift"
+                                : "everyone else's shift (from " + sourceShift.get().date() + ") isn't the same",
+                                true));
+        guards.add(new Workings.Guard("coverage edge", "no feed joins or leaves the source, and no field it reads "
+                                                       + "starts or stops being held, then", true));
+        return new Workings("the weekly means before the shift, at least " + CHANGE_MIN_WEEKS + " weeks a side",
+                shift.index(), shift.before(), Double.NaN, "the two sides' pooled MAD × "
+                                                           + ActivityStatistics.MAD_SCALE, shift.score(),
+                Z_THRESHOLD, guards);
     }
 
     // The series' change point, with its date: found on weekly means (so a weekly cycle, e.g. quiet weekends, isn't
@@ -910,9 +1054,31 @@ final class ActivityScoring {
                     start, start + total, Math.min(MAX_Z, Z_THRESHOLD * Math.abs(total) / threshold),
                     label(feature.getKey()) + " drifted by " + signed(feature.getKey(), slope) + " a month over "
                     + (long) months + " months (Theil-Sen), " + signed(feature.getKey(), total) + " in all",
-                    alternative(feature.getKey(), total), Kind.DRIFT));
+                    alternative(feature.getKey(), total), Kind.DRIFT, false, driftWorkings(feature.getKey(),
+                    x.size(), start, total, threshold)));
         }
         return findings;
+    }
+
+    // A drift's workings: the months it was fitted on, the starting level, and its size against the least drift.
+    private static Workings driftWorkings(final String feature,
+                                          final int months,
+                                          final double start,
+                                          final double total,
+                                          final double threshold) {
+        final String baseline = "the monthly " + (isTime(feature)
+                ? "medians"
+                : "means") + " of months with at least " + ActivityStatistics.MIN_BASELINE + " days scored, the "
+                                + "first three's median the starting level";
+        final String spread = "none: sized as " + round(Z_THRESHOLD) + " × the total drift over the least drift ("
+                              + round(threshold) + ")";
+        final Workings.Guard least = new Workings.Guard("least drift", "a total of " + round(Math.abs(total))
+                                                                       + ", at least " + round(threshold)
+                                                                       + " (the least change, or "
+                                                                       + round(MIN_RELATIVE_CHANGE)
+                                                                       + " of the starting level)", true);
+        return new Workings(baseline, months, start, Double.NaN, spread, Z_THRESHOLD * Math.abs(total) / threshold,
+                Z_THRESHOLD, List.of(least));
     }
 
     // --------------------------------------------------------------------------------
@@ -970,7 +1136,12 @@ final class ActivityScoring {
                                            + robustZText(score.z()) + "); its busiest hours: "
                                            + busiest(month.getValue()) + "; the baseline's: " + busiest(total),
                         "A change of shift, on-call duty, travel or a time zone change; or another person using "
-                        + "the account.", Kind.RHYTHM));
+                        + "the account.", Kind.RHYTHM, false, Workings.of("each baseline month's distance from "
+                                                                          + "the other baseline months", score,
+                        List.of(new Workings.Guard("least rhythm distance", "a distance " + round(distance
+                                                                                                  - score.median())
+                                                                            + " past the median, at least "
+                                                                            + round(MIN_RHYTHM_DISTANCE), true)))));
             }
         }
         return findings;
@@ -1239,7 +1410,9 @@ final class ActivityScoring {
         return 0;
     }
 
-    private static boolean isTime(final String feature) {
+    /// @param feature A feature.
+    /// @return True for a time of day (the first or last activity), whose least change is in minutes.
+    static boolean isTime(final String feature) {
         return feature.equals(FIRST) || feature.equals(LAST) || ExcludedPatterns.isTime(feature)
                || ScreenRoles.isTime(feature);
     }
@@ -1759,6 +1932,7 @@ final class ActivityScoring {
     /// @param kind        What it is of.
     /// @param sourceWide  True if everyone else's activity in the source moved as far the same way: a change in the
     ///                    source, listed apart from the person's findings.
+    /// @param workings    How it was worked out ([Workings]), or null where it isn't a robust z of a baseline.
     record Finding(String source,
                    String feature,
                    String window,
@@ -1768,7 +1942,40 @@ final class ActivityScoring {
                    String evidence,
                    String alternative,
                    Kind kind,
-                   boolean sourceWide) {
+                   boolean sourceWide,
+                   Workings workings) {
+
+        /// Without workings (a finding not scored as a robust z of a baseline, e.g. a new country).
+        ///
+        /// @param source      The source.
+        /// @param feature     The feature.
+        /// @param window      The day, week, month or range it is of.
+        /// @param baseline    The baseline's value.
+        /// @param value       The value.
+        /// @param score       Its size, for ranking.
+        /// @param evidence    What was seen, in words.
+        /// @param alternative An alternative explanation.
+        /// @param kind        What it is of.
+        /// @param sourceWide  True if it is the source's change.
+        Finding(final String source,
+                final String feature,
+                final String window,
+                final double baseline,
+                final double value,
+                final double score,
+                final String evidence,
+                final String alternative,
+                final Kind kind,
+                final boolean sourceWide) {
+            this(source, feature, window, baseline, value, score, evidence, alternative, kind, sourceWide, null);
+        }
+
+        /// @return Its workings in one line, as the findings file holds them; empty where it has none.
+        String workingsText() {
+            return workings == null
+                    ? ""
+                    : workings.text(feature);
+        }
 
         /// The person's own (not source-wide).
         ///

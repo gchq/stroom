@@ -32,9 +32,12 @@ import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /// What `compare_activity`'s population screen gives: the people ranked by their own findings (at most
 /// [PopulationScreen#TOP], each with their largest findings as indicators with another explanation), how many others
@@ -71,9 +74,12 @@ final class ScreenResult {
             rankedOf.put(ranked.person(), ranked);
             people.add(List.of(String.valueOf(i + 1), ranked.person(), ActivityScoring.round(ranked.score()),
                     String.valueOf(ranked.findings().size()), String.join("; ", ranked.sources()),
-                    ranked.findings().getFirst().evidence()));
+                    ranked.findings().getFirst().evidence(), String.join("; ", scoreFrom(ranked).stream()
+                            .map(finding -> finding.feature() + " (" + finding.source() + ") "
+                                            + ActivityScoring.round(finding.score()))
+                            .toList())));
         }
-        run.unflagged().forEach(person -> people.add(List.of("", person, "0", "0", "", "")));
+        run.unflagged().forEach(person -> people.add(List.of("", person, "0", "0", "", "", "")));
         // Every finding, the ranked people's first, each saying whether it counted in the ranking.
         final List<String> order = new ArrayList<>(rankedOf.keySet());
         run.all().keySet().stream().filter(person -> !rankedOf.containsKey(person)).sorted().forEach(order::add);
@@ -88,7 +94,8 @@ final class ScreenResult {
                         finding.feature(), finding.window(), ActivityScoring.shown(finding.feature(),
                                 finding.baseline()), ActivityScoring.shown(finding.feature(), finding.value()),
                         ActivityScoring.round(finding.score()), String.valueOf(counted), String.valueOf(
-                                finding.sourceWide()), finding.evidence(), finding.alternative()));
+                                finding.sourceWide()), finding.evidence(), finding.alternative(),
+                        finding.workingsText()));
             }
         }
         // The accounts a never: line names, screened on request: ranked apart, their rank written "account <n>".
@@ -110,10 +117,11 @@ final class ScreenResult {
         }
         final WorkspacePath peoplePath = WorkspacePath.parse(run.folder() + PEOPLE_FILE);
         ToolTables.write(workspace, peoplePath, List.of("rank", "person", "score", "findings", "sources",
-                "top_finding"), people, null);
+                "top_finding", "score_from"), people, null);
         final WorkspacePath findingsPath = WorkspacePath.parse(run.folder() + CompareActivityTool.FINDINGS_FILE);
         ToolTables.write(workspace, findingsPath, List.of("person", "rank", "source", "kind", "feature", "window",
-                "baseline", "value", "score", "ranked", "source_wide", "evidence", "alternative"), findings, null);
+                "baseline", "value", "score", "ranked", "source_wide", "evidence", "alternative", "workings"),
+                findings, null);
         final List<WorkspacePath> files = new ArrayList<>(List.of(peoplePath, findingsPath));
         if (!run.rare().isEmpty()) {
             final List<List<String>> rows = new ArrayList<>();
@@ -165,6 +173,10 @@ final class ScreenResult {
             person.put("score", Math.round(one.score() * 100) / 100.0);
             person.put("sources", one.sources());
             person.put("findings_total", one.findings().size());
+            // The features making the score: the largest of different features, summed.
+            person.put("score_from", scoreFrom(one).stream().map(finding -> Map.<String, Object>of("source",
+                    finding.source(), "feature", finding.feature(), "score",
+                    Math.round(finding.score() * 100) / 100.0)).toList());
             person.put("findings", one.findings().stream().limit(SHOWN_FINDINGS).map(ScreenResult::finding)
                     .toList());
             ranked.add(person);
@@ -347,6 +359,18 @@ final class ScreenResult {
         return sources;
     }
 
+    /// @param ranked A person ranked.
+    /// @return The findings making their score: their largest of [PopulationScreen#RANKED_FINDINGS] different
+    /// features (a source and a feature counted once), as the ranking sums them.
+    static List<Finding> scoreFrom(final Ranked ranked) {
+        final Set<String> counted = new LinkedHashSet<>();
+        return ranked.findings().stream()
+                .sorted(Comparator.comparingDouble(Finding::score).reversed())
+                .filter(finding -> counted.size() < PopulationScreen.RANKED_FINDINGS
+                                   && counted.add(finding.source() + "|" + finding.feature()))
+                .toList();
+    }
+
     private static Map<String, Object> finding(final Finding finding) {
         final Map<String, Object> map = new LinkedHashMap<>();
         map.put("source", finding.source());
@@ -356,6 +380,7 @@ final class ScreenResult {
         map.put("score", Math.round(finding.score() * 100) / 100.0);
         map.put("evidence", finding.evidence());
         map.put("alternative", finding.alternative());
+        NullSafe.consume(finding.workings(), workings -> map.put("workings", workings.json(finding.feature())));
         return map;
     }
 

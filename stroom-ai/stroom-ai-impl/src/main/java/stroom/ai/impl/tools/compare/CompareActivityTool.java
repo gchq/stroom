@@ -173,6 +173,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     static final String RUN_ANYWAY_ARG = "runAnyway";
     static final String LEAVE_OUT_ACCOUNTS_ARG = "leaveOutAccounts";
     static final String SCREEN_ACCOUNTS_ARG = "screenAccounts";
+    /// One feature of the person's last comparison explained, step by step ([CompareExplain]).
+    static final String EXPLAIN_ARG = "explain";
     /// The folder a population screen's pages are kept in, under its own.
     static final String PAGES_FOLDER = ScreenPages.PAGES_DIR + "/";
     static final String EQUALS = "EQUALS";
@@ -397,6 +399,12 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         .addBooleanProperty(SCREEN_ACCOUNTS_ARG, "scope population only: true to screen the "
                                                                  + "accounts never: lines name too, each against "
                                                                  + "its own baseline, ranked apart from people.")
+                        .addProperty(EXPLAIN_ARG, ObjectSchema.builder()
+                                .description("Only when the user asks how a finding was scored or why someone "
+                                             + "wasn't flagged: {feature, source?, day?} of the person's last "
+                                             + "comparison in this chat, explained step by step with no new "
+                                             + "query.")
+                                .build())
                         .addStringProperty(PERSON_ARG, "The person id, as the indexes' person field holds it.")
                         .addProperty(LOGON_IDS_ARG, stringArraySchema("Logon ids (accounts) to use where an index "
                                                                       + "has no person field, each kept visible; "
@@ -543,6 +551,21 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             throw new WorkspaceException("Give " + PERSON_ARG + " (the person id) or " + LOGON_IDS_ARG + " (their "
                                          + "accounts, where an index has no person field).");
         }
+        final String folder = FOLDER + safe(NullSafe.isBlankString(person)
+                ? String.join("_", logonIds)
+                : person) + "/";
+        final Object explain = argsMap(request).get(EXPLAIN_ARG);
+        if (explain != null) {
+            // Explained from what the person's last comparison scored, with no new query.
+            if (!(explain instanceof final Map<?, ?> asked)) {
+                throw new WorkspaceException(EXPLAIN_ARG + " is {feature, source?, day?}.");
+            }
+            final CompareExplain.Explained explained = CompareExplain.explain(workspace, folder, asked);
+            return context.session().isChat()
+                    ? ToolResult.text(explained.text()).withStructuredContent(explained.structured())
+                    : ToolResult.text(JsonUtil.writeValueAsString(explained.structured(), false))
+                            .withStructuredContent(explained.structured());
+        }
         final ToolTimeZone zone = timeZone(request, context);
         final long now = System.currentTimeMillis();
         final Periods periods = periods(request, zone, now, DEFAULT_WINDOW_DAYS, DEFAULT_BASELINE_DAYS);
@@ -569,9 +592,6 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 locationAsked, new Sources(periods.baselineFrom().atStartOfDay(zone.zone()).toInstant(),
                         periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes));
         asPlanned.stream().filter(Planned::usable).forEach(source -> notes.addAll(source.defaults()));
-        final String folder = FOLDER + safe(NullSafe.isBlankString(person)
-                ? String.join("_", logonIds)
-                : person) + "/";
         final AggregateRunner runner = new CachedAggregates(runnerProvider.get(), workspace,
                 WorkspacePath.parse(folder + CACHE_FILE));
         final Context runContext = new Context(zone.zone(), limits(context).getQueryTimeLimit().getDuration(),
@@ -837,6 +857,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     .forEach(p -> notes.add(p.doc().getName() + ": what was done to them isn't read: "
                                             + p.targeted().leftOut() + "."));
         }
+        // What was scored kept for explain, which reads it with no new query.
+        CompareExplain.write(workspace, folder, spec, data, scored);
         final CompareResult.Run run = new CompareResult.Run(person, logonIds, periods, unit, zone, planned, scored,
                 notes, queriesRun, folder, element, targets
                         ? doneToThem

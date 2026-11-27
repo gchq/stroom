@@ -176,9 +176,31 @@ class TestCompareActivityScreen {
         assertThat(files.content("/outputs/compare/population/people-ranked.csv").orElseThrow())
                 .startsWith("rank,person,score,findings,sources,top_finding")
                 .contains(",other0,0,0,");
-        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow().lines()
-                .findFirst().orElseThrow()).isEqualTo("person,rank,source,kind,feature,window,baseline,value,score,"
-                                                      + "ranked,source_wide,evidence,alternative");
+        assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow().lines().findFirst()
+                .orElseThrow()).isEqualTo("person,rank,source,kind,feature,window,baseline,value,score,ranked,"
+                                          + "source_wide,evidence,alternative,workings");
+        // Each ranked person's score is the sum of the features making it, which the result names; each finding's
+        // workings (its baseline, median, MAD, threshold and guards) in its row and the JSON, not the chat's text.
+        assertThat(ranked(json)).allSatisfy(person -> {
+            final List<Map<String, Object>> from = (List<Map<String, Object>>) person.get("score_from");
+            assertThat(from).isNotEmpty().hasSizeLessThanOrEqualTo(PopulationScreen.RANKED_FINDINGS);
+            assertThat(from.stream().mapToDouble(one -> ((Number) one.get("score")).doubleValue()).sum())
+                    .isCloseTo(((Number) person.get("score")).doubleValue(), org.assertj.core.data.Offset.offset(
+                            0.05));
+        });
+        assertThat(ranked(json)).filteredOn(person -> "nightowl".equals(person.get("person"))).singleElement()
+                .satisfies(person -> assertThat((List<Map<String, Object>>) person.get("findings"))
+                        .filteredOn(finding -> "last_activity".equals(finding.get("feature"))).first()
+                        .satisfies(finding -> {
+                            final Map<String, Object> workings = (Map<String, Object>) finding.get("workings");
+                            assertThat(workings).containsKeys("baseline", "baseline_values", "median", "mad",
+                                    "spread", "robust_z").containsEntry("threshold", ActivityScoring.Z_THRESHOLD);
+                            assertThat((List<Map<String, Object>>) workings.get("guards")).extracting(guard ->
+                                    guard.get("guard")).contains("days scored", "least time change",
+                                    ActivityScoring.SOURCE_WIDE);
+                        }));
+        assertThat(files.content("/outputs/compare/population/people-ranked.csv").orElseThrow().lines().findFirst()
+                .orElseThrow()).endsWith(",top_finding,score_from");
         assertThat(String.valueOf(json.get("next_step"))).startsWith("Next: compare_activity with person ");
         assertThat(String.valueOf(json.get("notes"))).contains("Screened 12 people in 1 source(s)")
                 .contains("never a query a person")

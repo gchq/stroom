@@ -62,6 +62,9 @@ final class CompareResult {
     static final int FLAGGED_DAYS = 5;
     /// The most source-wide findings shown.
     static final int SOURCE_WIDE_SHOWN = 5;
+    /// The columns of a person's findings file: each finding's workings ([Workings]) last.
+    static final List<String> FINDING_COLUMNS = List.of("rank", "source", "kind", "feature", "window", "baseline",
+            "value", "score", "evidence", "alternative", "source_wide", "workings");
 
     private CompareResult() {
         // Static only.
@@ -131,11 +134,10 @@ final class CompareResult {
                     finding.feature(), finding.window(), ActivityScoring.shown(finding.feature(), finding.baseline()),
                     ActivityScoring.shown(finding.feature(), finding.value()),
                     ActivityScoring.round(finding.score()), finding.evidence(), finding.alternative(),
-                    String.valueOf(finding.sourceWide())));
+                    String.valueOf(finding.sourceWide()), finding.workingsText()));
         }
         final WorkspacePath findings = path(run, CompareActivityTool.FINDINGS_FILE);
-        ToolTables.write(workspace, findings, List.of("rank", "source", "kind", "feature", "window", "baseline",
-                "value", "score", "evidence", "alternative", "source_wide"), findingRows, null);
+        ToolTables.write(workspace, findings, FINDING_COLUMNS, findingRows, null);
 
         final List<List<String>> valueRows = new ArrayList<>();
         for (final Scored scored : run.scored()) {
@@ -307,6 +309,7 @@ final class CompareResult {
             map.put("score", Math.round(finding.score() * 100) / 100.0);
             map.put("evidence", finding.evidence());
             map.put("alternative", finding.alternative());
+            NullSafe.consume(finding.workings(), workings -> map.put("workings", workings.json(finding.feature())));
             findings.add(map);
         }
         result.put("findings", findings);
