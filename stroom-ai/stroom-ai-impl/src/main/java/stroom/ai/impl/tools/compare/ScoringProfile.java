@@ -29,6 +29,8 @@ import jakarta.inject.Provider;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -92,7 +94,7 @@ final class ScoringProfile {
         if (isGuard(name)) {
             return null;
         } else if (name.equals(ActivityScoring.FIRST) || name.equals(ActivityScoring.LAST)
-                   || name.equals(ActivityScoring.RHYTHM)) {
+                   || name.equals(ActivityScoring.RHYTHM) || name.equals(ActivityScoring.OUTSIDE_HOURS)) {
             return ScoringPolicy.RHYTHM;
         } else if (name.startsWith(ActivityScoring.DISTINCT)) {
             return ScoringPolicy.BREADTH;
@@ -211,6 +213,36 @@ final class ScoringProfile {
                     ActivityProfiles.number(row.get(ActivityProfiles.EVENTS)), Double::sum);
         }
         return daily;
+    }
+
+    /// The policy's working hours feature (a skill's `- working hours:` lines): the person's events each day outside
+    /// those hours, in the zone, from their events by hour, each hour counted by the time it starts (exact for hours
+    /// on the hour). Every day with none is 0, as with any count; days not scored (leave, exceptions, outages, quiet
+    /// runs) are left out by the scoring as for every feature.
+    ///
+    /// @param hourly The person's events by hour ([ActivityProfiles#hourly]), or null.
+    /// @param zone   The person's zone.
+    /// @return The feature [ActivityScoring#OUTSIDE_HOURS] with its days; empty where the policy has no working
+    /// hours.
+    Map<String, SortedMap<LocalDate, Double>> outsideHours(final AggregateRunner.Table hourly, final ZoneId zone) {
+        if (policy.workingHours().isEmpty()) {
+            return Map.of();
+        }
+        final SortedMap<LocalDate, Double> days = new TreeMap<>();
+        for (final Map<String, String> row : hourly == null
+                ? List.<Map<String, String>>of()
+                : hourly.rows()) {
+            final Instant hour = ActivityProfiles.instant(row.get(AggregateQuery.BUCKET_COLUMN));
+            final double events = ActivityProfiles.number(row.get(ActivityProfiles.EVENTS));
+            if (hour == null || events <= 0) {
+                continue;
+            }
+            final ZonedDateTime local = ZonedDateTime.ofInstant(hour, zone);
+            if (!policy.working(local)) {
+                days.merge(local.toLocalDate(), events, Double::sum);
+            }
+        }
+        return Map.of(ActivityScoring.OUTSIDE_HOURS, days);
     }
 
     /// @return The policy.

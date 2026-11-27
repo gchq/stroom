@@ -18,10 +18,13 @@ package stroom.ai.impl.tools.instructions;
 
 import stroom.util.shared.NullSafe;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,7 +45,8 @@ import java.util.regex.Pattern;
 /// - `- threshold: <z>`: the finding threshold (default [#DEFAULT_THRESHOLD], at least [#MIN_THRESHOLD]);
 /// - `- window: <n> days against <m>`: the window, the last n days of m (the window and its baseline together);
 /// - `- extra: <field>:<value>, ...`: extra daily features (the events a day holding the value), scored as volume;
-/// - `- working hours: <days> <from>-<to>`, e.g. `Mon-Fri 08:00-18:00`;
+/// - `- working hours: <days> <from>-<to>`, e.g. `Mon-Fri 08:00-18:00` (several lines for several days' hours): a
+///   daily feature, the person's events outside them in the call's zone, scored as rhythm ([#hours]);
 /// - `- exception: <from>..<to>: <reason>`: approved exceptions, as the call's;
 /// - `- rank: top <n> features` or `- rank: any over <z>`: the ranking rule (default the top
 ///   [#DEFAULT_TOP] different features);
@@ -225,9 +229,20 @@ public final class ScoringPolicy {
         return extras;
     }
 
-    /// @return The working hours lines as written (read and checked, not yet applied: parked 2026-11-27).
+    /// @return The working hours lines as written.
     public List<String> workingHours() {
         return workingHours;
+    }
+
+    /// @return The working hours lines read, each its days and times; empty for none.
+    public List<WorkingHours> hours() {
+        return workingHours.stream().map(WorkingHours::parse).toList();
+    }
+
+    /// @param time A time, in the person's zone.
+    /// @return True if it falls within any of the working hours lines (always false without any).
+    public boolean working(final ZonedDateTime time) {
+        return workingHours.stream().map(WorkingHours::parse).anyMatch(hours -> hours.contains(time));
     }
 
     /// @return The approved exceptions, each `yyyy-MM-dd..yyyy-MM-dd: reason`, as the call's are written.
@@ -275,7 +290,7 @@ public final class ScoringPolicy {
             out.add("extra " + String.join(", ", extras.stream().map(Extra::text).toList()) + " scored as volume");
         }
         if (!workingHours.isEmpty()) {
-            out.add("working hours " + String.join("; ", workingHours) + " (read, not yet applied)");
+            out.add("events outside working hours " + String.join("; ", workingHours) + " scored as rhythm");
         }
         if (!exceptions.isEmpty()) {
             out.add(exceptions.size() + " exception(s) not scored");
@@ -326,36 +341,96 @@ public final class ScoringPolicy {
 
     // Whether a working hours value reads: days (Mon-Fri, Mon,Wed or one day) and a from-to time of day.
     private static boolean readsAsHours(final String value) {
-        final Matcher hours = HOURS.matcher(value.strip());
-        if (!hours.matches()) {
-            return false;
-        }
-        for (final String part : hours.group(1).toLowerCase(Locale.ROOT).split(",")) {
+        return WorkingHours.parse(value) != null;
+    }
+
+    // The days a working hours value's days part names (Mon-Fri, Mon,Wed, Sat-Mon or one day), or null if it doesn't
+    // read.
+    private static Set<DayOfWeek> days(final String text) {
+        final Set<DayOfWeek> out = EnumSet.noneOf(DayOfWeek.class);
+        for (final String part : text.toLowerCase(Locale.ROOT).split(",")) {
             final String[] range = part.strip().split("\\s*-\\s*");
             if (range.length > 2) {
-                return false;
+                return null;
             }
+            final List<DayOfWeek> ends = new ArrayList<>();
             for (final String day : range) {
-                if (!DAYS.contains(day.length() >= 3
+                final int at = DAYS.indexOf(day.length() >= 3
                         ? day.substring(0, 3)
-                        : day)) {
-                    return false;
+                        : day);
+                if (at < 0) {
+                    return null;
                 }
+                ends.add(DayOfWeek.of(at + 1));
+            }
+            // A range runs forward from its first day to its last, round the week where it must (Sat-Mon).
+            DayOfWeek day = ends.getFirst();
+            out.add(day);
+            while (day != ends.getLast()) {
+                day = day.plus(1);
+                out.add(day);
             }
         }
-        try {
-            final LocalTime start = LocalTime.parse(pad(hours.group(2)));
-            final String endText = pad(hours.group(3));
-            return "24:00".equals(endText) || start.isBefore(LocalTime.parse(endText));
-        } catch (final DateTimeParseException e) {
-            return false;
-        }
+        return out;
     }
 
     private static String pad(final String time) {
         return time.length() == 4
                 ? "0" + time
                 : time;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A `- working hours:` line read: the days it names and the time of day from (inclusive) and to (exclusive; null
+    /// for 24:00, the day's end).
+    ///
+    /// @param days The days of the week.
+    /// @param from The time the hours start.
+    /// @param to   The time they end, or null for the day's end.
+    /// @param text The value as written.
+    public record WorkingHours(Set<DayOfWeek> days, LocalTime from, LocalTime to, String text) {
+
+        /// Copies the set.
+        public WorkingHours {
+            days = Set.copyOf(days);
+        }
+
+        /// @param value A working hours value, e.g. `Mon-Fri 08:00-18:00`.
+        /// @return It read, or null if it doesn't read (no days, an unknown day, a time that isn't one, or an end
+        /// not after the start).
+        static WorkingHours parse(final String value) {
+            final Matcher hours = HOURS.matcher(NullSafe.string(value).strip());
+            if (!hours.matches()) {
+                return null;
+            }
+            final Set<DayOfWeek> days = ScoringPolicy.days(hours.group(1));
+            if (days == null) {
+                return null;
+            }
+            try {
+                final LocalTime start = LocalTime.parse(pad(hours.group(2)));
+                final String endText = pad(hours.group(3));
+                if ("24:00".equals(endText)) {
+                    return new WorkingHours(days, start, null, value.strip());
+                }
+                final LocalTime end = LocalTime.parse(endText);
+                return start.isBefore(end)
+                        ? new WorkingHours(days, start, end, value.strip())
+                        : null;
+            } catch (final DateTimeParseException e) {
+                return null;
+            }
+        }
+
+        /// @param time A time, in the person's zone.
+        /// @return True if it falls on one of the days, at or after the start and before the end.
+        public boolean contains(final ZonedDateTime time) {
+            final LocalTime of = time.toLocalTime();
+            return days.contains(time.getDayOfWeek()) && !of.isBefore(from) && (to == null || of.isBefore(to));
+        }
     }
 
 

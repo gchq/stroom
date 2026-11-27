@@ -115,6 +115,8 @@ final class ActivityScoring {
     static final String EXTRA = "extra:";
     static final String RHYTHM = "rhythm";
     static final String PEERS = "events_vs_peers";
+    /// A skill's `- working hours:` feature: the person's events a day outside those hours, in the call's zone.
+    static final String OUTSIDE_HOURS = "outside_working_hours";
 
     private ActivityScoring() {
         // Static only.
@@ -1413,7 +1415,7 @@ final class ActivityScoring {
 
     // The least change in a feature worth a finding, in its own units.
     private static double minimum(final String feature) {
-        if (feature.equals(EVENTS)) {
+        if (feature.equals(EVENTS) || feature.equals(OUTSIDE_HOURS)) {
             return MIN_EVENTS_CHANGE;
         } else if (feature.equals(ACTIVE_HOURS)) {
             return MIN_HOURS_CHANGE;
@@ -1475,6 +1477,8 @@ final class ActivityScoring {
             return "Events in the category " + feature.substring(CATEGORY.length());
         } else if (feature.startsWith(EXTRA)) {
             return "Events with " + feature.substring(EXTRA.length());
+        } else if (feature.equals(OUTSIDE_HOURS)) {
+            return "Events outside working hours";
         } else if (ExcludedPatterns.isExcluded(feature)) {
             return ExcludedPatterns.label(feature);
         } else if (SourceCoverage.FEATURE.equals(feature)) {
@@ -1504,6 +1508,12 @@ final class ActivityScoring {
                     ? "A work use of such a service (e.g. an approved file share), or values put in the wrong "
                       + "category (check the categories, and correct them)."
                     : "Less use of such services, or a source no longer recording them.";
+        }
+        if (feature.equals(OUTSIDE_HOURS)) {
+            return up
+                    ? "Approved late or weekend work (e.g. a deadline, a change window), on-call duty, travel or a "
+                      + "change of time zone, or a scheduled job running as the person."
+                    : "Work kept within hours, leave or reduced hours not recorded, or a source recording less.";
         }
         if (feature.startsWith(ScreenRoles.CONSISTENCY)) {
             return up

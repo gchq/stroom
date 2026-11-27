@@ -20,6 +20,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.DayOfWeek;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -99,6 +102,37 @@ class TestScoringPolicy {
         // The default's own values, written out, differ in nothing.
         assertThat(ScoringPolicy.parse("- threshold: 3.5\n- rank: top 3 features\n- window: 182 days against 365",
                 FROM).differences(182, 365)).isEmpty();
+    }
+
+    @Test
+    void workingHoursAreReadAsDaysAndTimesAndNamedAsScored() {
+        final ScoringPolicy policy = ScoringPolicy.parse("""
+                - working hours: Mon-Fri 08:00-18:00
+                - working hours: Sat-Sun 10:00-12:30
+                - working hours: Wed 20:00-24:00
+                """, FROM);
+
+        assertThat(policy.problems()).isEmpty();
+        assertThat(policy.hours()).extracting(ScoringPolicy.WorkingHours::text).containsExactly("Mon-Fri 08:00-18:00",
+                "Sat-Sun 10:00-12:30", "Wed 20:00-24:00");
+        assertThat(policy.hours().getFirst().days()).hasSize(5).doesNotContain(DayOfWeek.SATURDAY);
+        final ZoneId zone = ZoneId.of("Europe/London");
+        // Monday 2026-05-11: from inclusive, to exclusive.
+        assertThat(policy.working(ZonedDateTime.of(2026, 5, 11, 8, 0, 0, 0, zone))).isTrue();
+        assertThat(policy.working(ZonedDateTime.of(2026, 5, 11, 17, 59, 0, 0, zone))).isTrue();
+        assertThat(policy.working(ZonedDateTime.of(2026, 5, 11, 18, 0, 0, 0, zone))).isFalse();
+        assertThat(policy.working(ZonedDateTime.of(2026, 5, 11, 7, 59, 0, 0, zone))).isFalse();
+        // A weekend's own hours, and 24:00 as the day's end.
+        assertThat(policy.working(ZonedDateTime.of(2026, 5, 16, 12, 15, 0, 0, zone))).isTrue();
+        assertThat(policy.working(ZonedDateTime.of(2026, 5, 16, 12, 30, 0, 0, zone))).isFalse();
+        assertThat(policy.working(ZonedDateTime.of(2026, 5, 13, 23, 59, 0, 0, zone))).isTrue();
+        // A range round the week's end.
+        assertThat(ScoringPolicy.parse("- working hours: Sat-Mon 09:00-17:00", FROM).hours().getFirst().days())
+                .containsExactlyInAnyOrder(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY);
+        assertThat(policy.differences(182, 365)).containsExactly("events outside working hours Mon-Fri 08:00-18:00; "
+                                                                 + "Sat-Sun 10:00-12:30; Wed 20:00-24:00 scored as "
+                                                                 + "rhythm");
+        assertThat(ScoringPolicy.DEFAULT.working(ZonedDateTime.of(2026, 5, 11, 9, 0, 0, 0, zone))).isFalse();
     }
 
     @Test

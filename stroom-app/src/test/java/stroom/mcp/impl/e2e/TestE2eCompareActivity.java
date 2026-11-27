@@ -248,6 +248,51 @@ class TestE2eCompareActivity extends AbstractE2eTest {
     }
 
     @Test
+    void aSkillsWorkingHoursAreScoredAsTheEventsOutsideThemAndExplained() {
+        final DocRef elastic = elasticIndex(events(), stream());
+        final ExplorerNode folder = folder("System/E2E Working hours " + Long.toHexString(System.nanoTime()));
+        documentationDoc(folder, "SKILLS", """
+                # Hours review
+
+                Reviews a person's hours only.
+
+                ## Steps
+
+                1. Compare:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"skill": "Hours review", "person": "{person}"}}
+                   ```
+
+                ## Scoring
+
+                - features: rhythm
+                - working hours: Mon-Fri 09:00-13:00
+                """);
+        try {
+            final Map<String, Object> result = json("compare_activity", args("skill", "Hours review", "person",
+                    "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()), "windowFrom",
+                    WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(), "baselineFrom",
+                    FROM.toString(), "timeZone", ZONE.getId(), "peers", false));
+            LOGGER.info(() -> "compare_activity with working hours: " + JsonUtil.writeValueAsString(result, true));
+
+            // p1 works 09:00-17:00 local: 2 events an hour from 13:00 outside the hours, 8 from the step.
+            final List<Map<String, Object>> findings = (List<Map<String, Object>>) result.get("findings");
+            assertThat(findings).anySatisfy(finding -> assertThat(finding).containsEntry("feature",
+                    "outside_working_hours"));
+            assertThat(String.valueOf(((Map<String, Object>) result.get("scoring")).get("line")))
+                    .contains("events outside working hours Mon-Fri 09:00-13:00 scored as rhythm");
+            final Map<String, Object> explained = json("compare_activity", args("person", "p1", "explain",
+                    Map.of("feature", "outside_working_hours")));
+            LOGGER.info(() -> "compare_activity explain: " + JsonUtil.writeValueAsString(explained, true));
+            assertThat(explained).containsEntry("feature", "outside_working_hours").containsEntry("flagged", true);
+            assertThat((List<String>) explained.get("steps")).anySatisfy(step -> assertThat(step)
+                    .startsWith("Baseline: ").contains("8"));
+        } finally {
+            delete(folder.getDocRef());
+        }
+    }
+
+    @Test
     void aFeedJoiningTheSourceMidPeriodIsNoChangePointAndEachFeedsDaysAreListed() {
         // Everyone's events (the person's too) quadruple when a second feed joins the source: its laptops' events.
         final long desktops = stream("CMP-DESKTOPS");

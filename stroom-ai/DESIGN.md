@@ -2591,7 +2591,15 @@ workings and `explain`). The feature groups are volume, rhythm, breadth, novelty
 targets; the guards' own features (coverage, excluded patterns watched, shared and orphan accounts) are never a
 profile's to leave out. Checked by `check_skill` (`scoring`: an unread line; a `compare_activity` step not naming
 the skill); an AGENTS doc's `## Scoring` is flagged by `check_instructions` as a skill's section and left out.
-Parked: `- working hours:` is read and checked but not applied (said as "read, not yet applied").
+Working hours (decided by the user 2026-11-27, replacing "read, not yet applied"): a daily feature,
+`outside_working_hours`, the person's events each day outside the stated hours (several lines for several sets of
+days; `ScoringPolicy.WorkingHours`, from inclusive, to exclusive, 24:00 the day's end), in the call's zone, from the
+hourly aggregate already read (`ScoringProfile.outsideHours`, each hour counted by the time it starts: exact for
+hours on the hour), scored against the person's own baseline like any other daily feature, for one person and in the
+population screen, with the least events change; exceptions as the policy defines them (its `- exception:` days, and
+leave, outages and quiet runs, not scored). Built as rhythm in the feature groups (a profile's `features` choosing
+rhythm scores it), and named in the result as "events outside working hours <lines> scored as rhythm"; listed in
+the `analytics` guide; `explain` and the workings take it as any daily feature.
 
 **7. A silenced sensor** (decided by the user 2026-11-27). Of three kinds of gap (quiet: the person away; an
 outage: a source down everywhere; a targeted silence: a source down on one host while the person is active there),
@@ -2851,8 +2859,6 @@ the TOOLS.md entries.
 * A dropped early range (the oldest segment, past the cap) makes a re-screen fetch from there to the end, not only
   the dropped days.
 * The unnamed identity offer looks at up to 100 indexes a call to find one holding a person id and accounts.
-* `- working hours:` in `## Scoring` is read and checked but not applied (said "read, not yet applied"): which of the
-  three options put to the user it should take is open.
 * `run_skill`'s code runs refuse every step that isn't read-only, `write_file` (to the workspace) among them, so a
   skill writes its `skill-findings.csv` with `table`'s `out`; allow workspace-only writes?
 * `run_skill`'s summary is a separate `summary.csv`, not summary rows in the gathered `skill-findings.csv`.

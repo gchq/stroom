@@ -828,6 +828,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                             ActivityScoring.EXTRA.length())));
                 }
             }
+            // The scoring profile's working hours: the events a day outside them, from the hourly aggregate.
+            extras.putAll(profile.outsideHours(own.get(1), zone.zone()));
             extra = extras;
             final List<FeedSpan> feeds = offsetsBySource.get(index).containsKey(FEEDS)
                     ? feeds(source, own.get(offsetsBySource.get(index).get(FEEDS)), zone, notes)
@@ -1268,6 +1270,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                     ActivityScoring.EXTRA.length())));
                         }
                     }
+                    extra.putAll(profile.outsideHours(hours, zone.zone()));
                     final Spec given = dates.spec(who, periods, Unit.WEEK, zone.zone())
                             .withThreshold(profile.threshold());
                     final SourceData data = new SourceData(name, source.label() + " " + who, source.fields(),
