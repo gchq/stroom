@@ -74,19 +74,22 @@ abstract class AbstractCast extends AbstractFunction {
 
         abstract Val cast(Val val);
 
-        /// Gets the error for a cast of a datetime or duration to a number, which says how to make one.
+        /// Gets the error for a cast of a datetime, a duration or a period to a number, which says how to make one.
         ///
         /// @param val The value.
-        /// @return The error, or `null` if the value is neither.
+        /// @return The error, or `null` if the value is none of these.
         static ValErr notANumber(final Val val) {
             return switch (val) {
                 case final ValDateTime ignored -> ValErr.create(
                         "A datetime is not a number. Use toEpoch(x, 'ms'), or another unit, for its time since 1970");
                 case final ValDuration ignored -> ValErr.create(
                         "A duration is not a number. Divide it by a unit, as in x / 1ms");
-                case final ValPeriod ignored -> ValErr.create(
+                case final ValPeriod period when period.hasOnlyDays() -> ValErr.create(
                         "A period is not a number. Make a period of days a duration with toDuration(x), and divide "
                         + "that by a unit, as in toDuration(x) / 24h");
+                case final ValPeriod ignored -> ValErr.create(
+                        "A period is not a number, and one of months or years has no fixed length. Add it to a "
+                        + "date, or count the time between two dates with periodBetween()");
                 default -> null;
             };
         }

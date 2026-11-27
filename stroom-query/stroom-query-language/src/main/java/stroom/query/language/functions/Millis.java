@@ -18,8 +18,9 @@ package stroom.query.language.functions;
 
 /// The milliseconds of a value, for code that holds or compares milliseconds, such as an index of them.
 ///
-/// A datetime or a duration is not a number, so has no numeric value, and is only milliseconds here, by a name that
-/// says that any part of a millisecond is cut off. Calling this marks a place where a nanosecond can be lost.
+/// A datetime, a duration or a period is not a number, so has no numeric value, and is only milliseconds here, by a
+/// name that says that any part of a millisecond is cut off. Calling this marks a place where a nanosecond can be
+/// lost. A period of days is that many 24 hours, and a period with months, which has no fixed length, has none.
 public final class Millis {
 
     private Millis() {

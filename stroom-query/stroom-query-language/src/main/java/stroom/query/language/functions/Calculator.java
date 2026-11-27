@@ -56,7 +56,7 @@ abstract class Calculator {
         return switch (val.type()) {
             case DATETIME -> "A datetime is not a number";
             case DURATION -> "A duration is not a number";
-            default -> "A period of months or years can't be used as a number";
+            default -> "A period is not a number";
         };
     }
 

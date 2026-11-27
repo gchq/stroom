@@ -18,9 +18,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `toInteger()` and `toBoolean()` of one are an error, as is arithmetic that mixes one with a plain number, such as
   `EventTime / 1000`, `EventTime + 1000` and `1h + 1000`, and a duration with a period, such as `1d + 2h`. `sum()` of dates and times is an error, `average()` of
   them is a date and time, and `stDev()` of them and `variance()` of durations are null. A period, such as `1d`, is no
-  longer a number either, so `toLong(1d)` is an error and `variance()` of periods is null.
+  longer a number either: `toLong()`, `toDouble()`, `toInteger()` and `toBoolean()` of one are an error, as is
+  `1d ^ 2`, a period is no longer a condition, as in `if(1d, 'a', 'b')`, and `variance()` of periods is null.
 
-  **Review expressions that use a date or duration as a number of milliseconds**, e.g. change `EventTime / 1000` to
+  **Review expressions that use a date, duration or period as a number of milliseconds**, e.g. change `EventTime / 1000` to
   `toEpoch(EventTime, 's')`, `toLong(EventTime)` to `toEpoch(EventTime, 'ms')`, `Elapsed / 1000` to `Elapsed / 1s`,
   `1h + 1000` to `1h + 1s`, `1d + 2h` to `toDuration(1d) + 2h` and `toLong(1d)` to `toDuration(1d) / 1ms`.
 

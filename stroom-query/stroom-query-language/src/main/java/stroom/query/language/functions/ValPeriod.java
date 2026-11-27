@@ -31,8 +31,9 @@ import java.util.Objects;
 /// An amount of calendar time in months and days, each of which can be negative. A year is held as 12 months.
 /// Unlike a [ValDuration] its length depends on the date and time zone that it is added to.
 ///
-/// A period of only days can stand in for a duration of that many 24 hours, so it has a numeric value, which
-/// is that many milliseconds. A period with months or years never can, so it has none.
+/// A period is not a number, so has no numeric value. A period of only days can stand in for a duration of that many
+/// 24 hours, and [#toMillis()] gives its milliseconds, for code that stores them. A period with months or years has
+/// no fixed length, so never can.
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class ValPeriod implements Val {
 

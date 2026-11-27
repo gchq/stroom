@@ -151,6 +151,7 @@ class TestDateArithmetic {
             "toLong(2024-01-01T00:00:00Z)|A datetime is not a number. Use toEpoch",
             "toDouble(2024-01-01T00:00:00Z)|A datetime is not a number",
             "toLong(1d)|A period is not a number. Make a period of days a duration",
+            "toLong(1M)|one of months or years has no fixed length",
             "toDouble(1M)|A period is not a number",
             "toInteger(1d)|A period is not a number"})
     void notANumber(final String expression, final String message) throws ParseException {
@@ -197,6 +198,8 @@ class TestDateArithmetic {
             "10ms % 2.5|Both must be durations",
             "2024-01-01T00:00:00Z ^ 2|A datetime is not a number",
             "1h ^ 2|A duration is not a number",
+            "1d ^ 2|A period is not a number",
+            "power(2, 1d)|A period is not a number",
             "average(2024-01-01T00:00:00Z, 1h)|Can't average a datetime and a duration",
             "average(1h, 2024-01-01T00:00:00Z)|Can't average a datetime and a duration"})
     void mixedTypesAreRefused(final String expression, final String message) throws ParseException {
