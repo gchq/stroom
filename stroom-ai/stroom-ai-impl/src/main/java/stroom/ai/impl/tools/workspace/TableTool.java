@@ -241,8 +241,8 @@ public class TableTool extends AbstractWorkspaceTool {
                          + "them, orderBy sorts and limit cuts the result. Use mask with distinct or groupBy to count "
                          + "free text (e.g. messages) as patterns, with numbers, IPs, dates and IDs masked. Use this "
                          + "for any figures; never count rows or work figures out by reading them. Give join to match "
-                         + "its rows with another table's first, e.g. on a user and an id, within some seconds, or during "
-                         + "another's periods.")
+                         + "its rows with another table's first, e.g. on a user and an id, within some seconds, or "
+                         + "during another's periods.")
                 .general(" To join two Stroom data sources, a StroomQL join")
                 .chatOnly(" (run_stroomql)")
                 .general(" is better.")
