@@ -59,8 +59,7 @@ class TestIdentityReader {
                 "Id", "P1", "Status", "Active", "Accounts", List.of(Map.of("Name", "jsmith"),
                         Map.of("Name", "CORP\\jsmith_a", "Privileged", true)))))), null, "{}", 1));
         final IdentityLine line = line("- identity: Elastic Index People, person Persona.Id, accounts "
-                                       + "Persona.Accounts.Name, privileged Persona.Accounts.Privileged, status "
-                                       + "Persona.Status");
+                                       + "Persona.Accounts.Name, privileged Persona.Accounts.Privileged");
 
         final Identity identity = new IdentityReader(documents, null, null).read(line, ELASTIC, List.of("JSmith"),
                 END, null, null);
@@ -72,10 +71,8 @@ class TestIdentityReader {
             assertThat(match.values()).containsExactly("JSmith", "jsmith");
         });
         assertThat(asked.getValue().fields()).containsExactly("Persona.Id", "Persona.Accounts.Name",
-                "Persona.Accounts.Privileged", "Persona.Status");
+                "Persona.Accounts.Privileged");
         final Person person = identity.person("p1").orElseThrow();
-        assertThat(person.status()).isEqualTo("Active");
-        assertThat(person.left()).isFalse();
         assertThat(person.accounts()).extracting(Identity.Held::account, Identity.Held::privileged)
                 .containsExactly(tuple("jsmith", false),
                         tuple("CORP\\jsmith_a", true));
@@ -140,7 +137,7 @@ class TestIdentityReader {
     }
 
     @Test
-    void aDumpIsReadAsOfTheLatestBeforeTheEndEarlierDumpsSayingWhoLeftAndWhenAccountsFirstAppeared() {
+    void aDumpIsReadAsOfTheLatestBeforeTheEndEarlierDumpsSayingWhenPeopleAndAccountsAppearedAsFactsOnly() {
         final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
         when(documents.nestedFields(ELASTIC.docRef())).thenReturn(Set.of("Persona", "Persona.Accounts"));
         when(documents.page(any())).thenReturn(new Page(List.of(
@@ -161,15 +158,18 @@ class TestIdentityReader {
         assertThat(asked.getValue().fields()).containsExactly("Persona.Id", "Persona.Accounts.Name", "DumpTime");
         assertThat(identity.asOf()).isEqualTo(MAY_2);
         final Person jsmith = identity.person("P1").orElseThrow();
-        assertThat(jsmith.left()).isFalse();
         assertThat(jsmith.firstSeen()).isEqualTo(MAY_1);
         assertThat(jsmith.held("jsmith_a").orElseThrow().firstSeen()).isEqualTo(MAY_2);
         assertThat(jsmith.held("jsmith").orElseThrow().firstSeen()).isEqualTo(MAY_1);
+        // In an earlier dump and not the latest: still holding their last dump's accounts, never taken to have left
+        // (decided by the user 2026-11-27); the dumps they were in stated as a fact.
         final Person gone = identity.person("P2").orElseThrow();
-        assertThat(gone.left()).isTrue();
-        assertThat(gone.leftWhy()).isEqualTo("in the dump of " + MAY_1 + " but not the latest (" + MAY_2 + ")");
         assertThat(gone.lastSeen()).isEqualTo(MAY_1);
         assertThat(gone.accountNames()).containsExactly("gone", "gone_a");
+        assertThat(identity.holders("gone_a")).singleElement().satisfies(holding ->
+                assertThat(holding.person().id()).isEqualTo("P2"));
+        assertThat(identity.seen(gone)).isEqualTo(" (in its dump of " + MAY_1 + "; the latest is of " + MAY_2 + ")");
+        assertThat(identity.seen(jsmith)).isEqualTo(" (in its dumps of " + MAY_1 + " to " + MAY_2 + ")");
         assertThat(identity.person("P3").orElseThrow().firstSeen()).isEqualTo(MAY_2);
     }
 
@@ -188,23 +188,21 @@ class TestIdentityReader {
     }
 
     @Test
-    void aPersonsStatusSaysTheyHaveLeftAndBlankRowsAreLeftOut() {
-        final IdentityLine line = line("- identity: X, person P, accounts A, status S left Gone");
+    void blankRowsAreLeftOutAndAnAccountIsHeldOnce() {
+        final IdentityLine line = line("- identity: X, person P, accounts A");
 
-        final Identity identity = Identity.of(line, "X", List.of(new Row("P1", "a1", null, "Gone", null),
-                new Row("P2", "a2", null, "Here", null), new Row(" ", "a3", null, null, null),
-                new Row("P1", "a1", null, null, null)), List.of("a note"));
+        final Identity identity = Identity.of(line, "X", List.of(new Row("P1", "a1", null, null),
+                new Row("P2", "a2", null, null), new Row(" ", "a3", null, null),
+                new Row("P1", "a1", null, null)), List.of("a note"));
 
-        assertThat(identity.person("P1").orElseThrow().left()).isTrue();
-        assertThat(identity.person("P1").orElseThrow().leftWhy()).isEqualTo("their status is 'Gone'");
         assertThat(identity.person("P1").orElseThrow().accounts()).hasSize(1);
-        assertThat(identity.person("P2").orElseThrow().left()).isFalse();
+        assertThat(identity.seen(identity.person("P1").orElseThrow())).isEmpty();
         assertThat(identity.people()).hasSize(2);
         assertThat(identity.holders("a3")).isEmpty();
         assertThat(identity.notes()).containsExactly("a note");
         // Accounts held by two people tie them to no one person.
-        final Identity shared = Identity.of(line, "X", List.of(new Row("P1", "duty", null, null, null),
-                new Row("P2", "duty", null, null, null)), List.of());
+        final Identity shared = Identity.of(line, "X", List.of(new Row("P1", "duty", null, null),
+                new Row("P2", "duty", null, null)), List.of());
         assertThat(shared.personOf(List.of("duty"))).isEmpty();
         assertThat(shared.otherAccounts(List.of("duty"))).isEmpty();
     }

@@ -101,18 +101,18 @@ the baseline and when the account was last used. An elevation target others also
 never linked to one person.
 An `- identity:` line in `## Accounts` names an index tying a person id to the accounts they hold:
 `- identity: Elastic Index Identities {<uuid>}, person Persona.Id, accounts Persona.Accounts.Name` (optional
-`privileged <field>` or `privileged <field> = <value>`, `status <field>` or `status <field> left <value>|<value>`,
-and for a periodic dump `people <array>` and `time <field>`; the paths the site's). The index is referred to by its
+`privileged <field>` or `privileged <field> = <value>`, and for a periodic dump `people <array>` and `time <field>`;
+the paths the site's; there is no `status` option, and a line giving one is a problem to fix). The index is referred to by its
 type (`ElasticIndex` or `Index`, or "Elastic Index" or "Lucene Index", any case), then its name, its uuid in braces,
 or both; check_instructions resolves it (none or several of the name a problem whose fix is the uuid; a line without
 its type or uuid, or with a stale name, offered written in full) and checks its fields. An Elastic Index with nested
 accounts or a people array is read by a nested query, a flat one (a document an account) by ES|QL, a Lucene index
-by Stroom's search; a dump is read as of the latest at or before the period's end, a person in an earlier dump and
-not the latest having left. The most specific doc's line is used by every tool unasked; a skill's line overrides it
+by Stroom's search; a dump is read as of the latest at or before the period's end, each person's accounts those of
+the last dump they were in, and the results say which dumps a person was in (a fact: no one is taken to have left). The most specific doc's line is used by every tool unasked; a skill's line overrides it
 for its runs, and a call's `identity` for that call. It comes after the user's word and the exceptions and before
 `never` and the shapes; where it and a rule disagree it decides, and that is said to be worth a look. With it the
 population screen groups a person's accounts under them (a baseline an account), and an orphan privileged account
-is one of a privileged shape it doesn't hold, or held only by a person who has left. Where no line names one, an
+is only one of a privileged shape it doesn't hold. Where no line names one, an
 index holding a person id and accounts (and no host field) is only offered, never used unasked.
 
 ## What the tools read exactly

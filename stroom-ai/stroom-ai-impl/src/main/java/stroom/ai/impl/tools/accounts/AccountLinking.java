@@ -294,19 +294,18 @@ public final class AccountLinking {
                     ? "the identity source holds it as " + theirs.get().person().id() + "'s, but the line "
                       + ruled.line().cited() + " says it isn't a person's own: worth a look"
                     : null;
-            return Optional.of(new Decision(account, to, Status.LINKED, Basis.IDENTITY, identity.describe()
-                                                                                       + ": held by person "
-                                                                                       + theirs.get().person().id(),
-                    label, worth, evidence, null, true));
+            final Identity.Person holder = theirs.get().person();
+            final String by = identity.describe() + ": held by person " + holder.id() + identity.seen(holder);
+            return Optional.of(new Decision(account, to, Status.LINKED, Basis.IDENTITY, by, label, worth, evidence,
+                    null, true));
         }
-        final Identity.Person holder = holders.getFirst().person();
+        final Identity.Person other = holders.getFirst().person();
         final String worth = ruled != null && ruled.linked()
                 ? "the line " + ruled.line().cited() + " would link it to " + ruled.to() + ", but the identity source "
-                  + "holds it as " + holder.id() + "'s: worth a look"
+                  + "holds it as " + other.id() + "'s: worth a look"
                 : null;
-        final String by = identity.describe() + ": held by person " + holder.id() + person.map(one -> ", not "
-                                                                                                     + one.id())
-                .orElse("");
+        final String by = identity.describe() + ": held by person " + other.id() + identity.seen(other)
+                          + person.map(one -> ", not " + one.id()).orElse("");
         return Optional.of(new Decision(account, closest, Status.NOT_LINKED, Basis.IDENTITY, by, null, worth,
                 evidence, null, false));
     }

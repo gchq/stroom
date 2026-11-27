@@ -42,7 +42,7 @@ class TestIdentityLine {
     void aLineGivesTheIndexByTypeNameAndUuidAndTheSitesFields() {
         final IdentityLine line = IdentityLine.parse("- identity: Elastic Index Identities {" + UUID + "}, person "
                                                      + "Persona.Id, accounts Persona.Accounts.Name, privileged "
-                                                     + "Persona.Accounts.Privileged, status Persona.Status",
+                                                     + "Persona.Accounts.Privileged",
                 "the AGENTS doc in /").orElseThrow();
 
         assertThat(line.type()).isEqualTo(IdentityLine.ELASTIC);
@@ -51,10 +51,9 @@ class TestIdentityLine {
         assertThat(line.personField()).isEqualTo("Persona.Id");
         assertThat(line.accountsField()).isEqualTo("Persona.Accounts.Name");
         assertThat(line.privilegedField()).isEqualTo("Persona.Accounts.Privileged");
-        assertThat(line.statusField()).isEqualTo("Persona.Status");
         assertThat(line.dumps()).isFalse();
         assertThat(line.paths()).containsExactly("Persona.Id", "Persona.Accounts.Name",
-                "Persona.Accounts.Privileged", "Persona.Status");
+                "Persona.Accounts.Privileged");
         assertThat(line.cited()).endsWith("(the AGENTS doc in /)");
     }
 
@@ -89,29 +88,35 @@ class TestIdentityLine {
     }
 
     @Test
-    void privilegedAndLeftAreTrueValuesOrTheLinesOwn() {
-        final IdentityLine plain = IdentityLine.parse("- identity: X, person P, accounts A, privileged Priv, status "
-                                                      + "S", null).orElseThrow();
+    void privilegedIsATrueValueOrTheLinesOwn() {
+        final IdentityLine plain = IdentityLine.parse("- identity: X, person P, accounts A, privileged Priv", null)
+                .orElseThrow();
         assertThat(plain.privileged(true)).isTrue();
         assertThat(plain.privileged("Yes")).isTrue();
         assertThat(plain.privileged("Admin")).isFalse();
         assertThat(plain.privileged(null)).isFalse();
-        assertThat(plain.left("Terminated")).isTrue();
-        assertThat(plain.left("active")).isFalse();
 
         final IdentityLine own = IdentityLine.parse("- identity: X, person P, accounts A, privileged Type = Admin, "
-                                                    + "status S left Gone|Moved on", null).orElseThrow();
+                                                    + "people Persona", null).orElseThrow();
         assertThat(own.privilegedField()).isEqualTo("Type");
         assertThat(own.privileged("admin")).isTrue();
         assertThat(own.privileged(true)).isFalse();
-        assertThat(own.statusField()).isEqualTo("S");
-        assertThat(own.leftValues()).containsExactly("Gone", "Moved on");
-        assertThat(own.left("moved on")).isTrue();
-        assertThat(own.left("Terminated")).isFalse();
         assertThat(own.written(IdentityLine.ELASTIC, "X", UUID)).isEqualTo("- identity: Elastic Index X {" + UUID
                                                                           + "}, person P, accounts A, privileged "
-                                                                          + "Type = Admin, status S left "
-                                                                          + "Gone|Moved on");
+                                                                          + "Type = Admin, people Persona");
+    }
+
+    @Test
+    void aLineStillGivingTheRemovedStatusOptionIsAProblemSayingSo() {
+        // The tools no longer infer who has left (decided by the user 2026-11-27): an old line is fixed, not read
+        // with its status silently ignored.
+        for (final String status : List.of("status Persona.Status", "status S left Gone|Moved on", "Status S")) {
+            final String line = "- identity: X, person P, accounts A, " + status;
+            assertThat(IdentityLine.problem(line)).contains("'" + status + "' option was removed")
+                    .contains("take it out of the line");
+            assertThat(IdentityLine.parse(line, null)).isEmpty();
+            assertThat(AccountRules.problem(line)).contains("option was removed");
+        }
     }
 
     @Test
@@ -127,8 +132,6 @@ class TestIdentityLine {
         assertThat(IdentityLine.problem("- identity: X, person P Q, accounts A")).contains("a key and one field");
         assertThat(IdentityLine.problem("- identity: X, person P, accounts A, privileged = y"))
                 .contains("privileged is");
-        assertThat(IdentityLine.problem("- identity: X, person P, accounts A, status S gone"))
-                .contains("status is");
         assertThat(IdentityLine.parse("- identity: X, person P", null)).isEmpty();
         // Not an identity line: none of its business.
         assertThat(IdentityLine.problem("- never: svc_*")).isNull();
@@ -244,6 +247,10 @@ class TestIdentityLine {
                 ## Accounts
                 - identity: People, person Persona.Id
                 """, Facts.NONE, false);
+        final List<Finding> withStatus = InstructionChecks.check(null, """
+                ## Accounts
+                - identity: Elastic Index People {%s}, person Persona.Id, accounts Persona.Accounts.Name, status S
+                """.formatted(UUID), facts, false);
 
         assertThat(untyped).singleElement().satisfies(finding -> {
             assertThat(finding.kind()).isEqualTo(Kind.SUGGESTION);
@@ -265,6 +272,11 @@ class TestIdentityLine {
             assertThat(finding.rule()).isEqualTo("unknown_accounts_line");
             assertThat(finding.message()).contains("has no accounts field");
             assertThat(finding.fix()).startsWith("- identity: <type> <name> {<uuid>}");
+        });
+        assertThat(withStatus).singleElement().satisfies(finding -> {
+            assertThat(finding.kind()).isEqualTo(Kind.PROBLEM);
+            assertThat(finding.message()).contains("'status S' option was removed");
+            assertThat(finding.fix()).doesNotContain("status");
         });
     }
 

@@ -42,10 +42,10 @@ import java.util.TreeSet;
 ///   the person the source says holds it, each finding's source naming the account (`Proxy (jsmith_a)`), so one
 ///   person is ranked once, with a baseline an account;
 /// - **orphan privileged accounts by the source** (in place of the rule-shape definition, which applies without
-///   one): an account of a privileged shape (an `## Accounts` domain's shape) that the source doesn't hold, or a
-///   privileged account (by the source or a shape) held only by people who have left (their status, or not in the
-///   latest dump); never one a `never:` line names (a service or machine account). Each finding says whether its
-///   owner was seen in the baseline, and when the account was last used.
+///   one): only an account of a privileged shape (an `## Accounts` domain's shape) that the source doesn't hold
+///   (decided by the user 2026-11-27: no one is taken to have left); never one a `never:` line names (a service or
+///   machine account). Each finding says whether its owner was seen in the baseline, and when the account was last
+///   used.
 final class ScreenIdentity {
 
     /// The most accounts a note of the grouped people lists.
@@ -148,31 +148,16 @@ final class ScreenIdentity {
                 // A service or machine account: never an orphan.
                 continue;
             }
-            final List<Identity.Holding> holders = identity.holders(account);
-            final Optional<Shaped> shaped = shaped(account, lines);
-            final String why;
-            final List<String> owners = new ArrayList<>();
-            if (holders.isEmpty()) {
-                if (shaped.isEmpty()) {
-                    continue;
-                }
-                why = "a privileged account by the line " + shaped.get().line().cited() + " that "
-                      + identity.describe() + " doesn't hold";
-                owners.add(shaped.get().base());
-            } else {
-                final boolean privileged = shaped.isPresent() || holders.stream()
-                        .anyMatch(holding -> holding.held().privileged());
-                if (!privileged || holders.stream().anyMatch(holding -> !holding.person().left())) {
-                    continue;
-                }
-                why = "a privileged account " + identity.describe() + " holds only for " + String.join(", ",
-                        holders.stream().map(holding -> holding.person().id() + ", who has left ("
-                                                        + holding.person().leftWhy() + ")").toList());
-                holders.forEach(holding -> holding.person().accountNames().stream()
-                        .filter(one -> !AccountRules.sameAccount(one, account))
-                        .forEach(owners::add));
-                holders.forEach(holding -> owners.add(holding.person().id()));
+            if (!identity.holders(account).isEmpty()) {
+                continue;
             }
+            final Optional<Shaped> shaped = shaped(account, lines);
+            if (shaped.isEmpty()) {
+                continue;
+            }
+            final String why = "a privileged account by the line " + shaped.get().line().cited() + " that "
+                               + identity.describe() + " doesn't hold";
+            final List<String> owners = List.of(shaped.get().base());
             final boolean seen = owners.stream().anyMatch(owner -> firstActive.entrySet().stream()
                     .anyMatch(first -> !AccountRules.sameAccount(first.getKey(), account)
                                        && AccountRules.sameAccount(first.getKey(), owner)

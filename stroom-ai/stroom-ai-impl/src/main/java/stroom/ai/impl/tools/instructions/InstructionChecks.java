@@ -67,7 +67,7 @@ public final class InstructionChecks {
     private static final Pattern FIELD_SUFFIX = Pattern.compile("\\s+fields?$");
     /// How an identity line is written, as a fix says it.
     static final String IDENTITY_FORM = "- identity: <type> <name> {<uuid>}, person <field>, accounts <field>"
-                                        + "[, privileged <field>][, status <field>][, people <array>][, time <field>]";
+                                        + "[, privileged <field>][, people <array>][, time <field>]";
 
     private InstructionChecks() {
         // Static only.

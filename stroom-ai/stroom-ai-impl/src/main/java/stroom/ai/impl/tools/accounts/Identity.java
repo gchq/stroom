@@ -34,13 +34,12 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /// What an identity source ([IdentityLine]) says of people and their accounts (decided by the user 2026-11-27): each
-/// person by their id, with the accounts they hold (each privileged or not) and whether they have left.
+/// person by their id, with the accounts they hold (each privileged or not).
 ///
-/// Read from rows (a person id, an account, and where the line has them its privileged and status values and a
-/// dump's time). Without dumps every row is current. With dumps, the latest dump (its rows at the latest time) is the
-/// one in force; the earlier dumps say when each person and account first and last appeared, and a person in an
-/// earlier dump but not the latest has left (their accounts those of their last dump). A person whose status says so
-/// has left too.
+/// Read from rows (a person id, an account, and where the line has them its privileged value and a dump's time).
+/// Without dumps every row is current. With dumps, each person's accounts are those of the last dump they were in;
+/// the dumps say when each person and account first and last appeared, facts a result states (decided by the user
+/// 2026-11-27: no one is taken to have left because they are missing from the latest dump).
 public final class Identity {
 
     private final IdentityLine line;
@@ -93,7 +92,7 @@ public final class Identity {
             byPerson.computeIfAbsent(row.person().strip(), k -> new ArrayList<>()).add(row);
         }
         final List<Person> people = new ArrayList<>();
-        byPerson.forEach((id, theirs) -> people.add(person(line, id, theirs, asOf)));
+        byPerson.forEach((id, theirs) -> people.add(person(line, id, theirs)));
         return new Identity(line, index, asOf, people, NullSafe.list(notes));
     }
 
@@ -112,7 +111,7 @@ public final class Identity {
         return asOf;
     }
 
-    /// @return Every person, those who have left among them.
+    /// @return Every person.
     public List<Person> people() {
         return people;
     }
@@ -181,31 +180,32 @@ public final class Identity {
                 : ", as of its dump of " + asOf);
     }
 
+    /// @param person A person the source holds.
+    /// @return When the dumps had them, as a fact a result states, e.g. ` (in its dumps of 2026-05-01T00:00:00Z to
+    /// 2026-05-02T00:00:00Z; the latest is of 2026-06-01T00:00:00Z)`; empty without dumps.
+    public String seen(final Person person) {
+        if (person == null || person.firstSeen() == null || person.lastSeen() == null) {
+            return "";
+        }
+        final String dumps = person.firstSeen().equals(person.lastSeen())
+                ? "in its dump of " + person.lastSeen()
+                : "in its dumps of " + person.firstSeen() + " to " + person.lastSeen();
+        return " (" + dumps + (asOf == null || asOf.equals(person.lastSeen())
+                ? ""
+                : "; the latest is of " + asOf) + ")";
+    }
+
     private static Person person(final IdentityLine line,
                                  final String id,
-                                 final List<Row> rows,
-                                 final Instant asOf) {
+                                 final List<Row> rows) {
         final Instant first = rows.stream().map(Row::time).filter(Objects::nonNull).min(Comparator.naturalOrder())
                 .orElse(null);
         final Instant last = rows.stream().map(Row::time).filter(Objects::nonNull).max(Comparator.naturalOrder())
                 .orElse(null);
-        // The rows in force: the latest dump's, or (for a person no longer in it) their last dump's.
-        final Instant inForce = last;
+        // The rows in force: those of the last dump the person was in.
         final List<Row> current = rows.stream()
-                .filter(row -> inForce == null || inForce.equals(row.time()))
+                .filter(row -> last == null || last.equals(row.time()))
                 .toList();
-        String status = null;
-        for (final Row row : current) {
-            if (status == null && NullSafe.isNonBlankString(row.status())) {
-                status = row.status().strip();
-            }
-        }
-        String leftWhy = null;
-        if (asOf != null && last != null && last.isBefore(asOf)) {
-            leftWhy = "in the dump of " + last + " but not the latest (" + asOf + ")";
-        } else if (status != null && line.left(status)) {
-            leftWhy = "their status is '" + status + "'";
-        }
         final Map<String, Held> held = new LinkedHashMap<>();
         for (final Row row : current) {
             if (NullSafe.isBlankString(row.account())) {
@@ -223,7 +223,7 @@ public final class Identity {
                     (a, b) -> new Held(a.account(), a.privileged() || b.privileged(), a.firstSeen(),
                             a.lastSeen()));
         }
-        return new Person(id, status, leftWhy != null, leftWhy, first, last, new ArrayList<>(held.values()));
+        return new Person(id, first, last, new ArrayList<>(held.values()));
     }
 
     private static String bare(final String account) {
@@ -261,9 +261,8 @@ public final class Identity {
     /// @param person     The person id.
     /// @param account    The account, or null for a person without one in the row.
     /// @param privileged The privileged field's value, or null.
-    /// @param status     The status field's value, or null.
     /// @param time       The dump's time, or null without dumps.
-    public record Row(String person, String account, Object privileged, String status, Instant time) {
+    public record Row(String person, String account, Object privileged, Instant time) {
 
     }
 
@@ -288,16 +287,10 @@ public final class Identity {
     /// A person.
     ///
     /// @param id        Their id.
-    /// @param status    Their status, where the source holds one; else null.
-    /// @param left      True if they have left (their status says so, or they are not in the latest dump).
-    /// @param leftWhy   Why they have left, in words; null if they haven't.
     /// @param firstSeen The first dump they were in, or null without dumps.
     /// @param lastSeen  The last dump they were in, or null without dumps.
-    /// @param accounts  The accounts they hold (a leaver's those of their last dump).
+    /// @param accounts  The accounts they hold (those of the last dump they were in).
     public record Person(String id,
-                         String status,
-                         boolean left,
-                         String leftWhy,
                          Instant firstSeen,
                          Instant lastSeen,
                          List<Held> accounts) {

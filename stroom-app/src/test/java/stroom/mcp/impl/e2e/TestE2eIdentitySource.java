@@ -68,8 +68,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// index (read by Stroom's search), the last two given for one call. activity_timeline links an account the person
 /// holds whatever its name, and leaves out an account of the admin rule's shape another person holds (worth a look);
 /// compare_activity compares the held account against its own baseline; the population screen groups a person's
-/// accounts under them and finds the orphans: a privileged account of a leaver, and one of the admin shape the source
-/// doesn't hold, never the service account. check_instructions resolves the line and offers it written in full.
+/// accounts under them and finds the orphans: only an account of the admin shape the source doesn't hold (a
+/// privileged account of a person whose status reads 'Terminated' is still theirs: no one is taken to have left),
+/// never the service account. check_instructions resolves the line, offers it written in full, and says a line still
+/// giving the removed `status` option is a problem.
 @SuppressWarnings("unchecked")
 class TestE2eIdentitySource extends AbstractE2eTest {
 
@@ -113,7 +115,7 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         final DocRef people = nestedIdentityIndex(folder);
         final String identityLine = "- identity: Elastic Index " + people.getName() + " {" + people.getUuid()
                                     + "}, person Persona.Id, accounts Persona.Accounts.Name, privileged "
-                                    + "Persona.Accounts.Privileged, status Persona.Status";
+                                    + "Persona.Accounts.Privileged";
         documentationDoc(folder, "AGENTS", """
                 # Staff activity
 
@@ -154,8 +156,8 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         assertThat(String.valueOf(compare.get("notes"))).contains("ops-js: linked to jsmith (privileged), by the "
                                                                   + "identity source");
 
-        // The screen: jsmith's accounts grouped under P1; the leaver's privileged account and the admin account the
-        // source doesn't hold are orphans; the service account never is.
+        // The screen: jsmith's accounts grouped under P1; only the admin account the source doesn't hold is an
+        // orphan (P3's privileged account is P3's, whatever their status); the service account never is.
         final CallToolResult screened = client.call("compare_activity", args("scope", "population", "sources",
                 List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
                 "baselineFrom", FROM.toString(), "timeZone", ZONE.getId()));
@@ -164,9 +166,8 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         assertThat(McpTestClient.text(screened)).contains("P1 (jsmith, ops-js)");
         final List<String> findings = read("/outputs/compare/population/findings.csv").lines().toList();
         assertThat(findings).filteredOn(line -> line.contains("account:orphan")).extracting(line ->
-                line.substring(0, line.indexOf(','))).containsExactlyInAnyOrder("gone_ops", "nobody_a");
-        assertThat(findings).filteredOn(line -> line.startsWith("gone_ops,")).singleElement().asString()
-                .contains("who has left");
+                line.substring(0, line.indexOf(','))).containsExactly("nobody_a");
+        assertThat(findings).noneMatch(line -> line.contains("who has left"));
 
         // check_instructions resolves the line; one written without its type and uuid is offered in full.
         final String checked = McpTestClient.text(client.call("check_instructions", Map.of("folder",
@@ -176,6 +177,13 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         assertThat(checked).contains("identity_source", "- identity: Elastic Index " + people.getName() + " {"
                                                         + people.getUuid() + "}, person Persona.Id, accounts "
                                                         + "Persona.Accounts.Name");
+
+        // A line still giving the removed status option is a problem to fix, not read without it.
+        final String withStatus = McpTestClient.text(client.call("check_instructions", Map.of("folder",
+                folder.getDocRef().getUuid(), "markdown", "## Accounts\n" + identityLine + ", status "
+                                                         + "Persona.Status\n")));
+        LOGGER.info(() -> "check_instructions with status: " + withStatus);
+        assertThat(withStatus).contains("unknown_accounts_line", "'status Persona.Status' option was removed");
     }
 
     @Test
@@ -214,8 +222,8 @@ class TestE2eIdentitySource extends AbstractE2eTest {
 
     // A few months of working days in an index by logon id alone: jsmith at their desk, ops-js (theirs by the
     // source) on a server, jsmith_a (of the admin shape, but another person's by the source) at another desk, two
-    // colleagues at theirs, a leaver's privileged account and an admin account no one holds on a server in the
-    // window, and a service account.
+    // colleagues at theirs, the privileged account of a person whose status reads 'Terminated' and an admin account
+    // no one holds on a server in the window, and a service account.
     private DocRef activityIndex(final ExplorerNode folder) {
         final String indexName = ElasticTestNode.createIndexName("identity-activity");
         indexNames.add(indexName);
@@ -248,7 +256,8 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         return elasticIndex(folder, "Staff activity " + indexName, indexName, "EventTime");
     }
 
-    // A document a person, their accounts nested, each with whether it is privileged; P3 has left.
+    // A document a person, their accounts nested, each with whether it is privileged; P3's status reads
+    // 'Terminated' (a field the line doesn't name: the tools don't read it).
     private DocRef nestedIdentityIndex(final ExplorerNode folder) {
         final String indexName = ElasticTestNode.createIndexName("identity-nested");
         indexNames.add(indexName);

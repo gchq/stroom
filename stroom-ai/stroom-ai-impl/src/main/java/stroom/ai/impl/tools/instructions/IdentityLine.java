@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 /// the accounts the person holds, written as
 ///
 /// `- identity: <type> <name> {<uuid>}, person <field>, accounts <field>[, privileged <field>[ = <value>]]
-/// [, status <field>[ left <value>|<value>]][, people <array>][, time <field>]`
+/// [, people <array>][, time <field>]`
 ///
 /// The index is referred to by its type (Stroom's `ElasticIndex` or `Index`, or as shown, "Elastic Index" or "Lucene
 /// Index", any case), then its name, its uuid (in braces), or both: the type settles how it is read and tells indexes
@@ -44,12 +44,14 @@ import java.util.regex.Pattern;
 /// - `person`: the person's id; `accounts`: an account they hold (in a nested field or array of the person's
 ///   document, or one document an account);
 /// - `privileged`: whether an account is privileged (true, yes, y or 1; or, with `= <value>`, that value);
-/// - `status`: the person's status, saying they have left by one of the words [#LEFT_WORDS] (or, with
-///   `left <value>|<value>`, those values);
 /// - `people`: for a periodic dump, the array holding its people (e.g. `Persona`), the person's and accounts' fields
 ///   then written under it (`Persona.Id`) or relative to it (`Id`);
 /// - `time`: a periodic dump's time field: the latest dump at or before a period's end is the one read, earlier
-///   dumps saying when a person or an account first and last appeared.
+///   dumps saying when a person or an account first and last appeared (facts a result states; no one is taken to
+///   have left from them).
+///
+/// The `status` option was removed (decided by the user 2026-11-27): the tools don't infer who has left, so a line
+/// still giving it is a problem, to be fixed rather than read without it.
 ///
 /// A skill's line overrides the AGENTS doc's for its runs, and a call's for itself. No field name is built in.
 ///
@@ -60,8 +62,6 @@ import java.util.regex.Pattern;
 /// @param accountsField    The accounts' field.
 /// @param privilegedField  The privileged field, or null.
 /// @param privilegedValue  The privileged field's value that says so, or null for a true value.
-/// @param statusField      The status field, or null.
-/// @param leftValues       The status values saying the person has left; empty for [#LEFT_WORDS].
 /// @param peopleArray      A dump's people array, or null for a document a person (or an account).
 /// @param timeField        A dump's time field, or null for none (no dumps).
 /// @param text             The line as written, stripped.
@@ -73,8 +73,6 @@ public record IdentityLine(String type,
                            String accountsField,
                            String privilegedField,
                            String privilegedValue,
-                           String statusField,
-                           List<String> leftValues,
                            String peopleArray,
                            String timeField,
                            String text,
@@ -86,13 +84,11 @@ public record IdentityLine(String type,
     public static final String ELASTIC = ElasticIndexDoc.TYPE;
     /// Stroom's type of a Lucene index.
     public static final String LUCENE = LuceneIndexDoc.TYPE;
-    /// The status words saying a person has left, whatever the case, where the line gives none of its own.
-    public static final Set<String> LEFT_WORDS = Set.of("left", "leaver", "terminated", "inactive", "disabled",
-            "departed", "former", "ended");
 
     private static final String PERSON = "person";
     private static final String ACCOUNTS = "accounts";
     private static final String PRIVILEGED = "privileged";
+    // A removed option: a line giving it is a problem.
     private static final String STATUS = "status";
     private static final String PEOPLE = "people";
     private static final String TIME = "time";
@@ -102,11 +98,6 @@ public record IdentityLine(String type,
     private static final Pattern SPACE = Pattern.compile("\\s+");
     // The ways a type is written, longest first, so 'Elastic Index' is read before a name starting 'Index'.
     private static final Map<String, String> TYPES = types();
-
-    /// Copies the list.
-    public IdentityLine {
-        leftValues = List.copyOf(NullSafe.list(leftValues));
-    }
 
     /// @param line A line of an `## Accounts` section.
     /// @return True if it is an `- identity:` line (well written or not).
@@ -150,23 +141,9 @@ public record IdentityLine(String type,
             privilegedField = privileged.substring(0, privileged.indexOf('=')).strip();
             privilegedValue = privileged.substring(privileged.indexOf('=') + 1).strip();
         }
-        final String status = fields.get(STATUS);
-        String statusField = status;
-        final List<String> left = new ArrayList<>();
-        if (status != null) {
-            final String[] words = SPACE.split(status, 3);
-            statusField = words[0];
-            if (words.length == 3 && words[1].equalsIgnoreCase("left")) {
-                for (final String value : words[2].split("\\|")) {
-                    if (!value.isBlank()) {
-                        left.add(value.strip());
-                    }
-                }
-            }
-        }
         return Optional.of(new IdentityLine(ref.type(), ref.name(), ref.uuid(), fields.get(PERSON),
-                fields.get(ACCOUNTS), privilegedField, privilegedValue, statusField, left, fields.get(PEOPLE),
-                fields.get(TIME), line.strip(), from));
+                fields.get(ACCOUNTS), privilegedField, privilegedValue, fields.get(PEOPLE), fields.get(TIME),
+                line.strip(), from));
     }
 
     /// @param line A line.
@@ -192,9 +169,13 @@ public record IdentityLine(String type,
         for (final String item : items.subList(1, items.size())) {
             final String[] words = SPACE.split(item, 2);
             final String key = words[0].toLowerCase(Locale.ROOT);
-            if (!Set.of(PERSON, ACCOUNTS, PRIVILEGED, STATUS, PEOPLE, TIME).contains(key)) {
-                return quoted + ": '" + item + "' isn't one of person, accounts, privileged, status, people or "
-                       + "time, each followed by its field";
+            if (STATUS.equals(key)) {
+                return quoted + ": its '" + item + "' option was removed (the tools no longer take anyone to have "
+                       + "left from a status), so take it out of the line";
+            }
+            if (!Set.of(PERSON, ACCOUNTS, PRIVILEGED, PEOPLE, TIME).contains(key)) {
+                return quoted + ": '" + item + "' isn't one of person, accounts, privileged, people or time, each "
+                       + "followed by its field";
             }
             if (words.length < 2 || words[1].isBlank()) {
                 return quoted + ": '" + item + "' names no field";
@@ -202,7 +183,7 @@ public record IdentityLine(String type,
             if (fields.put(key, words[1].strip()) != null) {
                 return quoted + " gives " + key + " twice";
             }
-            if (!Set.of(PRIVILEGED, STATUS).contains(key) && SPACE.matcher(words[1].strip()).find()) {
+            if (!PRIVILEGED.equals(key) && SPACE.matcher(words[1].strip()).find()) {
                 return quoted + ": '" + item + "' is a key and one field";
             }
         }
@@ -217,13 +198,6 @@ public record IdentityLine(String type,
             && (privileged.substring(0, privileged.indexOf('=')).isBlank()
                 || privileged.substring(privileged.indexOf('=') + 1).isBlank())) {
             return quoted + ": privileged is '<field>' or '<field> = <value>'";
-        }
-        final String status = fields.get(STATUS);
-        if (status != null) {
-            final String[] words = SPACE.split(status, 3);
-            if (words.length == 2 || (words.length == 3 && !words[1].equalsIgnoreCase("left"))) {
-                return quoted + ": status is '<field>' or '<field> left <value>|<value>'";
-            }
         }
         return null;
     }
@@ -270,12 +244,6 @@ public record IdentityLine(String type,
             sb.append(", ").append(PRIVILEGED).append(' ').append(privilegedField);
             NullSafe.consume(privilegedValue, value -> sb.append(" = ").append(value));
         }
-        if (statusField != null) {
-            sb.append(", ").append(STATUS).append(' ').append(statusField);
-            if (!leftValues.isEmpty()) {
-                sb.append(" left ").append(String.join("|", leftValues));
-            }
-        }
         NullSafe.consume(peopleArray, people -> sb.append(", ").append(PEOPLE).append(' ').append(people));
         NullSafe.consume(timeField, time -> sb.append(", ").append(TIME).append(' ').append(time));
         return sb.toString();
@@ -285,7 +253,7 @@ public record IdentityLine(String type,
     /// @return The same line, cited as written there.
     public IdentityLine withFrom(final String from) {
         return new IdentityLine(type, name, uuid, personField, accountsField, privilegedField, privilegedValue,
-                statusField, leftValues, peopleArray, timeField, text, from);
+                peopleArray, timeField, text, from);
     }
 
     /// @param field One of the line's fields.
@@ -308,11 +276,11 @@ public record IdentityLine(String type,
     }
 
     /// @return The fields the line names, as the index's mapping names them, each once: person, accounts, then
-    /// privileged, status and time where given.
+    /// privileged and time where given.
     public List<String> paths() {
         final List<String> out = new ArrayList<>();
         for (final String field : new String[]{path(personField), path(accountsField), path(privilegedField),
-                path(statusField), timeField}) {
+                timeField}) {
             if (field != null && !out.contains(field)) {
                 out.add(field);
             }
@@ -336,19 +304,6 @@ public record IdentityLine(String type,
             return text.equalsIgnoreCase(privilegedValue);
         }
         return Set.of("true", "yes", "y", "1").contains(text.toLowerCase(Locale.ROOT));
-    }
-
-    /// @param value A status field's value.
-    /// @return True if it says the person has left.
-    public boolean left(final Object value) {
-        if (value == null) {
-            return false;
-        }
-        final String text = String.valueOf(value).strip();
-        if (!leftValues.isEmpty()) {
-            return leftValues.stream().anyMatch(text::equalsIgnoreCase);
-        }
-        return LEFT_WORDS.contains(text.toLowerCase(Locale.ROOT));
     }
 
     /// @return It as a result names it, e.g. "'- identity: ...' (the AGENTS doc in /Indexes)".

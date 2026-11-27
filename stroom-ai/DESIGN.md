@@ -2722,7 +2722,7 @@ person decoration): where the person id is indexed, every account carrying it is
   in `compare_activity` its own baseline, its findings under the person naming the account.
 * **An identity source** (decided by the user 2026-11-27, superseding "no identity table" above). A site may name an
   index that ties a person id to the accounts the person holds: `- identity: <index>, person <field>, accounts
-  <field>` (optional `privileged <field>` and `status <field>`, the paths the site's own). An Elastic Index with nested
+  <field>` (optional `privileged <field>`, the paths the site's own; a `status <field>` option was built, then removed: below). An Elastic Index with nested
   accounts (e.g. `Persona.Id` with `Persona.Accounts.Name`) is read by a nested query, a new additive method in
   Stroom's Elasticsearch module beside the composite aggregation one (ES|QL can't read nested fields); a flat Elastic
   Index (one document an account, with its person id) by ES|QL; a Stroom Lucene index (flat, one document an
@@ -2730,7 +2730,8 @@ person decoration): where the person id is indexed, every account carrying it is
   top), or a periodic dump (a document a day or period, its people in an array, e.g. `Persona[]`, each with its id and
   accounts), the line then naming the array (`people Persona`) and the dump's time field; a dump is read as of the
   latest at or before the period's end, and earlier dumps say when a person or an account first and last appeared
-  (so a leaver is one in an earlier dump and not the latest). Named (the user, 2026-11-27) by an AGENTS doc's line
+  (facts the results state: since the user's decision of 2026-11-27 no one in an earlier dump and not the latest is
+  taken to have left). Named (the user, 2026-11-27) by an AGENTS doc's line
   (where the activity indexes are, or at the root; a fact of the site, used by every tool and chat unasked, checked by
   check_agents_doc), which a skill's own `identity:` line overrides for its runs (e.g. another directory for a
   contractor review). The index is referred to by its type (Stroom's `ElasticIndex` or `Index`, or as shown,
@@ -2743,8 +2744,8 @@ person decoration): where the person id is indexed, every account carrying it is
   of its own) and the person behind any account (so a screen groups a person's accounts, one person with a baseline
   an account). Precedence: links the user confirmed in the chat, the exceptions, the identity source, `never:`, then
   the naming rules; where the identity source and a naming rule disagree, the identity source decides and the
-  disagreement is worth a look. An orphan privileged account, with a source: one not in it, or held by a person whose
-  status (where held) says they have left; without one, an account of a privileged rule's shape whose owner is not
+  disagreement is worth a look. An orphan privileged account, with a source: only one of a privileged shape it doesn't hold
+  (the "left" check, by status or by dump, removed entirely: the user, 2026-11-27); without one, an account of a privileged rule's shape whose owner is not
   among the people active and that no link names; never a service or machine account. The finding says whether the
   owner was seen in the baseline, and when the account was last used.
 * **Service and machine accounts** (decided by the user 2026-11-27). An account matching a `never:` line (a service,
@@ -2777,7 +2778,14 @@ nested read is told from an ES|QL one), a flat one by ES|QL, a Lucene index by S
 rows, 31 dumps and 200 people looked up by account a read, 60 seconds where the call gives no limit; read again with
 the other accounts found, so one another person holds is theirs; a call's own `identity` argument (only as the user
 says) before the skill's and the AGENTS doc's. `ScreenIdentity` groups a person's accounts in the screen and finds
-orphans by the source. Where nothing names a source, up to 100 indexes are looked at for one to offer, written in
+orphans by the source.
+Changed (the user, 2026-11-27): the "left" check removed entirely: the line's `status <field>` option (with
+`left <value>|<value>` and the built-in word list) and the dumps' inference (a person in an earlier dump and not the
+latest a leaver). Each person's accounts are those of the last dump they were in, the dumps they were in stated in a
+decision by the source (`Identity.seen`) as a fact; with a source an orphan privileged account is only one of a
+privileged shape it doesn't hold. A line still giving `status` is a problem (`IdentityLine.problem`: "the option was
+removed"), raised by `check_instructions` and `check_skill`, and isn't read, so an old line is fixed rather than
+read without it. Where nothing names a source, up to 100 indexes are looked at for one to offer, written in
 full, never used unasked.
 
 **12. Explainable on request** (decided by the user 2026-11-27). Asked how an account was flagged (or why one
@@ -2839,9 +2847,6 @@ the TOOLS.md entries.
   `maxKeptPagesBytes` cap can't bind: the chat's cap is reached first.
 * A dropped early range (the oldest segment, past the cap) makes a re-screen fetch from there to the end, not only
   the dropped days.
-* An identity line's `status` field: a built-in word list says "left" (`IdentityLine.LEFT_WORDS`: left, leaver,
-  terminated, inactive, disabled, departed, former, ended) unless the line gives `left <value>|<value>`; keep it, or
-  require the values on the line (no word list in code)?
 * The unnamed identity offer looks at up to 100 indexes a call to find one holding a person id and accounts.
 * `- working hours:` in `## Scoring` is read and checked but not applied (said "read, not yet applied"): which of the
   three options put to the user it should take is open.

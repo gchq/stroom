@@ -35,19 +35,19 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A population screen with an identity source: a person's accounts grouped under them, each keeping its own
-/// baseline; orphan privileged accounts by the source (not in it, or held only by leavers), never a service account.
+/// baseline; orphan privileged accounts by the source (only those not in it), never a service account.
 class TestScreenIdentity {
 
     private static final IdentityLine LINE = IdentityLine.parse("- identity: Elastic Index People, person Id, "
-                                                                + "accounts Login, privileged Admin, status Status",
+                                                                + "accounts Login, privileged Admin",
             "the AGENTS doc in /").orElseThrow();
     private static final Identity IDENTITY = Identity.of(LINE, "Elastic Index People {u}", List.of(
-            new Row("P1", "jsmith", null, "Active", null),
-            new Row("P1", "jsmith_a", true, "Active", null),
-            new Row("P2", "adoe", null, "Active", null),
-            new Row("P3", "gone", null, "Terminated", null),
-            new Row("P3", "gone_ops", true, "Terminated", null),
-            new Row("P3", "gone_view", null, "Terminated", null)), List.of());
+            new Row("P1", "jsmith", null, null),
+            new Row("P1", "jsmith_a", true, null),
+            new Row("P2", "adoe", null, null),
+            new Row("P3", "gone", null, null),
+            new Row("P3", "gone_ops", true, null),
+            new Row("P3", "gone_view", null, null)), List.of());
     private static final List<Line> LINES = AccountRules.parse("- any domain: admin {user}_a\n- never: svc_*",
             "the AGENTS doc in /");
     private static final Instant WINDOW = Instant.parse("2026-05-04T00:00:00Z");
@@ -75,7 +75,7 @@ class TestScreenIdentity {
     }
 
     @Test
-    void anOrphanIsAPrivilegedShapeNotInTheSourceOrAPrivilegedAccountOfALeaver() {
+    void anOrphanIsOnlyAPrivilegedShapeTheSourceDoesntHold() {
         final List<Map<String, String>> rows = new ArrayList<>();
         for (final String account : List.of("jsmith", "jsmith_a", "nobody_a", "gone_ops", "gone_view", "svc_x_a",
                 "adoe")) {
@@ -88,31 +88,29 @@ class TestScreenIdentity {
         final Map<String, Finding> orphans = ScreenIdentity.orphans("Endpoint", new Table(rows, false, 1, List.of(),
                 null), LINES, IDENTITY, first, WINDOW, "2026-05-04 to 2026-05-29");
 
-        // jsmith_a is P1's (current); gone_view isn't privileged; svc_x_a matches a never line; adoe is ordinary.
-        assertThat(orphans).containsOnlyKeys("nobody_a", "gone_ops");
+        // jsmith_a is P1's; gone_ops is P3's, privileged or not; gone_view isn't privileged; svc_x_a matches a never
+        // line; adoe is ordinary.
+        assertThat(orphans).containsOnlyKeys("nobody_a");
         assertThat(orphans.get("nobody_a").feature()).isEqualTo(ScreenAccounts.ORPHAN);
         assertThat(orphans.get("nobody_a").evidence()).contains("by the line '- any domain: admin {user}_a'",
                 "doesn't hold", "last used on 2026-05-07", "its owner (nobody) wasn't seen in the baseline");
-        assertThat(orphans.get("gone_ops").evidence()).contains("holds only for P3, who has left (their status is "
-                                                                + "'Terminated')", "active on 2 days",
-                "its owner (gone, gone_view, P3) was seen in the baseline");
     }
 
     @Test
-    void aLeaverInAnEarlierDumpButNotTheLatestHoldsAnOrphan() {
+    void aPersonInAnEarlierDumpButNotTheLatestStillHoldsTheirAccountsSoNoneIsAnOrphan() {
         final IdentityLine dumps = IdentityLine.parse("- identity: Elastic Index Directory, person Id, accounts "
                                                       + "Login, privileged Admin, time DumpTime", null).orElseThrow();
         final Instant may1 = Instant.parse("2026-05-01T00:00:00Z");
         final Instant may2 = Instant.parse("2026-05-02T00:00:00Z");
-        final Identity identity = Identity.of(dumps, "Directory", List.of(new Row("P1", "jsmith", null, null, may2),
-                new Row("P9", "left_ops", true, null, may1)), List.of());
+        final Identity identity = Identity.of(dumps, "Directory", List.of(new Row("P1", "jsmith", null, may2),
+                new Row("P9", "left_ops", true, may1)), List.of());
 
         final Map<String, Finding> orphans = ScreenIdentity.orphans("Endpoint", new Table(List.of(row("left_ops",
-                "srv-1", "2026-05-06")), false, 1, List.of(), null), List.of(), identity, Map.of(), WINDOW, "w");
+                "srv-1", "2026-05-06"), row("other_a", "srv-1", "2026-05-06")), false, 1, List.of(), null), LINES,
+                identity, Map.of(), WINDOW, "w");
 
-        assertThat(orphans).containsOnlyKeys("left_ops");
-        assertThat(orphans.get("left_ops").evidence()).contains("in the dump of " + may1 + " but not the latest ("
-                                                                + may2 + ")", "from srv-1");
+        // No one is taken to have left (decided by the user 2026-11-27): only the shape the source doesn't hold.
+        assertThat(orphans).containsOnlyKeys("other_a");
     }
 
     private static Map<String, String> row(final String account, final String host, final String day) {

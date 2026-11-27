@@ -205,11 +205,11 @@ public final class IdentityReader {
         final List<Row> out = new ArrayList<>();
         if (line.peopleArray() == null) {
             out.addAll(personRows(source, line.personField(), line.accountsField(), line.privilegedField(),
-                    line.statusField(), time));
+                    time));
         } else {
             for (final Map<String, Object> person : objects(source, line.peopleArray())) {
                 out.addAll(personRows(person, line.relative(line.personField()), line.relative(line.accountsField()),
-                        line.relative(line.privilegedField()), line.relative(line.statusField()), time));
+                        line.relative(line.privilegedField()), time));
             }
         }
         return out;
@@ -220,15 +220,11 @@ public final class IdentityReader {
                                         final String personPath,
                                         final String accountsPath,
                                         final String privilegedPath,
-                                        final String statusPath,
                                         final Instant time) {
         final String person = first(values(root, personPath));
         if (person == null) {
             return List.of();
         }
-        final String status = statusPath == null
-                ? null
-                : first(values(root, statusPath));
         final Object personPrivileged = privilegedPath == null
                 ? null
                 : first(values(root, privilegedPath));
@@ -239,7 +235,7 @@ public final class IdentityReader {
                 : accountsPath.substring(0, dot);
         if (parent == null) {
             for (final String account : Identity.texts(values(root, accountsPath))) {
-                out.add(new Row(person, account, personPrivileged, status, time));
+                out.add(new Row(person, account, personPrivileged, time));
             }
             return out;
         }
@@ -252,7 +248,7 @@ public final class IdentityReader {
                     ? personPrivileged
                     : first(values(object, own));
             for (final String account : Identity.texts(values(object, leaf))) {
-                out.add(new Row(person, account, privileged, status, time));
+                out.add(new Row(person, account, privileged, time));
             }
         }
         return out;
@@ -349,14 +345,11 @@ public final class IdentityReader {
             final Object privileged = line.privilegedField() == null
                     ? null
                     : first(row.get(line.privilegedField()));
-            final String status = line.statusField() == null
-                    ? null
-                    : first(row.get(line.statusField()));
             final Instant time = line.timeField() == null
                     ? null
                     : time(first(row.get(line.timeField())));
             for (final String account : Identity.texts(row.get(line.accountsField()))) {
-                out.add(new Row(person, account, privileged, status, time));
+                out.add(new Row(person, account, privileged, time));
             }
         }
         return out;

@@ -44,11 +44,11 @@ class TestAccountLinkingIdentity {
                                                                 + "accounts Login, privileged Admin",
             "the AGENTS doc in /").orElseThrow();
     private static final Identity IDENTITY = Identity.of(LINE, "Elastic Index People {u}", List.of(
-            new Row("P1", "jsmith", null, null, null),
-            new Row("P1", "ops-js", true, null, null),
-            new Row("P1", "svc_js", null, null, null),
-            new Row("P2", "adoe", null, null, null),
-            new Row("P2", "jsmith_a", null, null, null)), List.of());
+            new Row("P1", "jsmith", null, null),
+            new Row("P1", "ops-js", true, null),
+            new Row("P1", "svc_js", null, null),
+            new Row("P2", "adoe", null, null),
+            new Row("P2", "jsmith_a", null, null)), List.of());
 
     @Test
     void anAccountThePersonHoldsIsLinkedByTheSourceWhateverItsName() {

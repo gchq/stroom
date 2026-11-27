@@ -2178,12 +2178,15 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   `not linked:` line.
 * **Identity source** (`IdentitySources`, `IdentityLine`, `IdentityIndexes`, `IdentityReader`, `Identity`): an
   `## Accounts` `- identity: <type> <name> {<uuid>}, person <field>, accounts <field>[, privileged <field>[ =
-  <value>]][, status <field>[ left <v>|<v>]][, people <array>][, time <field>]` line, the call's `identity` (only as
+  <value>]][, people <array>][, time <field>]` line, the call's `identity` (only as
   the user says) before the skill's, before the AGENTS docs' where the activity indexes are. The type (`Elastic
   Index`, `Lucene Index`, or Stroom's `ElasticIndex`/`Index`) settles how it is read: nested Elastic fields by
   `ElasticDocumentPagesService` (a nested query, a page at a time), a flat Elastic Index by ES|QL, a Lucene index by
   Stroom's search; a document a person, or periodic dumps (`people`, `time`: the latest at or before the period's
-  end, and up to 31 before it for first and last seen). At most 100,000 rows and 200 people looked up by account a
+  end, and up to 31 before it for first and last seen, each person's accounts those of the last dump they were in,
+  and a decision by the source saying which dumps the person was in, as a fact: no one is taken to have left). The
+  `status` option was removed (the user, 2026-11-27): a line still giving it is a problem
+  (`unknown_accounts_line` in `check_instructions`, `accounts` in `check_skill`) and isn't read. At most 100,000 rows and 200 people looked up by account a
   read, 60 seconds where no limit is given; read again with the other accounts found, so an account another person
   holds is theirs. Where nothing names one, up to 100 indexes are looked at for one holding a person id and an
   account (and no host), only offered, written in full, never used unasked.
@@ -2512,8 +2515,8 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   names (and `leaveOutAccounts`' globs, offered as a `never:` line) are left out of the people ranked, counted in the
   notes; `screenAccounts: true` scores them against their own baselines, ranked apart (`account <name>`). With an
   identity source (`identity`, or the skill's or AGENTS doc's line; `ScreenIdentity`) a person's accounts are grouped
-  under them, each with its own baseline, and orphans are those the source doesn't hold or holds only for people who
-  have left (by `status`, or not in the latest dump).
+  under them, each with its own baseline, and orphans are only those of a privileged shape the source doesn't hold
+  (no one is taken to have left, by a status or a dump: decided by the user 2026-11-27).
 * **Scoring profile** (item 6; `ScoringPolicy`, `ScoringProfile`): `skill` names the skill being run, whose `##
   Scoring` lines are applied for one person and for the screen: `features` (the groups volume, rhythm, breadth,
   novelty, peers, periods, location, access, targets), `weight <group>`, `threshold` (default 3.5, at least 2.5),
