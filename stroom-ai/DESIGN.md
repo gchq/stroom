@@ -3474,13 +3474,13 @@ an existing one, and the hand-written code that writes it, as the site's:
 
 Searching (`VectorFields`): a condition on a vector field is Stroom's semantic search, not a filter. Stroom embeds the
 text with the field's embedding model and finds the nearest documents (kNN; `k` is the field's nearest-neighbour
-count), ranked by similarity. `describe_data_source` (and `field=`) gives each vector field's dims (Elasticsearch,
+count). Stroom gives the hits in no order of similarity (seen end to end: in index order) and with no score but a
+rerank model's. `describe_data_source` (and `field=`) gives each vector field's dims (Elasticsearch,
 from the mapping), similarity, embedding model and nearest-neighbour count, and its rerank score field where a rerank
 model is set (Stroom gives no other similarity score). `run_stroomql` and `search_events` pass the condition to
 Stroom as given, and refuse what it can't run: a vector field with no embedding model, a condition other than EQUALS
 (IS_NOT_NULL is not turned into EQUALS `*` on one), or a wildcard for the text; their results say it was a semantic
-search. `search_events` leaves the hits in the order Stroom found them (not newest first) and doesn't show the
-vector's numbers. `esql_query` refuses a condition on a vector field (ES|QL's filter can't take the embedded text)
+search. `search_events` keeps its newest-first order and doesn't show the vector's numbers. `esql_query` refuses a condition on a vector field (ES|QL's filter can't take the embedded text)
 before any embedding is asked for. Timelines, `compare_activity` and `sequence_query` take their fields from
 `EsqlQueryTool.analysedFields`, which leaves vector fields out, so none is taken for a user, host or text field.
 

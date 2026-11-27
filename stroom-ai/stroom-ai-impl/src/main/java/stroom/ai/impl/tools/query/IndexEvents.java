@@ -211,10 +211,9 @@ public class IndexEvents {
                                          + "an event, it doesn't list the index");
         }
         final ExpressionOperator expression = expression(children);
-        // Nearest first for a semantic search, as Stroom finds them; else newest first.
         final List<Column> columns = shown(listed, timeField, terms, find.fields()).stream()
                 .filter(name -> !vectorNames.contains(name))
-                .map(name -> name.equals(timeField) && !semantic
+                .map(name -> name.equals(timeField)
                         ? IndexSearches.column(name).copy()
                                 .sort(new Sort(0, SortDirection.DESCENDING)).build()
                         : IndexSearches.column(name))
@@ -274,8 +273,7 @@ public class IndexEvents {
                     .map(term -> vectors.get(term.field()))
                     .filter(Objects::nonNull)
                     .distinct()
-                    .map(vector -> vector.name() + " is a " + vector.describe()
-                                   + ". The hits are in the order Stroom found them, not newest first")
+                    .map(vector -> vector.name() + " is a " + vector.describe())
                     .toList());
         }
         result.put("next", next(hits, listed));

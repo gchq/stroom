@@ -1440,8 +1440,8 @@ silent guess. None gives the closest few by name.
 
 **Dense vector fields (2026-11-27).** A vector field's line (and its `field=` description) adds its dims (Elasticsearch,
 from the mapping), similarity, embedding model and nearest-neighbour count, and says a condition on it is a semantic
-search, not a filter: the documents nearest the text by the model's embeddings, ranked by similarity; with its rerank
-score field where a rerank model is set, else that Stroom gives no score. One with no embedding model is said not to be
+search, not a filter: the documents nearest the text by the model's embeddings, in no order of similarity; with its
+rerank score field where a rerank model is set (to sort by), else that Stroom gives no score. One with no embedding model is said not to be
 searchable (`VectorFields`; see DESIGN.md, "Dense vector fields").
 
 ### `validate_stroomql`
@@ -2790,8 +2790,8 @@ neither is given.
   field and a range on a text field are refused too.
 
 **Dense vector fields (2026-11-27).** As `run_stroomql`: a condition on a vector field is checked (EQUALS with text, an
-embedding model set; IS_NOT_NULL is not turned into EQUALS `*` on one), the hits are left in the order Stroom found them
-(no newest-first sort), the vector's numbers are not a column, and `semantic_search` says what was found
+embedding model set; IS_NOT_NULL is not turned into EQUALS `*` on one), the vector's numbers are not a column, and
+`semantic_search` says what was found (the hits are still newest first: Stroom gives them in no order of similarity)
 (`VectorFields`; see DESIGN.md, "Dense vector fields").
 
 ## Streams and processing

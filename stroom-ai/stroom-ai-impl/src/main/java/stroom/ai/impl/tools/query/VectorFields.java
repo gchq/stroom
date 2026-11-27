@@ -50,7 +50,8 @@ import java.util.stream.Collectors;
 
 /// A Lucene or Elastic index's dense vector fields, as Stroom searches them: a condition on one (`message = "door
 /// left open"`) is a semantic search, not a filter. Stroom embeds the text with the field's embedding model and
-/// finds the documents nearest it (kNN), ranked by similarity. The tools don't build vector fields (a site's own
+/// finds the documents nearest it (kNN). Stroom gives them in no order of similarity, and with no score but a rerank
+/// model's. The tools don't build vector fields (a site's own
 /// indexing XSLT writes them), but describe and search them.
 public class VectorFields {
 
@@ -244,10 +245,10 @@ public class VectorFields {
             return "dense vector (" + String.join(", ", facts) + "): " + name + " = \"text\" is a semantic search, "
                    + "not a filter: it finds the " + (nearest > 0
                     ? nearest + " "
-                    : "") + "documents nearest the text by the model's embeddings, ranked by similarity"
+                    : "") + "documents nearest the text by the model's embeddings, in no order of similarity"
                    + (NullSafe.isNonBlankString(rerankScore)
-                    ? "; each hit's rerank score is in " + rerankScore
-                    : "; Stroom gives no similarity score");
+                    ? " (each hit's rerank score is in " + rerankScore + ": sort by it to rank them)"
+                    : " (Stroom gives no similarity score)");
         }
     }
 }

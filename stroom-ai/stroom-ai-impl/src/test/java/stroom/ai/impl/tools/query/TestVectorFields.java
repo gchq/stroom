@@ -78,8 +78,8 @@ class TestVectorFields {
                 null));
         assertThat(vectors.get("message").describe()).isEqualTo("dense vector (3 dims, cosine, embedding model "
                 + "'Embed', 5 nearest neighbours): message = \"text\" is a semantic search, not a filter: it finds "
-                + "the 5 documents nearest the text by the model's embeddings, ranked by similarity; Stroom gives "
-                + "no similarity score");
+                + "the 5 documents nearest the text by the model's embeddings, in no order of similarity (Stroom "
+                + "gives no similarity score)");
         assertThat(vectors.get("unset").searchable()).isFalse();
         assertThat(vectors.get("unset").describe()).isEqualTo("dense vector (no embedding model set, so it can't "
                                                               + "be searched)");
@@ -98,8 +98,8 @@ class TestVectorFields {
         assertThat(vectors).containsOnlyKeys("Dense");
         assertThat(vectors.get("Dense").describe()).isEqualTo("dense vector (cosine, embedding model 'Embed', 2 "
                 + "nearest neighbours): Dense = \"text\" is a semantic search, not a filter: it finds the 2 "
-                + "documents nearest the text by the model's embeddings, ranked by similarity; each hit's rerank "
-                + "score is in Dense__rerank_score");
+                + "documents nearest the text by the model's embeddings, in no order of similarity (each hit's "
+                + "rerank score is in Dense__rerank_score: sort by it to rank them)");
         // Not an index: none read.
         assertThat(vectorFields.of(new DocRef("View", "v", "v"))).isEmpty();
     }

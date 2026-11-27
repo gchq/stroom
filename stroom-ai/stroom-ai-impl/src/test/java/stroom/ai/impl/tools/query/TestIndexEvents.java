@@ -164,7 +164,7 @@ class TestIndexEvents {
     }
 
     @Test
-    void aConditionOnAVectorFieldIsStroomsSemanticSearchNearestFirstWithoutItsValuesShown() {
+    void aConditionOnAVectorFieldIsStroomsSemanticSearchWithoutItsValuesShown() {
         // Asked for by the user: a site's dense vector field, searched by meaning (kNN) with its embedding model.
         fields(QueryField.createKeyword("StreamId"), QueryField.createKeyword("EventId"),
                 QueryField.createDate("@timestamp"), QueryField.builder().fldName("message")
@@ -187,13 +187,12 @@ class TestIndexEvents {
         final Probe hits = probes.getFirst();
         // The text as given: Stroom embeds it.
         assertThat(hits.expression().getChildren()).singleElement().asString().contains("door left open");
-        // The vector's numbers are not shown, and the hits are left in the order Stroom found them.
+        // The vector's numbers are not shown.
         assertThat(hits.columns()).extracting(Column::getName).containsExactly("StreamId", "EventId", "@timestamp");
-        assertThat(hits.columns()).allMatch(column -> column.getSort() == null);
         assertThat(found.get("semantic_search")).asString().contains("message is a dense vector (3 dims, cosine, "
                                                                     + "embedding model 'Embed', 2 nearest "
                                                                     + "neighbours)",
-                "not newest first");
+                "in no order of similarity");
 
         // IS_NOT_NULL is not searched as the text '*', and a field with no model can't be searched.
         assertThatThrownBy(() -> find(List.of(new Term("message", Condition.IS_NOT_NULL, null)), null, false))

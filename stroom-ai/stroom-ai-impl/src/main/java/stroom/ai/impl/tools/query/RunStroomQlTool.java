@@ -403,7 +403,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     }
 
     // For a query with a condition on a dense vector field: what it found (the documents nearest the text by the
-    // field's model, ranked by similarity), so the rows aren't read as all that match.
+    // field's model, in no order of similarity), so the rows aren't read as all that match.
     private static String semanticNote(final List<StroomQlSources.Source> sources,
                                        final Map<DocRef, Map<String, VectorFields.VectorField>> vectors) {
         final List<String> notes = new ArrayList<>();
