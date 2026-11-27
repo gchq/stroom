@@ -2492,6 +2492,19 @@ link; nothing is written without it. Annotations are the case system (decided 20
   this to the jsmith leaver case" is found by its words, the model confirming which is meant (asking where several
   match) before proposing the change.
 
+  **Approved by a consent form** (the user, 2026-11-27): the change summarised in the chat first (the annotation,
+  new or existing with its id, title and status; the rows picked as a table; the events to link, those already linked
+  counted apart; the comment as it will be written), then a short plain form bound to that summary by its digest
+  ("Add 6 rows, link 37 events and add 1 comment to annotation #2147 ..., as shown in the chat?": Approve, Discard, and
+  an optional Changes text the model revises from, the summary then shown again with a fresh form), as the
+  catalogue's sets are; a summary shown long ago shown again before its form; over MCP the summary in the result and
+  the form an elicitation, or a review id for a client with no forms. **Names and times** (the user, 2026-11-27): the
+  rows keep the source table's own column names (data source field names, never renamed; the timeline's own columns
+  their own), the columns picked in their order; every time in the summary, the comment and the form in the user's
+  own preferences (`UserPreferences`' `dateTimePattern` and `timeZone`, the zone named once), and the table entry's
+  times stored as a dashboard's "add to annotation" stores them: as the user sees them, in their preferences (the
+  linked events keep the exact times).
+
   **Reviewing and commenting** (decided by the user 2026-11-27). A read-only `read_annotation` gives an annotation
   the user can view: its title, subject, status, assignee, description and tags, and its entries in order, each
   comment with its author and time, each table entry's columns and row count (its rows read as a table, to pick from
