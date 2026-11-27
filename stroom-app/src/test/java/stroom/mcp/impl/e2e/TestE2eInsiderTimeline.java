@@ -83,8 +83,9 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
         assertThat((Map<String, Object>) source(sources, Source.PROXY).get("accounts"))
                 .containsOnlyKeys("dana.whitfield");
         assertThat(result).containsEntry("other_accounts",
-                "By logon id: other accounts of the person (an admin or service account) aren't included unless "
-                + "named.");
+                "By logon id: the person's other accounts (an admin or service account) are included only where an "
+                + "## Accounts rule, an elevation or their behaviour links them, or the user says so "
+                + "(other_accounts_found).");
 
         // As the sources wrote them, not as the indexes hold them: nothing matches, and no search is made for other
         // forms; the result says how to ask for them.
