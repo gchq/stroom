@@ -208,6 +208,38 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
     }
 
     @Test
+    void testOnlyTheFieldsTheDocListsAreRead() {
+        // A geo_point field, of a type Stroom doesn't support, so the doc doesn't list it (decided by the user
+        // 2026-11-28): ES|QL reads it no more than a Stroom search does.
+        final ElasticTestNode.Response mapped = node.request("PUT", "/" + indexName + "/_mapping", """
+                {"properties": {"source": {"properties": {"geo": {"type": "geo_point"}}}}}""");
+        assertThat(mapped.isSuccess()).as(mapped.body()).isTrue();
+        final ElasticTestNode.Response indexed = node.request("POST", "/" + indexName + "/_doc?refresh=true", """
+                {"@timestamp": "2026-01-01T00:00:00.000Z", "source": {"geo": "POINT (151.2 -33.8)"}}""");
+        assertThat(indexed.isSuccess()).as(indexed.body()).isTrue();
+
+        final Result bare = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| LIMIT 1")
+                .build());
+
+        assertThat(bare.columns()).extracting(Column::name).contains("user.name", "bytes")
+                .doesNotContain("source.geo");
+        assertThat(bare.query()).isEqualTo("FROM " + indexName + "\n| LIMIT 1");
+        assertThatThrownBy(() -> esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| WHERE source.geo IS NOT NULL | STATS n = COUNT(*)")
+                .build()))
+                .isInstanceOf(Refusal.class)
+                .satisfies(e -> {
+                    final Refusal refusal = (Refusal) e;
+                    assertThat(refusal.reason()).isEqualTo(Reason.UNKNOWN_FIELD);
+                    assertThat(refusal.names()).containsExactly("source.geo");
+                })
+                .hasMessageStartingWith("'source.geo' isn't a field Stroom lists for Elastic Index");
+    }
+
+    @Test
     void testAComparisonOnAMultiValuedFieldIsWarnedOf() {
         // One more event whose user.name has two values: Elasticsearch gives null for a comparison on it, so
         // WHERE drops it, and says so only in a warning header, which must come through.

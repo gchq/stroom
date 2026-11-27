@@ -474,6 +474,32 @@ class TestEsqlQueryTool {
     }
 
     @Test
+    void theResultAndTheDescriptionSayOnlyTheFieldsStroomListsAreRead() {
+        // As a Stroom search reads them (decided by the user 2026-11-28): Stroom's Elasticsearch module keeps the
+        // query to them, and a field outside them is refused, the names suggested being Stroom's.
+        try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
+            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+                    "index", "elastic-index-uuid", "pipeline", GROUPED)));
+
+            assertThat(output).contains("It read only the fields Stroom lists for the index.");
+        }
+        assertThat(new EsqlQueryTool(null, null, null, null, null).definition().description())
+                .contains("Only the fields Stroom lists for the index can be read (describe_data_source gives "
+                          + "them)");
+        assertThat(EsqlQueryTool.refusal(new Refusal(Reason.UNKNOWN_FIELD, "'SentFrom' isn't a field Stroom lists "
+                                                                           + "for Elastic Index 'Mail', so ES|QL "
+                                                                           + "can't read it here (a type Stroom "
+                                                                           + "doesn't support, or the index doc's "
+                                                                           + "fields need refreshing from the "
+                                                                           + "index). Elasticsearch said: line 2:9: "
+                                                                           + "Unknown column [SentFrom]",
+                List.of("SentFrom")), List.of(QueryField.createText("Sender"), QueryField.createText("Subject"))))
+                .startsWith("'SentFrom' isn't a field Stroom lists for Elastic Index 'Mail'")
+                .contains("Not fields of the index: SentFrom")
+                .contains("they include: Sender, Subject.");
+    }
+
+    @Test
     void everyResultSaysItsCountsMayIncludeStreamsTheUserCantSee() {
         // The documents' streams aren't looked up (for speed, the user's choice): the description says so, and the
         // result carries no note of it.

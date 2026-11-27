@@ -176,11 +176,30 @@ final class EsqlPipeline {
     /// @param indexName The index (or pattern) to read, as `FROM` takes it.
     /// @return The whole query: `FROM <index>`, then each stage on its own line after `|`.
     String query(final String indexName) {
+        return query(indexName, List.of());
+    }
+
+    /// The whole query, reading only the fields given: `FROM <index> | KEEP <fields>` on the first line, so the
+    /// caller's stages keep the line numbers they have without the `KEEP`, then each stage on its own line.
+    ///
+    /// @param indexName The index (or pattern) to read, as `FROM` takes it.
+    /// @param keep      The fields the stages may read, each quoted in backquotes; empty for every field.
+    /// @return The whole query.
+    String query(final String indexName, final List<String> keep) {
         final StringBuilder sb = new StringBuilder("FROM ").append(indexName);
+        if (!keep.isEmpty()) {
+            sb.append(" | KEEP ").append(String.join(", ", keep.stream().map(EsqlPipeline::quoted).toList()));
+        }
         for (final Stage stage : stages) {
             sb.append("\n| ").append(stage.text());
         }
         return sb.toString();
+    }
+
+    /// @param name A field's name.
+    /// @return The name in backquotes, as ES|QL quotes a name, with any backquote in it doubled.
+    static String quoted(final String name) {
+        return "`" + name.replace("`", "``") + "`";
     }
 
     // The lowest LIMIT after the last command that can make more rows than it reads.

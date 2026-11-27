@@ -205,7 +205,8 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
                         .general(". Give pipeline: the commands after FROM (written for you), e.g. '| WHERE "
                                  + "event.action == \"allowed\" | STATS total = SUM(bytes) BY user.name | SORT total "
                                  + "DESC | LIMIT 10'. Allowed: WHERE, EVAL, STATS ... BY, SORT, LIMIT, KEEP, DROP, "
-                                 + "RENAME, DISSECT, GROK, MV_EXPAND. Field names are the index's own")
+                                 + "RENAME, DISSECT, GROK, MV_EXPAND. Only the fields Stroom lists for the index "
+                                 + "can be read")
                         .chatOnly(" (describe_data_source gives them)")
                         .general("; group by a keyword field, not text. STATS ... BY a multi-valued field counts "
                                  + "a document under each value. Work out derived values and cut-offs in the "
@@ -655,7 +656,8 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         final StringBuilder sb = new StringBuilder("Ran the ES|QL query on ")
                 .append(DataSourceAccess.describe(index))
                 .append(" (Elasticsearch ").append(result.version()).append(", ").append(result.tookMs())
-                .append(" ms):\n\n```\n").append(result.query()).append("\n```\n");
+                .append(" ms):\n\n```\n").append(result.query()).append("\n```\n")
+                .append(FIELDS_READ).append('\n');
         final String searched = searchedNote(terms, timeRange);
         if (!searched.isEmpty()) {
             sb.append("Filtered before the pipeline by:").append(searched.replace("\n", "\n- ")).append("\n");
@@ -749,6 +751,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         final Map<String, Object> map = new LinkedHashMap<>();
         map.put("index", indexRef);
         map.put("query", result.query());
+        map.put("fields_read", FIELDS_READ);
         if (!terms.isEmpty()) {
             map.put("filter", terms.stream().map(EsqlQueryTool::said).toList());
         }

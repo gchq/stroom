@@ -97,6 +97,14 @@ import java.util.stream.Collectors;
 /// cancelled, which closes its connection, and Elasticsearch cancels a query whose connection closes. Elasticsearch's
 /// circuit breakers and rejections are told apart ([ElasticErrors]), so the caller can say whether to try again
 /// shortly or ask for less.
+///
+/// A query reads only the fields the Elastic Index document lists, as a Stroom search does (decided by the user
+/// 2026-11-28): `| KEEP <those fields>` follows `FROM` on the query's first line, so a command naming any other
+/// field (e.g. one of a type Stroom doesn't support) is refused by Elasticsearch, as [Reason#UNKNOWN_FIELD] saying
+/// so, and the rows of a query with no `KEEP` of its own have only those fields. The `KEEP` isn't in the query the
+/// result gives ([Result#query()]), which is the query as the caller wrote it, after `FROM`. A field the document
+/// lists that the index doesn't have (the document's fields not refreshed since) is left out and the query run
+/// again; a document that lists no fields is refused before anything is run.
 public class ElasticEsqlService implements ElasticEsql {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticEsqlService.class);
@@ -110,6 +118,11 @@ public class ElasticEsqlService implements ElasticEsql {
     // An index name, pattern or list of them, as FROM takes it unquoted.
     private static final Pattern INDEX_NAME = Pattern.compile("[A-Za-z0-9.*][A-Za-z0-9._\\-*,:+]*");
     private static final Pattern UNKNOWN_COLUMN = Pattern.compile("Unknown column \\[([^\\]]+)]");
+    // An unknown column with where it is, e.g. `line 1:40: Unknown column [x]`.
+    private static final Pattern UNKNOWN_COLUMN_AT = Pattern.compile("line (\\d+):\\d+: Unknown column \\[([^\\]]+)]");
+    private static final String REFUSED = "Elasticsearch refused the query: ";
+    // A field ES|QL can't read, nor the fields inside it.
+    private static final String NESTED_TYPE = "nested";
     private static final Pattern PROBLEMS_PREFIX = Pattern.compile("^Found \\d+ problems?\\s*", Pattern.MULTILINE);
     private static final Set<String> TEXT_TYPES = Set.of("text", "match_only_text");
     private static final String KEYWORD_TYPE = "keyword";
@@ -186,6 +199,7 @@ public class ElasticEsqlService implements ElasticEsql {
         if (indexDoc.getClusterRef() == null) {
             throw new Refusal(Reason.NOT_QUERYABLE, "Elastic Index '" + indexDoc.getName() + "' has no cluster");
         }
+        final List<String> listed = readable(indexDoc);
 
         final EsqlPipeline pipeline = EsqlPipeline.parse(request.pipeline());
         refuseTextGrouping(indexDoc, pipeline);
@@ -218,10 +232,10 @@ public class ElasticEsqlService implements ElasticEsql {
                 String timeZone = NullSafe.isBlankString(request.timeZone())
                         ? null
                         : request.timeZone().strip();
-                Response response;
+                Ran ran;
                 try {
-                    response = run(client, query, filter, timeZone, version, deadline, timeLimit,
-                            request.stopped());
+                    ran = runKept(client, indexDoc, limited.pipeline(), listed, filter, timeZone, version, deadline,
+                            timeLimit, request.stopped());
                 } catch (final Refusal e) {
                     if (timeZone == null || !refusesTimeZone(e)) {
                         throw e;
@@ -230,15 +244,17 @@ public class ElasticEsqlService implements ElasticEsql {
                     // query runs in UTC, as the result says.
                     LOGGER.debug(() -> LogUtil.message("The cluster refused time_zone: {}", e.getMessage()));
                     timeZone = null;
-                    response = run(client, query, filter, null, version, deadline, timeLimit, request.stopped());
+                    ran = runKept(client, indexDoc, limited.pipeline(), listed, filter, null, version, deadline,
+                            timeLimit, request.stopped());
                 }
+                final Response response = ran.response();
                 final boolean truncated = response.rows().size() >= limited.limit();
                 Long total = null;
                 String totalNote = null;
                 if (request.countTotal() && truncated) {
                     try {
-                        total = count(client, pipeline.forTotal().query(indexName), filter, timeZone, version,
-                                deadline, timeLimit, request.stopped());
+                        total = count(client, pipeline.forTotal().query(indexName, ran.keep()), filter, timeZone,
+                                version, deadline, timeLimit, request.stopped());
                     } catch (final Refusal e) {
                         if (e.reason() == Reason.STOPPED) {
                             throw e;
@@ -275,6 +291,118 @@ public class ElasticEsqlService implements ElasticEsql {
             LOGGER.debug(() -> LogUtil.message("ES|QL can't be used on {}: {}", index, e.getMessage()), e);
             return Optional.empty();
         }
+    }
+
+    /// The fields a query may read: those the document lists, in name order, without a nested field or the fields
+    /// inside one (ES|QL reads neither).
+    ///
+    /// @param indexDoc The Elastic Index document.
+    /// @return The fields' names.
+    /// @throws Refusal if the document lists no fields, or none ES|QL reads.
+    static List<String> readable(final ElasticIndexDoc indexDoc) {
+        final List<ElasticIndexField> fields = NullSafe.list(indexDoc.getFields()).stream()
+                .filter(field -> field != null && NullSafe.isNonBlankString(field.getFldName()))
+                .toList();
+        if (fields.isEmpty()) {
+            throw new Refusal(Reason.NOT_QUERYABLE, "Elastic Index '" + indexDoc.getName() + "' lists no fields, "
+                                                    + "so ES|QL has none to read: refresh its fields from the "
+                                                    + "index (the index may not exist yet, or its mapping "
+                                                    + "couldn't be read)");
+        }
+        final List<String> nested = fields.stream()
+                .filter(field -> NESTED_TYPE.equals(field.getNativeType()))
+                .map(ElasticIndexField::getFldName)
+                .toList();
+        final List<String> readable = fields.stream()
+                .map(ElasticIndexField::getFldName)
+                .filter(name -> nested.stream().noneMatch(parent -> name.equals(parent)
+                                                                    || name.startsWith(parent + ".")))
+                .distinct()
+                .sorted()
+                .toList();
+        if (readable.isEmpty()) {
+            throw new Refusal(Reason.NOT_QUERYABLE, "Elastic Index '" + indexDoc.getName() + "' lists only nested "
+                                                    + "fields, which ES|QL doesn't read");
+        }
+        return readable;
+    }
+
+    // Runs the query reading only the fields kept. A field the document lists that the index doesn't have
+    // (Elasticsearch says so of the first line, which holds the KEEP) is left out and the query run again, once. Any
+    // other unknown column isn't one the document lists, and is refused saying so.
+    private static Ran runKept(final ElasticsearchClient client,
+                               final ElasticIndexDoc indexDoc,
+                               final EsqlPipeline stages,
+                               final List<String> listed,
+                               final Query filter,
+                               final String timeZone,
+                               final String version,
+                               final Instant deadline,
+                               final Duration timeLimit,
+                               final BooleanSupplier stopped) {
+        final String indexName = NullSafe.trim(indexDoc.getIndexName());
+        List<String> keep = listed;
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return new Ran(run(client, stages.query(indexName, keep), filter, timeZone, version, deadline,
+                        timeLimit, stopped), keep);
+            } catch (final Refusal e) {
+                if (e.reason() != Reason.UNKNOWN_FIELD) {
+                    throw e;
+                }
+                final Set<String> missing = unknownOnLine(e.getMessage(), 1);
+                if (missing.isEmpty() || attempt > 0) {
+                    throw notListed(indexDoc, e);
+                }
+                LOGGER.debug(() -> LogUtil.message("Elastic Index '{}' lists fields its index doesn't have: {}",
+                        indexDoc.getName(), missing));
+                keep = keep.stream().filter(name -> !missing.contains(name)).toList();
+                if (keep.isEmpty()) {
+                    throw new Refusal(Reason.NOT_QUERYABLE, "None of the fields Elastic Index '"
+                                                            + indexDoc.getName() + "' lists are in its index: "
+                                                            + "refresh its fields from the index");
+                }
+            }
+        }
+    }
+
+    // The unknown columns Elasticsearch names on a line of the query.
+    private static Set<String> unknownOnLine(final String message, final int line) {
+        final Set<String> names = new LinkedHashSet<>();
+        final Matcher matcher = UNKNOWN_COLUMN_AT.matcher(NullSafe.string(message));
+        while (matcher.find()) {
+            if (Integer.parseInt(matcher.group(1)) == line) {
+                names.add(matcher.group(2));
+            }
+        }
+        return names;
+    }
+
+    /// The refusal of a query naming columns the index doesn't have, as far as the query can see: the fields the
+    /// Elastic Index document lists are all it reads.
+    ///
+    /// @param indexDoc The Elastic Index document.
+    /// @param refusal  Elasticsearch's refusal, [Reason#UNKNOWN_FIELD] with the columns.
+    /// @return The refusal, saying the columns aren't fields Stroom lists for the index, then Elasticsearch's words.
+    static Refusal notListed(final ElasticIndexDoc indexDoc, final Refusal refusal) {
+        final List<String> names = refusal.names();
+        final String message = NullSafe.string(refusal.getMessage());
+        final String said = message.startsWith(REFUSED)
+                ? message.substring(REFUSED.length())
+                : message;
+        final String quoted = String.join(", ", names.stream().map(name -> "'" + name + "'").toList());
+        final boolean one = names.size() == 1;
+        final String isnt = one
+                ? " isn't a field"
+                : " aren't fields";
+        final String it = one
+                ? "it"
+                : "them";
+        return new Refusal(Reason.UNKNOWN_FIELD, quoted + isnt + " Stroom lists for Elastic Index '"
+                                                 + indexDoc.getName() + "', so ES|QL can't read " + it + " here "
+                                                 + "(a type Stroom doesn't support, or the index doc's fields "
+                                                 + "need refreshing from the index). Elasticsearch said: " + said,
+                names);
     }
 
     // Refuses a grouping by a text field that has a keyword sub-field: grouping by the sub-field is what's meant, and
@@ -560,10 +688,10 @@ public class ElasticEsqlService implements ElasticEsql {
                 unknown.add(matcher.group(1));
             }
             if (!unknown.isEmpty()) {
-                return new Refusal(Reason.UNKNOWN_FIELD, "Elasticsearch refused the query: " + reason,
+                return new Refusal(Reason.UNKNOWN_FIELD, REFUSED + reason,
                         List.copyOf(unknown));
             }
-            return new Refusal(Reason.REFUSED, "Elasticsearch refused the query: " + reason);
+            return new Refusal(Reason.REFUSED, REFUSED + reason);
         }
         LOGGER.debug(() -> LogUtil.message("ES|QL query failed: {}", cause.getMessage()), cause);
         return new Refusal(Reason.CLUSTER_ERROR, "The query failed: "
@@ -710,5 +838,17 @@ public class ElasticEsqlService implements ElasticEsql {
         Response withWarnings(final List<String> warnings) {
             return new Response(columns, rows, tookMs, warnings);
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A query run, with the fields it was kept to.
+    ///
+    /// @param response What Elasticsearch gave.
+    /// @param keep     The fields the query read.
+    private record Ran(Response response, List<String> keep) {
+
     }
 }

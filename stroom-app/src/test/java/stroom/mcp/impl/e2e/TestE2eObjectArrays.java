@@ -55,7 +55,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// it keeps their pairing; a search naming two leaves of the ordinary array matches across objects and is warned,
 /// while one of the nested array matches within one object (Stroom's search makes it a nested query); the timeline
 /// keeps every recipient (joined, counted), draws a mail in each recipient's lane, and writes the attachments whole
-/// to events.jsonl, which table explodes to a row an attachment.
+/// to events.jsonl, which table explodes to a row an attachment. Its geo_point and flattened fields, of types Stroom
+/// doesn't support, are read neither by Stroom's searches nor by esql_query: absent from a bare query's columns, and a
+/// query naming one is refused saying so.
 @SuppressWarnings("unchecked")
 class TestE2eObjectArrays extends AbstractE2eTest {
 
@@ -103,7 +105,24 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         assertThat(described).contains("- Recipients: nested (conditions on its leaves joined by AND match within "
                                        + "one object): Name, Type")
                 .contains("- Attachments: an ordinary object array, flattened (conditions on two of its leaves may "
-                          + "match different objects; Events XML keeps each object whole): Name, Scanned");
+                          + "match different objects; Events XML keeps each object whole): Name, Scanned")
+                .doesNotContain("SentFrom")
+                .doesNotContain("Headers");
+        // esql_query reads only the fields Stroom lists (decided by the user 2026-11-28), as Stroom's searches do:
+        // not the geo_point and flattened fields, nor the nested array's leaves (ES|QL reads none of a nested field).
+        final Map<String, Object> bare = json("esql_query", args("index", mail.getUuid(), "pipeline", "| LIMIT 1"));
+        LOGGER.info(() -> "esql_query bare: " + JsonUtil.writeValueAsString(bare, true));
+        assertThat(String.valueOf(bare.get("columns"))).contains("Subject", "Attachments.Name")
+                .doesNotContain("SentFrom")
+                .doesNotContain("Headers")
+                .doesNotContain("Recipients");
+        assertThat(String.valueOf(bare.get("query"))).doesNotContain("KEEP");
+        assertThat(bare.get("fields_read")).isEqualTo("It read only the fields Stroom lists for the index.");
+        assertThat(McpTestClient.text(client.call("esql_query", args("index", mail.getUuid(), "pipeline",
+                "| WHERE Subject == \"Lunch\" | KEEP SentFrom, Headers"))))
+                .contains("'SentFrom', 'Headers' aren't fields Stroom lists for Elastic Index '" + mail.getName()
+                          + "', so ES|QL can't read them here")
+                .contains("Not fields of the index: SentFrom");
 
         // The ordinary array: a.pdf (clean) and b.exe (infected) in one mail match a.pdf AND infected, warned.
         final Map<String, Object> flattened = json("search_events", args("index", mail.getUuid(), "where",

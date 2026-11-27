@@ -161,8 +161,14 @@ class TestElasticEsqlService {
                 | SORT total DESC
                 | LIMIT 1000""");
 
+        // Sent reading only the fields the doc lists (decided by the user 2026-11-28), the KEEP on the first line so
+        // the caller's commands keep their line numbers, and not shown in the result.
         final JsonNode body = onlyQueryBody();
-        assertThat(body.path("query").asString()).isEqualTo(result.query());
+        assertThat(body.path("query").asString()).isEqualTo("""
+                FROM proxy-logs | KEEP `@timestamp`, `bytes`, `message`, `message.keyword`, `title`, `user`
+                | STATS total = SUM(bytes) BY user
+                | SORT total DESC
+                | LIMIT 1000""");
         assertThat(body.has("filter")).isFalse();
         // Partial results are refused, so a failed shard fails the query.
         assertThat(onlyQueryRequest().queryParameter("allow_partial_results").firstValue()).isEqualTo("false");
@@ -192,7 +198,7 @@ class TestElasticEsqlService {
                 WireMock.urlPathEqualTo(QUERY_PATH)));
         assertThat(requests).hasSize(2);
         assertThat(json(requests.get(1).getBodyAsString()).path("query").asString()).isEqualTo("""
-                FROM proxy-logs
+                FROM proxy-logs | KEEP `@timestamp`, `bytes`, `message`, `message.keyword`, `title`, `user`
                 | STATS total = SUM(bytes) BY user
                 | STATS stroom_total_rows = COUNT(*)""");
     }
@@ -252,7 +258,10 @@ class TestElasticEsqlService {
                 .build());
 
         final JsonNode body = onlyQueryBody();
-        assertThat(body.path("query").asString()).doesNotContain("alice").doesNotContain("@timestamp");
+        // Only the KEEP on the first line names the time field.
+        assertThat(body.path("query").asString()).doesNotContain("alice");
+        assertThat(body.path("query").asString().lines().skip(1).toList())
+                .noneMatch(line -> line.contains("@timestamp"));
         final String filterJson = body.path("filter").toString();
         assertThat(filterJson)
                 .contains("\"user\"")
@@ -423,7 +432,111 @@ class TestElasticEsqlService {
                     assertThat(refusal.reason()).isEqualTo(Reason.UNKNOWN_FIELD);
                     assertThat(refusal.names()).containsExactly("usr");
                 })
-                .hasMessage("Elasticsearch refused the query: line 2:28: Unknown column [usr]");
+                .hasMessage("'usr' isn't a field Stroom lists for Elastic Index 'Proxy Logs', so ES|QL can't read it "
+                            + "here (a type Stroom doesn't support, or the index doc's fields need refreshing from "
+                            + "the index). Elasticsearch said: line 2:28: Unknown column [usr]");
+    }
+
+    @Test
+    void testAFieldTheDocDoesntListIsRefusedSayingSo() {
+        // E.g. a geo_point field, of a type Stroom doesn't support: the KEEP leaves it out, so Elasticsearch doesn't
+        // know it, and the refusal says why, naming every such column.
+        stubError(400, """
+                {"error": {"type": "verification_exception",
+                 "reason": "Found 2 problems\\nline 2:8: Unknown column [loc]\\nline 2:13: Unknown column [lab]"},
+                 "status": 400}""");
+
+        assertThatThrownBy(() -> service.query(request("| KEEP loc, lab")))
+                .isInstanceOf(Refusal.class)
+                .satisfies(e -> assertThat(((Refusal) e).names()).containsExactly("loc", "lab"))
+                .hasMessageStartingWith("'loc', 'lab' aren't fields Stroom lists for Elastic Index 'Proxy "
+                                        + "Logs', so ES|QL can't read them here");
+        assertThat(onlyQueryBody().path("query").asString()).startsWith("FROM proxy-logs | KEEP `@timestamp`, ");
+    }
+
+    @Test
+    void testAFieldTheDocListsButTheIndexDoesntHaveIsLeftOutAndTheQueryRunAgain() {
+        // The doc's fields not refreshed since title was dropped from the mapping: Elasticsearch names it on the
+        // first line, the KEEP's.
+        ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(QUERY_PATH))
+                .withRequestBody(WireMock.containing("`title`"))
+                .atPriority(1)
+                .willReturn(ElasticWireMock.elasticResponse(400, """
+                        {"error": {"type": "verification_exception",
+                         "reason": "Found 1 problem\\nline 1:70: Unknown column [title]"}, "status": 400}""")));
+        stubQuery(GROUPED);
+
+        final Result result = service.query(request("| STATS total = SUM(bytes) BY user"));
+
+        assertThat(result.rows()).hasSize(2);
+        final List<LoggedRequest> sent = ELASTIC.findAll(WireMock.postRequestedFor(
+                WireMock.urlPathEqualTo(QUERY_PATH)));
+        assertThat(sent).hasSize(2);
+        assertThat(json(sent.get(1).getBodyAsString()).path("query").asString()).startsWith(
+                "FROM proxy-logs | KEEP `@timestamp`, `bytes`, `message`, `message.keyword`, `user`\n");
+    }
+
+    @Test
+    void testTheTotalIsCountedOnTheSameFields() {
+        stubQuery(GROUPED);
+        ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(QUERY_PATH))
+                .withRequestBody(WireMock.containing("stroom_total_rows"))
+                .atPriority(1)
+                .willReturn(ElasticWireMock.elasticResponse(200, """
+                        {"took": 3, "columns": [{"name": "stroom_total_rows", "type": "long"}], "values": [[42]]}""")));
+
+        service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| STATS total = SUM(bytes) BY user | LIMIT 2")
+                .countTotal(true)
+                .build());
+
+        assertThat(ELASTIC.findAll(WireMock.postRequestedFor(WireMock.urlPathEqualTo(QUERY_PATH))))
+                .hasSize(2)
+                .allSatisfy(sent -> assertThat(json(sent.getBodyAsString()).path("query").asString())
+                        .startsWith("FROM proxy-logs | KEEP `@timestamp`, `bytes`, "));
+    }
+
+    @Test
+    void testANestedFieldAndTheFieldsInsideItAreNotKept() {
+        // ES|QL reads neither, so naming them in the KEEP would fail every query.
+        final ElasticIndexDoc doc = createIndex(INDEX_NAME);
+        final List<ElasticIndexField> fields = new ArrayList<>(doc.getFields());
+        fields.add(ElasticIndexField.builder().fldName("recipients").fldType(FieldType.NESTED).nativeType("nested")
+                .build());
+        fields.add(ElasticIndexField.builder().fldName("recipients.name").fldType(FieldType.KEYWORD)
+                .nativeType("keyword").build());
+        fields.add(ElasticIndexField.builder().fldName("recipientsCount").fldType(FieldType.LONG).nativeType("long")
+                .build());
+        when(elasticIndexStore.readDocument(INDEX_REF)).thenReturn(doc.copy().fields(fields).build());
+        stubQuery(GROUPED);
+
+        service.query(request(""));
+
+        assertThat(onlyQueryBody().path("query").asString()).startsWith(
+                "FROM proxy-logs | KEEP `@timestamp`, `bytes`, `message`, `message.keyword`, `recipientsCount`, "
+                + "`title`, `user`\n");
+    }
+
+    @Test
+    void testANameIsQuotedWithAnyBackquoteDoubled() {
+        assertThat(EsqlPipeline.quoted("weird`name")).isEqualTo("`weird``name`");
+        assertThat(EsqlPipeline.parse("| LIMIT 1").query("logs", List.of("a", "b.c")))
+                .isEqualTo("FROM logs | KEEP `a`, `b.c`\n| LIMIT 1");
+    }
+
+    @Test
+    void testADocListingNoFieldsIsRefusedBeforeAnythingIsSent() {
+        when(elasticIndexStore.readDocument(INDEX_REF)).thenReturn(createIndex(INDEX_NAME).copy()
+                .fields(List.of())
+                .build());
+
+        assertThatThrownBy(() -> service.query(request("| STATS c = COUNT(*)")))
+                .isInstanceOf(Refusal.class)
+                .satisfies(e -> assertThat(((Refusal) e).reason()).isEqualTo(Reason.NOT_QUERYABLE))
+                .hasMessageStartingWith("Elastic Index 'Proxy Logs' lists no fields, so ES|QL has none to read: "
+                                        + "refresh its fields from the index");
+        assertThat(ELASTIC.findAll(WireMock.postRequestedFor(WireMock.urlPathEqualTo(QUERY_PATH)))).isEmpty();
     }
 
     @Test

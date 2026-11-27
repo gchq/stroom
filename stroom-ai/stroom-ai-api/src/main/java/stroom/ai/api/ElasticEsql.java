@@ -34,7 +34,9 @@ import java.util.function.BooleanSupplier;
 ///
 /// The caller gives only the commands after `FROM` (e.g. `| WHERE ... | STATS ... BY ...`): `FROM` and the index
 /// are written from the document, so a query can't reach another index. Only commands that work on the rows already
-/// read are allowed. The caller audits the query, as Stroom audits a search where it is asked for.
+/// read are allowed. A query reads only the fields the document lists, as a Stroom search does: one naming any other
+/// field (e.g. one of a type Stroom doesn't support) is refused with [Reason#UNKNOWN_FIELD]. The caller audits the
+/// query, as Stroom audits a search where it is asked for.
 ///
 /// Unlike a Stroom search, which drops the hits of streams the user can't see or that are no longer in Stroom, a
 /// query doesn't look its documents' streams up (for speed, as agents ask many in turn): its counts and sums come
@@ -68,7 +70,8 @@ public interface ElasticEsql {
     enum Reason {
         /// The Elastic Index document doesn't exist.
         NOT_FOUND,
-        /// The document has no index name or cluster, or its index name can't be written in `FROM`.
+        /// The document has no index name or cluster, its index name can't be written in `FROM`, or it lists no
+        /// fields (or none ES|QL reads), so its fields need refreshing from the index.
         NOT_QUERYABLE,
         /// A command that isn't allowed, or isn't known: e.g. `FROM` naming an index, `ENRICH` or `LOOKUP JOIN`.
         COMMAND_NOT_ALLOWED,
@@ -83,7 +86,8 @@ public interface ElasticEsql {
         /// The query needs more memory than Elasticsearch allows it (a permanent circuit breaker, or the request
         /// breaker): it must ask for less, not be run again as it is.
         TOO_MUCH_MEMORY,
-        /// Elasticsearch doesn't know a column the query names ([Refusal#names()] has them).
+        /// A column the query names isn't one of the fields the document lists, nor made by the query
+        /// ([Refusal#names()] has them).
         UNKNOWN_FIELD,
         /// The query groups by a text field that has a keyword sub-field to group by instead ([Refusal#names()]
         /// has the text field, then the sub-field).
@@ -268,7 +272,8 @@ public interface ElasticEsql {
 
     /// What a query gave.
     ///
-    /// @param query       The ES|QL query run, `FROM` and the limit included.
+    /// @param query       The ES|QL query run, `FROM` and the limit included, as the caller wrote it: without the
+    ///                    `KEEP` of the document's fields run straight after `FROM` (it can name hundreds).
     /// @param indexName   The index (or pattern) the query read, from the document.
     /// @param columns     The columns.
     /// @param rows        The rows, each a value per column: a `String`, `Long`, `Double`, `Boolean`,
