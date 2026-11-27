@@ -333,6 +333,28 @@ public final class XsltSafety {
         return allowed;
     }
 
+    /// The Stroom functions that reach outside Stroom ([#STROOM_REFUSED]) the XSLT being replaced calls and the new
+    /// one doesn't: code a person wrote (say an indexing XSLT's stroom:http-call() to an embeddings API, for a dense
+    /// vector field), which the tools never write, so can't save again once the new code drops it.
+    ///
+    /// @param code     The new XSLT's text.
+    /// @param previous The text of the XSLT it replaces, or null.
+    /// @return Each such call, as `stroom:<name>()`, in the order the previous XSLT first calls it; empty if none.
+    public static List<String> outsideCallsDropped(final String code, final String previous) {
+        if (previous == null || previous.isEmpty()) {
+            return List.of();
+        }
+        final Set<String> still = new HashSet<>();
+        unsafeInXslt(code).forEach(unsafe -> still.add(unsafe.what()));
+        final List<String> dropped = new ArrayList<>();
+        for (final Unsafe unsafe : unsafeInXslt(previous)) {
+            if (unsafe.what().startsWith(STROOM + ":") && !still.contains(unsafe.what())) {
+                dropped.add(unsafe.what());
+            }
+        }
+        return dropped;
+    }
+
     // Scans an element (its instruction, attributes and text), then its children, in document order.
     private static void scanNode(final Element element, final Scan found) {
         final boolean xsl = XmlTrees.isXsl(element);

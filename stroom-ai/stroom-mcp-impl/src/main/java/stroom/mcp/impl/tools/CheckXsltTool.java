@@ -36,6 +36,7 @@ import stroom.ai.impl.tools.validation.XsltChecks;
 import stroom.ai.impl.tools.validation.XsltCompileCheck;
 import stroom.ai.impl.tools.validation.XsltSafety;
 import stroom.ai.shared.AiToolCategory;
+import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.security.shared.DocumentPermission;
@@ -72,6 +73,7 @@ class CheckXsltTool extends AbstractBuiltInTool {
     static final String XSLT_ARG = "xslt";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String INPUT_NAMESPACE_ARG = "input_namespace";
+    static final String REPLACES_ARG = "replaces";
 
     private final HeldSchemas heldSchemas;
     private final Provider<DocFinder> docFinderProvider;
@@ -134,6 +136,9 @@ class CheckXsltTool extends AbstractBuiltInTool {
                                                                 + "for a source's XML in no namespace, whose own "
                                                                 + "records/record elements are then not taken for "
                                                                 + "a Data Splitter's records:2).")
+                        .addStringProperty(REPLACES_ARG, "The uuid of the saved XSLT this code is to replace: what "
+                                                         + "it already calls (the site's own code) is allowed, as "
+                                                         + "saving allows it.")
                         .required(XSLT_ARG)
                         .build())
                 .build();
@@ -157,8 +162,18 @@ class CheckXsltTool extends AbstractBuiltInTool {
         if (NullSafe.isBlankString(xslt)) {
             return JsonResults.refused("Give xslt: the full XSLT document text.");
         }
+        final String replaces = stringArg(call, REPLACES_ARG);
+        String previous = null;
+        if (NullSafe.isNonBlankString(replaces)) {
+            previous = documentAccess.read(new DocRef(XsltDoc.TYPE, replaces.strip()), XsltDoc.class)
+                    .map(XsltDoc::getData)
+                    .orElse(null);
+            if (previous == null) {
+                return JsonResults.refused("No XSLT you may view has uuid '" + replaces.strip() + "' (replaces).");
+            }
+        }
         return JsonResults.of(check(xslt, stringArg(call, SCHEMA_VERSION_ARG), rawArg(call, INPUT_NAMESPACE_ARG),
-                eventVersionsProvider.get().chosenDocs(context, null)));
+                eventVersionsProvider.get().chosenDocs(context, null), previous));
     }
 
     /// What check_xslt warns of a DNS lookup: it is not refused, but saving or stepping the XSLT asks the user to
@@ -192,6 +207,24 @@ class CheckXsltTool extends AbstractBuiltInTool {
                               final String schemaVersion,
                               final String inputNamespace,
                               final Map<String, String> chosenDocs) {
+        return check(text, schemaVersion, inputNamespace, chosenDocs, null);
+    }
+
+    /// As [#check(String, String, String, Map)], with what the saved XSLT it replaces already calls (code the site
+    /// wrote by hand, say an indexing XSLT's stroom:http-call() for a dense vector field's embeddings) allowed, as
+    /// saving allows it ([XsltSafety#keptBy(String, String)]): a warning, not an error, and the XSLT still compiled.
+    ///
+    /// @param text           An XSLT's text, as sent.
+    /// @param schemaVersion  The event-logging version its output must follow, or null.
+    /// @param inputNamespace The namespace of its input when known ("" for none), or null.
+    /// @param chosenDocs     The UUID of the document chosen, by system id ([EventVersions#chosenDocs]).
+    /// @param previous       The text of the saved XSLT it replaces, or null.
+    /// @return As [#check(String, String, String)] gives it.
+    Map<String, Object> check(final String text,
+                              final String schemaVersion,
+                              final String inputNamespace,
+                              final Map<String, String> chosenDocs,
+                              final String previous) {
         final XsltChecks.Unescaped unescaped = XsltChecks.unescaped(text);
         final String xslt = unescaped.text();
         final Element root;
@@ -214,7 +247,14 @@ class CheckXsltTool extends AbstractBuiltInTool {
         }
         final XsltChecks.FunctionProblems functions = XsltChecks.functionProblems(xslt, root);
         errors.addAll(functions.errors());
-        XsltSafety.unsafeInXslt(xslt).forEach(unsafe -> errors.add(unsafe.why()));
+        final Set<String> kept = XsltSafety.keptBy(xslt, previous);
+        XsltSafety.unsafeInXslt(xslt).forEach(unsafe -> {
+            if (kept.contains(unsafe.why())) {
+                warnings.add(unsafe.why() + " (kept: the XSLT it replaces already calls it)");
+            } else {
+                errors.add(unsafe.why());
+            }
+        });
         XsltSafety.lookupsInXslt(xslt).forEach(lookup -> warnings.add(lookupWarning(lookup)));
         errors.addAll(XsltChecks.namespaceProblems(root, inputNamespace, heldSchemas.forks().stream()
                 .map(fork -> NullSafe.string(fork.getNamespaceURI()).strip())

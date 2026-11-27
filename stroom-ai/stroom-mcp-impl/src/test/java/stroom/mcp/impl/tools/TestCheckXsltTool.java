@@ -520,6 +520,31 @@ class TestCheckXsltTool {
                 .anySatisfy(error -> assertThat(error).contains("No element 'Bogus'"));
     }
 
+    @Test
+    void aStroomCallTheSavedXsltAlreadyMakesIsWarnedOfWhereTheCodeReplacesIt() {
+        // Asked for by the user: a site's indexing XSLT calls stroom:http-call() for a dense vector field's
+        // embeddings, written by hand. Checked as the code replacing it, that is the site's: not an error, and the
+        // XSLT is compiled.
+        Mockito.when(docFinder.findByName(eq(XsltDoc.TYPE), eq("IP Lookup"), eq(false))).thenReturn(List.of(
+                new DocRef(XsltDoc.TYPE, "x1", "IP Lookup")));
+        final String calls = XSLT.replace("<Data Name=\"host\" Value=\"{data[@name='host']/@value}\"/>",
+                "<Data Name=\"v\" Value=\"{stroom:http-call('http://embed', '', 'text/plain', 'x', '')}\"/>");
+        Mockito.when(documentAccess.read(eq(new DocRef(XsltDoc.TYPE, "saved")), eq(XsltDoc.class)))
+                .thenReturn(Optional.of(XsltDoc.builder().uuid("saved").data(calls).build()));
+
+        final Map<String, Object> alone = call(calls);
+        assertThat(alone.get("ok")).isEqualTo(false);
+        assertThat(alone.get("errors").toString()).contains("calls stroom:http-call()");
+
+        final Map<String, Object> replacing = BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckXsltTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("xslt", calls, "replaces", "saved"), false)),
+                BuildToolCalls.context()).text());
+        assertThat(replacing.get("ok")).isEqualTo(true);
+        assertThat(replacing.get("warnings").toString()).contains("calls stroom:http-call()",
+                "kept: the XSLT it replaces already calls it");
+        Mockito.verify(compileCheck).compile(anyString());
+    }
+
     private Map<String, Object> call(final String xslt) {
         return BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckXsltTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("xslt", xslt), false)), BuildToolCalls.context()).text());

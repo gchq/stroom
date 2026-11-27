@@ -498,6 +498,7 @@ public class TranslationDocs {
                         ? "CEF"
                         : null);
         if (!discardHandEdit) {
+            refuseDroppedOutsideCalls(doc, code);
             final Optional<Map<String, Object>> gate = handEditGate.check(call, context, doc, code, source.kind(),
                     source.handEditPayload(), choices);
             if (gate.isPresent()) {
@@ -703,6 +704,22 @@ public class TranslationDocs {
                 .replace("{name}", String.valueOf(ref.getName()))
                 .replace("{uuid}", String.valueOf(ref.getUuid()))
                 .replace("{what}", "mapping (or plan)"));
+    }
+
+    // New code that drops the XSLT's own calls of Stroom functions reaching outside Stroom: a person wrote them (the
+    // tools never do; say an indexing XSLT's embeddings for a dense vector field), and once gone the tools can't
+    // save them again. Refused, whether or not the tools saved the XSLT before.
+    private static void refuseDroppedOutsideCalls(final XsltDoc doc, final String code) {
+        final List<String> dropped = XsltSafety.outsideCallsDropped(XsltChecks.unescaped(code).text(),
+                doc.getData());
+        if (!dropped.isEmpty()) {
+            throw new ToolRefusal("XSLT not saved: XSLT '" + doc.getName() + "' calls " + String.join(", ", dropped)
+                                  + ", code the site wrote by hand (the tools never write it, and can't put it back "
+                                  + "once gone; e.g. the embeddings of a dense vector field), and the new code drops "
+                                  + "it. Keep that code: save_xslt with code= holding the new code and the site's "
+                                  + "(it may stay, as the XSLT already calls it); or, only if the user says to drop "
+                                  + "it, discard_hand_edit=true");
+        }
     }
 
     /// check_xslt, or a refusal. With the code being replaced, its refused calls and instructions stay allowed: a

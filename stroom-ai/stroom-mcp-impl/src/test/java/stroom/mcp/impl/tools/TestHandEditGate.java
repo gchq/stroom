@@ -386,6 +386,46 @@ class TestHandEditGate {
         assertThat(code()).contains("EventSource/User/Email");
     }
 
+    @Test
+    void anIndexingXsltsHandWrittenEmbeddingsCallIsNeverDroppedByAPlan() {
+        // Asked for by the user: a site's indexing XSLT, edited by hand in Stroom (no save of the tools before it),
+        // writes a dense vector field from an embeddings API. The tools don't build vector fields, and can't save a
+        // call of stroom:http-call() again once it is gone: a plan saved over it would drop it for good.
+        final String handWritten = """
+                <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:stroom="stroom" \
+                xmlns="http://www.w3.org/2005/xpath-functions" xpath-default-namespace="event-logging:3" version="3.0">
+                  <xsl:template match="/Events"><array><xsl:apply-templates select="Event"/></array></xsl:template>
+                  <xsl:template match="Event">
+                    <map>
+                      <string key="user.name"><xsl:value-of select="EventSource/User/Id"/></string>
+                      <xsl:variable name="embedding" select="parse-json(stroom:http-call('http://embed:8080/v1/embeddings', \
+                '', 'application/json', '{&quot;input&quot;: &quot;' || EventDetail/Description || '&quot;}', ''))"/>
+                      <array key="message">
+                        <xsl:for-each select="$embedding?data?1?embedding?*"><number><xsl:value-of select="."/></number></xsl:for-each>
+                      </array>
+                    </map>
+                  </xsl:template>
+                </xsl:stylesheet>""";
+        world.world.docs.put(uuid, world.xslt(uuid).copy().data(handWritten).updateUser("jane").build());
+
+        final String said = refused(save(plan()));
+
+        assertThat(said).contains("calls stroom:http-call()", "code the site wrote by hand", "dense vector field",
+                "discard_hand_edit=true");
+        assertThat(code()).isEqualTo(handWritten);
+
+        // Code that keeps the call (the agent's change merged into the site's code) is saved.
+        final String merged = handWritten.replace("<array key=\"message\">",
+                "<string key=\"event.action\"><xsl:value-of select=\"EventDetail/*/Action\"/></string>"
+                + "<array key=\"message\">");
+        assertSaved(saveCode(merged));
+        assertThat(code()).isEqualTo(merged);
+
+        // Only where the user says to drop it.
+        assertSaved(save(plan(), Map.of("discard_hand_edit", true)));
+        assertThat(code()).doesNotContain("http-call");
+    }
+
     // --- helpers ---
 
     private Map<String, Object> save(final Map<String, Object> indexPlan) {
