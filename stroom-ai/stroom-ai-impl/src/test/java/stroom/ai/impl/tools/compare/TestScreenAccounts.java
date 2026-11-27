@@ -16,6 +16,9 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.impl.tools.accounts.AccountLinksKept.By;
+import stroom.ai.impl.tools.accounts.AccountLinksKept.Entry;
+import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
 import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
 import stroom.ai.impl.tools.compare.AggregateRunner.Table;
 import stroom.ai.impl.tools.instructions.AccountRules;
@@ -65,7 +68,7 @@ class TestScreenAccounts {
         rows.add(row("2026-11-04", "adoe", "ws-02"));
 
         final Map<String, Finding> found = ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(),
-                null), Set.of("adoe", "bkim", "cli", "duty", "temp"), LINES, WINDOW);
+                null), Set.of("adoe", "bkim", "cli", "duty", "temp"), LINES, Kept.NONE, WINDOW);
 
         assertThat(found).containsOnlyKeys("duty");
         final Finding duty = found.get("duty");
@@ -90,7 +93,7 @@ class TestScreenAccounts {
 
         final Map<String, Finding> found = ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(),
                 null), Set.of("jsmith", "jsmith_a", "gone_a", "svc_backup", "ops7_a", "adoe", "alice"), LINES,
-                WINDOW);
+                Kept.NONE, WINDOW);
 
         // jsmith_a has its person; ops7_a a link; alice no privileged shape.
         assertThat(found).containsOnlyKeys("gone_a", "svc_backup");
@@ -103,13 +106,18 @@ class TestScreenAccounts {
         assertThat(found.get("svc_backup").evidence()).contains("by the line '- never: svc_*'",
                 "with no person (a shape never a person's own)");
         assertThat(ActivityScoring.label(ScreenAccounts.ORPHAN)).isEqualTo("A privileged account with no person");
+        // A link kept in the chat is a link: the account isn't an orphan.
+        assertThat(ScreenAccounts.find("Endpoint", new Table(rows, false, 1, List.of(), null), Set.of("jsmith",
+                "jsmith_a", "gone_a", "svc_backup", "ops7_a", "adoe", "alice"), LINES, new Kept(List.of(
+                    new Entry("gone_a", "gdoe", true, By.USER, null))), WINDOW))
+                .containsOnlyKeys("svc_backup");
     }
 
     @Test
     void withNoRowsOrNoLinesNothingIsFound() {
-        assertThat(ScreenAccounts.find("Endpoint", null, Set.of(), LINES, WINDOW)).isEmpty();
+        assertThat(ScreenAccounts.find("Endpoint", null, Set.of(), LINES, Kept.NONE, WINDOW)).isEmpty();
         assertThat(ScreenAccounts.find("Endpoint", new Table(List.of(row("2026-11-02", "gone_a", "srv-01"),
-                Map.of("g0", "x")), false, 1, List.of(), null), Set.of(), List.of(), WINDOW)).isEmpty();
+                Map.of("g0", "x")), false, 1, List.of(), null), Set.of(), List.of(), null, WINDOW)).isEmpty();
     }
 
     @Test

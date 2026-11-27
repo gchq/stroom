@@ -1124,8 +1124,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         notes.addAll(pages.notes());
         refuseEmptyBaseline(firstActive, windowStart, periods, zone.zone());
         final String accountsWindow = periods.windowFrom() + " to " + periods.windowTo().minusDays(1);
+        final Kept keptLinks = AccountLinksKept.read(workspace);
         accountLines.forEach((i, lines) -> ScreenAccounts.find(usable.get(i).source().name(),
-                        tables.get(i + ":" + ScreenAccounts.TABLE), screened, lines, accountsWindow)
+                        tables.get(i + ":" + ScreenAccounts.TABLE), screened, lines, keptLinks, accountsWindow)
                 .forEach((who, finding) -> findings.computeIfAbsent(who, k -> new ArrayList<>()).add(finding)));
         stop.ranking();
         // The rare values' holders, in a second round: one aggregate a source, filtered to its rare values.

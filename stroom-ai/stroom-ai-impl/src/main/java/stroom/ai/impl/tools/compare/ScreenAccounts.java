@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.impl.tools.accounts.AccountLinksKept.Kept;
 import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
 import stroom.ai.impl.tools.compare.AggregateQuery.Bucket;
 import stroom.ai.impl.tools.compare.AggregateQuery.Kind;
@@ -47,7 +48,8 @@ import java.util.TreeSet;
 ///   host's person the account with most of its days, at least [#MIN_OWNER_DAYS] and [#OWNER_SHARE] of them), on
 ///   [#MIN_SHARED_DAYS] or more days: flagged, never linked to one person;
 /// - an **orphan privileged account**: of a privileged shape (an `## Accounts` domain's shape, or a `never:` line)
-///   with no person (no account it is the shape of in the screen) and no link (no `linked:` line naming it).
+///   with no person (no account it is the shape of in the screen) and no link (no `linked:` line naming it, nor a
+///   link kept in the chat).
 ///
 /// Each is a finding of the account's, an indicator for an analyst to weigh, never a conclusion.
 final class ScreenAccounts {
@@ -94,12 +96,14 @@ final class ScreenAccounts {
     /// @param table    The aggregate's rows ([#query]).
     /// @param screened Every account screened (in any source), for whether a shaped account has a person.
     /// @param lines    The `## Accounts` lines that apply.
+    /// @param kept     The links kept in the chat (the user's word, a timeline's evidence): a link as a line's is.
     /// @param window   The window, as a finding names it.
     /// @return Each shared or orphan account's finding, by the account.
     static Map<String, Finding> find(final String source,
                                      final Table table,
                                      final Collection<String> screened,
                                      final List<Line> lines,
+                                     final Kept kept,
                                      final String window) {
         // Each account's days on each host.
         final Map<String, Map<String, Set<String>>> used = new TreeMap<>();
@@ -124,7 +128,7 @@ final class ScreenAccounts {
         }
         for (final String account : used.keySet()) {
             if (!out.containsKey(account)) {
-                orphan(source, account, used.get(account), screened, lines, window).ifPresent(finding ->
+                orphan(source, account, used.get(account), screened, lines, kept, window).ifPresent(finding ->
                         out.put(account, finding));
             }
         }
@@ -191,6 +195,7 @@ final class ScreenAccounts {
                                             final Map<String, Set<String>> hosts,
                                             final Collection<String> screened,
                                             final List<Line> lines,
+                                            final Kept kept,
                                             final String window) {
         final Optional<Privileged> shaped = privileged(account, lines);
         if (shaped.isEmpty()) {
@@ -201,7 +206,9 @@ final class ScreenAccounts {
                 .flatMap(line -> line.links().stream())
                 .anyMatch(link -> AccountRules.sameAccount(link.account(), account)
                                   && NullSafe.collection(screened).stream()
-                                          .anyMatch(one -> AccountRules.sameAccount(one, link.to())));
+                                          .anyMatch(one -> AccountRules.sameAccount(one, link.to())))
+                               || (kept != null && kept.entries().stream()
+                .anyMatch(entry -> entry.linked() && AccountRules.sameAccount(entry.account(), account)));
         final String base = shaped.get().base();
         final boolean person = base != null && NullSafe.collection(screened).stream()
                 .anyMatch(one -> !AccountRules.sameAccount(one, account)
