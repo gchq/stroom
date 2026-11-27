@@ -8496,7 +8496,9 @@ value over the example's mapping of the name (`FromExample`).
   otherwise (a field's meaning: its description where both have one, else what it reads), is a clash: all of them
   put to the user in one form of short plain text, each with its two answers (another type: rename this build's
   field to `<name>_<group>`, or a new index version `<index>-v2` with the index's fields; another meaning: one
-  field read from both paths, or renamed); past what a form holds (20 fields), the first 19 one by one and one more
+  field read from both paths, or renamed; a constant field, told by its value alone, with a new value on
+  Elasticsearch: a new index version, or the index's value kept; on Lucene a new value is no clash, taken from now on
+  and said in `constant_changes`); past what a form holds (20 fields), the first 19 one by one and one more
   question for the others, all the same way (rename each; same meaning where only the meaning differs, the others
   renamed; or a new index version), the message naming the first five clashes and how many more (all in
   `index_clashes`). The reply's `feed_index` says the `output_feed`, the `group`, the index's

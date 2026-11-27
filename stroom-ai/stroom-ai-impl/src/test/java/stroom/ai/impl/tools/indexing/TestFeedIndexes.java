@@ -277,6 +277,68 @@ class TestFeedIndexes {
     }
 
     @Test
+    void aConstantOfTheSameValueIsNoClashWhateverItsDescription() {
+        // Seen 2026-11-28: a later build re-wording a constant's description was a meaning clash, and the field the
+        // recommended answer (same meaning) made had no value.
+        for (final String backend : List.of(FieldPlan.LUCENE, FieldPlan.ELASTICSEARCH)) {
+            final Map<String, Object> entry = recordedWithConstant(backend, "ACME", "The organisation.");
+            final FieldPlan later = plan(backend, INDEX, field("EventTime", "date", "EventTime/TimeCreated"),
+                    PlannedField.constant("Org", "ACME", "Organisation name."));
+
+            assertThat(FeedIndexes.clashes(later, entry)).as(backend).isEmpty();
+        }
+    }
+
+    @Test
+    void aConstantsNewValueIsTakenOnLuceneForTheDocumentsFromNowOn() {
+        final Map<String, Object> registry = registry();
+        FeedIndexes.record(registry, SECURITY, FEED, plan(FieldPlan.LUCENE, INDEX, field("EventTime", "date",
+                "EventTime/TimeCreated"), PlannedField.constant("Org", "ACME", "The organisation.")), null, FIRST);
+        final FieldPlan later = plan(FieldPlan.LUCENE, INDEX, field("EventTime", "date", "EventTime/TimeCreated"),
+                PlannedField.constant("Org", "ACME Pty Ltd", "The organisation."));
+
+        assertThat(FeedIndexes.clashes(later, FeedIndexes.indexOfGroup(registry, SECURITY))).isEmpty();
+        assertThat(FeedIndexes.constantChanges(later, FeedIndexes.indexOfGroup(registry, SECURITY)))
+                .singleElement().asString().contains("Org", "'ACME'", "'ACME Pty Ltd'", "keep");
+
+        FeedIndexes.record(registry, SECURITY, FEED, later, null, LATER);
+        assertThat(FeedIndexes.recordedFields(FeedIndexes.indexOfGroup(registry, SECURITY)))
+                .filteredOn(field -> "Org".equals(field.name()))
+                .singleElement()
+                .satisfies(field -> assertThat(field.constant()).isEqualTo("ACME Pty Ltd"));
+    }
+
+    @Test
+    void aConstantsNewValueOnElasticsearchIsANewIndexVersionOrTheOldValue() {
+        // Elasticsearch refuses a constant_keyword's new value in an index that has one (tested on 9.5,
+        // 2026-11-28: "Cannot update parameter [value]"), and documents carrying another value.
+        final Map<String, Object> entry = recordedWithConstant(FieldPlan.ELASTICSEARCH, "ACME", "The organisation.");
+        final FieldPlan later = plan(FieldPlan.ELASTICSEARCH, INDEX, field("EventTime", "date",
+                "EventTime/TimeCreated"), PlannedField.constant("Org", "ACME Pty Ltd", "The organisation."));
+
+        final List<Clash> clashes = FeedIndexes.clashes(later, entry);
+
+        assertThat(clashes).singleElement().satisfies(clash -> {
+            assertThat(clash.kind()).isEqualTo(FeedIndexes.VALUE_CLASH);
+            assertThat(clash.choices()).containsExactly(FeedIndexes.NEW_VERSION, FeedIndexes.KEEP_VALUE);
+            assertThat(clash.options("sec").values()).containsExactly(FeedIndexes.NEW_VERSION,
+                    FeedIndexes.KEEP_VALUE);
+            assertThat(clash.question()).contains("Org", "'ACME Pty Ltd'", "'ACME'", INDEX);
+            assertThat(clash.said()).contains("constant_keyword", "can't change");
+        });
+        final Clash clash = clashes.getFirst();
+        final FieldPlan versioned = FeedIndexes.resolved(later, entry, clash, FeedIndexes.NEW_VERSION, null);
+        assertThat(versioned.indexName()).isEqualTo("pega-events-v2");
+        assertThat(constantOf(versioned)).isEqualTo("ACME Pty Ltd");
+        final FieldPlan kept = FeedIndexes.resolved(later, entry, clash, FeedIndexes.KEEP_VALUE, null);
+        assertThat(kept.indexName()).isEqualTo(INDEX);
+        assertThat(constantOf(kept)).isEqualTo("ACME");
+        assertThat(FeedIndexes.clashes(kept, entry)).isEmpty();
+        assertThatThrownBy(() -> FeedIndexes.resolved(later, entry, clash, FeedIndexes.SAME_MEANING, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void eachAnswerResolvesItsClash() {
         final Map<String, Object> entry = FeedIndexes.indexOfGroup(recorded(), SECURITY);
         final FieldPlan typed = FeedIndexes.withInherited(plan(INDEX, field("TypeId", "long", "EventDetail/TypeId")),
@@ -431,8 +493,30 @@ class TestFeedIndexes {
                 field("TypeId", "keyword", "EventDetail/TypeId"));
     }
 
+    // The index as recorded for the first build, with a constant Org field.
+    private static Map<String, Object> recordedWithConstant(final String backend,
+                                                            final String value,
+                                                            final String description) {
+        final Map<String, Object> registry = registry();
+        FeedIndexes.record(registry, SECURITY, FEED, plan(backend, INDEX, field("EventTime", "date",
+                "EventTime/TimeCreated"), PlannedField.constant("Org", value, description)), null, FIRST);
+        return FeedIndexes.indexOfGroup(registry, SECURITY);
+    }
+
+    private static String constantOf(final FieldPlan plan) {
+        return plan.fields().stream()
+                .filter(field -> "Org".equals(field.name()))
+                .findFirst()
+                .orElseThrow()
+                .constant();
+    }
+
     private static FieldPlan plan(final String index, final PlannedField... fields) {
-        return new FieldPlan(FieldPlan.LUCENE, index, "EventTime", List.of(fields), List.of(), null, List.of(),
+        return plan(FieldPlan.LUCENE, index, fields);
+    }
+
+    private static FieldPlan plan(final String backend, final String index, final PlannedField... fields) {
+        return new FieldPlan(backend, index, "EventTime", List.of(fields), List.of(), null, List.of(),
                 List.of(), true, "stroom-flat", List.of(), null, Map.of(), null);
     }
 

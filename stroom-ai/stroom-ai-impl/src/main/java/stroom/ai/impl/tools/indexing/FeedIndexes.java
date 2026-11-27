@@ -55,12 +55,17 @@ public final class FeedIndexes {
     public static final String TYPE_CLASH = "type";
     /// A field another group already has, of the same type, meaning something else.
     public static final String MEANING_CLASH = "meaning";
+    /// A constant field ([PlannedField#CONSTANT]) the index has with another value, on Elasticsearch, whose
+    /// `constant_keyword` can't change its value in an index that has one.
+    public static final String VALUE_CLASH = "value";
     /// The answer that renames this build's field.
     public static final String RENAME = "rename";
     /// The answer that makes a new version of the index.
     public static final String NEW_VERSION = "new_version";
     /// The answer that keeps one field, read from both.
     public static final String SAME_MEANING = "same_meaning";
+    /// The answer that keeps the value the index's constant field has.
+    public static final String KEEP_VALUE = "keep_value";
 
     private static final String FIELDS = "fields";
     private static final String ADDED_BY = "added_by";
@@ -277,9 +282,40 @@ public final class FeedIndexes {
                     JsonValues.text(entry.get(BACKEND)), addedBy.get(ours.name()));
             if (!Objects.equals(lower(ours.type()), lower(recorded.type()))) {
                 out.add(new Clash(TYPE_CLASH, ours, recorded, where));
+            } else if (isConstant(ours)) {
+                // A constant is told by its value, never its description (decided by the user 2026-11-28): the
+                // same value is the same field; a new one is taken, from now on, except on Elasticsearch.
+                if (!Objects.equals(ours.constant(), recorded.constant())
+                    && FieldPlan.ELASTICSEARCH.equals(where.backend())) {
+                    out.add(new Clash(VALUE_CLASH, ours, recorded, where));
+                }
             } else if (!ALWAYS_THE_SAME.contains(ours.name()) && !ours.name().equals(plan.timeField())
                        && !sameMeaning(ours, recorded)) {
                 out.add(new Clash(MEANING_CLASH, ours, recorded, where));
+            }
+        }
+        return out;
+    }
+
+    /// @param plan  A plan for a group's index.
+    /// @param entry The index as recorded, or empty.
+    /// @return What is said of each constant field ([PlannedField#CONSTANT]) whose value the plan changes where the
+    /// index takes it (Lucene, whose indexing XSLT writes it): the documents from now on hold the new value, those
+    /// indexed before keep the old; empty for none, or another index.
+    public static List<String> constantChanges(final FieldPlan plan, final Map<String, Object> entry) {
+        if (!sameIndex(plan, entry) || FieldPlan.ELASTICSEARCH.equals(JsonValues.text(entry.get(BACKEND)))) {
+            return List.of();
+        }
+        final Map<String, PlannedField> theirs = new LinkedHashMap<>();
+        recordedFields(entry).forEach(field -> theirs.put(field.name(), field));
+        final List<String> out = new ArrayList<>();
+        for (final PlannedField ours : plan.fields()) {
+            final PlannedField recorded = theirs.get(ours.name());
+            if (recorded != null && isConstant(ours) && isConstant(recorded)
+                && !Objects.equals(ours.constant(), recorded.constant())) {
+                out.add("Constant field " + ours.name() + " changes from '" + recorded.constant() + "' to '"
+                        + ours.constant() + "' in index " + plan.indexName() + ": documents indexed from now on hold "
+                        + "the new value; those indexed before keep the old.");
             }
         }
         return out;
@@ -297,13 +333,13 @@ public final class FeedIndexes {
         return read.containsAll(branches(theirs.source()));
     }
 
-    /// The plan with the user's answer to a clash applied: the field renamed, the index's next version, or one
-    /// field read from both (the index's description kept).
+    /// The plan with the user's answer to a clash applied: the field renamed, the index's next version, one
+    /// field read from both (the index's description kept), or a constant's value as the index has it.
     ///
     /// @param plan   The plan.
     /// @param entry  The index as recorded.
     /// @param clash  A clash of the plan's.
-    /// @param choice [#RENAME], [#NEW_VERSION] or [#SAME_MEANING].
+    /// @param choice [#RENAME], [#NEW_VERSION], [#SAME_MEANING] or [#KEEP_VALUE].
     /// @param suffix What a renamed field's name ends with ([#renamed]).
     /// @return The plan, the answer applied, with the fields it inherits added again.
     /// @throws IllegalArgumentException for an answer the clash doesn't take.
@@ -322,20 +358,18 @@ public final class FeedIndexes {
             } else if (RENAME.equals(choice)) {
                 fields.add(field.withName(free(plan, renamed(field.name(), suffix))));
             } else if (SAME_MEANING.equals(choice)) {
+                // Never a constant: those are told by their value ([#clashes]).
                 final Set<String> read = new LinkedHashSet<>(branches(clash.theirs().source()));
                 read.addAll(branches(field.source()));
-                // Every part but a constant's value, which the field read from both doesn't keep.
-                fields.add(PlannedField.builder()
-                        .name(field.name())
-                        .type(field.type())
+                fields.add(field.copy()
                         .source(String.join(" | ", read))
                         .description(clash.theirs().description().isBlank()
                                 ? field.description()
                                 : clash.theirs().description())
-                        .transform(field.transform())
-                        .multiple(field.multiple())
-                        .items(field.items())
-                        .distinctBy(field.distinctBy())
+                        .build());
+            } else if (KEEP_VALUE.equals(choice)) {
+                fields.add(field.copy()
+                        .constant(clash.theirs().constant())
                         .build());
             } else {
                 fields.add(field);
@@ -345,6 +379,10 @@ public final class FeedIndexes {
         return withInherited(NEW_VERSION.equals(choice)
                 ? changed.withIndexName(nextVersion(plan.indexName()))
                 : changed, entry);
+    }
+
+    private static boolean isConstant(final PlannedField field) {
+        return PlannedField.CONSTANT.equalsIgnoreCase(field.type());
     }
 
     /// @param name   A field's name.
@@ -542,18 +580,21 @@ public final class FeedIndexes {
 
     /// A field of a build's plan the index already has, otherwise.
     ///
-    /// @param kind   [#TYPE_CLASH] or [#MEANING_CLASH].
+    /// @param kind   [#TYPE_CLASH], [#MEANING_CLASH] or [#VALUE_CLASH].
     /// @param ours   The plan's field.
     /// @param theirs The index's.
     /// @param where  The index, its backend, and the build that added the field.
     public record Clash(String kind, PlannedField ours, PlannedField theirs, Context where) {
 
         /// @return The answers it takes, the first recommended: for another type, a field of another name or a new
-        /// version of the index; for another meaning, one field read from both or a field of another name.
+        /// version of the index; for another meaning, one field read from both or a field of another name; for a
+        /// constant's new value on Elasticsearch, a new version of the index or the index's value kept.
         public List<String> choices() {
-            return TYPE_CLASH.equals(kind)
-                    ? List.of(RENAME, NEW_VERSION)
-                    : List.of(SAME_MEANING, RENAME);
+            return switch (kind) {
+                case TYPE_CLASH -> List.of(RENAME, NEW_VERSION);
+                case VALUE_CLASH -> List.of(NEW_VERSION, KEEP_VALUE);
+                default -> List.of(SAME_MEANING, RENAME);
+            };
         }
 
         /// @param suffix What a renamed field's name ends with.
@@ -564,6 +605,10 @@ public final class FeedIndexes {
             if (TYPE_CLASH.equals(kind)) {
                 out.put("Rename: " + rename, RENAME);
                 out.put("New index version: " + nextVersion(where.index()) + ", from now on", NEW_VERSION);
+            } else if (VALUE_CLASH.equals(kind)) {
+                out.put("New index version: " + nextVersion(where.index()) + " with '" + ours.constant()
+                        + "', from now on", NEW_VERSION);
+                out.put("Keep '" + theirs.constant() + "' in " + where.index(), KEEP_VALUE);
             } else {
                 out.put("Same meaning: one field, read from both", SAME_MEANING);
                 out.put("Different: " + rename, RENAME);
@@ -573,6 +618,10 @@ public final class FeedIndexes {
 
         /// @return The question, in one line of plain text.
         public String question() {
+            if (VALUE_CLASH.equals(kind)) {
+                return "Constant field " + ours.name() + " is '" + ours.constant() + "' here but '"
+                       + theirs.constant() + "' in index " + where.index() + ". Which?";
+            }
             return TYPE_CLASH.equals(kind)
                     ? "Field " + ours.name() + " is " + ours.type() + " here but " + theirs.type() + " in index "
                       + where.index() + ". Which?"
@@ -585,6 +634,11 @@ public final class FeedIndexes {
             final String by = where.addedBy() == null || where.addedBy().isBlank()
                     ? ""
                     : " (added by build " + where.addedBy() + ")";
+            if (VALUE_CLASH.equals(kind)) {
+                return "Constant field " + ours.name() + ": '" + ours.constant() + "' in this build's plan, '"
+                       + theirs.constant() + "' in index " + where.index() + by + ". Elasticsearch maps it "
+                       + "constant_keyword, which can't change its value in an index that has one.";
+            }
             if (TYPE_CLASH.equals(kind)) {
                 return "Field " + ours.name() + ": " + ours.type() + " in this build's plan, " + theirs.type()
                        + " in index " + where.index() + by + ". " + (FieldPlan.ELASTICSEARCH.equals(where.backend())

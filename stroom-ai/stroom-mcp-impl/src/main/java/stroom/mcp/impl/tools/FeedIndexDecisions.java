@@ -346,6 +346,10 @@ class FeedIndexDecisions {
                     .toList();
             said.put("inherited_fields", inherited);
         }
+        final List<String> constantChanges = FeedIndexes.constantChanges(out, entry);
+        if (!constantChanges.isEmpty()) {
+            said.put("constant_changes", constantChanges);
+        }
         final List<Clash> clashes = FeedIndexes.clashes(out, entry);
         if (!clashes.isEmpty()) {
             out = resolve(call, context, out, entry, clashes, suffixOf(group), tool, said);
@@ -398,9 +402,11 @@ class FeedIndexDecisions {
             said.put("clash_hint", consent.whyInChat(context, tool, intro) + ". Ask the user about each of "
                                    + "index_clashes (shown in the chat): for another type, a field of another name or "
                                    + "a new version of the index; for another meaning, one field read from both or a "
-                                   + "field of another name. Apply them with changes= (a field renamed: remove it "
+                                   + "field of another name; for a constant's new value, a new version of the index "
+                                   + "or the index's value kept. Apply them with changes= (a field renamed: remove it "
                                    + "and add it under the new name; one field read from both: the field with both "
-                                   + "sources, a | b). A new version: draft again with index_name='"
+                                   + "sources, a | b; the index's value kept: the field with that value). A new "
+                                   + "version: draft again with index_name='"
                                    + FeedIndexes.nextVersion(JsonValues.text(entry.get(INDEX))) + "' and "
                                    + CHANGE_SHARED_ARG + "=true (they confirm it in a form). Promotion is held until "
                                    + "none is left.");
@@ -453,23 +459,27 @@ class FeedIndexDecisions {
     private static Map<String, String> othersOptions(final List<Clash> others) {
         final Map<String, String> out = new LinkedHashMap<>();
         out.put("Rename: each of this build's fields gets a name of its own", FeedIndexes.RENAME);
-        if (others.stream().anyMatch(clash -> !FeedIndexes.TYPE_CLASH.equals(clash.kind()))) {
+        if (others.stream().anyMatch(clash -> FeedIndexes.MEANING_CLASH.equals(clash.kind()))) {
             out.put("Same meaning where only the meaning differs (one field, read from both); rename the others",
                     FeedIndexes.SAME_MEANING);
         }
-        if (others.stream().anyMatch(clash -> FeedIndexes.TYPE_CLASH.equals(clash.kind()))) {
+        if (others.stream().anyMatch(clash -> !FeedIndexes.MEANING_CLASH.equals(clash.kind()))) {
             out.put("New index version, from now on", FeedIndexes.NEW_VERSION);
         }
         return out;
     }
 
-    // An others' answer for one clash: what it takes of it (a choice it doesn't take is a rename).
+    // An others' answer for one clash: what it takes of it (a choice it doesn't take is a rename, or for a
+    // constant's new value, which can't be renamed away, the index's value kept).
     private static String otherChoice(final String answer, final Clash clash) {
         if (answer == null) {
             return null;
         }
-        return clash.choices().contains(answer)
-                ? answer
+        if (clash.choices().contains(answer)) {
+            return answer;
+        }
+        return FeedIndexes.VALUE_CLASH.equals(clash.kind())
+                ? FeedIndexes.KEEP_VALUE
                 : FeedIndexes.RENAME;
     }
 

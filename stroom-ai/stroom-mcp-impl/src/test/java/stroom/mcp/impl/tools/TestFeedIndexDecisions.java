@@ -225,12 +225,78 @@ class TestFeedIndexDecisions {
                 .contains("Field1_pega_mail", "Field30_pega_mail");
     }
 
+    @Test
+    void aGroupsLaterBuildTellsAConstantByItsValue() {
+        // The mail group's own index, built before with a constant Org: a later build of the same group.
+        for (final String backend : List.of(FieldPlan.LUCENE, FieldPlan.ELASTICSEARCH)) {
+            FeedIndexes.record(state, MAIL, FEED, plan(backend, "pega-mail-events", PlannedField.of("StreamId", "id",
+                    "@StreamId"), PlannedField.constant("Org", "ACME", "The organisation.")), null,
+                    new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
+
+            // Re-worded: the same value, the same field.
+            final FeedIndexDecisions.ForPlan reworded = decisions.forPlan(call("{}"), null, BUILD,
+                    List.of(MAIL_EVENTS), plan(backend, "pega-mail-events", PlannedField.of("StreamId", "id",
+                            "@StreamId"), PlannedField.constant("Org", "ACME", "Organisation name.")),
+                    "draft_index_mapping");
+            assertThat(reworded.said()).as(backend).doesNotContainKeys("index_clashes", "constant_changes");
+
+            // A new value: taken on Lucene, said; asked on Elasticsearch (no form here: said for the agent).
+            final FeedIndexDecisions.ForPlan changed = decisions.forPlan(call("{}"), null, BUILD,
+                    List.of(MAIL_EVENTS), plan(backend, "pega-mail-events", PlannedField.of("StreamId", "id",
+                            "@StreamId"), PlannedField.constant("Org", "ACME Pty Ltd", "The organisation.")),
+                    "draft_index_mapping");
+            if (FieldPlan.LUCENE.equals(backend)) {
+                assertThat(changed.said()).doesNotContainKey("index_clashes");
+                assertThat(String.valueOf(changed.said().get("constant_changes"))).contains("'ACME' to "
+                                                                                           + "'ACME Pty Ltd'");
+            } else {
+                assertThat(changed.said()).doesNotContainKey("constant_changes");
+                assertThat(String.valueOf(changed.said().get("index_clashes"))).contains("Constant field Org",
+                        "constant_keyword");
+            }
+        }
+    }
+
+    @Test
+    void aConstantsNewValueAmongTheClashesAnsweredTogetherKeepsTheIndexsValueOnRename() {
+        // A rename can't resolve a constant's new value on Elasticsearch: the others' "rename" keeps the index's.
+        final List<PlannedField> theirs = new ArrayList<>(List.of(PlannedField.of("StreamId", "id", "@StreamId")));
+        final List<PlannedField> ours = new ArrayList<>(theirs);
+        for (int i = 1; i <= 25; i++) {
+            theirs.add(PlannedField.of("Field" + i, "keyword", "EventDetail/F" + i));
+            ours.add(PlannedField.of("Field" + i, "long", "EventDetail/F" + i));
+        }
+        theirs.add(PlannedField.constant("Org", "ACME", "The organisation."));
+        ours.add(PlannedField.constant("Org", "ACME Pty Ltd", "The organisation."));
+        FeedIndexes.record(state, MAIL, FEED, plan(FieldPlan.ELASTICSEARCH, "pega-mail-events",
+                theirs.toArray(PlannedField[]::new)), null, new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z",
+                "pega-1"));
+        decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
+                mock(BuildRecords.class), mock(WriteGuard.class), mock(DocumentAccess.class),
+                new Consent(() -> mock(AiAuditLog.class)), mock(IndexFields.class), () -> mock(BuildPlan.class));
+        final Renaming user = new Renaming();
+
+        final FeedIndexDecisions.ForPlan forPlan = decisions.forPlan(call("{}"), user.context(), BUILD,
+                List.of(MAIL_EVENTS), plan(FieldPlan.ELASTICSEARCH, "pega-mail-events",
+                        ours.toArray(PlannedField[]::new)), "draft_index_mapping");
+
+        assertThat(forPlan.plan().indexName()).isEqualTo("pega-mail-events");
+        assertThat(forPlan.plan().fields()).filteredOn(field -> "Org".equals(field.name()))
+                .singleElement()
+                .satisfies(field -> assertThat(field.constant()).isEqualTo("ACME"));
+        assertThat(forPlan.plan().fields()).extracting(PlannedField::name).contains("Field25_pega_mail");
+    }
+
     private static ToolCall call(final String arguments) {
         return new ToolCall("1", "draft_index_mapping", arguments);
     }
 
     private static FieldPlan plan(final String index, final PlannedField... fields) {
-        return new FieldPlan(FieldPlan.LUCENE, index, "EventTime", List.of(fields), List.of(), null, List.of(),
+        return plan(FieldPlan.LUCENE, index, fields);
+    }
+
+    private static FieldPlan plan(final String backend, final String index, final PlannedField... fields) {
+        return new FieldPlan(backend, index, "EventTime", List.of(fields), List.of(), null, List.of(),
                 List.of(), true, "stroom-flat", List.of(), null, Map.of(), null);
     }
 

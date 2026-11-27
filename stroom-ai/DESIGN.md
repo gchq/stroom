@@ -4854,7 +4854,14 @@ Built in phase 5 (where the design was silent):
 * A type clash offers renaming this build's field to `<field>_<group>` or a new index version (`<index>-v2`, inheriting
   every group's fields; the old index is left alone). A meaning clash compares descriptions where both have one, else
   the Events path (the schema gives a path its meaning); "same meaning" reads the field from both paths. Required
-  fields (StreamId, EventId, the time field) are checked for type only.
+  fields (StreamId, EventId, the time field) are checked for type only. A constant field (`value`) is told by its
+  value, never its description (decided by the user 2026-11-28; before, a re-worded description was a meaning clash
+  whose "same meaning" lost the value): the same value is the same field; a new value is taken on Lucene (its
+  indexing XSLT writes it: documents from now on hold it, those before keep the old, said as `constant_changes`),
+  and on Elasticsearch, whose `constant_keyword` can't change its value in an index that has one (tested on 9.5:
+  the mapping update and documents with another value are both refused), is a value clash: a new index version
+  (recommended) or the index's value kept. Answered with the others past what a form holds, a rename keeps the
+  index's value.
 * Answers are applied to the plan, not stored: promotion re-checks the kept plans and refuses while a clash remains
   (it can't change a saved XSLT); drafting again asks the form. Promotion then records the index in the registry and
   adds the new Lucene fields, forward only.
