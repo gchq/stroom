@@ -74,12 +74,16 @@ class TestGanttChartTool {
                             axisFormat %H:%M
                             section host-1
                             Chrome :2026-11-23 09:00:00, 2026-11-23 09:40:00
-                            USB copy :milestone, 2026-11-23 09:45:00, 0d
+                            USB copy :active, 2026-11-23 09:45:00, 2026-11-23 10:21:00
                             section host-2
                             Word :2026-11-23 10:00:00, 2026-11-23 10:21:00
                         ```
                         """)
-                .contains("2 bar(s) and 1 marker(s) in 2 section(s), from 6 row(s) of " + TABLE
+                // A row with no end, still open: drawn to the end of the data's time (Word's end), tagged active
+                // (decided by the user 2026-11-27, as the dashboard's chart draws it).
+                .contains("- Drew 1 row(s) with no end in End to the end of the data's time, marked active (still "
+                          + "open).")
+                .contains("3 bar(s) and 0 marker(s) in 2 section(s), from 6 row(s) of " + TABLE
                           + ", the whole table. Folded to stay readable (say so with the chart):")
                 .contains("- Left out 1 row(s) with no time in Start that could be read.")
                 .contains("- Left out 1 row(s) ending before they start.")

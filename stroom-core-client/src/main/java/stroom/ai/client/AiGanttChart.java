@@ -476,6 +476,9 @@ final class AiGanttChart {
                                + (task.tags().contains("done")
                 ? " ai-gantt--done"
                 : "")
+                               + (task.tags().contains("active")
+                ? " ai-gantt--open"
+                : "")
                                + dimmed(series, highlight);
         final String seriesAttribute = " " + SERIES_ATTRIBUTE + "=\"" + series + "\"";
         if (task.isMarker()) {
@@ -487,10 +490,12 @@ final class AiGanttChart {
                     .append("\">").append(tooltip).append("</path>");
             return;
         }
-        // A bar's tooltip: its title and how long it lasted (its times are its markers').
-        final String tooltip = "<title>" + AiChatOverview.escape(task.name() + " (" + duration(task.end()
-                                                                                                - task.start()) + ")")
-                               + "</title>";
+        // A bar's tooltip: its title and how long it lasted (its times are its markers'); an active one, still open
+        // (no end in its data), at least so long.
+        final String lasted = task.tags().contains("active")
+                ? "no end, still open: at least " + duration(task.end() - task.start())
+                : duration(task.end() - task.start());
+        final String tooltip = "<title>" + AiChatOverview.escape(task.name() + " (" + lasted + ")") + "</title>";
         final double left = left(task, scale);
         final double barWidth = right(task, scale) - left;
         final int top = centre - BAR_HEIGHT / 2;

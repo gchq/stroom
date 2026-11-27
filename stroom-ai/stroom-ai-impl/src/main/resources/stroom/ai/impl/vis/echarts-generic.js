@@ -3339,6 +3339,8 @@ if (!window.visualisations) {
     // marker (a diamond) instead.
     var MIN_BAR_WIDTH = 2;
     var MARKER_RADIUS = 6;
+    // How opaque an open bar (a row with no end) is drawn.
+    var OPEN_BAR_OPACITY = 0.45;
 
     // Packs a lane's bars ({start, end}) into rows so that none hides another, as Stroom AI's TimelineRows does
     // (and the chat's Gantt chart, by time rather than pixels, so the rows don't change as the chart zooms): in
@@ -3374,7 +3376,9 @@ if (!window.visualisations) {
     }
 
     // A timeline's bars from the rows: those whose start and end are dates, the end not before the start, with a
-    // label (the rest left out and counted in the report); their lanes in order of their first start (or their
+    // label (the rest left out and counted in the report); a row with a start and no end at all (an empty end: a
+    // session still open, say) drawn to the end of the data's time, marked open (decided by the user 2026-11-27,
+    // where it was left out); their lanes in order of their first start (or their
     // own order, for lanes of dates or numbers); each lane's bars packed into rows (timelinePack). A bar's colour
     // is its colour column's value, or its label's: the colours with the most time (Max Categories) each have their
     // own, the rest are combined as Other groups.
@@ -3384,9 +3388,12 @@ if (!window.visualisations) {
         var notDates = 0;
         var endsBefore = 0;
         var noLabel = 0;
+        var open = [];
         rows.forEach(function (row) {
             var start = toNumber(fields.value(row, "start"));
-            var end = toNumber(fields.value(row, "end"));
+            var rawEnd = fields.value(row, "end");
+            var noEnd = rawEnd === null || rawEnd === undefined || String(rawEnd).trim() === "";
+            var end = noEnd ? start : toNumber(rawEnd);
             if (isNaN(start) || isNaN(end)) {
                 notDates++;
                 return;
@@ -3401,17 +3408,34 @@ if (!window.visualisations) {
                 return;
             }
             var label = fields.label(row, "label", prefs);
-            bars.push({
+            var bar = {
                 start: start,
                 end: end,
+                open: noEnd,
                 label: label,
                 rawLabel: rawLabel,
                 lane: fields.has("lane") ? fields.label(row, "lane", prefs) : "",
                 rawLane: fields.has("lane") ? fields.value(row, "lane") : null,
                 colour: fields.has("colour") ? fields.label(row, "colour", prefs) : label,
                 detail: fields.has("detail") ? fields.label(row, "detail", prefs) : null
-            });
+            };
+            bars.push(bar);
+            if (noEnd) {
+                open.push(bar);
+            }
         });
+        // An open row runs to the end of the data's time: the latest start or end of any row.
+        if (open.length > 0) {
+            var latest = -Infinity;
+            bars.forEach(function (bar) {
+                latest = Math.max(latest, bar.start, bar.end);
+            });
+            open.forEach(function (bar) {
+                bar.end = Math.max(bar.start, latest);
+            });
+            report.warnings.push(open.length + " row(s) with no end drawn to the end of the data's time, marked "
+                + "open");
+        }
         addDropped(report, "start or end not a date", notDates);
         addDropped(report, "end before start", endsBefore);
         addDropped(report, "label empty", noLabel);
@@ -3534,7 +3558,11 @@ if (!window.visualisations) {
         if (fields.has("colour") && bar.colour !== bar.label) {
             lines.push((fields.column("colour") || "colour") + ": " + bar.colour);
         }
-        if (bar.start === bar.end) {
+        if (bar.open) {
+            lines.push("Start: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
+            lines.push("End: none (still open; drawn to the end of the data)");
+            lines.push("Duration: at least " + duration(bar.end - bar.start));
+        } else if (bar.start === bar.end) {
             lines.push("At: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
         } else {
             lines.push("Start: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
@@ -3603,7 +3631,7 @@ if (!window.visualisations) {
                     // Start and end along x, so a zoom keeps a bar any part of which is in view.
                     encode: {x: [0, 1], y: 2},
                     data: bySeries[index].map(function (bar) {
-                        return [bar.start, bar.end, bar.laneIndex, bar.row, bar.rows];
+                        return [bar.start, bar.end, bar.laneIndex, bar.row, bar.rows, bar.open ? 1 : 0];
                     }),
                     renderItem: function (params, api) {
                         return timelineShape(params, api, outlineColour);
@@ -3617,13 +3645,14 @@ if (!window.visualisations) {
         };
     }
 
-    // The shape ECharts draws for a bar of a timeline (a value of [start, end, lane, row, rows]): a rectangle in its
-    // row, cut to the plot, at least MIN_BAR_WIDTH wide; or, for a row ending as it starts, a diamond. Nothing for
-    // one zoomed out of view.
+    // The shape ECharts draws for a bar of a timeline (a value of [start, end, lane, row, rows, open]): a rectangle in
+    // its row, cut to the plot, at least MIN_BAR_WIDTH wide (an open one, with no end, faded with a dashed outline);
+    // or, for a row ending as it starts, a diamond. Nothing for one zoomed out of view.
     function timelineShape(params, api, outlineColour) {
         var start = api.value(0);
         var end = api.value(1);
         var lane = api.value(2);
+        var open = api.value(5) === 1;
         var from = api.coord([start, lane]);
         var to = api.coord([end, lane]);
         var laneHeight = api.size([0, 1])[1];
@@ -3635,7 +3664,7 @@ if (!window.visualisations) {
                 shadowBlur: 8}},
             emphasis: {style: {stroke: outlineColour, lineWidth: 1}}
         };
-        if (start === end) {
+        if (start === end && !open) {
             var radius = Math.max(3, Math.min(MARKER_RADIUS, place.height / 2));
             var x = from[0];
             var y = place.top + place.height / 2;
@@ -3656,7 +3685,9 @@ if (!window.visualisations) {
         return merge({
             type: "rect",
             shape: {x: left, y: place.top, width: right - left, height: place.height},
-            style: {fill: colour}
+            style: open
+                ? {fill: colour, opacity: OPEN_BAR_OPACITY, stroke: colour, lineWidth: 1, lineDash: [4, 3]}
+                : {fill: colour}
         }, states);
     }
 

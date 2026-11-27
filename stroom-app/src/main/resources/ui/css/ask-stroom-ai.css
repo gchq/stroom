@@ -2705,6 +2705,14 @@ a.ai-stroom-link::after {
     fill-opacity: 0.55;
 }
 
+/* A bar still open (no end in its data, Mermaid's active tag): drawn to the data's end, faded, its outline dashed. */
+.ai-gantt--open {
+    fill-opacity: 0.45;
+    stroke: currentColor;
+    stroke-dasharray: 4 3;
+    stroke-width: 1;
+}
+
 /* What can be clicked to pick its name out (AiGanttInteraction): the plot keeps its crosshair elsewhere. */
 .ai-gantt-bar,
 .ai-gantt-marker,

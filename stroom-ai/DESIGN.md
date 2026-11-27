@@ -1567,7 +1567,10 @@ is the user's choice.
 generated with ECharts or D3 from the fixed template like every other kind, so where a timeline is asked for both
 routes fit and the user chooses. Lanes on a category axis, time zoomed along x (slider and wheel), bars overlapping
 in a lane packed into rows by time (`TimelineRows`, and `timelinePack` in both adapters), a row ending as it starts
-a diamond; a click selects the bar's label, lane, start and end, with its time as from and to for filters. Only the
+a diamond, a row with no end (an empty end: still open) a bar to the end of the data's time, faded and dashed, as
+the chat's chart draws one (`gantt_chart` tags it `active`; decided by the user 2026-11-27, where both left it out
+or drew it as a marker); a click selects the bar's label, lane, start and end, with its time as from and to for
+filters. Only the
 generated kind is offered: a content pack's own timeline or Gantt visualisation is never listed or mentioned.
 
 **The dashboard route**: the derived rows written as a CSV Data Connection (stroom#6010,

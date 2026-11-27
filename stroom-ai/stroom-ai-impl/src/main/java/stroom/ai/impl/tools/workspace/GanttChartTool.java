@@ -40,11 +40,13 @@ import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolCategory;
 import stroom.ai.shared.MermaidGanttParser;
+import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 /// `gantt_chart`: draws a workspace table of times as a timeline in the chat, as a ```` ```mermaid ```` `gantt`
@@ -226,18 +228,27 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         final List<Row> rows = new ArrayList<>();
         int noStart = 0;
         int backwards = 0;
+        long latest = Long.MIN_VALUE;
+        final List<Integer> open = new ArrayList<>();
         for (final List<String> row : cells) {
             final Long from = TableJoin.millis(cell(row, start));
             if (from == null) {
                 noStart++;
                 continue;
             }
-            final Long to = end < 0
+            // A row with an end column and none in it is still open: drawn to the end of the data's time.
+            final boolean noEnd = end >= 0 && NullSafe.isBlankString(cell(row, end));
+            final Long to = end < 0 || noEnd
                     ? null
                     : TableJoin.millis(cell(row, end));
             if (to != null && to < from) {
                 backwards++;
                 continue;
+            }
+            // The data's time ends at the latest start or end of the rows drawn.
+            latest = Math.max(latest, Math.max(from, Objects.requireNonNullElse(to, from)));
+            if (noEnd) {
+                open.add(rows.size());
             }
             rows.add(new Row(from, to, cell(row, label), lane < 0
                     ? null
@@ -250,6 +261,15 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                     : cell(row, levels[1]), levels[0] < 0 || levels[2] < 0
                     ? null
                     : cell(row, levels[2])));
+        }
+        for (final int i : open) {
+            final Row row = rows.get(i);
+            rows.set(i, new Row(row.start(), Math.max(row.start(), latest), row.label(), row.lane(), row.startEvent(),
+                    null, row.level(), row.id(), row.parent(), true));
+        }
+        if (!open.isEmpty()) {
+            folded.add("Drew " + open.size() + " row(s) with no end in " + columns.get(end) + " to the end of the "
+                       + "data's time, marked active (still open).");
         }
         if (noStart > 0) {
             folded.add("Left out " + noStart + " row(s) with no time in " + columns.get(start)

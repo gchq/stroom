@@ -237,7 +237,8 @@ final class GanttCharts {
                     ? row.start()
                     : row.end(), eventName(row.startEvent()), row.end() == null
                     ? ""
-                    : eventName(row.endEvent()), row.level(), uniqueId(row.id(), ids), taskId(row.parent())));
+                    : eventName(row.endEvent()), row.level(), uniqueId(row.id(), ids), taskId(row.parent()),
+                    row.open()));
         }
         return items;
     }
@@ -373,6 +374,12 @@ final class GanttCharts {
                         : item.id() + ", ";
                 if (item.isMarker()) {
                     sb.append("milestone, ").append(id).append(time(start, options)).append(", 0d\n");
+                } else if (item.open()) {
+                    // Still open: drawn to the end of the data's time, tagged active (Mermaid's own tag for a task
+                    // in progress).
+                    final long end = Math.max(start + 1, item.end() / 1_000);
+                    sb.append("active, ").append(id).append(time(start, options)).append(", ").append(time(end,
+                            options)).append('\n');
                 } else {
                     // A bar shorter than a second is drawn a second long, not as a marker.
                     final long end = Math.max(start + 1, item.end() / 1_000);
@@ -474,6 +481,9 @@ final class GanttCharts {
     /// @param level      Its level of detail, from 1 (the broadest), or 0 for none.
     /// @param id         Its id, for its children to name as their parent, or null.
     /// @param parent     The id of its parent, one level broader, or null.
+    /// @param open       True for a row with no end at all (an empty end: a session still open), drawn to the end
+    ///                   of the data's time and tagged `active` (decided by the user 2026-11-27, as the dashboard's
+    ///                   chart draws it).
     record Row(long start,
                Long end,
                String label,
@@ -482,7 +492,31 @@ final class GanttCharts {
                String endEvent,
                int level,
                String id,
-               String parent) {
+               String parent,
+               boolean open) {
+
+        /// A row with an end (or a marker).
+        ///
+        /// @param start      When it starts, in epoch milliseconds.
+        /// @param end        When it ends, or null for a marker.
+        /// @param label      What it is.
+        /// @param lane       The lane it is in, or null.
+        /// @param startEvent The name of the event it starts at, or null.
+        /// @param endEvent   The name of the event it ends at, or null.
+        /// @param level      Its level of detail, or 0 for none.
+        /// @param id         Its id, or null.
+        /// @param parent     The id of its parent, or null.
+        Row(final long start,
+            final Long end,
+            final String label,
+            final String lane,
+            final String startEvent,
+            final String endEvent,
+            final int level,
+            final String id,
+            final String parent) {
+            this(start, end, label, lane, startEvent, endEvent, level, id, parent, false);
+        }
 
         /// A row of no level.
         ///
@@ -558,18 +592,19 @@ final class GanttCharts {
                         String endEvent,
                         int level,
                         String id,
-                        String parent) {
+                        String parent,
+                        boolean open) {
 
         private boolean isMarker() {
-            return end == start;
+            return end == start && !open;
         }
 
         private Item in(final String otherSection) {
-            return new Item(label, otherSection, start, end, startEvent, endEvent, level, id, parent);
+            return new Item(label, otherSection, start, end, startEvent, endEvent, level, id, parent, open);
         }
 
         private Item endingAt(final long otherEnd, final String otherEndEvent) {
-            return new Item(label, section, start, otherEnd, startEvent, otherEndEvent, level, id, parent);
+            return new Item(label, section, start, otherEnd, startEvent, otherEndEvent, level, id, parent, open);
         }
     }
 }

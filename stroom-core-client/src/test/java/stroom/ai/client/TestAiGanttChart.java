@@ -169,6 +169,26 @@ class TestAiGanttChart {
     }
 
     @Test
+    void anActiveBarStillOpenIsMarkedOpenAndSaysItHasNoEnd() {
+        // A row with no end, drawn by gantt_chart to the data's end and tagged active (decided by the user
+        // 2026-11-27, as the dashboard's chart draws it).
+        final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
+                gantt
+                    title Sessions (times in UTC)
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    axisFormat %H:%M
+                    section host-1
+                    VPN :active, 2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    Chrome :2026-11-23 09:10:00, 2026-11-23 09:40:00
+                """));
+
+        assertThat(svg).contains("class=\"ai-gantt-bar ai-gantt-c1 ai-gantt--open\"")
+                .contains("<title>VPN (no end, still open: at least 1 h)</title>")
+                .contains("<title>Chrome (30 min)</title>");
+        assertThat(count(svg, "ai-gantt--open")).isEqualTo(1);
+    }
+
+    @Test
     void everyTextFromTheBlockIsEscaped() {
         // The subset has no angle brackets or quotes, but an ampersand is text, and the renderer escapes all.
         final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""

@@ -3106,7 +3106,10 @@ approximates it; where a timeline is asked for and the user hasn't said where, t
   named after it: "(times in Europe/London)"), `dateFormat YYYY-MM-DD HH:mm:ss`, an `axisFormat` by the span
   (`%H:%M` up to a day, `%d %b %H:%M` up to a week, else `%d %b`), then a `section` per lane (the `lane` column's
   values, in the order they start), or per day in the zone (`2026-11-23 Mon`) without one. A row is a bar from
-  `start` to `end`, or a marker (`milestone`, `0d`) where it has no end or ends as it starts. Times are written in
+  `start` to `end`, or a marker (`milestone`, `0d`) where there is no end column or it ends as it starts; a row
+  whose end is empty is still open: a bar to the end of the data's time tagged `active` (the chat draws it faded
+  and dashed, its tooltip "no end, still open: at least <duration>"; decided by the user 2026-11-27). Times are
+  written in
   the call's zone (`timeZone`, else the user's device's, else UTC, saying so), across a change of clocks too.
 * **Escaping**: every value from the data (labels, lanes, the title) has Mermaid's syntax characters taken out
   (`:`, `,`, `;`, `#`, `%`, quotes, backticks, braces, angle brackets, backslashes), its line breaks (and Unicode
@@ -3457,7 +3460,9 @@ data can make it. What it offers depends on the library:
 * each column holds the values its role needs;
 * the sample isn't too large or too sparse to read: for example at most 100 readable categories, 500 time points,
   and the kind's `maxSeries`, `maxValues` and `maxNodes` settings;
-* for a timeline: start and end are dates (read as ISO 8601, UTC without a zone, or epoch milliseconds); rows
+* for a timeline: start and end are dates (read as ISO 8601, UTC without a zone, or epoch milliseconds); a row with
+  a start and an empty end (a session still open) is drawn to the end of the data's time, faded with a dashed
+  outline, its tooltip "End: none (still open)" (both adapters, decided by the user 2026-11-27); rows
   ending before they start, or without a label, are left out with a warning (all of them: a problem), the render
   report counting them (`droppedRows`: `end before start`, `label empty`, `start or end not a date`); stats
   `bars`, `markers` (rows ending as they start, drawn as diamonds; a bar is drawn at least 2 px wide), `lanes`,
