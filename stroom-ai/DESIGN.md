@@ -3454,6 +3454,12 @@ Stage 2 is the same flow on Lucene and Elasticsearch; only these differ:
 
 ### Dense vector fields (decided 2026-11-27, built 2026-11-27)
 
+**Order of the hits: not changed** (the user, 2026-11-27). Stroom returns a kNN search's k nearest in no order of
+similarity: Elasticsearch's scroll does arrive by `_score`, but its slices run concurrently and the shared extraction
+step (`stroom-search-extraction`'s `ExtractionDecorator` / `StreamEventMap`, a set of events per stream) puts them in
+stream and event-id order, for every backend. Ordering them would need an ordered mode there, shared by all
+searches; the user declined it, so the tools keep saying "the k nearest, in no order of similarity".
+
 Dense vector fields (Elasticsearch `dense_vector`, Stroom Lucene `DENSE_VECTOR` fields) are built by hand-edited
 indexing pipelines for now (the user, 2026-11-27): on Elasticsearch the indexing XSLT calls `stroom:http-call()` to
 an embeddings API and writes the field as an `<array>` of numbers; on Lucene the pipeline writes text and Stroom
