@@ -2494,7 +2494,8 @@ link; nothing is written without it. Annotations are the case system (decided 20
   (`ChangeAnnotationEntryRequest`, the old text shown beside the new; Stroom keeps who changed it and when; another
   user's comment is never changed); and, where asked, the title, subject, status, assignee, description or tags
   (Stroom's own changes for each). Several changes go in one proposal and one approval. No entry is deleted: a
-  case's record is kept, and a wrong comment is corrected by a later one.
+  case's record is kept, and a wrong comment is corrected by a later one. (Both rules stricter than Stroom's own,
+  which checks only edit permission on the annotation: agreed by the user 2026-11-27.)
 
 **5. A skill per person** (`run_skill`), for each person in a table's column (e.g. `compare_activity`'s population
 screen's top N), run one of two ways by the skill (decided by the user 2026-11-27): a skill whose steps are all
