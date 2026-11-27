@@ -2620,6 +2620,13 @@ person decoration): where the person id is indexed, every account carrying it is
   a directory in a document).
 * **Shown apart.** A linked account's events in lanes of their own, labelled by the account, beside the person's;
   in `compare_activity` its own baseline, its findings under the person naming the account.
+* **Service and machine accounts** (decided by the user 2026-11-27). An account matching a `never:` line (a service,
+  shared, scanner or machine account, e.g. `*$` or a built-in system account: the shapes the site's, written in the
+  doc, none in code) is left out of the people a population screen ranks by default, counted in its notes, and still
+  eligible to be found shared. The user may ask for more to be left out (a shape for the call, offered as a `never:`
+  line) or for them to be screened (e.g. to find someone impersonating a machine or service account): each then
+  scored against its own baseline and ranked in a group of its own, apart from people's. An elevation target others
+  also run as in the period (e.g. a built-in administrator account) is shared, never linked to one person.
 * **Findings.** A shared account (one account in overlapping use from several people's hosts: flagged, never linked
   to one person) and an orphan privileged account (a privileged shape, by a rule or a `never` line, with no person and
   no link: in the population screen).
