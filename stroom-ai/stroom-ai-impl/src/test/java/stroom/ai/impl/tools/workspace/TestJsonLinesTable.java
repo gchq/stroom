@@ -40,14 +40,14 @@ class TestJsonLinesTable {
     @Test
     void aRowALineItsValuesFlattenedByTheirPaths() throws IOException {
         final Path file = file("""
-                {"StreamId":"7","EventId":1,"host":{"name":"ws-1"},"tags":["a","b"],"to":[{"n":"bob"}]}
+                {"StreamId":"7","EventId":1,"host":{"name":"ws-1"},"tags":["a","b, c"],"to":[{"n":"bob"}]}
                 {"StreamId":"7","EventId":2.0,"extra":true}
                 """);
 
         final JsonLinesTable.Table table = JsonLinesTable.read(file, null, List.of(), 100);
 
         assertThat(table.columns()).containsExactly("StreamId", "EventId", "host.name", "tags", "to", "extra");
-        assertThat(table.rows()).containsExactly(List.of("7", "1", "ws-1", "a | b", "[{\"n\":\"bob\"}]", ""),
+        assertThat(table.rows()).containsExactly(List.of("7", "1", "ws-1", "a, b\\, c", "[{\"n\":\"bob\"}]", ""),
                 List.of("7", "2", "", "", "", "true"));
         assertThat(table.said()).isEqualTo("Read 2 JSON line(s) as 2 row(s).");
     }
@@ -110,6 +110,16 @@ class TestJsonLinesTable {
                 List.of("1", "s1", "ann"));
         assertThat(capped.cut()).isTrue();
         assertThat(capped.said()).contains("Only the first 3 rows were made");
+    }
+
+    @Test
+    void aCarriedFieldOfSeveralValuesIsJoinedAsSplitReadsIt() throws IOException {
+        final Path file = file("{\"names\":[\"x, y\",\"z\"],\"a\":[{\"v\":1}]}\n");
+
+        final JsonLinesTable.Table table = JsonLinesTable.read(file, "a[*]", List.of("names[*]"), 10);
+
+        assertThat(table.rows()).containsExactly(List.of("x\\, y, z", "1"));
+        assertThat(JoinedValues.split(table.rows().getFirst().getFirst())).containsExactly("x, y", "z");
     }
 
     @Test

@@ -1222,8 +1222,9 @@ category, and its examples are checked to work.
   array is walked item by item with or without `[*]`) a row an object at the path, carrying the line's own values
   (StreamId, EventId), the `with` fields (paths: one sharing the explode path's start is read from that ancestor,
   `resources[*].name` the name of the resource holding the grant; another from the line) and the object's leaves
-  (one named as a carried column is prefixed by its array's name, an array of values is joined with ` | `, one of
-  objects is its JSON, a value is `value`). At most 200,000 rows are made (`JsonLinesTable.MAX_ROWS`), the cut
+  (one named as a carried column is prefixed by its array's name; an array of values, or a carried field's several,
+  is joined as `JoinedValues` joins them, `, ` with `\,` and `\\` escaped, so `split` reads it, 2026-11-27, was
+  ` | `; one of objects is its JSON; a value is `value`). At most 200,000 rows are made (`JsonLinesTable.MAX_ROWS`), the cut
   said; lines that aren't an object are counted. The result starts "Read N JSON line(s) as M row(s), a row an
   object at …". Not the other table of a `join` (refused: write it as a table first, with `out`).
 * **Split** (2026-11-27, `TableSplit`): `split: {column, into?}` makes a row a value of a column holding several

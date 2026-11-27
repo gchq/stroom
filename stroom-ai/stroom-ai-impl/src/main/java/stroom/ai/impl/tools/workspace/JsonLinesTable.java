@@ -41,14 +41,13 @@ import java.util.regex.Pattern;
 /// for the `table` tool (decided by the user 2026-11-27): a row a line, its values flattened to columns by their
 /// dotted paths; or, with `explode`, a row an object of an array at a path (`resources[*].grants[*]`), carrying the
 /// line's own values (e.g. StreamId and EventId), the named ancestor fields (`with`, e.g. `resources[*].name`: the
-/// name of the resource holding that grant) and the object's leaves. An array of values is joined in its cell; one
-/// holding objects is its JSON. At most [#MAX_ROWS] rows are made, the rest said.
+/// name of the resource holding that grant) and the object's leaves. An array of values is joined in its cell as
+/// [JoinedValues] joins them (so `split` gives them back); one holding objects is its JSON. At most [#MAX_ROWS] rows
+/// are made, the rest said.
 public final class JsonLinesTable {
 
     /// The most rows made.
     public static final int MAX_ROWS = 200_000;
-    /// What joins an array's values in a cell.
-    static final String VALUE_JOIN = " | ";
     // A path's step: a name, then [*] where it is an array.
     private static final Pattern STEP = Pattern.compile("([^.\\[\\]]+)(\\[\\*])?");
 
@@ -230,7 +229,7 @@ public final class JsonLinesTable {
                     : chain.get(shared - 1);
             final List<Object> found = new ArrayList<>();
             gather(base, path.subList(shared, path.size()), found);
-            row.put(carried.get(i), String.join(VALUE_JOIN, found.stream().map(JsonLinesTable::cell).toList()));
+            row.put(carried.get(i), JoinedValues.join(found.stream().map(JsonLinesTable::cell).toList()));
         }
         final Object last = chain.getLast();
         final Map<String, String> leaves = new LinkedHashMap<>();
@@ -284,7 +283,7 @@ public final class JsonLinesTable {
             if (list.stream().anyMatch(item -> item instanceof Map<?, ?> || item instanceof List<?>)) {
                 return JsonUtil.writeValueAsString(list, false);
             }
-            return String.join(VALUE_JOIN, list.stream().map(JsonLinesTable::cell).toList());
+            return JoinedValues.join(list.stream().map(JsonLinesTable::cell).toList());
         } else if (value instanceof Map<?, ?>) {
             return JsonUtil.writeValueAsString(value, false);
         } else if (value instanceof final Double number && number == Math.rint(number) && !number.isInfinite()) {
