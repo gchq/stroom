@@ -315,11 +315,19 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
 
         final Result result;
         try {
-            result = elasticEsqlProvider.get().query(new Request(index, query, filter, timeRange,
-                    Objects.requireNonNullElse(intArg(request, LIMIT_ARG), ElasticEsql.MAX_ROWS), timeLimit(context),
-                    true, context.stopped(), zone.isUtc()
-                    ? null
-                    : zone.id()));
+            result = elasticEsqlProvider.get().query(Request.builder()
+                    .index(index)
+                    .pipeline(query)
+                    .filter(filter)
+                    .timeRange(timeRange)
+                    .limit(Objects.requireNonNullElse(intArg(request, LIMIT_ARG), ElasticEsql.MAX_ROWS))
+                    .timeLimit(timeLimit(context))
+                    .countTotal(true)
+                    .stopped(context.stopped())
+                    .timeZone(zone.isUtc()
+                            ? null
+                            : zone.id())
+                    .build());
         } catch (final Refusal refusal) {
             if (refusal.reason() == Reason.STOPPED) {
                 // The user stopped the chat, and the query was cancelled in Elasticsearch: the run ends stopped.

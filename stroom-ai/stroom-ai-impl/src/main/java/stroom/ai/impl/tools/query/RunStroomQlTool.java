@@ -531,11 +531,14 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
         String read = "";
         try {
             final String where = translation.get().where();
-            final ElasticEsql.Result counted = elasticEsqlProvider.get().query(new ElasticEsql.Request(dataSource,
-                    (where.isEmpty()
+            final ElasticEsql.Result counted = elasticEsqlProvider.get().query(ElasticEsql.Request.builder()
+                    .index(dataSource)
+                    .pipeline((where.isEmpty()
                             ? ""
-                            : where + " ") + "| STATS documents = COUNT(*)", null, null, 1, timeLimit(context),
-                    false));
+                            : where + " ") + "| STATS documents = COUNT(*)")
+                    .limit(1)
+                    .timeLimit(timeLimit(context))
+                    .build());
             if (!counted.rows().isEmpty() && counted.rows().getFirst().getFirst() instanceof final Number number) {
                 read = " Stroom read " + number.longValue() + " documents from Elasticsearch to group them here.";
             }

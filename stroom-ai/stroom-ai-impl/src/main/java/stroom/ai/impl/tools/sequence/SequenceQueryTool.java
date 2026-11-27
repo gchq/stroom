@@ -1417,9 +1417,14 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
             final String pipeline = EqlQueryWriter.countPipeline(step, COUNT_CAP);
             pipelines.add(pipeline);
             try {
-                final ElasticEsql.Result counted = elasticEsqlProvider.get().query(new ElasticEsql.Request(
-                        docs.get(step.doc() - 1), pipeline, null, timeRange, 1, remaining(deadline, timeLimit),
-                        false, stopped));
+                final ElasticEsql.Result counted = elasticEsqlProvider.get().query(ElasticEsql.Request.builder()
+                        .index(docs.get(step.doc() - 1))
+                        .pipeline(pipeline)
+                        .timeRange(timeRange)
+                        .limit(1)
+                        .timeLimit(remaining(deadline, timeLimit))
+                        .stopped(stopped)
+                        .build());
                 counts.add(count(counted));
             } catch (final ElasticEsql.Refusal refusal) {
                 if (refusal.reason() == ElasticEsql.Reason.STOPPED) {

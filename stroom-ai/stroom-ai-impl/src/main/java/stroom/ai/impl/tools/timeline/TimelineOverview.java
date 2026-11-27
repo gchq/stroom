@@ -70,9 +70,15 @@ final class TimelineOverview {
             return Counted.unknown(source.name());
         }
         final String time = quoted(timeField);
-        final ElasticEsql.Result result = run(esql, new ElasticEsql.Request(source.doc(), "| STATS first_seen = "
-                + "MIN(" + time + "), last_seen = MAX(" + time + "), events = COUNT(*)", filter(source), range, 1,
-                left, false, stopped));
+        final ElasticEsql.Result result = run(esql, ElasticEsql.Request.builder()
+                .index(source.doc())
+                .pipeline("| STATS first_seen = MIN(" + time + "), last_seen = MAX(" + time + "), events = COUNT(*)")
+                .filter(filter(source))
+                .timeRange(range)
+                .limit(1)
+                .timeLimit(left)
+                .stopped(stopped)
+                .build());
         if (result == null || result.rows().isEmpty()) {
             return Counted.unknown(source.name());
         }
@@ -113,8 +119,16 @@ final class TimelineOverview {
             return new SourceDays(source.name(), typeField, byDay, byType, false);
         }
         final String day = "| EVAL day = DATE_FORMAT(\"yyyy-MM-dd\", " + quoted(timeField) + ")";
-        final ElasticEsql.Result days = run(esql, new ElasticEsql.Request(source.doc(), day + " | STATS events = "
-                + "COUNT(*) BY day | SORT day", filter(source), range, MAX_DAYS, left, false, stopped, zone));
+        final ElasticEsql.Result days = run(esql, ElasticEsql.Request.builder()
+                .index(source.doc())
+                .pipeline(day + " | STATS events = COUNT(*) BY day | SORT day")
+                .filter(filter(source))
+                .timeRange(range)
+                .limit(MAX_DAYS)
+                .timeLimit(left)
+                .stopped(stopped)
+                .timeZone(zone)
+                .build());
         boolean cut = days != null && days.truncated();
         for (final List<Object> row : days == null
                 ? List.<List<Object>>of()
@@ -127,9 +141,16 @@ final class TimelineOverview {
             }
         }
         if (typeField != null) {
-            final ElasticEsql.Result types = run(esql, new ElasticEsql.Request(source.doc(), day + " | STATS events "
-                    + "= COUNT(*) BY day, " + quoted(typeField) + " | SORT day", filter(source), range, MAX_TYPE_ROWS,
-                    left, false, stopped, zone));
+            final ElasticEsql.Result types = run(esql, ElasticEsql.Request.builder()
+                    .index(source.doc())
+                    .pipeline(day + " | STATS events = COUNT(*) BY day, " + quoted(typeField) + " | SORT day")
+                    .filter(filter(source))
+                    .timeRange(range)
+                    .limit(MAX_TYPE_ROWS)
+                    .timeLimit(left)
+                    .stopped(stopped)
+                    .timeZone(zone)
+                    .build());
             cut |= types != null && types.truncated();
             for (final List<Object> row : types == null
                     ? List.<List<Object>>of()

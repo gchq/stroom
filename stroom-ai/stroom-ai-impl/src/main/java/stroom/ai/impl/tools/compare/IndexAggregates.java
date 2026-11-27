@@ -429,8 +429,14 @@ class IndexAggregates implements AggregateRunner {
                            final String zone) {
         final String pipeline = AggregateText.esql(query, offsetMinutes);
         try {
-            return elasticEsqlProvider.get().query(new Request(query.source().doc(), pipeline, null, null,
-                    query.limit(), context.timeLimit(), false, context.stopped(), zone));
+            return elasticEsqlProvider.get().query(Request.builder()
+                    .index(query.source().doc())
+                    .pipeline(pipeline)
+                    .limit(query.limit())
+                    .timeLimit(context.timeLimit())
+                    .stopped(context.stopped())
+                    .timeZone(zone)
+                    .build());
         } catch (final Refusal refusal) {
             if (refusal.reason() == Reason.STOPPED) {
                 throw new TaskTerminatedException();

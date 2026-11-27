@@ -173,8 +173,14 @@ public class IndexDataCheck {
                                         final DocRef doc,
                                         final TimeRange range,
                                         final BooleanSupplier stopped) {
-        final ElasticEsql.Result result = esql.query(new ElasticEsql.Request(doc, "| STATS n = COUNT(*)", null,
-                range, 1, COUNT_TIME_LIMIT, false, stopped));
+        final ElasticEsql.Result result = esql.query(ElasticEsql.Request.builder()
+                .index(doc)
+                .pipeline("| STATS n = COUNT(*)")
+                .timeRange(range)
+                .limit(1)
+                .timeLimit(COUNT_TIME_LIMIT)
+                .stopped(stopped)
+                .build());
         if (result == null || result.rows().isEmpty() || result.rows().getFirst().isEmpty()
             || !(result.rows().getFirst().getFirst() instanceof final Number count)) {
             return new Holding(doc, State.UNKNOWN, "Elasticsearch gave no count");

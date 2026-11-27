@@ -139,44 +139,114 @@ public interface ElasticEsql {
                     : stopped;
         }
 
-        /// A query in UTC.
-        ///
-        /// @param index      The Elastic Index document.
-        /// @param pipeline   The ES|QL commands after `FROM`.
-        /// @param filter     A Stroom expression the documents must match, or null.
-        /// @param timeRange  A time range on the document's time field, or null.
-        /// @param limit      The most rows to return, or null for the configured default.
-        /// @param timeLimit  How long the query may take, or null for the configured limit.
-        /// @param countTotal True to count the rows without the limits when they are cut short.
-        /// @param stopped    True once the caller wants the query stopped; null for never.
-        public Request(final DocRef index,
-                       final String pipeline,
-                       final ExpressionOperator filter,
-                       final TimeRange timeRange,
-                       final Integer limit,
-                       final Duration timeLimit,
-                       final boolean countTotal,
-                       final BooleanSupplier stopped) {
-            this(index, pipeline, filter, timeRange, limit, timeLimit, countTotal, stopped, null);
+        /// @return A builder for a query in UTC, never stopped by its caller (only by its time limit), with no
+        ///         filter, time range, row limit or time limit of its own, that doesn't count its total.
+        public static Builder builder() {
+            return new Builder();
         }
 
-        /// A query in UTC that is never stopped by its caller (only by its time limit).
-        ///
-        /// @param index      The Elastic Index document.
-        /// @param pipeline   The ES|QL commands after `FROM`.
-        /// @param filter     A Stroom expression the documents must match, or null.
-        /// @param timeRange  A time range on the document's time field, or null.
-        /// @param limit      The most rows to return, or null for the configured default.
-        /// @param timeLimit  How long the query may take, or null for the configured limit.
-        /// @param countTotal True to count the rows without the limits when they are cut short.
-        public Request(final DocRef index,
-                       final String pipeline,
-                       final ExpressionOperator filter,
-                       final TimeRange timeRange,
-                       final Integer limit,
-                       final Duration timeLimit,
-                       final boolean countTotal) {
-            this(index, pipeline, filter, timeRange, limit, timeLimit, countTotal, null, null);
+        /// @return A builder holding this query's values, to derive another query from it.
+        public Builder copy() {
+            return new Builder()
+                    .index(index)
+                    .pipeline(pipeline)
+                    .filter(filter)
+                    .timeRange(timeRange)
+                    .limit(limit)
+                    .timeLimit(timeLimit)
+                    .countTotal(countTotal)
+                    .stopped(stopped)
+                    .timeZone(timeZone);
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        /// Builds a [Request]; each value starts at its default (null, or false for `countTotal`).
+        public static final class Builder {
+
+            private DocRef index;
+            private String pipeline;
+            private ExpressionOperator filter;
+            private TimeRange timeRange;
+            private Integer limit;
+            private Duration timeLimit;
+            private boolean countTotal;
+            private BooleanSupplier stopped;
+            private String timeZone;
+
+            private Builder() {
+            }
+
+            /// @param index The Elastic Index document.
+            /// @return This builder.
+            public Builder index(final DocRef index) {
+                this.index = index;
+                return this;
+            }
+
+            /// @param pipeline The ES|QL commands after `FROM`.
+            /// @return This builder.
+            public Builder pipeline(final String pipeline) {
+                this.pipeline = pipeline;
+                return this;
+            }
+
+            /// @param filter A Stroom expression the documents must match, or null.
+            /// @return This builder.
+            public Builder filter(final ExpressionOperator filter) {
+                this.filter = filter;
+                return this;
+            }
+
+            /// @param timeRange A time range on the document's time field, or null.
+            /// @return This builder.
+            public Builder timeRange(final TimeRange timeRange) {
+                this.timeRange = timeRange;
+                return this;
+            }
+
+            /// @param limit The most rows to return, or null for the configured default.
+            /// @return This builder.
+            public Builder limit(final Integer limit) {
+                this.limit = limit;
+                return this;
+            }
+
+            /// @param timeLimit How long the query may take, or null for the configured limit.
+            /// @return This builder.
+            public Builder timeLimit(final Duration timeLimit) {
+                this.timeLimit = timeLimit;
+                return this;
+            }
+
+            /// @param countTotal True to count the rows without the limits when they are cut short.
+            /// @return This builder.
+            public Builder countTotal(final boolean countTotal) {
+                this.countTotal = countTotal;
+                return this;
+            }
+
+            /// @param stopped True once the caller wants the query stopped; null for never.
+            /// @return This builder.
+            public Builder stopped(final BooleanSupplier stopped) {
+                this.stopped = stopped;
+                return this;
+            }
+
+            /// @param timeZone The time zone the query's own date work is in, or null for UTC.
+            /// @return This builder.
+            public Builder timeZone(final String timeZone) {
+                this.timeZone = timeZone;
+                return this;
+            }
+
+            /// @return The query.
+            public Request build() {
+                return new Request(index, pipeline, filter, timeRange, limit, timeLimit, countTotal, stopped,
+                        timeZone);
+            }
         }
     }
 

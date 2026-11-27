@@ -177,9 +177,11 @@ class TestElasticEsqlService {
                 .willReturn(ElasticWireMock.elasticResponse(200, """
                         {"took": 3, "columns": [{"name": "stroom_total_rows", "type": "long"}], "values": [[42]]}""")));
 
-        final Result result = service.query(new Request(INDEX_REF, "| STATS total = SUM(bytes) BY user "
-                                                                   + "| SORT total DESC | LIMIT 2", null, null, null,
-                null, true));
+        final Result result = service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| STATS total = SUM(bytes) BY user | SORT total DESC | LIMIT 2")
+                .countTotal(true)
+                .build());
 
         assertThat(result.limit()).isEqualTo(2);
         assertThat(result.limitNote()).isNull();
@@ -199,8 +201,11 @@ class TestElasticEsqlService {
     void testTotalNotCountedUnlessTruncated() {
         stubQuery(GROUPED);
 
-        final Result result = service.query(new Request(INDEX_REF, "| STATS total = SUM(bytes) BY user", null, null,
-                null, null, true));
+        final Result result = service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| STATS total = SUM(bytes) BY user")
+                .countTotal(true)
+                .build());
 
         assertThat(result.truncated()).isFalse();
         assertThat(result.totalRows()).isNull();
@@ -211,8 +216,11 @@ class TestElasticEsqlService {
     void testLimitCapped() {
         stubQuery(GROUPED);
 
-        final Result result = service.query(new Request(INDEX_REF, "| SORT bytes DESC", null, null, 50_000, null,
-                false));
+        final Result result = service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| SORT bytes DESC")
+                .limit(50_000)
+                .build());
 
         assertThat(result.limit()).isEqualTo(10_000);
         assertThat(result.limitNote()).contains("over 10000").contains("had no LIMIT");
@@ -236,8 +244,12 @@ class TestElasticEsqlService {
                 .addTerm("user", Condition.EQUALS, "alice")
                 .build();
 
-        service.query(new Request(INDEX_REF, "| STATS c = COUNT(*)", filter, new TimeRange("Two days", null,
-                "2026-01-02T00:00:00.000Z", "2026-01-04T00:00:00.000Z"), null, null, false));
+        service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| STATS c = COUNT(*)")
+                .filter(filter)
+                .timeRange(new TimeRange("Two days", null, "2026-01-02T00:00:00.000Z", "2026-01-04T00:00:00.000Z"))
+                .build());
 
         final JsonNode body = onlyQueryBody();
         assertThat(body.path("query").asString()).doesNotContain("alice").doesNotContain("@timestamp");
@@ -252,8 +264,11 @@ class TestElasticEsqlService {
 
     @Test
     void testBadTimeIsRefused() {
-        assertThatThrownBy(() -> service.query(new Request(INDEX_REF, "", null, new TimeRange(null, null,
-                "last tuesday", null), null, null, false)))
+        assertThatThrownBy(() -> service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("")
+                .timeRange(new TimeRange(null, null, "last tuesday", null))
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .hasMessageContaining("can't be read");
     }
@@ -326,8 +341,11 @@ class TestElasticEsqlService {
     void testTheTimeZoneIsSentAndSaidInTheResult() {
         stubQuery(GROUPED);
 
-        final Result result = service.query(new Request(INDEX_REF, "", null, null, null, null, false, null,
-                "Australia/Canberra"));
+        final Result result = service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("")
+                .timeZone("Australia/Canberra")
+                .build());
 
         assertThat(onlyQueryBody().get("time_zone").asString()).isEqualTo("Australia/Canberra");
         assertThat(result.timeZone()).isEqualTo("Australia/Canberra");
@@ -353,8 +371,11 @@ class TestElasticEsqlService {
                         {"error": {"type": "x_content_parse_exception",
                          "reason": "[1:40] [esql/query] unknown field [time_zone]"}, "status": 400}""")));
 
-        final Result result = service.query(new Request(INDEX_REF, "", null, null, null, null, false, null,
-                "+11:00"));
+        final Result result = service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("")
+                .timeZone("+11:00")
+                .build());
 
         final List<LoggedRequest> requests = ELASTIC.findAll(WireMock.postRequestedFor(
                 WireMock.urlPathEqualTo(QUERY_PATH)));
@@ -439,8 +460,11 @@ class TestElasticEsqlService {
         final long startNs = System.nanoTime();
         final BooleanSupplier stopped = () -> System.nanoTime() - startNs > Duration.ofMillis(300).toNanos();
 
-        assertThatThrownBy(() -> service.query(new Request(INDEX_REF, "| STATS c = COUNT(*)", null, null, null, null,
-                false, stopped)))
+        assertThatThrownBy(() -> service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| STATS c = COUNT(*)")
+                .stopped(stopped)
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> assertThat(((Refusal) e).reason()).isEqualTo(Reason.STOPPED))
                 .hasMessage("The query was stopped, so it was cancelled in Elasticsearch");
@@ -453,8 +477,11 @@ class TestElasticEsqlService {
     void testAQueryStoppedBeforeItStartsIsNotSent() {
         stubQuery(GROUPED);
 
-        assertThatThrownBy(() -> service.query(new Request(INDEX_REF, "| STATS c = COUNT(*)", null, null, null, null,
-                false, () -> true)))
+        assertThatThrownBy(() -> service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| STATS c = COUNT(*)")
+                .stopped(() -> true)
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> assertThat(((Refusal) e).reason()).isEqualTo(Reason.STOPPED));
         assertThat(ELASTIC.findAll(WireMock.postRequestedFor(WireMock.urlPathEqualTo(QUERY_PATH)))).isEmpty();
@@ -467,8 +494,11 @@ class TestElasticEsqlService {
                 .willReturn(ElasticWireMock.elasticResponse(200, GROUPED).withFixedDelay(20_000)));
         final long startNs = System.nanoTime();
 
-        assertThatThrownBy(() -> service.query(new Request(INDEX_REF, "| STATS c = COUNT(*)", null, null, null, null,
-                false, () -> false)))
+        assertThatThrownBy(() -> service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("| STATS c = COUNT(*)")
+                .stopped(() -> false)
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> assertThat(((Refusal) e).reason()).isEqualTo(Reason.TIMEOUT));
         assertThat(Duration.ofNanos(System.nanoTime() - startNs))
@@ -551,8 +581,11 @@ class TestElasticEsqlService {
         ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(QUERY_PATH))
                 .willReturn(ElasticWireMock.elasticResponse(200, GROUPED).withFixedDelay(3_000)));
 
-        assertThatThrownBy(() -> service.query(new Request(INDEX_REF, "", null, null, null, Duration.ofMinutes(10),
-                false)))
+        assertThatThrownBy(() -> service.query(Request.builder()
+                .index(INDEX_REF)
+                .pipeline("")
+                .timeLimit(Duration.ofMinutes(10))
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> assertThat(((Refusal) e).reason()).isEqualTo(Reason.TIMEOUT));
     }
@@ -705,7 +738,10 @@ class TestElasticEsqlService {
     }
 
     private static Request request(final String pipeline) {
-        return new Request(INDEX_REF, pipeline, null, null, null, null, false);
+        return Request.builder()
+                .index(INDEX_REF)
+                .pipeline(pipeline)
+                .build();
     }
 
     private void stubVersion(final String version) {

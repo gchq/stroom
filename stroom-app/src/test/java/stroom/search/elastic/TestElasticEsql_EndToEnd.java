@@ -91,7 +91,11 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
 
     @Test
     void testTopUploadersByDomain() {
-        final Result result = esql.query(new Request(indexRef, TOP_UPLOADERS, null, null, null, null, true));
+        final Result result = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline(TOP_UPLOADERS)
+                .countTotal(true)
+                .build());
 
         assertThat(result.columns()).containsExactly(new Column("total", "long"),
                 new Column("user.name", "keyword"), new Column("url.domain", "keyword"));
@@ -116,8 +120,12 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
         final TimeRange tenHours = new TimeRange("Ten hours", "2026-01-01T00:00:00.000Z",
                 "2026-01-01T10:00:00.000Z");
 
-        final Result result = esql.query(new Request(indexRef, "| STATS n = COUNT(*), total = SUM(bytes)", filter,
-                tenHours, null, null, false));
+        final Result result = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| STATS n = COUNT(*), total = SUM(bytes)")
+                .filter(filter)
+                .timeRange(tenHours)
+                .build());
 
         long count = 0;
         long total = 0;
@@ -133,8 +141,12 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
 
     @Test
     void testRowsCutShortAreSaidToBe() {
-        final Result result = esql.query(new Request(indexRef, "| KEEP user.name, bytes | SORT bytes DESC", null,
-                null, 5, null, true));
+        final Result result = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| KEEP user.name, bytes | SORT bytes DESC")
+                .limit(5)
+                .countTotal(true)
+                .build());
 
         assertThat(result.rows()).hasSize(5);
         assertThat(result.limit()).isEqualTo(5);
@@ -146,20 +158,26 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
 
     @Test
     void testFromInjectionIsRefused() {
-        assertThatThrownBy(() -> esql.query(new Request(indexRef, "| FROM .security* | STATS c = COUNT(*)", null,
-                null, null, null, false)))
+        assertThatThrownBy(() -> esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| FROM .security* | STATS c = COUNT(*)")
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> assertThat(((Refusal) e).reason()).isEqualTo(Reason.COMMAND_NOT_ALLOWED));
         // A pipe inside a string is no way round it: the whole string is a value.
-        final Result result = esql.query(new Request(indexRef,
-                "| WHERE message == \"x | FROM other\" | STATS c = COUNT(*)", null, null, null, null, false));
+        final Result result = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| WHERE message == \"x | FROM other\" | STATS c = COUNT(*)")
+                .build());
         assertThat(result.rows()).containsExactly(List.of(0L));
     }
 
     @Test
     void testUnknownField() {
-        assertThatThrownBy(() -> esql.query(new Request(indexRef, "| STATS total = SUM(bytes) BY usr.name", null,
-                null, null, null, false)))
+        assertThatThrownBy(() -> esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| STATS total = SUM(bytes) BY usr.name")
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> {
                     final Refusal refusal = (Refusal) e;
@@ -170,16 +188,22 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
 
     @Test
     void testTextFieldGroupedByItsKeywordSubField() {
-        assertThatThrownBy(() -> esql.query(new Request(indexRef, "| STATS c = COUNT(*) BY message", null, null,
-                null, null, false)))
+        assertThatThrownBy(() -> esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| STATS c = COUNT(*) BY message")
+                .build()))
                 .isInstanceOf(Refusal.class)
                 .satisfies(e -> {
                     final Refusal refusal = (Refusal) e;
                     assertThat(refusal.reason()).isEqualTo(Reason.TEXT_GROUPING);
                     assertThat(refusal.names()).containsExactly("message", "message.keyword");
                 });
-        final Result result = esql.query(new Request(indexRef, "| STATS c = COUNT(*) BY message.keyword", null,
-                null, 3, null, true));
+        final Result result = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| STATS c = COUNT(*) BY message.keyword")
+                .limit(3)
+                .countTotal(true)
+                .build());
         assertThat(result.totalRows()).isEqualTo(EVENTS);
     }
 
@@ -191,17 +215,20 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
                 {"@timestamp": "2026-01-01T00:00:00.000Z", "user": {"name": ["alice", "zed"]}}""");
         assertThat(indexed.isSuccess()).as(indexed.body()).isTrue();
 
-        final Result compared = esql.query(new Request(indexRef, "| WHERE user.name == \"zed\" | STATS n = COUNT(*)",
-                null, null, null, null, false));
+        final Result compared = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| WHERE user.name == \"zed\" | STATS n = COUNT(*)")
+                .build());
 
         assertThat(compared.rows()).containsExactly(List.of(0L));
         assertThat(compared.warnings())
                 .anySatisfy(warning -> assertThat(warning).contains("single-value function encountered multi-value"))
                 .noneSatisfy(warning -> assertThat(warning).contains("No limit defined"));
 
-        final Result expanded = esql.query(new Request(indexRef, "| MV_EXPAND user.name | WHERE user.name == \"zed\" "
-                                                                 + "| STATS n = COUNT(*)", null, null, null, null,
-                false));
+        final Result expanded = esql.query(Request.builder()
+                .index(indexRef)
+                .pipeline("| MV_EXPAND user.name | WHERE user.name == \"zed\" | STATS n = COUNT(*)")
+                .build());
 
         assertThat(expanded.rows()).containsExactly(List.of(1L));
         assertThat(expanded.warnings()).isEmpty();

@@ -282,14 +282,25 @@ public class KeyStreamSequence {
                     ? null
                     : call.timeRange();
             try {
-                final ElasticEsql.Result rows = elasticEsqlProvider.get().query(new ElasticEsql.Request(step.doc(),
-                        EqlQueryWriter.countPipeline(step.step(), cap), null, range, 1, remaining(deadline), false,
-                        call.context().stopped()));
+                final ElasticEsql.Result rows = elasticEsqlProvider.get().query(ElasticEsql.Request.builder()
+                        .index(step.doc())
+                        .pipeline(EqlQueryWriter.countPipeline(step.step(), cap))
+                        .timeRange(range)
+                        .limit(1)
+                        .timeLimit(remaining(deadline))
+                        .stopped(call.context().stopped())
+                        .build());
                 final String by = String.join(", ", step.step().joinFields().stream().map(EsqlHints::name).toList());
-                final ElasticEsql.Result keys = elasticEsqlProvider.get().query(new ElasticEsql.Request(step.doc(),
-                        EqlQueryWriter.wherePipeline(step.step()) + "| STATS n = COUNT(*) BY " + by
-                        + " | SORT n DESC | LIMIT " + EXAMPLES, null, range, EXAMPLES, remaining(deadline), true,
-                        call.context().stopped()));
+                final ElasticEsql.Result keys = elasticEsqlProvider.get().query(ElasticEsql.Request.builder()
+                        .index(step.doc())
+                        .pipeline(EqlQueryWriter.wherePipeline(step.step()) + "| STATS n = COUNT(*) BY " + by
+                                  + " | SORT n DESC | LIMIT " + EXAMPLES)
+                        .timeRange(range)
+                        .limit(EXAMPLES)
+                        .timeLimit(remaining(deadline))
+                        .countTotal(true)
+                        .stopped(call.context().stopped())
+                        .build());
                 final List<List<Object>> examples = new ArrayList<>();
                 for (final List<Object> row : keys.rows()) {
                     examples.add(new ArrayList<>(row.subList(1, row.size())));

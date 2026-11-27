@@ -274,8 +274,13 @@ public final class IdentityReader {
             }
             pipeline.append("| KEEP ").append(String.join(", ", keep.stream().map(IdentityReader::esqlField).toList()))
                     .append(" | LIMIT ").append(max);
-            final ElasticEsql.Result result = esql.query(new ElasticEsql.Request(doc, pipeline.toString(), null,
-                    null, max, timeLimit, false, stopped));
+            final ElasticEsql.Result result = esql.query(ElasticEsql.Request.builder()
+                    .index(doc)
+                    .pipeline(pipeline.toString())
+                    .limit(max)
+                    .timeLimit(timeLimit)
+                    .stopped(stopped)
+                    .build());
             final List<Map<String, Object>> out = new ArrayList<>();
             for (final List<Object> values : result.rows()) {
                 final Map<String, Object> row = new LinkedHashMap<>();

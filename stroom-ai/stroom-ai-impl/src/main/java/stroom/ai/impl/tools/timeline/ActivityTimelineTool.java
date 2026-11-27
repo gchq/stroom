@@ -993,11 +993,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         return (source, host, fromMs, toMs) -> {
             try {
-                final ElasticEsql.Result result = esql.query(new ElasticEsql.Request(source.doc(),
-                        TimelineSilences.esql(source.hostField(), host), TimelineSilences.filter(source),
-                        new TimeRange(null, Instant.ofEpochMilli(fromMs).toString(),
-                                Instant.ofEpochMilli(toMs + 1).toString()), 1,
-                        TimelineOverview.atLeastASecond(deadline), false, context.stopped()));
+                final ElasticEsql.Result result = esql.query(ElasticEsql.Request.builder()
+                        .index(source.doc())
+                        .pipeline(TimelineSilences.esql(source.hostField(), host))
+                        .filter(TimelineSilences.filter(source))
+                        .timeRange(new TimeRange(null, Instant.ofEpochMilli(fromMs).toString(),
+                                Instant.ofEpochMilli(toMs + 1).toString()))
+                        .limit(1)
+                        .timeLimit(TimelineOverview.atLeastASecond(deadline))
+                        .stopped(context.stopped())
+                        .build());
                 if (result == null || result.rows().isEmpty() || result.rows().getFirst().size() < 2) {
                     return null;
                 }
@@ -1899,12 +1904,17 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .build();
         try {
             final Duration left = Duration.between(Instant.now(), deadline);
-            final ElasticEsql.Result result = elasticEsqlProvider.get().query(new ElasticEsql.Request(doc,
-                    "| STATS first_seen = MIN(" + time + "), last_seen = MAX(" + time + "), events = COUNT(*)",
-                    filter, null, 1,
-                    left.isNegative()
+            final ElasticEsql.Result result = elasticEsqlProvider.get().query(ElasticEsql.Request.builder()
+                    .index(doc)
+                    .pipeline("| STATS first_seen = MIN(" + time + "), last_seen = MAX(" + time + "), "
+                              + "events = COUNT(*)")
+                    .filter(filter)
+                    .limit(1)
+                    .timeLimit(left.isNegative()
                             ? Duration.ofSeconds(1)
-                            : left, false, context.stopped()));
+                            : left)
+                    .stopped(context.stopped())
+                    .build());
             if (result.rows().isEmpty()) {
                 return new EventRange(name, null, null, 0, null);
             }
