@@ -2435,7 +2435,7 @@ keeps the finer ones underneath, each naming its parent.
   a scripted side call, `TestTimelineNoise` (each signal, the proposal, the exclusion before the side calls with the
   items counted before and after, kept across re-runs), e2e `TestE2eActivityTimeline` (the levels file).
 
-### Insider investigation skills: the framework (proposed 2026-11-27)
+### Insider investigation skills: the framework (designed 2026-11-27, not built)
 
 Proposed after a review of the timeline, activity and comparison analytics for insider threat work (the user,
 2026-11-27): context-specific investigative capabilities are to come from SKILLS, so the framework gains what those
@@ -2479,13 +2479,16 @@ user's, its comment the findings' lines, its linked events the findings' evidenc
 links events by StreamId and EventId), an existing annotation added to by id. Annotations are the case system
 (decided 2026-11-24); nothing is written without the approval.
 
-**5. A skill per person** (`run_skill`). For a skill whose steps are all explicit calls (each step's example call
-given in full, its parameters `{person}` and the skill's own), run by code, not by the model, for each person in a
-table's column (e.g. `compare_activity`'s population screen's top N): each run's calls made as written, its
-`findings.csv` gathered into one, a summary row per person (findings by indicator). Capped (at most 25 people a call,
-the timeline's events cap per person), the estimate shown first as characterisation's is (a chat's form, `runAnyway`
-over MCP), stoppable, each person's run audited as a direct call is. A step needing the model's judgement (no full
-call) makes the skill unrunnable this way, said by `check_skill` (`runnable: false`, the steps named).
+**5. A skill per person** (`run_skill`), for each person in a table's column (e.g. `compare_activity`'s population
+screen's top N), run one of two ways by the skill (decided by the user 2026-11-27): a skill whose steps are all
+explicit calls (each step's example call given in full, its parameters `{person}` and the skill's own) runs by code,
+not by the model: each run's calls made as written, cheap and repeatable (at most 25 people a call); a skill with a
+judgement step (no full call, e.g. "judge whether each transfer is business as usual for the role") runs as a model
+sub-run per person, with only that person's results in its context (at most 10 people a call). Either way each run's
+`findings.csv` is gathered into one with a summary row per person (findings by indicator), the cost estimate is shown
+first as characterisation's is (a chat's form, `runAnyway` over MCP), the run is stoppable, and each person's run is
+audited as a direct call is; `check_skill` says which way a skill runs (`runs: code` or `runs: model`, the judgement
+steps named).
 
 **Guards in the tools** (designed alongside, the user 2026-11-27):
 * **Exclusions watched.** Every excluded pattern keeps its own daily counts (the events it left out per day and the
@@ -2493,8 +2496,8 @@ call) makes the skill unrunnable this way, said by `check_skill` (`runnable: fal
   object spread departs from its own baseline (the same robust scores as any feature) is a finding of its own, never
   hidden by the exclusion. The timeline's result names each prefix exclusion with how many distinct objects it covered
   this run, and each written line with the doc's (or skill's) last editor and date from its history.
-* **Why a person was looked at.** Open: a `purpose` (or case) argument on the person-level tools, always audited, a
-  skill's required parameter passing it on. Not yet chosen by the user.
+* **Why a person was looked at.** Not now (the user, 2026-11-27): the audit stays as it is (the person and the period
+  of each call); a purpose or case argument on the person-level tools may be taken up later.
 
 **Order.** 1 and 2 (small, generic, unlock most checks); 3 and 4 (findings and cases); the exclusion guards; 5 last
 (most complex). Each with unit tests, a skill eval case using it (e.g. a site-presence skill over case 113's data, a
