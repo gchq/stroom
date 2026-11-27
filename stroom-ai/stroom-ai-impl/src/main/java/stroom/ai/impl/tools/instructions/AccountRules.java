@@ -34,7 +34,9 @@ import java.util.regex.Pattern;
 ///   domain is read from the account (`CORP\x`, `x@corp.example`) or a `## Fields` `domain:` field;
 /// - `- any domain: <shape>, ...`: the same for every account;
 /// - `- never: <glob>, ...`: shapes never a person's own (never linked, still found shared);
-/// - `- not linked: <account>, ...` and `- linked: <account> to <account>, ...`: exceptions.
+/// - `- not linked: <account>, ...` and `- linked: <account> to <account>, ...`: exceptions;
+/// - `- identity: ...`: an index tying a person id to the accounts the person holds ([IdentityLine]), read apart
+///   (never one of [#parse]'s lines).
 ///
 /// The precedence the tools apply ([Kind#precedence]): a link the user confirmed in the chat, then the exceptions,
 /// then `never`, then a domain's shapes, then those of any domain. The shapes are the site's: none is built in.
@@ -92,11 +94,15 @@ public final class AccountRules {
             return "'" + line.strip() + "' isn't '- <key>: <value>'";
         }
         final String key = InstructionRules.stripChars(bullet.group(1).strip(), "`*").strip();
+        if (IdentityLine.isIdentity(line)) {
+            // An identity source, read by IdentityLine.
+            return IdentityLine.problem(line);
+        }
         final List<String> items = items(bullet.group(2));
         final Kind kind = kind(key);
         if (kind == null) {
             return "'" + line.strip() + "' names no key the tools know (domain <domain>, " + ANY_DOMAIN + ", "
-                   + NEVER + ", " + NOT_LINKED + ", " + LINKED + ")";
+                   + NEVER + ", " + NOT_LINKED + ", " + LINKED + ", " + IdentityLine.KEY + ")";
         }
         if (items.isEmpty()) {
             return "'" + line.strip() + "' names nothing";
@@ -180,7 +186,7 @@ public final class AccountRules {
     }
 
     private static Optional<Line> read(final String line, final String from) {
-        if (!isBullet(line) || problem(line) != null) {
+        if (!isBullet(line) || IdentityLine.isIdentity(line) || problem(line) != null) {
             return Optional.empty();
         }
         final Matcher bullet = InstructionRules.BULLET.matcher(line);

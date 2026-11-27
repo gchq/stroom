@@ -72,6 +72,41 @@ public class IndexFieldNames {
         return fields;
     }
 
+    /// The indexes an `- identity:` line may refer to ([IdentityIndexes]): an Elastic Index or a Lucene index the user
+    /// can use with the uuid or name given, of the type given (either where none is), each with its fields.
+    ///
+    /// @return The finder; it finds none where the indexes can't be read.
+    public IdentityIndexes identityIndexes() {
+        return (type, nameOrUuid) -> {
+            final List<IdentityIndexes.Candidate> out = new ArrayList<>();
+            try {
+                for (final DocRef found : dataSourceAccess.find(nameOrUuid)) {
+                    final boolean typed = type == null
+                            ? IdentityLine.ELASTIC.equals(found.getType()) || IdentityLine.LUCENE.equals(
+                            found.getType())
+                            : type.equals(found.getType());
+                    if (typed) {
+                        out.add(new IdentityIndexes.Candidate(found.getType(), found.getName(), found.getUuid(),
+                                fields(found)));
+                    }
+                }
+            } catch (final RuntimeException e) {
+                LOGGER.debug("Unable to find the identity index {}", nameOrUuid, e);
+            }
+            return out;
+        };
+    }
+
+    /// @param dataSource A data source the user can use.
+    /// @return Its fields' names.
+    public Set<String> fields(final DocRef dataSource) {
+        final ResultPage<QueryField> page = queryServiceProvider.get().findFields(new FindFieldCriteria(
+                new PageRequest(0, MAX_FIELDS), FindFieldCriteria.DEFAULT_SORT_LIST, dataSource, null, null));
+        final Set<String> fields = new LinkedHashSet<>();
+        NullSafe.list(NullSafe.get(page, ResultPage::getValues)).forEach(field -> fields.add(field.getFldName()));
+        return fields;
+    }
+
     /// @param folder A folder's path, e.g. `/Indexes`, or `/` for everything.
     /// @return Every data source the user can use in the folder or below it, each with its folder and fields.
     /// @throws RuntimeException If the data sources or their fields can't be read.
@@ -81,13 +116,7 @@ public class IndexFieldNames {
         for (final DocRef dataSource : dataSourceAccess.listUsable()) {
             final String in = agentInstructions.folderOf(dataSource);
             if (AgentInstructions.isWithin(in, at)) {
-                final ResultPage<QueryField> page = queryServiceProvider.get().findFields(new FindFieldCriteria(
-                        new PageRequest(0, MAX_FIELDS), FindFieldCriteria.DEFAULT_SORT_LIST, dataSource, null,
-                        null));
-                final Set<String> fields = new LinkedHashSet<>();
-                NullSafe.list(NullSafe.get(page, ResultPage::getValues))
-                        .forEach(field -> fields.add(field.getFldName()));
-                out.add(new IndexFields(dataSource, in, fields));
+                out.add(new IndexFields(dataSource, in, fields(dataSource)));
             }
         }
         return out;

@@ -26,6 +26,8 @@ import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.instructions.AccountRules;
+import stroom.ai.impl.tools.instructions.IdentityIndexes;
+import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.skills.SkillDoc.ExampleCall;
 import stroom.ai.impl.tools.skills.SkillDoc.Parameter;
@@ -121,7 +123,7 @@ final class SkillChecks {
         usage(skill, facts, findings);
         eventChains(skill, facts, findings);
         keptFields(skill, facts, findings);
-        accounts(skill, findings);
+        accounts(skill, facts, findings);
         timelineReads(skill, facts, findings);
         findingsWritten(skill, findings);
         findings.sort(Comparator.comparing(Finding::kind));
@@ -233,7 +235,7 @@ final class SkillChecks {
     }
 
     // A skill's Accounts: each line one the tools read (a domain's shapes, a never line, an exception).
-    private static void accounts(final Skill skill, final List<Finding> findings) {
+    private static void accounts(final Skill skill, final Facts facts, final List<Finding> findings) {
         final String section = skill.sections().get(ACCOUNTS);
         if (section == null) {
             return;
@@ -242,8 +244,26 @@ final class SkillChecks {
             findings.add(Finding.problem("accounts", "Accounts line " + why + ", so the tools leave it out.",
                     "Write '- domain <domain>: <label> <shape>' (the shape holding " + AccountRules.USER
                     + " once), '- " + AccountRules.ANY_DOMAIN + ": ...', '- " + AccountRules.NEVER + ": <glob>', '- "
-                    + AccountRules.NOT_LINKED + ": <account>' or '- " + AccountRules.LINKED + ": <account> to "
-                    + "<account>'."));
+                    + AccountRules.NOT_LINKED + ": <account>', '- " + AccountRules.LINKED + ": <account> to "
+                    + "<account>' or '- identity: <type> <name> {<uuid>}, person <field>, accounts <field>'."));
+        }
+        // An identity source (overriding the AGENTS doc's for the skill's runs): its index resolved, its fields
+        // checked.
+        final IdentityLine identity = IdentityLine.first(section, null).orElse(null);
+        if (identity == null || facts.identityIndexes() == IdentityIndexes.NONE) {
+            return;
+        }
+        final IdentityIndexes.Resolved resolved = IdentityIndexes.resolve(identity, facts.identityIndexes());
+        if (!resolved.resolved()) {
+            findings.add(Finding.problem("identity_source", "Accounts line '" + identity.text() + "': "
+                                                            + resolved.problem() + ", so its runs can't read it.",
+                    NullSafe.string(resolved.fix())));
+        } else if (resolved.offered() != null) {
+            findings.add(Finding.suggestion("identity_source", "Accounts line '" + identity.text() + "': "
+                                                               + (resolved.notes().isEmpty()
+                    ? "write it in full, so it keeps working if the index is renamed or another takes its name"
+                    : String.join("; ", resolved.notes())) + ".",
+                    "Write it as '" + resolved.offered() + "'."));
         }
     }
 
@@ -966,6 +986,12 @@ final class SkillChecks {
         default List<String> eventChains(final List<EventChains.Entry> entries,
                                          final TimelineChainCheck.GivenFields given) {
             return List.of();
+        }
+
+        /// @return Finds the index an Accounts identity line refers to; [IdentityIndexes#NONE] by default (not
+        /// checked).
+        default IdentityIndexes identityIndexes() {
+            return IdentityIndexes.NONE;
         }
 
         /// @param skill         The skill's name.

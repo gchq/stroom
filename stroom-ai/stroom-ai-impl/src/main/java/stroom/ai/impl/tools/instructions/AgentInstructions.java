@@ -322,6 +322,19 @@ public class AgentInstructions {
         }
     }
 
+    /// @param session    The session, e.g. the chat.
+    /// @param dataSource An index.
+    /// @return The identity source the AGENTS docs that apply where it is name (see [InstructionRules#identity]);
+    /// empty if none does, or they can't be read.
+    public Optional<IdentityLine> identityRuled(final ToolSession session, final DocRef dataSource) {
+        try {
+            return InstructionRules.identity(applyingWhere(session, dataSource, "the identity source"));
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read the identity source for {}", dataSource, e);
+            return Optional.empty();
+        }
+    }
+
     /// @param session The session, e.g. the chat.
     /// @param key     The tool's `## Sources` key, e.g. [InstructionRules#TIMELINE_SOURCES].
     /// @return The default sources the AGENTS docs at the top of the tree name for it (see

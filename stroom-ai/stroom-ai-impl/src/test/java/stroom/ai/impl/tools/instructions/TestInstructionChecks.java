@@ -413,7 +413,7 @@ class TestInstructionChecks {
                 "'## Accounts' line '- domain CORP: admin': 'admin' has no {user} (a shape is an optional label and "
                 + "the account's text around {user}), so the tools leave it out.",
                 "'## Accounts' line '- owner: jsmith' names no key the tools know (domain <domain>, any domain, "
-                + "never, not linked, linked), so the tools leave it out.");
+                + "never, not linked, linked, identity), so the tools leave it out.");
         assertThat(findings.getFirst().fix()).startsWith("write '- domain <domain>: <label> <shape>'");
     }
 

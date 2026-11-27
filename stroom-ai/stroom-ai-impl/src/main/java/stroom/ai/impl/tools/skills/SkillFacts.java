@@ -28,6 +28,8 @@ import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.instructions.IdentityIndexes;
+import stroom.ai.impl.tools.instructions.IndexFieldNames;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.skills.SkillChecks.DataSource;
@@ -84,6 +86,8 @@ class SkillFacts {
     private CurrentToolGrants currentToolGrants;
     // Checks a timeline skill's Event chains against recent data; unbound in a test's wiring.
     private TimelineChainCheck timelineChainCheck;
+    // Finds the index an Accounts identity line refers to; unbound in a test's wiring.
+    private IndexFieldNames indexFieldNames;
     private final DataSourceAccess dataSourceAccess;
     private final Provider<QueryService> queryServiceProvider;
     private final SkillCatalogue catalogue;
@@ -118,6 +122,12 @@ class SkillFacts {
     @com.google.inject.Inject(optional = true)
     void setTimelineChainCheck(final TimelineChainCheck timelineChainCheck) {
         this.timelineChainCheck = timelineChainCheck;
+    }
+
+    /// @param indexFieldNames Finds the index an Accounts identity line refers to.
+    @com.google.inject.Inject(optional = true)
+    void setIndexFieldNames(final IndexFieldNames indexFieldNames) {
+        this.indexFieldNames = indexFieldNames;
     }
 
     /// @param skill     The skill being checked.
@@ -198,6 +208,13 @@ class SkillFacts {
                 return timelineChainCheck == null || session == null || entries.isEmpty()
                         ? List.of()
                         : timelineChainCheck.check(session, entries, given);
+            }
+
+            @Override
+            public IdentityIndexes identityIndexes() {
+                return indexFieldNames == null
+                        ? IdentityIndexes.NONE
+                        : indexFieldNames.identityIndexes();
             }
 
             @Override

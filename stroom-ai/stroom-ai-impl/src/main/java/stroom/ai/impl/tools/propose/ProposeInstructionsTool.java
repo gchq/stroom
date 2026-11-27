@@ -380,7 +380,7 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
         }
         final List<InstructionDoc> others = docs.stream().filter(doc -> doc != own).toList();
         final List<Finding> findings = InstructionChecks.check(folderPath, draft.text(), new Facts(others,
-                facts.indexes()), true);
+                facts.indexes(), facts.identity()), true);
         return ToolResult.text("A draft of the " + AgentInstructions.DOC_NAME + " doc in " + folderPath + " ("
                                + (own == null
                 ? "a new doc"

@@ -23,6 +23,8 @@ import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.instructions.IdentityIndexes;
+import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.skills.SkillChecks.DataSource;
 import stroom.ai.impl.tools.skills.SkillChecks.Finding;
 import stroom.ai.impl.tools.skills.SkillChecks.Kind;
@@ -151,6 +153,57 @@ class TestSkillChecks {
         assertThat(findings).extracting(Finding::message).containsExactly(
                 "Accounts line '- domain CORP: {user}{user}': '{user}{user}' has {user} more than once, so the "
                 + "tools leave it out.");
+    }
+
+    @Test
+    void aSkillsIdentityLineIsResolvedAndOfferedInFull() {
+        final Skill skill = SkillDoc.parse("""
+                # Contractor review
+
+                Looks at contractors' accounts.
+
+                ## Steps
+
+                1. Build it.
+
+                ## Accounts
+
+                - identity: Contractors, person Persona.Id, accounts Persona.Accounts.Name
+                """).skills().getFirst();
+        final Skill gone = SkillDoc.parse("""
+                # Contractor review
+
+                Looks at contractors' accounts.
+
+                ## Steps
+
+                1. Build it.
+
+                ## Accounts
+
+                - identity: Lucene Index Gone, person P, accounts A
+                """).skills().getFirst();
+        final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
+            @Override
+            public IdentityIndexes identityIndexes() {
+                return (type, nameOrUuid) -> "Contractors".equals(nameOrUuid)
+                        ? List.of(new IdentityIndexes.Candidate(IdentityLine.ELASTIC, "Contractors", "c-uuid",
+                        Set.of("Persona.Id", "Persona.Accounts.Name")))
+                        : List.of();
+            }
+        };
+
+        assertThat(SkillChecks.check(skill, null, facts)).filteredOn(finding -> "identity_source".equals(
+                finding.rule())).singleElement().satisfies(finding -> {
+            assertThat(finding.kind()).isEqualTo(Kind.SUGGESTION);
+            assertThat(finding.fix()).isEqualTo("Write it as '- identity: Elastic Index Contractors {c-uuid}, person "
+                                                + "Persona.Id, accounts Persona.Accounts.Name'.");
+        });
+        assertThat(SkillChecks.check(gone, null, facts)).filteredOn(finding -> "identity_source".equals(
+                finding.rule())).singleElement().satisfies(finding -> {
+            assertThat(finding.kind()).isEqualTo(Kind.PROBLEM);
+            assertThat(finding.message()).contains("No Lucene Index named Gone can be used by you");
+        });
     }
 
     @Test

@@ -96,7 +96,7 @@ class TestAccountRules {
                 "'- not linked: jsmith_*': 'jsmith_*' isn't one account: a not linked line names accounts",
                 "'- linked: jdoe-ops': 'jdoe-ops' isn't '<account> to <account>'",
                 "'- owner: jsmith' names no key the tools know (domain <domain>, any domain, never, not linked, "
-                + "linked)",
+                + "linked, identity)",
                 "'- domain CORP:' isn't '- <key>: <value>'");
         // One bad item leaves out the whole line, so a rule is never half applied.
         assertThat(AccountRules.parse("- domain CORP: admin {user}_a, admin\n", FROM)).isEmpty();

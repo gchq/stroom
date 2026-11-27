@@ -520,6 +520,24 @@ public final class InstructionRules {
         return out;
     }
 
+    /// The identity source the applicable AGENTS docs name ([IdentityLine]): the most specific doc's `- identity:`
+    /// line (where the activity indexes are, or at the root).
+    ///
+    /// @param applying The docs that apply, most general first.
+    /// @return The line, citing the doc's folder; empty if none names one.
+    public static Optional<IdentityLine> identity(final List<InstructionDoc> applying) {
+        final List<InstructionDoc> docs = NullSafe.list(applying);
+        for (int i = docs.size() - 1; i >= 0; i--) {
+            final InstructionDoc doc = docs.get(i);
+            final Optional<IdentityLine> line = IdentityLine.first(accountLines(doc.text()), "the AGENTS doc in "
+                                                                                             + doc.folder());
+            if (line.isPresent()) {
+                return line;
+            }
+        }
+        return Optional.empty();
+    }
+
     /// @param text A doc's text.
     /// @return Its `## Accounts` section's lines, below the heading; empty if it has none.
     public static String accountLines(final String text) {

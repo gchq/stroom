@@ -65,6 +65,9 @@ public final class InstructionChecks {
     private static final Pattern SPACES = Pattern.compile("\\s+");
     // A key written as 'User field' or 'host fields' under another heading.
     private static final Pattern FIELD_SUFFIX = Pattern.compile("\\s+fields?$");
+    /// How an identity line is written, as a fix says it.
+    static final String IDENTITY_FORM = "- identity: <type> <name> {<uuid>}, person <field>, accounts <field>"
+                                        + "[, privileged <field>][, status <field>][, people <array>][, time <field>]";
 
     private InstructionChecks() {
         // Static only.
@@ -267,7 +270,7 @@ public final class InstructionChecks {
                 continue;
             }
             if (InstructionRules.ACCOUNTS_SECTION.equals(name)) {
-                accountsLine(line, findings);
+                accountsLine(i, line, scope, findings);
                 continue;
             }
             final Matcher bullet = InstructionRules.BULLET.matcher(line);
@@ -316,18 +319,48 @@ public final class InstructionChecks {
                 + InstructionRules.EVENT_TYPES_SECTION + "' line's ignore.", List.of(), List.of()));
     }
 
-    // An `## Accounts` line: a domain's (or any domain's) shapes, a never line's globs, or an exception.
-    private static void accountsLine(final String line, final List<Finding> findings) {
+    // An `## Accounts` line: a domain's (or any domain's) shapes, a never line's globs, an exception, or an identity
+    // source (its index resolved and its fields checked, where the facts can find it).
+    private static void accountsLine(final int index,
+                                     final String line,
+                                     final Scope scope,
+                                     final List<Finding> findings) {
         final String why = AccountRules.problem(line);
-        if (why == null) {
+        if (why != null) {
+            findings.add(Finding.problem("unknown_accounts_line", "'## " + InstructionRules.ACCOUNTS_SECTION
+                                                                  + "' line " + why + ", so the tools leave it out.",
+                    IdentityLine.isIdentity(line)
+                            ? IDENTITY_FORM
+                            : "write '- domain <domain>: <label> <shape>' (the shape holding " + AccountRules.USER
+                              + " once), '- " + AccountRules.ANY_DOMAIN + ": ...', '- " + AccountRules.NEVER
+                              + ": <glob>', '- " + AccountRules.NOT_LINKED + ": <account>', '- "
+                              + AccountRules.LINKED + ": <account> to <account>' or '" + IDENTITY_FORM + "'.",
+                    List.of(), List.of()));
             return;
         }
-        findings.add(Finding.problem("unknown_accounts_line", "'## " + InstructionRules.ACCOUNTS_SECTION + "' line "
-                                                              + why + ", so the tools leave it out.",
-                "write '- domain <domain>: <label> <shape>' (the shape holding " + AccountRules.USER + " once), '- "
-                + AccountRules.ANY_DOMAIN + ": ...', '- " + AccountRules.NEVER + ": <glob>', '- "
-                + AccountRules.NOT_LINKED + ": <account>' or '- " + AccountRules.LINKED + ": <account> to "
-                + "<account>'.", List.of(), List.of()));
+        final IdentityLine identity = IdentityLine.parse(line, null).orElse(null);
+        if (identity == null || scope.identity() == IdentityIndexes.NONE) {
+            return;
+        }
+        final IdentityIndexes.Resolved resolved = IdentityIndexes.resolve(identity, scope.identity());
+        if (!resolved.resolved()) {
+            findings.add(Finding.problem("identity_source", "'## " + InstructionRules.ACCOUNTS_SECTION + "' line '"
+                                                            + line.strip() + "': " + resolved.problem()
+                                                            + ", so the tools can't read it.",
+                    resolved.fix(), List.of(), List.of()));
+            return;
+        }
+        if (resolved.offered() != null) {
+            final String why2 = resolved.notes().isEmpty()
+                    ? (identity.type() == null
+                    ? "it names no type, which settles how it is read and tells indexes of one name apart"
+                    : "it names no uuid, which keeps it working if the index is renamed")
+                    : String.join("; ", resolved.notes());
+            findings.add(Finding.suggestion("identity_source", "'## " + InstructionRules.ACCOUNTS_SECTION
+                                                               + "' line '" + line.strip() + "': " + why2 + ".",
+                    "write it in full: '" + resolved.offered() + "'", List.of(new LineEdit(index,
+                            resolved.offered())), List.of()));
+        }
     }
 
     // A `## Fields to keep` line: a source (an index where the doc applies, or *) and fields it has, at most
@@ -850,7 +883,7 @@ public final class InstructionChecks {
             return !InstructionRules.keptFieldsIn(line).isEmpty();
         }
         if (InstructionRules.ACCOUNTS_SECTION.equals(section)) {
-            return !AccountRules.parse(line, null).isEmpty();
+            return !AccountRules.parse(line, null).isEmpty() || IdentityLine.parse(line, null).isPresent();
         }
         final Matcher bullet = InstructionRules.BULLET.matcher(line);
         return bullet.matches() && InstructionRules.keysOf(section)
@@ -1063,7 +1096,8 @@ public final class InstructionChecks {
     /// @param docs    The AGENTS docs the user can view, most general first (without the one checked, where it is
     ///                a draft of the doc saved in its folder).
     /// @param indexes The indexes the user can use, at least those where the doc checked applies.
-    public record Facts(List<InstructionDoc> docs, List<IndexFacts> indexes) {
+    /// @param identity Finds the index an `- identity:` line refers to; [IdentityIndexes#NONE] not to check it.
+    public record Facts(List<InstructionDoc> docs, List<IndexFacts> indexes, IdentityIndexes identity) {
 
         /// No facts: only the doc's form is checked.
         public static final Facts NONE = new Facts(List.of(), List.of());
@@ -1072,6 +1106,17 @@ public final class InstructionChecks {
         public Facts {
             docs = List.copyOf(NullSafe.list(docs));
             indexes = List.copyOf(NullSafe.list(indexes));
+            identity = identity == null
+                    ? IdentityIndexes.NONE
+                    : identity;
+        }
+
+        /// Facts without an identity index's finder.
+        ///
+        /// @param docs    The AGENTS docs the user can view, most general first.
+        /// @param indexes The indexes the user can use.
+        public Facts(final List<InstructionDoc> docs, final List<IndexFacts> indexes) {
+            this(docs, indexes, IdentityIndexes.NONE);
         }
     }
 
@@ -1176,11 +1221,11 @@ public final class InstructionChecks {
 
     // Where a doc applies: the docs above and below it, the indexes there, and their fields.
     private record Scope(List<InstructionDoc> general, List<InstructionDoc> below, List<IndexFacts> indexes,
-                         Set<String> fields) {
+                         Set<String> fields, IdentityIndexes identity) {
 
         static Scope of(final String folder, final Facts facts) {
             if (folder == null) {
-                return new Scope(List.of(), List.of(), List.of(), Set.of());
+                return new Scope(List.of(), List.of(), List.of(), Set.of(), facts.identity());
             }
             final String at = AgentInstructions.normalise(folder);
             final List<InstructionDoc> general = facts.docs().stream()
@@ -1194,7 +1239,7 @@ public final class InstructionChecks {
                     .toList();
             final Set<String> fields = new LinkedHashSet<>();
             indexes.forEach(index -> fields.addAll(index.fields()));
-            return new Scope(general, below, indexes, fields);
+            return new Scope(general, below, indexes, fields, facts.identity());
         }
 
         // The ## Fields lines in force for an index, this doc's text among the docs.

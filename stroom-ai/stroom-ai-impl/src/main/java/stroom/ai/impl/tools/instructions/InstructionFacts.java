@@ -96,7 +96,7 @@ public class InstructionFacts {
             found = indexFieldNames.indexes(folder);
         } catch (final RuntimeException e) {
             LOGGER.debug("Unable to read the indexes under {}", folder, e);
-            return new Facts(docs, List.of());
+            return new Facts(docs, List.of(), indexFieldNames.identityIndexes());
         }
         for (final IndexFields index : found) {
             final Map<String, List<PlanField>> planned = indexes.size() < MAX_PLANNED
@@ -105,7 +105,7 @@ public class InstructionFacts {
             indexes.add(new IndexFacts(index.dataSource().getName(), index.folder(), index.fields(), Map.of(),
                     conventions(index), planned));
         }
-        return new Facts(docs, indexes);
+        return new Facts(docs, indexes, indexFieldNames.identityIndexes());
     }
 
     /// Checks a draft of the AGENTS doc in a folder ([InstructionChecks#check]) against the other docs and the
