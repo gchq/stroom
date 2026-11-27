@@ -77,6 +77,23 @@ class TestFindingsCompleteness {
     }
 
     @Test
+    void aFindingOfAnAbsenceCitingAnIncompleteTimelineIsCappedByItsIncompleteList() {
+        timeline("/outputs/timelines/akhan/", List.of(REASON), "7", "1");
+        timeline("/outputs/timelines/rfox/", List.of(), "9", "1");
+
+        final FindingsCompleteness.Capped capped = FindingsCompleteness.of(workspace).cap(Findings.COLUMNS,
+                List.of(row("timeline:/outputs/timelines/akhan", "never badged in", "high"),
+                        row("timeline:/outputs/timelines/rfox/", "never badged in", "high")));
+
+        assertThat(capped.rows().getFirst().get(7)).isEqualTo("medium");
+        assertThat(capped.rows().getFirst().get(6)).isEqualTo("never badged in; the timeline is incomplete ("
+                                                              + REASON + ")");
+        // A whole timeline's absence stays as written.
+        assertThat(capped.rows().get(1).get(7)).isEqualTo("high");
+        assertThat(capped.timelines()).containsExactly("/outputs/timelines/akhan/");
+    }
+
+    @Test
     void aFindingFromACompleteTimelineOrCitingNoIncompleteEventIsUntouched() {
         timeline("/outputs/timelines/jsmith/", List.of(), "7", "1");
         timeline("/outputs/timelines/rfox/", List.of(REASON), "9", "1");

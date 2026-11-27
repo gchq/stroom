@@ -2487,6 +2487,14 @@ the timeline's own `timeline-findings.csv`). `write_file` and `table` (its `out`
 `skill-findings.csv` whose columns aren't exactly the convention's (in any order) or whose rows have a confidence
 other than high, medium or low, evidence not `StreamId:EventId` (at most 50), no `indicator`, or a `why` of more
 than one line; `check_skill` raises `findings_columns` and `findings_not_written`.
+Evidence required (decided by the user 2026-11-27): every row cites at least one `StreamId:EventId`, or for a pure
+absence its timeline, `timeline:<folder>` (`Findings.TIMELINE`, a workspace folder, e.g.
+`timeline:/outputs/timelines/akhan`); `write_file`, `table`'s `out` and `run_skill` (its gathering and its model
+runs' judgements) refuse a row with none, saying how to cite. `check_skill` raises `findings_evidence` for a
+findings step that drops them: a `write_file` row with none, a `table` whose evidence is a constant naming no event or
+timeline, or one reading a column its input's step groups away (no aggregate of StreamId or EventId for it) or
+doesn't select. `FindingsCompleteness` caps a `timeline:` reference by that timeline's incomplete list as it caps a
+cited event.
 
 **4. Evidence into a case** (`propose_annotation`). Any table the chat has (a query's or search's results, a
 `current_results` snapshot, a timeline's CSVs, a skill's `findings.csv`), whole or a subset of its rows and columns

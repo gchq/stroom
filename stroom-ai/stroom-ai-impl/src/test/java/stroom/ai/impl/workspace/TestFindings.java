@@ -33,14 +33,14 @@ class TestFindings {
         Findings.checkCsv(HEADER + "\n"
                           + "staging_chain,jsmith,2026-11-20T10:00:00Z,2026-11-20T10:20:00Z,edr,12:1;12:7,"
                           + "\"archive, then upload\",high,data-movement\n"
-                          + "source_silence,jsmith,2026-11-21T09:00:00Z,,edr,,silent on ws-01 only,medium,"
-                          + "site-presence\n");
+                          + "source_silence,jsmith,2026-11-21T09:00:00Z,,edr,timeline:/outputs/timelines/jsmith,"
+                          + "silent on ws-01 only,medium,site-presence\n");
     }
 
     @Test
     void theColumnsMayComeInAnyOrderAndCase() {
         Findings.check(List.of("Skill", "Confidence", "Why", "Evidence", "Source", "End", "Time", "Person",
-                "Indicator"), List.of(List.of("s", "Low", "w", "", "edr", "", "", "p", "i")));
+                "Indicator"), List.of(List.of("s", "Low", "w", "3:4", "edr", "", "", "p", "i")));
     }
 
     @Test
@@ -66,8 +66,8 @@ class TestFindings {
         assertThatThrownBy(() -> Findings.checkCsv(HEADER + "\ni,p,t,,s,,w,certain,k\n"))
                 .hasMessageContaining("row 1: confidence 'certain' isn't one of high, medium, low");
         assertThatThrownBy(() -> Findings.checkCsv(HEADER + "\ni,p,t,,s,stream 12,w,low,k\n"))
-                .hasMessageContaining("row 1: evidence 'stream 12' isn't StreamId:EventId");
-        assertThatThrownBy(() -> Findings.checkCsv(HEADER + "\ni,p,t,,s,,\"two\nlines\",low,k\n"))
+                .hasMessageContaining("row 1: evidence 'stream 12' isn't StreamId:EventId or timeline:<folder>");
+        assertThatThrownBy(() -> Findings.checkCsv(HEADER + "\ni,p,t,,s,1:2,\"two\nlines\",low,k\n"))
                 .hasMessageContaining("row 1: why runs to more than one line");
         assertThatThrownBy(() -> Findings.checkCsv(HEADER + "\n,p,t,,s,,w,low,k\n"))
                 .hasMessageContaining("row 1: no indicator");
@@ -102,5 +102,26 @@ class TestFindings {
     void theEvidenceListsItsEvents() {
         assertThat(Findings.events(" 12:1; 12:7 ;;13:2")).containsExactly("12:1", "12:7", "13:2");
         assertThat(Findings.events(null)).isEmpty();
+        assertThat(Findings.events("12:1;timeline:/outputs/timelines/akhan")).containsExactly("12:1");
+        assertThat(Findings.timelines("12:1; Timeline:/outputs/timelines/akhan")).containsExactly(
+                "/outputs/timelines/akhan/");
+    }
+
+    @Test
+    void everyRowMustCiteItsEvidenceAnEventOrForAnAbsenceItsTimeline() {
+        // Decided by the user 2026-11-27: no finding without evidence.
+        for (final String evidence : List.of("", " ", ";")) {
+            assertThatThrownBy(() -> Findings.check(Findings.COLUMNS, List.of(List.of("i", "p", "t", "", "s",
+                    evidence, "w", "low", "k"))))
+                    .as("'" + evidence + "'")
+                    .hasMessageContaining("row 1: no evidence: cite at least one event as StreamId:EventId")
+                    .hasMessageContaining("timeline:<folder> (e.g. timeline:/outputs/timelines/akhan)");
+        }
+        // A timeline cited for an absence is a workspace folder.
+        Findings.check(Findings.COLUMNS, List.of(List.of("i", "p", "t", "", "s", "timeline:/outputs/timelines/akhan",
+                "w", "low", "k")));
+        assertThatThrownBy(() -> Findings.check(Findings.COLUMNS, List.of(List.of("i", "p", "t", "", "s",
+                "timeline:akhan", "w", "low", "k"))))
+                .hasMessageContaining("evidence 'timeline:akhan' isn't StreamId:EventId or timeline:<folder>");
     }
 }

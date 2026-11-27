@@ -785,7 +785,9 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
   a call; a `table` step's `${name}` is a column, not a parameter). **Findings** (`Findings`): a skill whose output
   names `skill-findings.csv` must write it in the convention, by a step's `write_file` (its content's first line the
   columns) or `table` (`out=.../skill-findings.csv`, selecting the columns): `findings_columns` (columns missing or
-  extra), `findings_not_written` (no step writes it). **Scoring** (`ScoringPolicy`): each `## Scoring` line one
+  extra), `findings_not_written` (no step writes it), `findings_evidence` (a `write_file` row with no evidence, a
+  `table` whose evidence is a constant, or whose input's step groups away or leaves out the events' StreamId and
+  EventId). **Scoring** (`ScoringPolicy`): each `## Scoring` line one
   `compare_activity` reads (`features`, `weight <group>`, `threshold` at least 2.5, `window`, `extra`, `working
   hours`, `exception`, `rank`, `peers`), none turning a guard off, else a problem; and every `compare_activity` step
   naming the skill (`skill`), else it scores under the default. **Accounts** (`AccountRules`): each `## Accounts`
@@ -1099,7 +1101,9 @@ read-only, it isn't offered in Ask or Plan mode.
 A file named `skill-findings.csv` (anywhere, any case) is held to the findings convention (`Findings`, 2026-11-27;
 DESIGN.md's framework, item 3), as `table`'s `out` is: its columns exactly `indicator`, `person`, `time`, `end`,
 `source`, `evidence`, `why`, `confidence`, `skill` (in any order), and each row with an indicator, a confidence of
-high, medium or low, evidence as `StreamId:EventId` separated by `;` (at most 50) and a one-line `why`. Findings are
+high, medium or low, evidence as `StreamId:EventId` separated by `;` (at most 50; never empty since 2026-11-27: a
+finding of an absence cites its timeline as `timeline:<folder>`, e.g. `timeline:/outputs/timelines/akhan`, the
+refusal saying how to cite) and a one-line `why`. Findings are
 indicators for an analyst to weigh, never conclusions, so the columns hold no verdict or score. A row whose
 `evidence` cites an event of an incomplete timeline (one in the `events.csv` beside a `timeline.json` listing
 reasons) is written at most medium, its `why` naming the reasons ("; the timeline is incomplete (...)"), and the

@@ -50,7 +50,8 @@ import java.util.Set;
 /// `events.csv` (the timeline's folder is the one holding its `timeline.json`). The evidence is what a finding rests
 /// on whatever the skill named its files or wherever its derived tables are, so the link holds for a table made from
 /// a table made from the timeline; a finding citing no event of an incomplete timeline (none, or another source's)
-/// is left as written. Only incomplete timelines' events are read, and only once a call.
+/// is left as written. A finding of an absence cites the timeline itself (`timeline:<folder>`, [Findings#TIMELINE]):
+/// capped where that timeline is incomplete. Only incomplete timelines' events are read, and only once a call.
 public final class FindingsCompleteness {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FindingsCompleteness.class);
@@ -88,7 +89,8 @@ public final class FindingsCompleteness {
         final int why = index(columns, Findings.WHY);
         final List<List<String>> all = NullSafe.list(rows);
         if (evidence < 0 || confidence < 0 || why < 0 || all.isEmpty()
-            || all.stream().allMatch(row -> Findings.events(cell(row, evidence)).isEmpty())) {
+            || all.stream().allMatch(row -> Findings.events(cell(row, evidence)).isEmpty()
+                                            && Findings.timelines(cell(row, evidence)).isEmpty())) {
             return new Capped(all, 0, 0, List.of());
         }
         final List<Incomplete> timelines = incomplete();
@@ -100,7 +102,8 @@ public final class FindingsCompleteness {
         int marked = 0;
         int lowered = 0;
         for (final List<String> row : all) {
-            final Optional<Incomplete> cited = cited(timelines, Findings.events(cell(row, evidence)));
+            final Optional<Incomplete> cited = cited(timelines, Findings.events(cell(row, evidence)),
+                    Findings.timelines(cell(row, evidence)));
             if (cited.isEmpty()) {
                 out.add(row);
                 continue;
@@ -132,8 +135,13 @@ public final class FindingsCompleteness {
                 : given + "; " + said;
     }
 
-    private static Optional<Incomplete> cited(final List<Incomplete> timelines, final List<String> events) {
+    private static Optional<Incomplete> cited(final List<Incomplete> timelines,
+                                              final List<String> events,
+                                              final List<String> folders) {
         for (final Incomplete timeline : timelines) {
+            if (folders.contains(timeline.folder())) {
+                return Optional.of(timeline);
+            }
             for (final String event : events) {
                 if (timeline.events().contains(event)) {
                     return Optional.of(timeline);
@@ -159,10 +167,9 @@ public final class FindingsCompleteness {
             if (snapshot.isEmpty() || snapshot.get().incomplete().isEmpty()) {
                 continue;
             }
+            // Its events, for the findings citing them; kept with none too, for those citing the timeline itself.
             final Set<String> events = events(WorkspacePath.parse(folder + ActivityTimelineTool.EVENTS_FILE));
-            if (!events.isEmpty()) {
-                found.add(new Incomplete(folder, snapshot.get().incomplete(), events));
-            }
+            found.add(new Incomplete(folder, snapshot.get().incomplete(), events));
         }
         incomplete = List.copyOf(found);
         return incomplete;

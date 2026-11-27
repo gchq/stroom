@@ -91,6 +91,8 @@ final class SkillChecks {
     private static final Pattern FROM = Pattern.compile("(?i)\\bfrom\\s+(\"([^\"]+)\"|'([^']+)'|([^\\s,()]+))");
     private static final Pattern ISO_DATE = Pattern.compile("\\b\\d{4}-\\d{2}-\\d{2}(T[\\d:.]+Z?)?\\b");
     private static final Pattern WORD = Pattern.compile("[A-Za-z][A-Za-z0-9]+");
+    // A column a table expression reads, e.g. `${StreamId}`.
+    private static final Pattern COLUMN_REFERENCE = Pattern.compile("\\$\\{([^}]+)}");
     private static final Pattern TOOL_NAME = Pattern.compile("\\b([a-z]+(?:_[a-z]+)+)\\b");
     private static final Pattern CHART_WORDS = Pattern.compile(
             "(?i)\\b(pie|bar|line|area|scatter|heat ?map|network|graph|sankey|treemap|histogram|map|xychart"
@@ -158,11 +160,100 @@ final class SkillChecks {
                         "findings_columns", "Step " + call.step() + " writes " + Findings.FILE_NAME + ", but "
                                             + problem + ".", fix)));
             }
+            evidenceDropped(call, skill.calls()).ifPresent(problem -> findings.add(Finding.problem(
+                    "findings_evidence", "Step " + call.step() + " writes " + Findings.FILE_NAME + ", but " + problem
+                                         + ", and every finding must cite its evidence.",
+                    "Carry the events' StreamId and EventId through to " + Findings.EVIDENCE + " (e.g. an "
+                    + "aggregate joining(concat(${StreamId}, ':', ${EventId}), ';', 50) where the events are "
+                    + "grouped), or, for a finding of an absence, cite the timeline as " + Findings.TIMELINE
+                    + "<folder>.")));
         }
         if (!written) {
             findings.add(Finding.problem("findings_not_written", "Its output names " + Findings.FILE_NAME + ", but "
                                                                  + "no step's example call writes it.", fix));
         }
+    }
+
+    // Where a findings write loses its evidence, as far as its call and the step making its input tell: a write_file
+    // row with none; a table whose evidence is a constant naming no event or timeline, or comes from a column its
+    // input's step groups away or leaves out (a group by with no aggregate of StreamId or EventId for it, or a select
+    // without it). Empty where it keeps it, or the calls can't tell.
+    private static Optional<String> evidenceDropped(final ExampleCall call, final List<ExampleCall> calls) {
+        final Map<String, Object> arguments = NullSafe.map(call.arguments());
+        if ("write_file".equals(call.tool())) {
+            final String content = arguments.get("content") instanceof final String text
+                    ? text
+                    : "";
+            final List<String> lines = content.lines().toList();
+            if (lines.size() < 2) {
+                return Optional.empty();
+            }
+            final int at = List.of(lines.getFirst().split(",", -1)).stream().map(String::strip).toList()
+                    .indexOf(Findings.EVIDENCE);
+            if (at < 0) {
+                return Optional.empty();
+            }
+            for (final String line : lines.subList(1, lines.size())) {
+                final String[] cells = line.split(",", -1);
+                if (!line.isBlank() && (cells.length <= at || cells[at].isBlank())) {
+                    return Optional.of("a row of its content cites no " + Findings.EVIDENCE);
+                }
+            }
+            return Optional.empty();
+        }
+        if (!"table".equals(call.tool())) {
+            return Optional.empty();
+        }
+        String expression = null;
+        if (arguments.get("eval") instanceof final List<?> evals) {
+            for (final Object eval : evals) {
+                if (eval instanceof final Map<?, ?> map && Findings.EVIDENCE.equals(map.get("as"))) {
+                    expression = String.valueOf(map.get("expression"));
+                }
+            }
+        }
+        final List<String> used = new ArrayList<>();
+        if (expression == null) {
+            used.add(Findings.EVIDENCE);
+        } else {
+            final Matcher columns = COLUMN_REFERENCE.matcher(expression);
+            while (columns.find()) {
+                used.add(columns.group(1));
+            }
+            if (used.isEmpty() && !expression.contains(Findings.TIMELINE)) {
+                return Optional.of("its " + Findings.EVIDENCE + " is the constant " + expression);
+            }
+        }
+        // The step whose out is this one's input.
+        final Object input = arguments.get("path");
+        final Optional<ExampleCall> producer = calls.stream()
+                .filter(one -> one.step() < call.step() && "table".equals(one.tool()) && input != null
+                               && input.equals(NullSafe.map(one.arguments()).get("out")))
+                .reduce((first, second) -> second);
+        if (producer.isEmpty() || used.stream().anyMatch(column -> column.equalsIgnoreCase("StreamId")
+                                                                   || column.equalsIgnoreCase("EventId"))) {
+            return Optional.empty();
+        }
+        final Map<String, Object> made = NullSafe.map(producer.get().arguments());
+        final List<String> groupBy = strings(made.get("groupBy"));
+        final List<String> select = strings(made.get("select"));
+        for (final String column : used) {
+            if (!groupBy.isEmpty()) {
+                final boolean grouped = groupBy.contains(column);
+                final boolean aggregated = made.get("aggregates") instanceof final List<?> aggregates
+                                           && aggregates.stream().anyMatch(aggregate ->
+                        aggregate instanceof final Map<?, ?> map && column.equals(map.get("as"))
+                        && (String.valueOf(map.get("expression")) + map.get("column")).matches(
+                                "(?is).*(StreamId|EventId|evidence).*"));
+                if (!grouped && !aggregated) {
+                    return Optional.of("step " + producer.get().step() + " groups its input by " + String.join(
+                            ", ", groupBy) + " with no aggregate of the events' StreamId and EventId as " + column);
+                }
+            } else if (!select.isEmpty() && !select.contains(column)) {
+                return Optional.of("step " + producer.get().step() + " selects no " + column + " column");
+            }
+        }
+        return Optional.empty();
     }
 
     // The call's write of a findings file, with the columns it writes (none where they can't be told from the call:

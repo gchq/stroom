@@ -140,6 +140,6 @@ read in order (an Elastic Index only); a person not wholly read has no chain fea
 - **Incomplete**: a timeline is incomplete where at least incomplete unclassified share of its events were
   classified by no route, a source's user field was found by a guess, or reading stopped at a cap or the time limit;
   its result leads with "Incomplete:" and findings made from it are at most medium confidence: a
-  `skill-findings.csv` row whose evidence cites an event of an incomplete timeline's `events.csv` (its folder's
-  `timeline.json` lists why) is capped at medium, its `why` naming what is missing, as `write_file`, `table` (`out`)
+  `skill-findings.csv` row whose evidence cites an event of an incomplete timeline's `events.csv`, or the timeline
+  itself (`timeline:<folder>`) (its folder's `timeline.json` lists why) is capped at medium, its `why` naming what is missing, as `write_file`, `table` (`out`)
   and `run_skill` write it.

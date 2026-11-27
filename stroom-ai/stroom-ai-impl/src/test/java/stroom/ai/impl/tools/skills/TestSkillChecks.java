@@ -185,6 +185,60 @@ class TestSkillChecks {
     }
 
     @Test
+    void aFindingsStepWhoseInputLosesTheEventsIdsIsAProblem() {
+        final String header = """
+                # Data moved
+
+                Finds data moved.
+
+                ## Steps
+
+                """;
+        final String grouped = """
+                1. Spans:
+                   ```json
+                   {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/events.csv", "groupBy": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut", "as": "bytes_out"}%s], "out": "/outputs/s/spans.csv"}}
+                   ```
+                2. Findings:
+                   ```json
+                   {"tool": "table", "arguments": {"path": "/outputs/s/spans.csv", "eval": [{"as": "evidence", "expression": "${events}"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/s/skill-findings.csv"}}
+                   ```
+
+                ## Output
+
+                The skill-findings.csv.
+                """;
+        final Skill dropped = SkillDoc.parse(header + grouped.formatted("")).skills().getFirst();
+        final Skill kept = SkillDoc.parse(header + grouped.formatted(", {\"expression\": \"joining(concat("
+                                                                     + "${StreamId}, ':', ${EventId}), ';', 50)\", "
+                                                                     + "\"as\": \"events\"}")).skills().getFirst();
+        final Skill constant = SkillDoc.parse(header + """
+                1. Findings:
+                   ```json
+                   {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/periods.csv", "eval": [{"as": "evidence", "expression": "''"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/s/skill-findings.csv"}}
+                   ```
+                2. An absence:
+                   ```json
+                   {"tool": "write_file", "arguments": {"path": "/outputs/s/skill-findings.csv", "content": "indicator,person,time,end,source,evidence,why,confidence,skill\\nno_badge,{user},,,Site,,never badged,low,s\\n"}}
+                   ```
+
+                ## Output
+
+                The skill-findings.csv.
+                """).skills().getFirst();
+
+        assertThat(evidence(dropped)).containsExactly("Step 2 writes skill-findings.csv, but step 1 groups its input "
+                                                      + "by span with no aggregate of the events' StreamId and "
+                                                      + "EventId as events, and every finding must cite its "
+                                                      + "evidence.");
+        assertThat(evidence(kept)).isEmpty();
+        assertThat(evidence(constant)).containsExactly("Step 1 writes skill-findings.csv, but its evidence is the "
+                                                       + "constant '', and every finding must cite its evidence.",
+                "Step 2 writes skill-findings.csv, but a row of its content cites no evidence, and every finding "
+                + "must cite its evidence.");
+    }
+
+    @Test
     void aChainAcrossIndexesHasEachStepsIndexChecked() {
         final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
             @Override
@@ -984,5 +1038,12 @@ class TestSkillChecks {
         public SkillUsage.Counts usage(final String skill) {
             return delegate.usage(skill);
         }
+    }
+
+    private static List<String> evidence(final Skill skill) {
+        return SkillChecks.check(skill, null, SkillTestFacts.permissive()).stream()
+                .filter(finding -> "findings_evidence".equals(finding.rule()))
+                .map(Finding::message)
+                .toList();
     }
 }

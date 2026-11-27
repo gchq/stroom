@@ -44,8 +44,12 @@ public final class Findings {
     public static final String FILE_NAME = "skill-findings.csv";
     /// The column of a finding's indicator, e.g. `staging_chain`.
     public static final String INDICATOR = "indicator";
-    /// The column of the events a finding rests on: `StreamId:EventId`, `;`-separated.
+    /// The column of the events a finding rests on: `StreamId:EventId`, `;`-separated, or for a finding of an absence
+    /// a timeline's folder ([#TIMELINE]); never empty.
     public static final String EVIDENCE = "evidence";
+    /// The prefix of a timeline cited as evidence, for a finding of an absence (no event to cite), e.g.
+    /// `timeline:/outputs/timelines/akhan`.
+    public static final String TIMELINE = "timeline:";
     /// The column of a finding's confidence.
     public static final String CONFIDENCE = "confidence";
     /// The column saying why, in one line.
@@ -60,6 +64,12 @@ public final class Findings {
 
     // One event, as the evidence lists it.
     private static final Pattern EVENT = Pattern.compile("\\d+:\\d+");
+    // How a row with no evidence is told to cite it.
+    private static final String HOW_TO_CITE = "cite at least one event as StreamId:EventId (from the table's StreamId "
+                                              + "and EventId columns, e.g. joining(concat(${StreamId}, ':', "
+                                              + "${EventId}), ';', 50)), or for a finding of an absence the "
+                                              + "timeline it rests on as " + TIMELINE + "<folder> (e.g. " + TIMELINE
+                                              + "/outputs/timelines/akhan)";
     // The most problems with rows said, so a long file's refusal stays short.
     private static final int PROBLEMS_SAID = 5;
 
@@ -170,16 +180,37 @@ public final class Findings {
     }
 
     /// @param cell A findings row's evidence cell.
-    /// @return The events it lists, as `StreamId:EventId`, in order.
+    /// @return The events it lists, as `StreamId:EventId`, in order (the timelines it cites left out).
     public static List<String> events(final String cell) {
-        final List<String> events = new ArrayList<>();
+        return parts(cell).stream().filter(part -> !isTimeline(part)).toList();
+    }
+
+    /// @param cell A findings row's evidence cell.
+    /// @return The timelines' folders it cites ([#TIMELINE]), each ending in `/`, in order.
+    public static List<String> timelines(final String cell) {
+        return parts(cell).stream()
+                .filter(Findings::isTimeline)
+                .map(part -> part.substring(TIMELINE.length()).strip())
+                .map(folder -> folder.endsWith("/")
+                        ? folder
+                        : folder + "/")
+                .toList();
+    }
+
+    // The cell's parts, `;`-separated, blanks left out.
+    private static List<String> parts(final String cell) {
+        final List<String> parts = new ArrayList<>();
         for (final String part : NullSafe.string(cell).split(";")) {
-            final String event = part.strip();
-            if (!event.isEmpty()) {
-                events.add(event);
+            final String one = part.strip();
+            if (!one.isEmpty()) {
+                parts.add(one);
             }
         }
-        return events;
+        return parts;
+    }
+
+    private static boolean isTimeline(final String part) {
+        return part.regionMatches(true, 0, TIMELINE, 0, TIMELINE.length());
     }
 
     // What is wrong with one row, or empty.
@@ -195,14 +226,21 @@ public final class Findings {
         if (!CONFIDENCES.contains(given)) {
             return Optional.of(CONFIDENCE + " '" + given + "' isn't one of " + String.join(", ", CONFIDENCES));
         }
-        final List<String> events = events(cell(row, evidence));
-        if (events.size() > MAX_EVIDENCE) {
-            return Optional.of(events.size() + " events in " + EVIDENCE + ", more than " + MAX_EVIDENCE);
+        final List<String> parts = parts(cell(row, evidence));
+        if (parts.isEmpty()) {
+            return Optional.of("no " + EVIDENCE + ": " + HOW_TO_CITE);
         }
-        final Optional<String> notEvent = events.stream().filter(event -> !EVENT.matcher(event).matches())
+        if (parts.size() > MAX_EVIDENCE) {
+            return Optional.of(parts.size() + " events in " + EVIDENCE + ", more than " + MAX_EVIDENCE);
+        }
+        final Optional<String> notEvent = parts.stream()
+                .filter(part -> isTimeline(part)
+                        ? !part.substring(TIMELINE.length()).strip().startsWith("/")
+                        : !EVENT.matcher(part).matches())
                 .findFirst();
         if (notEvent.isPresent()) {
-            return Optional.of(EVIDENCE + " '" + notEvent.get() + "' isn't StreamId:EventId");
+            return Optional.of(EVIDENCE + " '" + notEvent.get() + "' isn't StreamId:EventId or " + TIMELINE
+                               + "<folder>");
         }
         if (NullSafe.string(cell(row, why)).contains("\n")) {
             return Optional.of(WHY + " runs to more than one line");
@@ -228,7 +266,8 @@ public final class Findings {
     private static String refusal(final String problem) {
         return "Not written: a " + FILE_NAME + " keeps to the findings convention, and " + problem + ". Its columns "
                + "are " + String.join(", ", COLUMNS) + " (a row an indicator; " + EVIDENCE + " as StreamId:EventId, "
-               + "';'-separated, at most " + MAX_EVIDENCE + "; " + WHY + " one line; " + CONFIDENCE + " "
+               + "';'-separated, at most " + MAX_EVIDENCE + ", never empty (" + TIMELINE + "<folder> for an "
+               + "absence); " + WHY + " one line; " + CONFIDENCE + " "
                + String.join(", ", CONFIDENCES) + "). Findings are indicators for an analyst to weigh, never "
                + "conclusions, so there is no verdict or score.";
     }
