@@ -2620,6 +2620,20 @@ person decoration): where the person id is indexed, every account carrying it is
   a directory in a document).
 * **Shown apart.** A linked account's events in lanes of their own, labelled by the account, beside the person's;
   in `compare_activity` its own baseline, its findings under the person naming the account.
+* **An identity source** (decided by the user 2026-11-27, superseding "no identity table" above). A site may name an
+  index that ties a person id to the accounts the person holds: `- identity: <index>, person <field>, accounts
+  <field>` (optional `privileged <field>` and `status <field>`, the paths the site's own). An Elastic Index with nested
+  accounts (e.g. `Persona.Id` with `Persona.Accounts.Name`) is read by a nested query, a new additive method in
+  Stroom's Elasticsearch module beside the composite aggregation one (ES|QL can't read nested fields); a flat Elastic
+  Index (one document an account, with its person id) by ES|QL; a Stroom Lucene index (flat, one document an
+  account) by Stroom's own search. It gives every account of a person (each linked, as above, in lanes and baselines
+  of its own) and the person behind any account (so a screen groups a person's accounts, one person with a baseline
+  an account). Precedence: links the user confirmed in the chat, the exceptions, the identity source, `never:`, then
+  the naming rules; where the identity source and a naming rule disagree, the identity source decides and the
+  disagreement is worth a look. An orphan privileged account, with a source: one not in it, or held by a person whose
+  status (where held) says they have left; without one, an account of a privileged rule's shape whose owner is not
+  among the people active and that no link names; never a service or machine account. The finding says whether the
+  owner was seen in the baseline, and when the account was last used.
 * **Service and machine accounts** (decided by the user 2026-11-27). An account matching a `never:` line (a service,
   shared, scanner or machine account, e.g. `*$` or a built-in system account: the shapes the site's, written in the
   doc, none in code) is left out of the people a population screen ranks by default, counted in its notes, and still
