@@ -163,17 +163,24 @@ public class ObjectArrays {
 
     /// What a search's result says where it names two or more leaves of one array of objects: on an ordinary object
     /// array, that they may match different objects and where pairing is kept (Events XML); on a nested one, that
-    /// conditions joined by AND match within one object.
+    /// conditions joined by AND match within one object. Two fields are leaves of the innermost array holding both,
+    /// at whatever depth below it, so a folder's path and an entry of the folder's nested Acl are leaves of the
+    /// folders.
     ///
     /// @param shape    The index's arrays of objects.
     /// @param searched The fields the search names.
     /// @return A line per array, or empty for none.
     public static List<String> warnings(final Shape shape, final Collection<String> searched) {
+        final List<String> fields = List.copyOf(new LinkedHashSet<>(NullSafe.collection(searched)));
         final Map<String, Set<String>> byArray = new LinkedHashMap<>();
-        for (final String field : NullSafe.collection(searched)) {
-            final String array = shape.arrayOf(field);
-            if (array != null) {
-                byArray.computeIfAbsent(array, k -> new LinkedHashSet<>()).add(field);
+        for (int i = 0; i < fields.size(); i++) {
+            for (int j = i + 1; j < fields.size(); j++) {
+                final String array = shape.arrayOf(fields.get(i), fields.get(j));
+                if (array != null) {
+                    final Set<String> leaves = byArray.computeIfAbsent(array, k -> new LinkedHashSet<>());
+                    leaves.add(fields.get(i));
+                    leaves.add(fields.get(j));
+                }
             }
         }
         final List<String> out = new ArrayList<>();
@@ -328,6 +335,24 @@ public class ObjectArrays {
             String found = null;
             for (final String path : arrays.keySet()) {
                 if (field.startsWith(path + ".") && (found == null || path.length() > found.length())) {
+                    found = path;
+                }
+            }
+            return found;
+        }
+
+        /// @param field A field's name.
+        /// @param other Another field's name.
+        /// @return The innermost array of objects holding both (`Folders` of `Folders.Path` and
+        /// `Folders.Acl.User`), or null if none does.
+        public String arrayOf(final String field, final String other) {
+            if (field == null || other == null) {
+                return null;
+            }
+            String found = null;
+            for (final String path : arrays.keySet()) {
+                if (field.startsWith(path + ".") && other.startsWith(path + ".")
+                    && (found == null || path.length() > found.length())) {
                     found = path;
                 }
             }

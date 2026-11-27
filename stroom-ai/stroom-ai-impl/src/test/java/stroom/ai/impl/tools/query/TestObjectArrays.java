@@ -138,6 +138,112 @@ class TestObjectArrays {
     }
 
     @Test
+    void twoLevelsOfNestingAreEachDescribedWithTheirOwnLeavesAndPairedWithoutReadingADocument() {
+        final List<String> fields = List.of("EventTime", "Resources.Name", "Resources.Grants.Role",
+                "Resources.Grants.User");
+        Mockito.when(documents.nestedFields(MAIL)).thenReturn(Set.of("Resources", "Resources.Grants"));
+
+        final ObjectArrays.Shape shape = objectArrays.shape(MAIL, fields, null, () -> false);
+
+        assertThat(shape.arrays()).containsExactly(Map.entry("Resources", ObjectArrays.Kind.NESTED),
+                Map.entry("Resources.Grants", ObjectArrays.Kind.NESTED));
+        assertThat(ObjectArrays.note(shape, fields)).contains("- Resources: nested (conditions on its leaves joined "
+                                                              + "by AND match within one object): Name\n"
+                                                              + "- Resources.Grants: nested (conditions on its "
+                                                              + "leaves joined by AND match within one object): "
+                                                              + "Role, User\n");
+        // Two leaves of the inner array: paired within one grant.
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Resources.Grants.Role", "Resources.Grants.User"),
+                () -> false)).containsExactly("Resources.Grants.Role and Resources.Grants.User are leaves of the "
+                                              + "nested field Resources.Grants: conditions on them joined by AND "
+                                              + "match within one object.");
+        // A leaf of each level: Stroom's search nests the grant's condition within the resource's, so they are
+        // paired within one resource.
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Resources.Name", "Resources.Grants.User"),
+                () -> false)).containsExactly("Resources.Name and Resources.Grants.User are leaves of the nested "
+                                              + "field Resources: conditions on them joined by AND match within "
+                                              + "one object.");
+        Mockito.verify(documents, Mockito.never()).page(Mockito.any());
+    }
+
+    @Test
+    void aNestedArrayInsideAnOrdinaryOneIsPairedWithinItsObjectsButNotWithItsParentsLeaves() {
+        final List<String> fields = List.of("Folders.Path", "Folders.Acl.Role", "Folders.Acl.User");
+        Mockito.when(documents.nestedFields(MAIL)).thenReturn(Set.of("Folders.Acl"));
+        Mockito.when(documents.page(Mockito.any())).thenReturn(page(Map.of("Folders", List.of(
+                Map.of("Path", "/a", "Acl", List.of(Map.of("Role", "owner", "User", "bob"))),
+                Map.of("Path", "/b")))));
+
+        final ObjectArrays.Shape shape = objectArrays.shape(MAIL, fields, null, () -> false);
+
+        assertThat(shape.arrays()).containsExactly(Map.entry("Folders.Acl", ObjectArrays.Kind.NESTED),
+                Map.entry("Folders", ObjectArrays.Kind.FLATTENED));
+        assertThat(ObjectArrays.note(shape, fields)).contains("- Folders.Acl: nested (conditions on its leaves "
+                                                              + "joined by AND match within one object): Role, "
+                                                              + "User\n")
+                .contains("- Folders: an ordinary object array, flattened (conditions on two of its leaves may "
+                          + "match different objects; Events XML keeps each object whole): Path\n");
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Folders.Acl.Role", "Folders.Acl.User"),
+                () -> false)).singleElement().asString().contains("nested field Folders.Acl",
+                "match within one object");
+        // A folder's path and an entry of its Acl: the folders are flattened, so they may be different folders'.
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Folders.Path", "Folders.Acl.User"), () -> false))
+                .singleElement().asString()
+                .startsWith("Folders.Path and Folders.Acl.User are leaves of Folders, an ordinary object array "
+                            + "Elasticsearch flattens: they may match different objects");
+    }
+
+    @Test
+    void anOrdinaryArrayInsideAnOrdinaryOneIsWarnedAtEachLevelItsLeavesShare() {
+        Mockito.when(documents.page(Mockito.any())).thenReturn(page(Map.of("Devices", List.of(
+                Map.of("Host", "h1", "Ports", List.of(Map.of("Number", "22", "Proto", "tcp")))))));
+
+        final ObjectArrays.Shape shape = objectArrays.shape(MAIL, List.of("Devices.Host", "Devices.Ports.Number",
+                "Devices.Ports.Proto"), null, () -> false);
+
+        assertThat(shape.arrays()).containsExactly(Map.entry("Devices", ObjectArrays.Kind.FLATTENED),
+                Map.entry("Devices.Ports", ObjectArrays.Kind.FLATTENED));
+        assertThat(shape.leaves(List.of("Devices.Host", "Devices.Ports.Number", "Devices.Ports.Proto")))
+                .containsExactly(Map.entry("Devices", List.of("Host")),
+                        Map.entry("Devices.Ports", List.of("Number", "Proto")));
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Devices.Ports.Number", "Devices.Ports.Proto"),
+                () -> false)).singleElement().asString()
+                .startsWith("Devices.Ports.Number and Devices.Ports.Proto are leaves of Devices.Ports, an ordinary "
+                            + "object array");
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Devices.Host", "Devices.Ports.Number"), () -> false))
+                .singleElement().asString()
+                .startsWith("Devices.Host and Devices.Ports.Number are leaves of Devices, an ordinary object array");
+        // All three: the host and a port may be different devices', and a port's number and protocol different
+        // ports'.
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Devices.Host", "Devices.Ports.Number",
+                "Devices.Ports.Proto"), () -> false))
+                .satisfiesExactly(
+                        devices -> assertThat(devices).startsWith("Devices.Host and Devices.Ports.Number and "
+                                                                  + "Devices.Ports.Proto are leaves of Devices, an "
+                                                                  + "ordinary object array"),
+                        ports -> assertThat(ports).startsWith("Devices.Ports.Number and Devices.Ports.Proto are "
+                                                              + "leaves of Devices.Ports, an ordinary object "
+                                                              + "array"));
+    }
+
+    @Test
+    void anOrdinaryArrayInsideANestedOneIsWarnedForItsOwnLeaves() {
+        Mockito.when(documents.nestedFields(MAIL)).thenReturn(Set.of("Resources"));
+        Mockito.when(documents.page(Mockito.any())).thenReturn(page(Map.of("Resources", List.of(
+                Map.of("Name", "r1", "Labels", List.of(Map.of("Key", "env", "Value", "prod")))))));
+
+        final List<String> warnings = objectArrays.searchWarnings(MAIL, List.of("Resources.Labels.Key",
+                "Resources.Labels.Value"), () -> false);
+
+        assertThat(warnings).singleElement().asString()
+                .startsWith("Resources.Labels.Key and Resources.Labels.Value are leaves of Resources.Labels, an "
+                            + "ordinary object array");
+        // A resource's name and one of its labels: paired within the resource.
+        assertThat(objectArrays.searchWarnings(MAIL, List.of("Resources.Name", "Resources.Labels.Key"),
+                () -> false)).singleElement().asString().contains("nested field Resources");
+    }
+
+    @Test
     void theSharedObjectsAreThoseHoldingTwoOrMoreOfTheFields() {
         assertThat(ObjectArrays.shared(List.of("a.b.c", "a.b.d", "a.e", "f", "a.b.c")))
                 .containsExactly("a", "a.b");
