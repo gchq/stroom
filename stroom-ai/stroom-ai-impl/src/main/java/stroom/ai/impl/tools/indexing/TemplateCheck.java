@@ -236,6 +236,12 @@ public final class TemplateCheck {
                       + "they can't be verification checks. Say so to the user");
         }
         for (final String path : expected) {
+            if (FromExample.DENSE_VECTOR.equals(mapping.fields().get(path).get("type"))) {
+                // The site's own: its hand-written code writes the embeddings, which the tools don't build.
+                notes.add(path + ": a dense vector field, not written in these documents; the site's own XSLT code "
+                          + "writes its embeddings (the tools don't build vector fields): keep it in the template");
+                continue;
+            }
             changes.add(change(path, "in the template but the pipeline never writes it", "add '" + path + "' to the "
                     + "indexing XSLT (from the right event-logging path), or drop it from the template"));
         }
@@ -446,6 +452,12 @@ public final class TemplateCheck {
         }
         if ("date".equals(mapped) || "date_nanos".equals(mapped)) {
             return fitsDate(spec, text);
+        }
+        if (FromExample.DENSE_VECTOR.equals(mapped)) {
+            return "number".equals(kind) || NUMBER.matcher(text).matches()
+                    ? null
+                    : "is " + ToolText.repr(text) + ", but dense_vector only takes an array of numbers (the "
+                      + "embeddings the site's own XSLT code writes)";
         }
         return null;
     }

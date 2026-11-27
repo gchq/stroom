@@ -31,6 +31,8 @@ import java.util.Set;
 /// One template built from the user's example ([ExampleTemplates#fromExample]), step by step.
 final class FromExample {
 
+    // Elasticsearch's mapping type for a dense vector field.
+    static final String DENSE_VECTOR = "dense_vector";
     private static final List<String> MAPPING_PARAMS = List.of("dynamic", "dynamic_templates", "date_detection",
             "numeric_detection", "subobjects", "_source", "_routing");
 
@@ -52,6 +54,8 @@ final class FromExample {
     private final List<String> toEcs = new ArrayList<>();
     private final List<String> constants = new ArrayList<>();
     private final List<String> constantsOwn = new ArrayList<>();
+    private final List<String> vectors = new ArrayList<>();
+    private final List<String> vectorsTaken = new ArrayList<>();
 
     /// @param planned    The plan's template body.
     /// @param example    The example template's body, or an index's mapping as `{template: {mappings}}`.
@@ -136,6 +140,7 @@ final class FromExample {
         leaves.forEach((path, spec) -> place(path, spec, fromComponents, inExample, styles, byComponent));
         if (!discovery) {
             keepConstants(inExample, leaves);
+            keepVectors(inExample, leaves);
         }
         final List<String> named = every.entrySet().stream()
                 .filter(entry -> !"object".equals(entry.getValue().get("type")))
@@ -209,6 +214,11 @@ final class FromExample {
             if (!fromComponents.containsKey(path)) {
                 toEcs.add(path);
             }
+        } else if (given != null && DENSE_VECTOR.equals(given.get("type")) && !DENSE_VECTOR.equals(type)) {
+            // The example's dense vector field is the site's (its pipeline's own code writes the embeddings, which
+            // the tools don't build): kept as it is mapped, and the plan's field of that name said to need another.
+            fields.put(path, given);
+            vectorsTaken.add(path);
         } else if (given != null && "alias".equals(given.get("type"))) {
             // Seen in VS Code: the example's User.Id was an alias of User.Name. Copied, the new index had an alias
             // of a field it lacks (Elasticsearch refused the template), and documents can't write to an alias
@@ -253,6 +263,19 @@ final class FromExample {
                 && "constant_keyword".equals(spec.get("type")) && spec.get("value") != null) {
                 fields.put(path, spec);
                 constants.add(path);
+            }
+        });
+    }
+
+    // The example's dense vector fields, though the plan doesn't write them: the site's own code in the indexing
+    // XSLT writes them (embeddings from a model), which the tools don't build, so the mapping (dims, similarity,
+    // index options) is kept as it is, never dropped.
+    private void keepVectors(final Map<String, Map<String, Object>> inExample,
+                             final Map<String, Map<String, Object>> leaves) {
+        inExample.forEach((path, spec) -> {
+            if (!leaves.containsKey(path) && !fields.containsKey(path) && DENSE_VECTOR.equals(spec.get("type"))) {
+                fields.put(path, spec);
+                vectors.add(path);
             }
         });
     }
@@ -413,8 +436,18 @@ final class FromExample {
             notes.add("constant_keyword fields of the example, kept though the pipeline doesn't write them "
                       + "(Elasticsearch gives every document their value): " + ToolText.list(constants));
         }
+        if (!vectors.isEmpty()) {
+            notes.add("dense vector fields of the example, kept as mapped: the site's own XSLT code writes them, "
+                      + "and the tools don't build vector fields: " + ToolText.list(vectors));
+        }
+        if (!vectorsTaken.isEmpty()) {
+            notes.add("the example's dense vector fields, kept as mapped, though the plan has fields of these "
+                      + "names: " + ToolText.list(vectorsTaken) + ". The site's own code writes the vectors: give "
+                      + "the plan's fields other names");
+        }
         final List<String> leftOut = inExample.entrySet().stream()
                 .filter(entry -> !leaves.containsKey(entry.getKey()) && !constants.contains(entry.getKey())
+                                 && !vectors.contains(entry.getKey())
                                  && !"object".equals(entry.getValue().get("type"))
                                  && inExample.keySet().stream().noneMatch(o -> o.startsWith(entry.getKey() + ".")))
                 .map(Map.Entry::getKey)

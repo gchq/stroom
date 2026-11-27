@@ -84,6 +84,34 @@ class TestIndexExamples {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anExistingIndexsDenseVectorFieldKeepsItsDimsAndSimilarityInTheExample() {
+        // The site's own vector field, written by its hand-edited indexing XSLT: its mapping as Stroom read it.
+        world.elasticIndex("k", "Keycloak", "ecs-keycloak-v1", null, false);
+        world.world.docs.put("k", ((ElasticIndexDoc) world.world.docs.get("k")).copy().fields(List.of(
+                field("user.name", "keyword"),
+                ElasticIndexField.builder().fldName("message").nativeType("dense_vector")
+                        .mappingParameters(Map.of("dims", "3", "similarity", "cosine", "index", "true",
+                                "index_options.type", "int8_hnsw"))
+                        .build())).build());
+
+        final IndexExamples.FromFields read = world.examples.exampleFromIndex("k");
+
+        final Map<String, Object> template = (Map<String, Object>) ToolJson.loads(read.template().split("\n", 2)[1]);
+        final Map<String, Object> props = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
+                template.get("template")).get("mappings")).get("properties");
+        assertThat(props.get("message")).isEqualTo(Map.of("type", "dense_vector", "dims", 3L, "similarity", "cosine",
+                "index", true, "index_options", Map.of("type", "int8_hnsw")));
+
+        // From Stroom's own field list, the field is still a dense vector, not dropped.
+        world.world.docs.put("k", ((ElasticIndexDoc) world.world.docs.get("k")).copy().fields(List.of()).build());
+        Mockito.when(world.queryService.findFields(any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.builder().fldName("message").fldType(FieldType.DENSE_VECTOR).build())));
+        assertThat(world.examples.exampleFromIndex("k").template()).contains("{\"message\": {\"type\": "
+                                                                             + "\"dense_vector\"}}");
+    }
+
+    @Test
     void anIndexTemplateIsReadThroughStroomWithItsComponents() {
         world.elasticIndex("k", "Keycloak", "ecs-keycloak-v1", null, false);
         Mockito.when(world.templates.read(any())).thenReturn(new IndexTemplates("ecs-keycloak-v1", null, null,

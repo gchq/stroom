@@ -799,6 +799,63 @@ class TestTemplateCheck {
                 .isEqualTo("PUT _index_template/x\n{\"index_patterns\": [\"x*\"], \"priority\": 1}");
     }
 
+    // The site's dense vector field (asked for by the user: hand-edited indexing pipelines write embeddings, which
+    // the tools don't build): its mapping is the site's, and the numbers its own code writes fit it.
+    @Test
+    void aDenseVectorFieldTheSitesCodeWritesIsCheckedAsAnArrayOfNumbers() {
+        final String vector = "{\"StreamId\": {\"type\": \"long\"}, \"message\": {\"type\": \"dense_vector\", "
+                              + "\"dims\": 3, \"similarity\": \"cosine\"}}";
+        final Map<String, Object> written = compare(template(vector, "false", "ecs-acme-v2*"),
+                docs("<array key=\"message\"><number>0.1</number><number>-0.5</number><number>1</number></array>"));
+        assertThat(written.get("compatible")).isEqualTo(true);
+        assertThat(strings(written, "blocking")).isEmpty();
+
+        // Text written into it (a planned field taking its name) is refused, as Elasticsearch would refuse it.
+        final Map<String, Object> text = compare(template(vector, "false", "ecs-acme-v2*"),
+                docs("<string key=\"message\">door opened</string>"));
+        assertThat(strings(text, "blocking")).anyMatch(b -> b.startsWith("message ")
+                                                             && b.contains("dense_vector only takes an array of numbers"));
+
+        // Not written in the documents stepped: kept, never said to be dropped from the template.
+        final Map<String, Object> notWritten = compare(template(vector, "false", "ecs-acme-v2*"), docs(""));
+        assertThat(strings(notWritten, "blocking")).isEmpty();
+        assertThat(notWritten.get("pipeline_changes").toString()).doesNotContain("message");
+        assertThat(strings(notWritten, "notes")).anyMatch(n -> n.startsWith("message: a dense vector field")
+                                                               && n.contains("keep it in the template"));
+    }
+
+    @Test
+    void anExamplesDenseVectorFieldIsKeptAsMappedAndNoPlannedFieldTakesItsName() {
+        final Map<String, Object> example = IndexingFixtures.json("""
+                {"index_patterns": ["app-audit-v3*"], "template": {"mappings": {"properties": {
+                 "userId": {"type": "keyword"}, "typeId": {"type": "keyword"}, "hostName": {"type": "keyword"},
+                 "message": {"type": "dense_vector", "dims": 3, "similarity": "cosine",
+                             "index_options": {"type": "int8_hnsw"}}}}}}""");
+        final List<Map<String, Object>> plan = fields("StreamId id @StreamId", "EventId id @EventId",
+                "@timestamp date EventTime/TimeCreated", "user.name keyword EventSource/User/Id",
+                "description text EventDetail/Description");
+        final Map<String, Set<String>> conventions = Map.of("EventDetail/Description", Set.of("message"));
+        final Named named = ExampleNames.namesFromExample(plan, TemplateMappings.readMappingFields(example),
+                conventions, List.of("EventDetail/Description"));
+        // The description isn't named after the vector field, though a convention names it message.
+        assertThat(bySource(named.fields()).get("EventDetail/Description")).isNotEqualTo("message");
+
+        final Built built = fromExample(planTemplate(named.fields()), example, Map.of());
+        final Map<String, Map<String, Object>> fields = TemplateMappings.readMappingFields(built.body());
+        assertThat(fields.get("message")).isEqualTo(Map.of("type", "dense_vector", "dims", 3L, "similarity",
+                "cosine", "index_options", Map.of("type", "int8_hnsw")));
+        assertThat(built.notes()).anyMatch(n -> n.startsWith("dense vector fields of the example, kept as mapped")
+                                                && n.contains("message"))
+                .noneMatch(n -> n.startsWith("in the example but not written") && n.contains("message"));
+
+        // A plan field of the same name: the vector mapping is kept, and the plan's field is to be named apart.
+        final Built taken = fromExample(planTemplate(fields("StreamId id @StreamId",
+                "message text EventDetail/Description")), example, Map.of());
+        assertThat(TemplateMappings.readMappingFields(taken.body()).get("message"))
+                .containsEntry("type", "dense_vector").containsEntry("dims", 3L);
+        assertThat(taken.notes()).anyMatch(n -> n.contains("though the plan has fields of these names: ['message']"));
+    }
+
     private static Map<String, Object> compare(final Map<String, Object> body, final List<Map<String, Object>> docs) {
         return TemplateCheck.compare(body, docs, "ecs-acme-v2", ECS);
     }

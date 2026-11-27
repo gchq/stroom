@@ -485,7 +485,8 @@ public final class ExampleNames {
                                                            final Set<String> used) {
         final Map<String, Map<String, Object>> out = new LinkedHashMap<>();
         example.forEach((key, spec) -> {
-            if (!used.contains(key)) {
+            // Never a dense vector field: the site's own code writes its embeddings, so no planned path takes it.
+            if (!used.contains(key) && !FromExample.DENSE_VECTOR.equals(spec.get("type"))) {
                 out.put(key, spec);
             }
         });

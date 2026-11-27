@@ -79,6 +79,9 @@ class IndexExamples {
     private static final Pattern EXAMPLE_BLOCK = Pattern.compile("<!-- stroom-mcp example\\n(.*?)\\n-->",
             Pattern.DOTALL);
     private static final Map<String, String> STROOM_TO_ES = stroomToEs();
+    // Elasticsearch's type for a dense vector field, and a whole number mapping parameter (dims).
+    private static final String DENSE_VECTOR = "dense_vector";
+    private static final Pattern WHOLE = Pattern.compile("-?\\d+");
 
     private final DocumentAccess documentAccess;
     private final PipelineIndex pipelineIndex;
@@ -212,9 +215,15 @@ class IndexExamples {
     FromFields exampleFromIndex(final String index) {
         final ElasticIndexDoc doc = indexDoc(index);
         final List<String[]> typed = new ArrayList<>();
+        final Map<String, Map<String, String>> vectorParameters = new LinkedHashMap<>();
         for (final ElasticIndexField field : NullSafe.list(doc.getFields())) {
             if (NullSafe.isNonEmptyString(field.getFldName()) && NullSafe.isNonEmptyString(field.getNativeType())) {
-                typed.add(new String[]{field.getFldName(), field.getNativeType().toLowerCase(Locale.ROOT)});
+                final String kind = field.getNativeType().toLowerCase(Locale.ROOT);
+                typed.add(new String[]{field.getFldName(), kind});
+                if (DENSE_VECTOR.equals(kind)) {
+                    // The site's own vector field: its dims, similarity and index options kept, as mapped.
+                    vectorParameters.put(field.getFldName(), NullSafe.map(field.getMappingParameters()));
+                }
             }
         }
         String source = "the index doc's field list, with Elasticsearch's own types";
@@ -235,7 +244,7 @@ class IndexExamples {
                 || "nested".equals(kind)) {
                 continue;
             }
-            put(properties, name, kind);
+            put(properties, name, kind, vectorParameters.getOrDefault(name, Map.of()));
             kept.add(field);
         }
         if (properties.isEmpty()) {
@@ -385,8 +394,13 @@ class IndexExamples {
         }
     }
 
+    // A field's mapping, by its dotted name, of its type and (for a dense vector) its flattened mapping parameters
+    // (dims, similarity, index_options.type).
     @SuppressWarnings("unchecked")
-    private static void put(final Map<String, Object> properties, final String name, final String kind) {
+    private static void put(final Map<String, Object> properties,
+                            final String name,
+                            final String kind,
+                            final Map<String, String> parameters) {
         Map<String, Object> node = properties;
         final String[] parts = name.split("\\.", -1);
         for (int i = 0; i < parts.length - 1; i++) {
@@ -399,7 +413,29 @@ class IndexExamples {
         }
         final Map<String, Object> leaf = new LinkedHashMap<>();
         leaf.put("type", kind);
+        parameters.forEach((key, value) -> parameter(leaf, key, value));
         node.put(parts[parts.length - 1], leaf);
+    }
+
+    // A flattened mapping parameter (index_options.type) put back as the mapping nests it, a whole number as a
+    // number.
+    @SuppressWarnings("unchecked")
+    private static void parameter(final Map<String, Object> leaf, final String key, final String value) {
+        if (key.contains("[") || "type".equals(key)) {
+            return;
+        }
+        Map<String, Object> node = leaf;
+        final String[] parts = key.split("\\.", -1);
+        for (int i = 0; i < parts.length - 1; i++) {
+            node = (Map<String, Object>) node.computeIfAbsent(parts[i], k -> new LinkedHashMap<String, Object>());
+        }
+        node.put(parts[parts.length - 1], WHOLE.matcher(value).matches()
+                ? (Object) Long.parseLong(value)
+                : switch (value) {
+                    case "true" -> Boolean.TRUE;
+                    case "false" -> Boolean.FALSE;
+                    default -> value;
+                });
     }
 
     private static String whyNot(final IndexTemplate template) {
@@ -438,6 +474,7 @@ class IndexExamples {
         map.put("date", "date");
         map.put("ipv4_address", "ip");
         map.put("boolean", "boolean");
+        map.put(DENSE_VECTOR, DENSE_VECTOR);
         return Map.copyOf(map);
     }
 
