@@ -43,10 +43,14 @@ final class DateReader {
     static final String TEXT_HELP = "Text with no offset is in the time zone of the query if it is written in the "
                                     + "expression, and in UTC if it comes from a field, unless a time zone is "
                                     + "given.";
+    /// What the help of a function that takes a date or a datetime, other than a cast, says of them.
+    static final String DAY_HELP = "A date is its midnight in the time zone that the function counts in. Text is "
+                                   + "cast first, as in toDateTime(x), and a number of milliseconds is given its "
+                                   + "unit, as in fromEpoch(x, 'ms').";
     /// What the help of floor, ceiling and round says of an origin.
-    static final String ORIGIN_HELP = "Text of an origin with no offset is a local time in the time zone that "
-                                      + "multiples are counted in, as a fiscal year starts on 1 April wherever it "
-                                      + "is.";
+    static final String ORIGIN_HELP = "An origin is a date or a datetime. A date is a local midnight in the time "
+                                      + "zone that multiples are counted in, as a fiscal year starts on 1 April "
+                                      + "wherever it is, so the origin of one is toDate('2024-04-01').";
 
     private DateReader() {
         // Static methods only.
@@ -86,75 +90,55 @@ final class DateReader {
                 : zone;
     }
 
-    /// Reads a value as a date.
+    /// Reads a value as a date, to the nanosecond. Text is only read by a cast, such as `toDateTime(x)`, and a number
+    /// by a function that says its unit, such as `fromEpoch(x, 'ms')`.
     ///
-    /// @param val  A date, a number of milliseconds since the epoch, or text of either.
-    /// @param zone Gets the time zone of text that has no offset.
-    /// @return The milliseconds since the epoch.
-    /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
-    static long readMillis(final Val val, final Supplier<ZoneId> zone) {
-        return toMillis(readInstant(val, zone), val.toString());
-    }
-
-    /// Reads a value as a date, to the nanosecond.
-    ///
-    /// @param val  A date, a number of milliseconds since the epoch, or text of either. A day is its midnight.
-    /// @param zone Gets the time zone that the function counts in, which a day is midnight in. Text that has no
-    ///             offset is read in it as [#textZone(Supplier)] says.
+    /// @param val  A datetime, or a date, which is its midnight.
+    /// @param zone Gets the time zone that the function counts in, which a date is midnight in.
     /// @return The date.
-    /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
+    /// @throws DateTimeException If the value is not a date or a datetime. The message is fit to show the query's
+    ///                           author.
     static Instant readInstant(final Val val, final Supplier<ZoneId> zone) {
-        final Instant instant = switch (val) {
+        return switch (val) {
             case final ValDateTime date -> date.toInstant();
             case final ValDate date -> date.getDate().atStartOfDay(zone.get()).toInstant();
-            case final ValString text -> parseInstant(text.toString().trim(), zone);
-            default -> isNumber(val)
-                    ? Instant.ofEpochMilli(val.toLong())
-                    : null;
+            default -> throw new DateTimeException(notADate(val));
         };
-        if (instant == null) {
-            throw new DateTimeException(val instanceof ValString
-                    ? "'" + val + "' is not a date"
-                    : Casts.article(val.type()) + " is not a date");
-        }
-        return instant;
+    }
+
+    /// Says that a value is not a date, and how to make it one.
+    ///
+    /// @param val The value, which is not a date or a datetime.
+    /// @return The message.
+    static String notADate(final Val val) {
+        return switch (val) {
+            case final ValString ignored -> "Text is not a date. Cast it, as in toDateTime(x)";
+            case final ValNumber ignored -> Casts.article(val.type()) + " is not a date. Make a number a datetime "
+                                            + "with its unit, as in fromEpoch(x, 'ms')";
+            default -> Casts.article(val.type()) + " is not a date";
+        };
     }
 
     /// Reads a value as a date in a time zone.
     ///
-    /// @param val  A date, a number of milliseconds since the epoch, or text of either.
+    /// @param val  A datetime, or a date, which is its midnight.
     /// @param zone Gets the time zone that the function counts in, which is also that of the date that is returned.
-    ///             Text is read in it as [#textZone(Supplier)] says.
     /// @return The date.
     /// @throws DateTimeException If the value is not a date. The message is fit to show the query's author.
     static ZonedDateTime read(final Val val, final Supplier<ZoneId> zone) {
         return readInstant(val, zone).atZone(zone.get());
     }
 
-    private static boolean isNumber(final Val val) {
-        return val instanceof ValNumber
-               && !(val instanceof ValDuration)
-               && isLong(val);
-    }
-
-    /// Reads a value as a date in a time zone, for functions that have always given a null for text that is not a date.
+    /// Reads a value as a date in a time zone, or null.
     ///
-    /// @param val  A date, a number of milliseconds since the epoch, or text of either.
+    /// @param val  A datetime, a date, or a null.
     /// @param zone Gets the time zone that the function counts in, which is also that of the date that is returned.
-    /// @return The date, or `null` if the value is null, blank or text that is not a date.
-    /// @throws DateTimeException If the value is anything else that is not a date, such as a duration.
+    /// @return The date, or `null` if the value is null.
+    /// @throws DateTimeException If the value is anything else, such as text or a duration.
     static ZonedDateTime readIfDate(final Val val, final Supplier<ZoneId> zone) {
-        if (isBlank(val)) {
-            return null;
-        }
-        try {
-            return read(val, zone);
-        } catch (final DateTimeException e) {
-            if (val instanceof ValString) {
-                return null;
-            }
-            throw e;
-        }
+        return val.type().isValue()
+                ? read(val, zone)
+                : null;
     }
 
     /// Tells whether a value has nothing to read.
@@ -189,40 +173,6 @@ final class DateReader {
     /// @throws DateTimeException If it is not a date. The message is fit to show the query's author.
     static void check(final Val val) {
         readInstant(val, () -> ZoneOffset.UTC);
-    }
-
-    /// Reads text as a date.
-    ///
-    /// @param text An ISO 8601 date with an optional time and offset, or a number of milliseconds since the epoch.
-    /// @param zone Gets the time zone of text that has no offset.
-    /// @return The milliseconds since the epoch, or `null` if the text is not a date.
-    /// @throws DateTimeException If it is a date or number that is too large.
-    static Long parse(final String text, final Supplier<ZoneId> zone) {
-        final Instant instant = parseInstant(text, zone);
-        return instant == null
-                ? null
-                : toMillis(instant, text);
-    }
-
-    /// Reads text as a date, to the nanosecond.
-    ///
-    /// @param text An ISO 8601 date with an optional time and offset, or a number of milliseconds since the epoch.
-    /// @param zone Gets the time zone of text that has no offset.
-    /// @return The date, or `null` if the text is not a date.
-    /// @throws DateTimeException If it is a number that is too large.
-    static Instant parseInstant(final String text, final Supplier<ZoneId> zone) {
-        if (TimeRounder.isNumber(text)) {
-            try {
-                return Instant.ofEpochMilli(TimeRounder.parseMillis(text));
-            } catch (final ArithmeticException e) {
-                throw new DateTimeException("'" + text + "' is too large to be a date", e);
-            }
-        }
-        try {
-            return parseDate(text, zone);
-        } catch (final DateTimeParseException e) {
-            return null;
-        }
     }
 
     /// Reads text as a date, but not as a number of milliseconds.

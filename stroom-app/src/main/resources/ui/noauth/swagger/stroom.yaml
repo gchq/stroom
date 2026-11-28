@@ -11647,18 +11647,28 @@ components:
           type: array
           items:
             type: string
-        argType:
-          type: string
-          enum:
-          - UNKNOWN
-          - BOOLEAN
-          - DOUBLE
-          - ERROR
-          - INTEGER
-          - LONG
-          - "NULL"
-          - NUMBER
-          - STRING
+        argTypes:
+          type: array
+          items:
+            type: string
+            enum:
+            - UNKNOWN
+            - ANY
+            - BOOLEAN
+            - DOUBLE
+            - ERROR
+            - INTEGER
+            - LONG
+            - "NULL"
+            - NUMBER
+            - STRING
+            - DECIMAL
+            - DATE
+            - DATETIME
+            - DURATION
+            - PERIOD
+            - IP
+            - XML
         defaultValue:
           type: string
         description:
@@ -19878,6 +19888,7 @@ components:
             type: string
             enum:
             - UNKNOWN
+            - ANY
             - BOOLEAN
             - DOUBLE
             - ERROR
@@ -19886,6 +19897,13 @@ components:
             - "NULL"
             - NUMBER
             - STRING
+            - DECIMAL
+            - DATE
+            - DATETIME
+            - DURATION
+            - PERIOD
+            - IP
+            - XML
     QueryHelpRequest:
       type: object
       properties:

@@ -46,37 +46,16 @@ class TestAgo {
             "ago(24h)|2024-03-30T11:00:00Z",
             "ago(1d)|2024-03-30T12:00:00Z",
             "ago(1M)|2024-02-29T12:00:00Z",
-            "ago('1d')|2024-03-30T12:00:00Z",
-            "ago('PT2H')|2024-03-31T09:00:00Z",
             "ago(-1h)|2024-03-31T12:00:00Z",
-            "ago('-1h')|2024-03-31T12:00:00Z",
-            "ago('1h 30m')|2024-03-31T09:30:00Z",
-            "ago('- 1h 30m')|2024-03-31T12:30:00Z",
-            "ago('1.5h')|2024-03-31T09:30:00Z",
-            "ago('3M')|2023-12-31T12:00:00Z",
-            "ago('1 d')|2024-03-30T12:00:00Z",
-            "ago('1 M')|2024-02-29T12:00:00Z",
-            "ago('1d 2d')|2024-03-28T12:00:00Z",
-            "ago('1d 2h')|2024-03-30T09:00:00Z",
-            // A period backwards, so it keeps its local time.
-            "ago('-1d')|2024-04-01T11:00:00Z",
-            "ago('-P1D')|2024-04-01T11:00:00Z",
-            "ago('- 1 d')|2024-04-01T11:00:00Z",
-            "ago('-1M')|2024-04-30T11:00:00Z",
-            "ago('-P1M')|2024-04-30T11:00:00Z",
-            "ago('p1d')|2024-03-30T12:00:00Z",
-            "ago(\" '1d' \")|2024-03-30T12:00:00Z",
-            "ago('+1d')|2024-03-30T12:00:00Z",
-            "ago('+P1D')|2024-03-30T12:00:00Z",
-            "ago('+PT2H')|2024-03-31T09:00:00Z",
-            "ago('+1h')|2024-03-31T10:00:00Z",
-            "ago(\"'1h'\")|2024-03-31T10:00:00Z",
-            "ago(\"'1d'\")|2024-03-30T12:00:00Z",
-            "ago('1.5h 30m')|2024-03-31T09:00:00Z",
-            "ago('-1.5h 30m')|2024-03-31T13:00:00Z",
-            "ago('0.5w')|2024-03-27T23:00:00Z",
-            "ago('1500us')|2024-03-31T10:59:59.999Z",
-            "ago('1500000ns')|2024-03-31T10:59:59.999Z"})
+            "ago(1h + 30m)|2024-03-31T09:30:00Z",
+            "ago(3M)|2023-12-31T12:00:00Z",
+            "ago(-1d)|2024-04-01T11:00:00Z",
+            "ago(-1M)|2024-04-30T11:00:00Z",
+            // Text is cast, as it is only read as a duration or a period by a cast.
+            "ago(toDuration('PT2H'))|2024-03-31T09:00:00Z",
+            "ago(toDuration('1d'))|2024-03-30T11:00:00Z",
+            "ago(toPeriod('1d'))|2024-03-30T12:00:00Z",
+            "ago(toPeriod('-P1M'))|2024-04-30T11:00:00Z"})
     void times(final String expression, final Instant expected) throws ParseException {
         final ValDateTime date = ValDateTime.create(expected.toEpochMilli());
         assertThat(DateFunctionTestUtil.eval(CONTEXT, expression, ValNull.INSTANCE)).isEqualTo(date);
@@ -97,7 +76,10 @@ class TestAgo {
         assertThat(DateFunctionTestUtil.eval(CONTEXT, "ago(${field})", ValNull.INSTANCE))
                 .isEqualTo(ValNull.INSTANCE);
         assertThat(DateFunctionTestUtil.eval(CONTEXT, "ago(${field})", ValLong.create(5)).toString())
-                .contains("A long is not a duration or period");
+                .contains("ago() takes a duration or a period, but is given a long. Make a number a duration "
+                          + "with its unit, as in x * 1ms");
+        assertThat(DateFunctionTestUtil.eval(CONTEXT, "ago(${field})", ValString.create("1d")).toString())
+                .contains("ago() takes a duration or a period, but is given a string. Cast it, as in toDuration(x)");
     }
 
     @Test
@@ -120,24 +102,12 @@ class TestAgo {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "ago(5)|A double is not a duration or period",
-            "ago('soon')|is not a number and a unit",
-            "ago('1M 2h')|has months or years, so is not a duration",
-            "ago('-1M 2h')|has months or years, so is not a duration",
-            "ago('1H')|Unknown unit 'H'",
-            "ago('1E3')|is not a number and a unit",
-            "ago('+-1h')|is not a number and a unit",
-            "ago('+-1d')|is not a number and a unit",
-            "ago('100000000000w')|too long",
-            "ago('1000')|is not a number and a unit",
-            "ago('-1000')|is not a number and a unit",
-            "ago('--1d')|is not a number and a unit",
-            "ago('- -1d')|is not a number and a unit",
-            "ago('1 5m')|is not a number and a unit",
-            "ago('1m s')|is not a number and a unit",
-            "ago('1.5M')|has months or years, so is not a duration",
-            "ago('PT9999999999999999S')|is longer than any two datetimes are apart",
-            "ago('2000000000y2000000000y')|overflow"})
+            "ago(5)|ago() takes a duration or a period, but is given a long",
+            "ago(2024-01-01T00:00:00Z)|ago() takes a duration or a period, but is given a datetime",
+            "ago('1d')|ago() takes a duration or a period, but is given a string. Cast it, as in toDuration(x)",
+            "ago('soon')|but is given a string",
+            "ago(toPeriod('soon'))|'soon' is not a number and a unit",
+            "ago(toDuration('1M 2h'))|has months or years, so is not a duration"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         // Not just any exception, so that the editor can show where the mistake is.
         assertThatThrownBy(() -> eval(expression))

@@ -52,34 +52,52 @@ public class ValDurationUtil {
 
     /// Formats a duration in its largest unit, with a decimal place if it is less than ten of them.
     ///
-    /// @param value A duration, or any value that can be read as one.
-    /// @return The text, such as `1.5h`, or whatever [#toDuration(Val)] gives if it is not a duration.
+    /// @param value A duration.
+    /// @return The text, such as `1.5h`, a null or an error as it is, or an error if it is not a duration.
     public static Val formatDuration(final Val value) {
         return format(value, ValDurationUtil::formatLargestUnit);
     }
 
     /// Formats a duration with a pattern.
     ///
-    /// @param value   A duration, or any value that can be read as one.
+    /// @param value   A duration.
     /// @param pattern The pattern.
-    /// @return The text, or whatever [#toDuration(Val)] gives if it is not a duration.
+    /// @return The text, a null or an error as it is, or an error if it is not a duration.
     public static Val formatDuration(final Val value, final DurationPattern pattern) {
         return format(value, pattern::format);
     }
 
     /// Formats a duration as ISO 8601 text.
     ///
-    /// @param value A duration, or any value that can be read as one.
-    /// @return The text, such as `PT1H30M`, or whatever [#toDuration(Val)] gives if it is not a duration.
+    /// @param value A duration.
+    /// @return The text, such as `PT1H30M`, a null or an error as it is, or an error if it is not a duration.
     public static Val formatISODuration(final Val value) {
         return format(value, millis -> Duration.ofMillis(millis).toString());
     }
 
+    // Only a duration is formatted: text is cast with toDuration(), and a number is given its unit.
     private static Val format(final Val value, final LongFunction<String> formatter) {
-        final Val duration = toDuration(value);
-        return duration instanceof ValDuration
-                ? ValString.create(formatter.apply(((ValDuration) duration).toWholeMillis()))
-                : duration;
+        if (value instanceof final ValDuration duration) {
+            return ValString.create(formatter.apply(duration.toWholeMillis()));
+        }
+        return value.type().isValue()
+                ? ValErr.create(notADuration(value))
+                : value;
+    }
+
+    /// Says that a value is not a duration, and how to make it one.
+    ///
+    /// @param val The value, which is not a duration.
+    /// @return The message.
+    static String notADuration(final Val val) {
+        return switch (val) {
+            case final ValString ignored -> "Text is not a duration. Cast it, as in toDuration(x)";
+            case final ValNumber ignored -> Casts.article(val.type()) + " is not a duration. Make a number a "
+                                            + "duration with its unit, as in x * 1ms";
+            case final ValPeriod ignored -> "A period is not a duration. Cast it, as in toDuration(x), which makes "
+                                            + "a day 24 hours";
+            default -> Casts.article(val.type()) + " is not a duration";
+        };
     }
 
     private static String formatLargestUnit(final long millis) {

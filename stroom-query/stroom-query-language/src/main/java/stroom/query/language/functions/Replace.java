@@ -35,15 +35,15 @@ import java.util.regex.Pattern;
                         @FunctionArg(
                                 name = "input",
                                 description = "The string to search using the regex pattern.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "pattern",
                                 description = "The regex pattern to match all or part of the input string.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "replacement",
                                 description = "The string to replace each match with.",
-                                argType = ValString.class)}))
+                                argType = Val.class)}))
 class Replace extends AbstractManyChildFunction {
 
     static final String NAME = "replace";

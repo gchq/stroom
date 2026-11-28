@@ -61,7 +61,10 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                 if (params[i] instanceof final Val val) {
                     if (i == zonePos) {
                         UserTimeZoneUtil.getZoneId(val);
-                    } else if (!DateReader.isBlank(val)) {
+                    } else if (isDate(i)
+                            ? !DateReader.isBlank(val)
+                            : val.type().isValue()) {
+                        // Blank text is a mistake too, other than for a cast, which reads it as null.
                         checkConstant(i, val);
                     }
                 }
@@ -80,11 +83,12 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
         }
     }
 
-    /// Tells whether a parameter is a date, so that text of it that is written in the expression, or given as a
-    /// query parameter, is read in the time zone of the query, as its author wrote it.
+    /// Tells whether a parameter is text that a cast reads as a date, so that text of it that is written in the
+    /// expression, or given as a query parameter, is read in the time zone of the query, as its author wrote it, and
+    /// blank text is null. Other functions don't read text.
     ///
     /// @param pos The position of the parameter.
-    /// @return True if it is a date.
+    /// @return True if it is text that is read as a date.
     boolean isDate(final int pos) {
         return false;
     }
@@ -161,7 +165,12 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                 }
             }
         }
-        return new Gen(this, generators, zonePos);
+        final Gen gen = new Gen(this, generators, zonePos);
+        // What is worked out from constants, such as toDateTime(param('from')), is a constant, so it can be given
+        // where one must be, as an origin must.
+        return Arrays.stream(generators).allMatch(StaticValueGen.class::isInstance)
+                ? new StaticValueGen(gen.eval(null, null))
+                : gen;
     }
 
     /// Reads a value as a whole number.
@@ -175,10 +184,8 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
             case final ValDateTime ignored -> null;
             case final ValDuration ignored -> null;
             case final ValNumber valNumber -> valNumber.toDouble();
-            // Not toDouble(), as that also reads text such as '2h'.
-            case final ValString text -> TimeRounder.isNumber(text.toString().trim())
-                    ? Double.valueOf(text.toString().trim())
-                    : null;
+            case final ValString ignored -> throw new IllegalArgumentException(
+                    "The " + what + " is text, not a whole number. Cast it, as in toLong(x)");
             default -> null;
         };
         if (number == null || number != Math.rint(number) || Math.abs(number) > Integer.MAX_VALUE) {
@@ -212,7 +219,9 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                 if (val.type().isError()) {
                     return val;
                 }
-                hasNull |= i != zonePos && DateReader.isBlank(val);
+                hasNull |= i != zonePos && (function.isDate(i)
+                        ? DateReader.isBlank(val)
+                        : !val.type().isValue());
                 vals[i] = val;
             }
             if (hasNull) {

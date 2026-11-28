@@ -93,7 +93,7 @@ class TestExpressionParserLinks extends AbstractExpressionParserTest {
     @Test
     @SuppressWarnings("checkstyle:lineLength")
     void testDashboard() {
-        createGenerator("dashboard('blah', 'abcdefg', 'dt='+formatDate(roundDay(${val1}))+'+1h')",
+        createGenerator("dashboard('blah', 'abcdefg', 'dt='+formatDate(roundDay(toDateTime(${val1})))+'+1h')",
                 (gen, storedValues) -> {
                     final String expectedText = "blah";
                     final String expectedUrl = "?uuid=abcdefg&params=dt%3D2014-02-23T00%3A00%3A00.000Z%2B1h";

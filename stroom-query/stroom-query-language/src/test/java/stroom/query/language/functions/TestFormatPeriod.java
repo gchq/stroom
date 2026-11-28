@@ -38,8 +38,10 @@ class TestFormatPeriod {
 
     @Test
     void otherTypes() throws ParseException {
-        assertThat(eval(ValString.create("1y2w"))).isEqualTo(ValString.create("P1Y14D"));
-        assertThat(eval(ValString.create(""))).isEqualTo(ValNull.INSTANCE);
+        // Text is only read as a period by a cast.
+        assertThat(eval(ValString.create("1y2w"))).isEqualTo(ValErr.create(
+                "formatPeriod() takes a period, but is given a string. Cast it, as in toPeriod(x)"));
+        assertThat(eval(ValString.create("")).type()).isEqualTo(Type.ERR);
         assertThat(eval(ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval(ValString.create("PT1H")).type()).isEqualTo(Type.ERR);
         assertThat(eval(ValDuration.create(1)).type()).isEqualTo(Type.ERR);

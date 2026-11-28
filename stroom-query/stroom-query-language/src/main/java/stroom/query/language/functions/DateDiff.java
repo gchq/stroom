@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                 description = "Counts the whole units from one date to another. Days and longer units are counted on " +
                         "the calendar in a time zone, and shorter units are exact. 31 January to 1 February is 0 " +
                         "whole months. To count the months that start between two dates use dateDiff('month', " +
-                        "floorMonth(start), floorMonth(end)), or datetimeDiff('month', end, start), which counts the " +
+                        "floorMonth(start), floorMonth(end)), or dateTimeDiff('month', end, start), which counts the " +
                         "boundaries between them.",
                 args = {
                         @FunctionArg(
@@ -42,12 +42,12 @@ import java.util.function.Supplier;
                                               "day, hour, minute, second and millisecond."),
                         @FunctionArg(
                                 name = "start",
-                                argType = ValDateTime.class,
-                                description = "The date to count from. " + DateReader.TEXT_HELP),
+                                argType = {ValDate.class, ValDateTime.class},
+                                description = "The date to count from. " + DateReader.DAY_HELP),
                         @FunctionArg(
                                 name = "end",
-                                argType = ValDateTime.class,
-                                description = "The date to count to. " + DateReader.TEXT_HELP),
+                                argType = {ValDate.class, ValDateTime.class},
+                                description = "The date to count to. " + DateReader.DAY_HELP),
                         @FunctionArg(
                                 name = "timezone",
                                 argType = ValString.class,
@@ -70,11 +70,6 @@ class DateDiff extends AbstractCalendarFunction {
     @Override
     int getZonePos(final Param[] params) {
         return 3;
-    }
-
-    @Override
-    boolean isDate(final int pos) {
-        return pos == 1 || pos == 2;
     }
 
     @Override

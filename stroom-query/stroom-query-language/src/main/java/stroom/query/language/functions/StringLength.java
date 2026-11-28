@@ -33,7 +33,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "input",
                                 description = "The string to find the length of.",
-                                argType = ValString.class)}))
+                                argType = Val.class)}))
 class StringLength extends AbstractFunction {
 
     static final String NAME = "stringLength";

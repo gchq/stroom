@@ -39,7 +39,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "value",
                                         description = "Value to hash.",
-                                        argType = ValString.class)
+                                        argType = Val.class)
                         }),
                 @FunctionSignature(
                         description = "Generate a hash of the input string using the supplied hash algorithm.",
@@ -47,7 +47,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "value",
                                         description = "Value to hash.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = "algorithm",
                                         description = "The name of the hash algorithm, e.g. 'SHA-256', 'SHA-512', " +
@@ -60,7 +60,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "value",
                                         description = "Value to hash.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = "algorithm",
                                         description = "The name of the hash algorithm, e.g. 'SHA-256', 'SHA-512', " +

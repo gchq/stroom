@@ -81,8 +81,9 @@ class TestToDuration {
     @Test
     void numbersThatAreNotFinite() throws ParseException {
         for (final double number : new double[]{Double.POSITIVE_INFINITY, Double.NaN, 1e300, -1e300}) {
+            // Only text is parsed.
             assertThat(eval("parseDuration(${field})", ValDouble.create(number)))
-                    .isEqualTo(ValErr.create("A double that is too large or not finite is not a duration"));
+                    .isEqualTo(ValErr.create("parseDuration() takes text, but is given a double"));
             assertThat(eval("toDuration(${field})", ValDouble.create(number)))
                     .isEqualTo(ValErr.create("A double is not a duration. Multiply it by a unit, as in x * 1ms"));
         }

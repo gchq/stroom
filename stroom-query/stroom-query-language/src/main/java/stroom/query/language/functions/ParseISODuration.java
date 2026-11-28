@@ -58,12 +58,15 @@ class ParseISODuration extends AbstractFunction {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
         } else {
-            // A number that is written is text that isn't in ISO format, as it always has been.
-            final Val val = param instanceof ValNumber && !(param instanceof ValDuration)
-                    ? ValString.create(param.toString())
-                    : (Val) param;
-            gen = new StaticValueFunction(ValDurationUtil.parseISODuration(val)).createGenerator();
+            gen = new StaticValueFunction(parse((Val) param)).createGenerator();
         }
+    }
+
+    // Only text is read.
+    private static Val parse(final Val val) {
+        return val.type().isValue() && !(val instanceof ValString)
+                ? ValErr.create(ArgTypes.notTaken(NAME, val, "text", null))
+                : ValDurationUtil.parseISODuration(val);
     }
 
     @Override
@@ -106,8 +109,7 @@ class ParseISODuration extends AbstractFunction {
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-            final Val val = childGenerator.eval(storedValues, childDataSupplier);
-            return ValDurationUtil.parseISODuration(val);
+            return parse(childGenerator.eval(storedValues, childDataSupplier));
         }
     }
 }

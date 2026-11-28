@@ -36,7 +36,7 @@ import java.util.function.Supplier;
                         args = @FunctionArg(
                                 name = "values",
                                 description = "Grouped field or the result of another function",
-                                argType = ValNumber.class)),
+                                argType = {ValNumber.class, ValDuration.class, ValPeriod.class, ValDateTime.class})),
                 @FunctionSignature(
                         category = FunctionCategory.MATHEMATICS,
                         subCategories = "Statistical",
@@ -44,7 +44,7 @@ import java.util.function.Supplier;
                         args = @FunctionArg(
                                 name = "value",
                                 description = "Field, the result of another function or a constant.",
-                                argType = ValNumber.class,
+                                argType = {ValNumber.class, ValDuration.class, ValPeriod.class, ValDateTime.class},
                                 isVarargs = true,
                                 minVarargsCount = 2))})
 class Average extends AbstractManyChildFunction implements AggregateFunction {
@@ -121,7 +121,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             final Val value = childGenerator.eval(storedValues, null);
             valReference.set(storedValues,
                     DateArithmetic.addToAverage(calculator, current, countReference.get(storedValues), value, 1));
-            // A null, or text that isn't a number, isn't averaged, so isn't counted either.
+            // A null, or text, isn't averaged, so isn't counted either.
             if (DateArithmetic.isAveraged(value)) {
                 countReference.increment(storedValues);
             }
@@ -181,6 +181,9 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
                 final Val val = gen.eval(storedValues, childDataSupplier);
                 if (!val.type().isValue()) {
                     return val;
+                } else if (val instanceof ValString) {
+                    // Text is only read as a number by a cast.
+                    return ValErr.create(ArgTypes.notTaken(NAME, val, "a number", "toDouble"));
                 }
                 value = DateArithmetic.addToAverage(calculator, value, count, val, 1);
                 if (DateArithmetic.isAveraged(val)) {

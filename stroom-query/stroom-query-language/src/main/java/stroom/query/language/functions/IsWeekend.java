@@ -30,9 +30,8 @@ import java.time.ZonedDateTime;
                 description = "Returns whether a date is on a Saturday or Sunday, in the time zone of the query.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The date, a number of milliseconds since the epoch (1 Jan 1970), or text of " +
-                                "either. Text that is not a date gives a null. " + DateReader.TEXT_HELP,
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class IsWeekend extends AbstractDateTimeFunction {
 
     static final String NAME = "isWeekend";
@@ -72,10 +71,7 @@ class IsWeekend extends AbstractDateTimeFunction {
 
     public Val calc(final Val value) {
         try {
-            // Text written in the expression is in the time zone of the query, as its author wrote it.
-            final ZonedDateTime dateTime = DateReader.readIfDate(value, DateReader.isWritten(params[0])
-                    ? DateReader.authorZone(queryZone)
-                    : queryZone);
+            final ZonedDateTime dateTime = DateReader.readIfDate(value, queryZone);
             if (dateTime == null) {
                 return ValNull.INSTANCE;
             }

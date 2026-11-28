@@ -30,11 +30,11 @@ package stroom.query.language.functions;
                         @FunctionArg(
                                 name = "input",
                                 description = "The input value to test against.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "pattern",
                                 description = "The regex pattern to test against the input string.",
-                                argType = ValString.class,
+                                argType = Val.class,
                                 isVarargs = true,
                                 minVarargsCount = 1)}))
 class Include extends AbstractIncludeExclude {

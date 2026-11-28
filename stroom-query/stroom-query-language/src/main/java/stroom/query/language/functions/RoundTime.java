@@ -35,34 +35,32 @@ import stroom.query.language.functions.TimeRounder.Mode;
                         args = {
                                 @FunctionArg(
                                         name = "time",
-                                        description = "The date, a number of milliseconds since the epoch (1 Jan " +
-                                                "1970), or text of either. Text that is not a date gives a null.",
-                                        argType = ValDateTime.class),
+                                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                                        argType = {ValDate.class, ValDateTime.class}),
                                 @FunctionArg(
                                         name = "duration",
                                         description = "The duration or period to round by, e.g. 15m, 1d or 3M, or " +
-                                                "ISO 8601 text such as 'PT15M'. Days in ISO text are 24 hours, so " +
-                                                "'P7D' is not a week from a Monday.",
-                                        argType = Val.class)}),
+                                                "a cast of ISO 8601 text, as in toDuration('PT15M'). Its days are " +
+                                                "24 hours, so toDuration('P7D') is not a week from a Monday.",
+                                        argType = {ValDuration.class, ValPeriod.class})}),
                 @FunctionSignature(
                         description = "Rounds the supplied time to the nearest multiple of a duration or period. " +
                                 "Halfway is rounded up. Multiples are counted from the origin.",
                         args = {
                                 @FunctionArg(
                                         name = "time",
-                                        description = "The date, a number of milliseconds since the epoch (1 Jan " +
-                                                "1970), or text of either. Text that is not a date gives a null.",
-                                        argType = ValDateTime.class),
+                                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                                        argType = {ValDate.class, ValDateTime.class}),
                                 @FunctionArg(
                                         name = "duration",
                                         description = "The duration or period to round by, e.g. 15m, 1d or 3M, or " +
-                                                "ISO 8601 text such as 'PT15M'. Days in ISO text are 24 hours, so " +
-                                                "'P7D' is not a week from a Monday.",
-                                        argType = Val.class),
+                                                "a cast of ISO 8601 text, as in toDuration('PT15M'). Its days are " +
+                                                "24 hours, so toDuration('P7D') is not a week from a Monday.",
+                                        argType = {ValDuration.class, ValPeriod.class}),
                                 @FunctionArg(
                                         name = "origin",
                                         description = "The time to count multiples from. " + DateReader.ORIGIN_HELP,
-                                        argType = ValDateTime.class)})})
+                                        argType = {ValDate.class, ValDateTime.class})})})
 class RoundTime extends AbstractRoundTimeToDuration {
 
     static final String NAME = "roundTime";

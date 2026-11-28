@@ -59,7 +59,7 @@ import java.util.function.Supplier;
                                         description = "The accuracy of the estimate: 0 (1.6% standard error, up to " +
                                                 "3 kilobytes per row), 1 (0.8%, up to 12 kilobytes) or 2 (0.4%, up " +
                                                 "to 48 kilobytes).",
-                                        argType = ValInteger.class,
+                                        argType = ValNumber.class,
                                         defaultValue = "1")
                         })
         })

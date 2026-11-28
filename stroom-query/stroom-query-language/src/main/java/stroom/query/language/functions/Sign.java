@@ -32,7 +32,7 @@ import java.time.Duration;
                         @FunctionArg(
                                 name = "value",
                                 description = "A number or a duration.",
-                                argType = ValNumber.class)}))
+                                argType = {ValNumber.class, ValDuration.class})}))
 class Sign extends NumericFunction {
 
     static final String NAME = "sign";

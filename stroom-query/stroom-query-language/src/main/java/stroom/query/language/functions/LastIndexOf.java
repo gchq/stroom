@@ -34,11 +34,11 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "inputString",
                                 description = "The string to find subString in.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "subString",
                                 description = "The string to find in inputString.",
-                                argType = ValString.class)
+                                argType = Val.class)
                 }))
 class LastIndexOf extends AbstractFunction {
 

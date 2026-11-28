@@ -70,39 +70,14 @@ abstract class AbstractRoundTimeToDuration extends AbstractRoundDateTime {
         final Origin origin = ConstantParam.getOrigin(params.length > 2
                 ? params[2]
                 : null);
-        final Val multiple = val instanceof ValDuration || val instanceof ValPeriod
-                ? val
-                : parseMultiple(val.toString().trim());
-        return multiple instanceof final ValPeriod period
-                ? TimeRounder.ofPeriod(getMode(), period.toPeriod(), origin)
-                : TimeRounder.ofDuration(getMode(), multiple instanceof final ValDuration duration
-                        ? duration.toDuration()
-                        : Duration.ofMillis(multiple.toLong()), origin);
-    }
-
-    private Val parseMultiple(final String value) {
-        // ISO text is read as a duration if it can be, so P7D is 168 hours and not a week from a Monday.
-        try {
-            return ValDuration.create(parseIsoDuration(value));
-        } catch (final DateTimeParseException e) {
-            try {
-                return TimeRounder.parseMultiple(value);
-            } catch (final DateTimeException | ArithmeticException e2) {
-                throw new IllegalArgumentException("Invalid " + DURATION_PARAM_NAME + " format: " + value, e2);
-            }
+        if (val instanceof final ValPeriod period) {
+            return TimeRounder.ofPeriod(getMode(), period.toPeriod(), origin);
+        } else if (val instanceof final ValDuration duration) {
+            return TimeRounder.ofDuration(getMode(), duration.toDuration(), origin);
         }
-    }
-
-    // To the nanosecond, so that TimeRounder refuses one that isn't a whole number of milliseconds.
-    private Duration parseIsoDuration(final String value) {
-        final Duration duration = Duration.parse(value);
-        if (duration.abs().compareTo(TextReader.MAX_DURATION) > 0) {
-            throw new IllegalArgumentException(
-                    "Invalid " + DURATION_PARAM_NAME + ": " + value + " - it is too long");
-        } else if (duration.compareTo(Duration.ofMillis(1)) < 0) {
-            throw new IllegalArgumentException(
-                    "Invalid " + DURATION_PARAM_NAME + ": " + value + " - it must be at least one millisecond");
-        }
-        return duration;
+        throw new IllegalArgumentException("Invalid " + DURATION_PARAM_NAME + ": " + val + " - it must be a "
+                                           + "duration or a period" + (val instanceof ValString
+                ? ". Cast text, as in toDuration(x)"
+                : ""));
     }
 }

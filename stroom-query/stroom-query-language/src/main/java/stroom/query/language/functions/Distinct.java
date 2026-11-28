@@ -72,7 +72,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "limit",
                                         description = "The maximum number of distinct values to concatenate together.",
-                                        argType = ValInteger.class),
+                                        argType = ValLong.class),
                         }),
                 @FunctionSignature(
                         description = "Concatenates up to limit of the distinct supplied values together with " +
@@ -91,7 +91,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "limit",
                                         description = "The maximum number of distinct values to concatenate together.",
-                                        argType = ValInteger.class),
+                                        argType = ValLong.class),
                                 @FunctionArg(
                                         name = "sortDirection",
                                         description = "The direction to sort the items (asc/desc). " +

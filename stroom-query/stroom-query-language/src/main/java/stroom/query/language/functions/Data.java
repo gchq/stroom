@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "text",
                                 description = "The link text to display.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = Data.ARG_ID,
                                 description = "The ID of the stream.",

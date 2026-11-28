@@ -304,7 +304,7 @@ which keep the narrower type, are deprecated. Decided 2026-11-27.
 - `abs()` of a number or a duration is of the same type, as in `abs(EndTime - StartTime) > 1h`. `sign()` of one is the
   long -1, 0 or 1. Both refuse a period, which can have months and days of different signs. `abs()` of the smallest
   long is out of range, so is an error.
-- `datetimeDiff('day', a, b)` is the long number of days that `a` is after `b`, counted as the days that begin between
+- `dateTimeDiff('day', a, b)` is the long number of days that `a` is after `b`, counted as the days that begin between
   them in the time zone of the query, as Kusto's `datetime_diff` is, which is accepted too. The parts are `year`,
   `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, `millisecond`, `microsecond` and `nanosecond`, and
   `a` and `b` are dates or datetimes. A time zone can be given after them, as for the other calendar functions, and
@@ -317,7 +317,27 @@ which keep the narrower type, are deprecated. Decided 2026-11-27.
   allowed, as each is added to a datetime.
 
 **Functions** are the same. Each says what types it takes, and text is only read by `to…()` and `parse…()`. Those that
-take any type include `toString()`, `concat()` and `count()`.
+take any type include `toString()`, `concat()` and `count()`. Decided 2026-11-28:
+
+- What a function's help says it takes is what is checked: the types of its arguments are declared once, and a
+  constant of another type is refused, with the cast that would make it one, as in `getYear('2024-07-01')`, which
+  says to cast it with `toDateTime(x)`, and `getYear(5)`, which says to use `fromEpoch(x, 'ms')`. A boolean argument
+  takes a number, of which 0 is false.
+- The text functions, such as `upperCase()`, `substring()` and `stringLength()`, take a value of any type and use it
+  as it is shown, as `concat()` does.
+- `parse…()` reads only text. A number is made a duration by its unit, as in `x * 1s`, rather than
+  `parseDuration(x, 's')`.
+- `+` joins text only to text, and text joined to a null is null, as `concat()` is for leaving nulls out.
+- A total, an average or a standard deviation of a column leaves text out, as it leaves out other values that aren't
+  numbers.
+- A multiple to round to, as in `floorTime(x, 'PT1H')`, is a duration or a period, so text is cast:
+  `floorTime(x, toDuration('PT1H'))`. The checker of stage 9 fixes what is saved. An origin is a date or a datetime,
+  and a date is a local midnight in the time zone that multiples are counted in, as `toDate('2024-04-01')` is the
+  start of a fiscal year wherever it is.
+- A query parameter is text, so it is cast too: `floor(x, toDuration(param('by')))`. A cast of a constant is a
+  constant, so it can be given where a constant must be.
+- Blank text is text, and not null, other than to a cast.
+- Until stage 4, a value of a row of another type is an error for the row.
 
 **Order.** Signs come first, then `^`, then `*` `/` `%`, then `+` `-`, then comparisons and the text operators, then
 `not`, then `and`, then `or`. So `-2 ^ 2` is 4, and `not a = b` is `not (a = b)`. Those at one level go from left to
@@ -439,7 +459,7 @@ in `!contains_cs` and `!in~`. The help and the checker's suggestions use StroomQ
   `where toLong(Size) > Limit`. The values of `in (…)` are expressions too, so can hold commas and spaces in quotes.
 - `now()`, `second()`, `minute()`, `hour()`, `day()`, `week()`, `month()` and `year()` are functions that give a
   datetime: `Time > day() - 1w`. A week starts on a Monday, as in ISO 8601 and Stroom today, for these, for rounding
-  and for `datetimeDiff()`.
+  and for `dateTimeDiff()`.
 
 ### Expression trees and rules
 
@@ -802,7 +822,7 @@ Each rule with what it follows. Facts with no source are general knowledge that 
 | `mon` is a month | Splunk | Kusto, which has no month |
 | Kusto's spellings of text operators are accepted | Kusto | |
 | `abs()` and `sign()` | Kusto and SQL, and Splunk for `abs()` | |
-| `datetimeDiff()` counts the boundaries between | Kusto's `datetime_diff` | |
+| `dateTimeDiff()` counts the boundaries between | Kusto's `datetime_diff` | |
 | A double has an exponent outside 0.000001 to 1e21 | JavaScript and JSON | Java, from 0.001 to 10,000,000 |
 | A week starts on a Monday | ISO 8601 | Kusto's `startofweek` and `datetime_diff`, and Splunk's `@w0`, which start on a Sunday |
 | A clock is read as a duration | Kusto's `totimespan()` | |

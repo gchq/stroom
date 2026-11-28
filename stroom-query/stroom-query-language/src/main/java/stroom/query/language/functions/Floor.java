@@ -33,7 +33,7 @@ import java.math.RoundingMode;
                                 "returns 1.",
                         args = @FunctionArg(
                                 name = "value",
-                                argType = ValNumber.class,
+                                argType = {ValNumber.class, ValDuration.class, ValDate.class, ValDateTime.class},
                                 description = "The number to round down to the next whole number.")),
                 @FunctionSignature(
                         description = "Rounds the supplied value down to the next digit keeping the specified " +
@@ -41,11 +41,12 @@ import java.math.RoundingMode;
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = ValNumber.class,
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
                                         description = "The number to round down."),
                                 @FunctionArg(
                                         name = "decimalPlaces",
-                                        argType = ValInteger.class,
+                                        argType = ValLong.class,
                                         description = "The maximum number of decimal places to round to.")}
                 ),
                 @FunctionSignature(
@@ -56,11 +57,12 @@ import java.math.RoundingMode;
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = Val.class,
-                                        description = "The date or duration to round. " + DateReader.TEXT_HELP),
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The date or duration to round. " + DateReader.DAY_HELP),
                                 @FunctionArg(
                                         name = "by",
-                                        argType = Val.class,
+                                        argType = {ValDuration.class, ValPeriod.class},
                                         description = "The duration or period to round to a multiple of, e.g. " +
                                                 "15m, 1d or 3M.")}),
                 @FunctionSignature(
@@ -70,16 +72,17 @@ import java.math.RoundingMode;
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = Val.class,
-                                        description = "The date to round. " + DateReader.TEXT_HELP),
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The date to round. " + DateReader.DAY_HELP),
                                 @FunctionArg(
                                         name = "by",
-                                        argType = Val.class,
+                                        argType = {ValDuration.class, ValPeriod.class},
                                         description = "The duration or period to round to a multiple of, e.g. " +
                                                 "15m, 1d or 3M."),
                                 @FunctionArg(
                                         name = "origin",
-                                        argType = ValDateTime.class,
+                                        argType = {ValDate.class, ValDateTime.class},
                                         description = "The date to count multiples from, or null() for the " +
                                                 "default.")}),
                 @FunctionSignature(
@@ -89,19 +92,19 @@ import java.math.RoundingMode;
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = Val.class,
-                                        description = "The date to round. " + DateReader.TEXT_HELP),
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The date to round. " + DateReader.DAY_HELP),
                                 @FunctionArg(
                                         name = "by",
-                                        argType = Val.class,
+                                        argType = {ValDuration.class, ValPeriod.class},
                                         description = "The duration or period to round to a multiple of, e.g. " +
                                                 "15m, 1d or 3M."),
                                 @FunctionArg(
                                         name = "origin",
-                                        argType = ValDateTime.class,
-                                        description = "The date to count multiples from, or null() for the " +
-                                                "default. Quote a date with no offset, e.g. " +
-                                                "'2024-04-01T00:00:00', for it to be in the timezone."),
+                                        argType = {ValDate.class, ValDateTime.class},
+                                        description = "The date to count multiples from, or null() for the default. " +
+                                                DateReader.ORIGIN_HELP),
                                 @FunctionArg(
                                         name = "timezone",
                                         argType = ValString.class,

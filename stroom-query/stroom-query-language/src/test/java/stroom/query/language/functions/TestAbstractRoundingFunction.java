@@ -46,73 +46,49 @@ class TestAbstractRoundingFunction {
             "floor(2024-05-15T10:20:00Z, 1y)|2024-01-01T00:00:00Z",
             "ceiling(2024-05-15T10:20:00Z, 15m)|2024-05-15T10:30:00Z",
             "round(2024-05-15T10:20:00Z, 15m)|2024-05-15T10:15:00Z",
-            "floor(2024-05-15T10:20:00Z, 'PT15M')|2024-05-15T10:15:00Z",
-            "floor(2024-05-15T10:20:00Z, 'P3M')|2024-03-31T23:00:00Z",
-            "floor(2024-05-15T10:20:00Z, '15m')|2024-05-15T10:15:00Z",
-            "floor(2024-05-15T10:20:00Z, '1h30m')|2024-05-15T09:30:00Z",
-            "floor(2024-05-15T10:20:00Z, '1w')|2024-05-12T23:00:00Z",
-            // Numbers and text are used as dates.
-            "floor(1715768400000, 1d)|2024-05-14T23:00:00Z",
-            "floor('2024-05-15T10:20:00Z', 1d)|2024-05-14T23:00:00Z",
-            "floor('1715768400000', 1d)|2024-05-14T23:00:00Z",
-            "floor('1715768400000.0', 1d)|2024-05-14T23:00:00Z",
-            "floor('1.7157684E12', 1d)|2024-05-14T23:00:00Z",
+            // Text is cast, as it is only read as a duration or a period by a cast.
+            "floor(2024-05-15T10:20:00Z, toDuration('PT15M'))|2024-05-15T10:15:00Z",
+            "floor(2024-05-15T10:20:00Z, toPeriod('P3M'))|2024-03-31T23:00:00Z",
+            "floor(2024-05-15T10:20:00Z, toDuration('1h30m'))|2024-05-15T09:30:00Z",
+            "floor(2024-05-15T10:20:00Z, toPeriod('1w'))|2024-05-12T23:00:00Z",
+            // A number is made a date by a function that says its unit.
+            "floor(fromEpoch(1715768400000, 'ms'), 1d)|2024-05-14T23:00:00Z",
             // Origins.
             "floor(2024-03-15T10:00:00Z, 1y, 2024-04-01T00:00:00Z)|2023-04-01T00:00:00Z",
-            "floor(2024-03-15T10:00:00Z, 1y, '2024-04-01T00:00:00')|2023-03-31T23:00:00Z",
-            // Text written with no offset is in the time zone of the query, as its author wrote it.
-            "floorTime('2024-05-15T10:20:00', 1h)|2024-05-15T09:00:00Z",
-            "floorMonth('2024-05-15')|2024-04-30T23:00:00Z",
-            // Spaces and fractions.
-            "floor(2024-05-15T10:20:00Z, '1 M')|2024-04-30T23:00:00Z",
-            "floor(2024-05-15T10:20:00Z, ' 1 h ')|2024-05-15T10:00:00Z",
-            // A multiple of 0.7 days since 1970, as 0.7 days is not 16h47m59s999ms.
-            "floor(1970-01-08T00:00:00, '0.7d')|1970-01-07T23:00:00Z",
-            "floor(2024-05-15T10:20:00Z, '0.5h')|2024-05-15T10:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, '1 h')|2024-05-15T10:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, '0.25 h')|2024-05-15T10:15:00Z",
-            // Whatever parseDuration reads.
-            "floor(2024-05-15T10:20:00Z, '1.5h 30m')|2024-05-15T09:00:00Z",
-            "floor(2024-05-15T10:20:00Z, '.5h')|2024-05-15T10:00:00Z",
-            "floor(2024-05-15T10:20:00Z, '+1h')|2024-05-15T10:00:00Z",
-            "floor(2024-05-15T10:20:00.0015Z, '1500us')|2024-05-15T10:20:00.001Z",
-            "floor(2024-05-15T10:20:00Z, \"'1h'\")|2024-05-15T10:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, '1.5h 30m')|2024-05-15T09:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, '+1h')|2024-05-15T10:00:00Z",
-            "floor(1970-01-08T00:00:00, '0.5w')|1970-01-07T23:00:00Z",
-            // Whole days are a period however they are written.
-            "floor(2024-05-15T10:20:00Z, '+1d')|2024-05-14T23:00:00Z",
-            "floor(2024-05-15T10:20:00Z, '+P1D')|2024-05-14T23:00:00Z",
-            "floor(2024-05-15T10:20:00Z, \"'1M'\")|2024-04-30T23:00:00Z",
-            // A date with no time is midnight in the zone of the call.
-            "floor(2024-03-15T10:00:00Z, 1y, '2024-04-01')|2023-03-31T23:00:00Z",
-            "floor(2024-03-15T10:00:00Z, 1y, ' 2024-04-01 ', 'America/New_York')|2023-04-01T04:00:00Z",
+            // A date is midnight in the zone of the call, as a fiscal year starts on 1 April wherever it is.
+            "floor(2024-03-15T10:00:00Z, 1y, toDate('2024-04-01'))|2023-03-31T23:00:00Z",
+            "floor(2024-03-15T10:00:00Z, 1y, toDate('2024-04-01'), 'America/New_York')|2023-04-01T04:00:00Z",
+            "floor(2024-05-15T10:20:00Z, 1y, toDate('2024-04-01'), 'America/New_York')|2024-04-01T04:00:00Z",
             "floor(2024-05-15T10:20:00Z, 1w, parseDate('2024 01 07', 'yyyy MM dd'))|2024-05-11T23:00:00Z",
             "floor(2024-05-15T10:20:00Z, 1d, null())|2024-05-14T23:00:00Z",
-            "floor(2024-05-15T10:20:00Z, 1y, 1711929600000)|2024-04-01T00:00:00Z",
-            "floor(2024-05-15T10:20:00Z, 1y, '1711929600000')|2024-04-01T00:00:00Z",
+            "floor(2024-05-15T10:20:00Z, 1y, fromEpoch(1711929600000, 'ms'))|2024-04-01T00:00:00Z",
+            // Text that the author wrote with no offset is in the time zone of the query when it is cast.
+            "floorTime(toDateTime('2024-05-15T10:20:00'), 1h)|2024-05-15T09:00:00Z",
+            "floorMonth(toDate('2024-05-15'))|2024-04-30T23:00:00Z",
+            "floor(toDateTime('2024-05-15T10:20:00', 'America/New_York'), 1h, null(), 'America/New_York')"
+            + "|2024-05-15T14:00:00Z",
+            // A multiple of 0.7 days since 1970, as 0.7 days is not 16h47m59s999ms.
+            "floor(1970-01-08T00:00:00, toDuration('0.7d'))|1970-01-07T23:00:00Z",
+            "floor(1970-01-08T00:00:00, toDuration('0.5w'))|1970-01-07T23:00:00Z",
             // A literal with no offset is in the zone of the query, whatever the zone of the call.
             "floor(2024-05-15T10:20:00Z, 1y, 2024-04-01T00:00:00, 'America/New_York')|2024-03-31T23:00:00Z",
             // Time zones.
             "floor(2024-05-15T10:20:00Z, 1d, null(), 'America/New_York')|2024-05-15T04:00:00Z",
             "floor(2024-05-15T10:20:00Z, 1d, null(), '+0530')|2024-05-14T18:30:00Z",
             "floor(2024-05-15T10:20:00Z, 1d, null(), 'GMT-5')|2024-05-15T05:00:00Z",
-            // Text with no offset is in the zone of the call.
-            "floor(2024-05-15T10:20:00Z, 1y, '2024-04-01T00:00:00', 'America/New_York')|2024-04-01T04:00:00Z",
-            "floor('2024-05-15T10:20:00', 1h, null(), 'America/New_York')|2024-05-15T14:00:00Z",
             "floor(2024-05-15T10:20:00Z, 7d)|2024-05-12T23:00:00Z",
             "floor(2024-05-15T10:20:00Z, 2w)|2024-05-12T23:00:00Z",
             // The shorthand functions.
             "floorTime(2024-05-15T10:20:00Z, 15m)|2024-05-15T10:15:00Z",
             "ceilingTime(2024-05-15T10:20:00Z, 1d)|2024-05-15T23:00:00Z",
             "roundTime(2024-05-15T10:20:00Z, 3M)|2024-03-31T23:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, 'P7D')|2024-05-08T23:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, ' P7D ')|2024-05-08T23:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, 'P7D', 2024-01-01T00:00:00Z)|2024-05-12T23:00:00Z",
+            // A cast of ISO text of days is a duration, so P7D is 168 hours and not a week from a Monday.
+            "floorTime(2024-05-15T10:20:00Z, toDuration('P7D'))|2024-05-08T23:00:00Z",
+            "floorTime(2024-05-15T10:20:00Z, toDuration('P7D'), 2024-01-01T00:00:00Z)|2024-05-12T23:00:00Z",
             "floorTime(2024-05-15T10:20:00Z, 1w)|2024-05-12T23:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, '15m')|2024-05-15T10:15:00Z",
-            "floorTime(2024-05-15T10:20:00Z, '3M')|2024-03-31T23:00:00Z",
-            "floorTime(2024-05-15T10:20:00Z, 'P3M')|2024-03-31T23:00:00Z"})
+            "floorTime(2024-05-15T10:20:00Z, toPeriod('3M'))|2024-03-31T23:00:00Z",
+            // A date is its midnight.
+            "floor(toDate('2024-05-15'), 1w)|2024-05-12T23:00:00Z"})
     void dates(final String expression, final Instant expected) throws ParseException {
         assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
@@ -124,20 +100,24 @@ class TestAbstractRoundingFunction {
             "round(100m, 1h)|7200000",
             "round(1h + 30m, 1h)|7200000",
             "floor(30h, 1d)|86400000",
-            "floor('100m', 1h)|3600000",
+            "floor(toDuration('100m'), 1h)|3600000",
             "floor(2024-05-15T10:20:00Z - 2024-05-15T09:01:00Z, 5m)|4500000"})
     void durations(final String expression, final long expected) throws ParseException {
         assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValDuration.create(expected));
     }
 
-    // So that a saved dashboard doesn't show errors, or group by them.
+    // Text is only read as a date or a duration by a cast, so text of a row is an error, which isn't null, so that
+    // the mistake is seen.
     @ParameterizedTest
-    @ValueSource(strings = {"N/A", "06/07/2024", "2024-07-06 12:00:00", "-12345678901234567890", "true", " ", "2h",
-            "+2h", "PT1H", "1M", "1H"})
-    void textThatIsNotADateIsNull(final String text) throws ParseException {
+    @ValueSource(strings = {"N/A", "06/07/2024", "2024-07-06 12:00:00", "-12345678901234567890", "true", " ", "",
+            "2h", "+2h", "PT1H", "1M", "1H", "2024-07-06T12:00:00Z", "1719820800000"})
+    void textIsAnError(final String text) throws ParseException {
         for (final String expression : new String[]{"floorDay(${field})", "ceilingMonth(${field})",
-                "roundHour(${field})", "floorTime(${field}, 1h)", "isWeekend(${field})"}) {
-            assertThat(eval(expression, Map.of(), ValString.create(text))).as(expression).isEqualTo(ValNull.INSTANCE);
+                "roundHour(${field})", "floorTime(${field}, 1h)", "isWeekend(${field})", "floor(${field}, 1h)",
+                "floor(${field})", "round(${field}, 2)"}) {
+            final Val val = eval(expression, Map.of(), ValString.create(text));
+            assertThat(val.type()).as(expression).isEqualTo(Type.ERR);
+            assertThat(val.toString()).as(expression).contains("Cast it, as in");
         }
     }
 
@@ -146,9 +126,6 @@ class TestAbstractRoundingFunction {
             "floor(1.28, 1)|1.2",
             "ceiling(1.22, 1)|1.3",
             "round(1.25, 1)|1.3",
-            "round(1.25, '1')|1.3",
-            "round(1.239, '2.0')|1.24",
-            "round(1.239, ' 2 ')|1.24",
             "round(1.5)|2",
             // These are not exact as doubles.
             "ceiling(1.1, 2)|1.1",
@@ -166,30 +143,6 @@ class TestAbstractRoundingFunction {
             "round(0 - 0.26, 1)|-0.3"})
     void numbers(final String expression, final double expected) throws ParseException {
         assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValDouble.create(expected));
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "floor(${field}, 1s)|0.7d|60480000",
-            "floor(${field}, 1h)|-1.5h|-7200000",
-            "ceiling(${field}, 1h)|-PT1H30M|-3600000",
-            "round(${field}, 1s)|1h 30m|5400000"})
-    void textOfADurationIsReadAsParseDurationDoes(final String expression, final String text, final long expected)
-            throws ParseException {
-        assertThat(eval(expression, Map.of(), ValString.create(text))).isEqualTo(ValDuration.create(expected));
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "soon|'soon' is not a date or a duration",
-            "1H|'1H' is not a date or a duration: Unknown unit 'H' in a duration. Use ns, us, ms, s, m, h, d or w",
-            // Not that parsePeriod can read it, as periods can't be rounded.
-            "1M|'1M' is not a date or a duration: '1M' is a period of months or years, so is not a duration",
-            "P1M|'P1M' is not a date or a duration: 'P1M' is a period of months or years, so is not a duration",
-            "PT99999999999999999H|'PT99999999999999999H' is not a date or a duration: The duration is too long",
-            "99999999999999h|'99999999999999h' is not a date or a duration: The duration is too long"})
-    void textThatIsNotADateOrDuration(final String text, final String message) throws ParseException {
-        assertThat(eval("floor(${field}, 1h)", Map.of(), ValString.create(text))).isEqualTo(ValErr.create(message));
     }
 
     // Recorded before dates and durations could be rounded, as nothing about numbers was meant to change, except that
@@ -225,14 +178,14 @@ class TestAbstractRoundingFunction {
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.002Z")));
     }
 
-    // ISO text of a multiple is exact, so one with a part of a millisecond is refused as a literal of it is.
+    // A multiple is exact, so one with a part of a millisecond is refused.
     @Test
-    void isoMultipleWithAPartOfAMillisecond() throws ParseException {
+    void multipleWithAPartOfAMillisecond() throws ParseException {
         final Val date = ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z"));
-        assertThat(eval("floorTime(${field}, 'PT0.0015S')", Map.of(), date).toString())
+        assertThat(eval("floorTime(${field}, toDuration('PT0.0015S'))", Map.of(), date).toString())
                 .contains("a whole number of milliseconds");
         // A constant multiple is reported when the expression is parsed.
-        assertThatThrownBy(() -> eval("floor(${field}, 'PT0.0015S')", Map.of(), date))
+        assertThatThrownBy(() -> eval("floor(${field}, 1500us)", Map.of(), date))
                 .hasMessageContaining("a whole number of milliseconds");
     }
 
@@ -256,17 +209,17 @@ class TestAbstractRoundingFunction {
             "floor(power(10, 300), 1d)|A double is not a date",
             "floor(isNull(1), 1d)|A boolean is not a date",
             "floor(100m, 1h, 2024-01-01T00:00:00Z)|An origin can only be used to round a date",
-            "floor(1d, 1h)|Can't round a period",
             "floor(${field}, param('missing'))|no value was supplied for it",
             "floor(${field}, parseDuration('15mm'))|Unknown unit 'mm' in a duration",
             "floorTime(${field}, parseDuration('soon'))|Text cannot be parsed to a Duration",
-            "floor('1e300', 1d)|'1e300' is too large to be a date",
-            "floorTime(100m, 1h)|Use floor, ceiling or round to round a duration",
-            "roundYear(1d)|A period is not a date",
+            // A whole number written in the expression is a double until the literals of stage 3.
+            "floor(1715768400000, 1d)|is not a date. Make a number a datetime with its unit, as in fromEpoch(x, 'ms')",
+            // A cast isn't worked out until the expression has its query parameters.
+            "floor(${field}, toPeriod('P1M2D'))|it can't have both months and days",
             "ceilingMonth(isNull(1))|A boolean is not a date",
             "floorTime(${field}, 0h)|it must be at least one millisecond",
-            "floorTime(${field}, 1M, 5m)|Invalid origin",
-            "floorTime(${field}, 1M, 'soon')|Invalid origin"})
+            // An origin of a query parameter that has no value.
+            "floor(${field}, 1d, param('missing'))|Invalid origin"})
     void errors(final String expression, final String message) throws ParseException {
         final Val val = eval(expression, Map.of(), ValDateTime.create(0));
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
@@ -283,48 +236,65 @@ class TestAbstractRoundingFunction {
             "floor(${field}, 0)|must be positive",
             "floor(${field}, 309)|is too large",
             "floor(${field}, 1719820800000)|is too large",
-            "floor(${field}, '1E3')|is too large",
-            "floor(${field}, 2024-01-01T00:00:00Z)|can't be a date",
+            "floor(${field}, 2024-01-01T00:00:00Z)|floor() takes a long, a duration or a period as its 2nd argument, "
+            + "but is given a datetime",
             "floor(${field}, 0h)|it must be at least one millisecond",
             "floor(${field}, 0M)|it must be more than zero",
-            "floor(${field}, 'P1M2D')|it can't have both months and days",
-            "floor(${field}, 'soon')|is not a number of decimal places, a duration or a period: soon",
-            "floor(${field}, 2, day())|can only have an origin and time zone if",
+            "floor(${field}, 2, day())|floor() takes a duration or a period as its 2nd argument, but is given a long",
             "floor(${field}, 1d, ${field})|not something computed per row",
-            "floor(${field}, 1d, 5m)|Invalid origin: 5m - it must be a date",
-            "floor(${field}, 1d, 'soon')|Invalid origin",
-            "floor(${field}, 1d, '2024-02-30')|Invalid origin: Text '2024-02-30' could not be parsed: Invalid date",
-            "floor(${field}, 1d, '2024-02-30T00:00:00')|Invalid date 'FEBRUARY 30'",
-            "floor(${field}, 1d, '2024-02-30T00:00:00Z')|Invalid date 'FEBRUARY 30'",
-            "floor(${field}, 1d, 99999999999999999999)|Invalid origin",
+            "floor(${field}, 1d, 5m)|floor() takes a date or a datetime as its 3rd argument, but is given a duration",
+            "floorTime(${field}, 1M, 5m)|floorTime() takes a date or a datetime as its 3rd argument",
+            "floor(${field}, 1d, 99999999999999999999)|floor() takes a date or a datetime as its 3rd argument",
+            "floor(${field}, 1d, toDateTime('2024-02-30T00:00:00'))|'2024-02-30T00:00:00' can't be read as a "
+            + "datetime",
             "floor(${field}, 1d, null(), 'Mars/Base')|Unknown time zone 'Mars/Base'",
             "floor(${field}, 1d, null(), 'BST')|Unknown time zone 'BST'. Use a name such as Europe/London",
-            "floor(${field}, 1d, null(), '')|There is no time zone"})
+            "floor(${field}, 1d, null(), '')|There is no time zone",
+            // Text is only read as a date, a duration or a number by a cast.
+            "floor('2024-05-15T10:20:00Z', 1d)|floor() takes a number, a duration, a date or a datetime as its 1st "
+            + "argument, but is given a string. Cast it, as in toDouble(x)",
+            "floor(2024-05-15T10:20:00Z, 'PT15M')|floor() takes a long, a duration or a period as its 2nd argument, "
+            + "but is given a string. Cast it, as in toDuration(x)",
+            "floor(${field}, '1E3')|but is given a string",
+            "floor(${field}, 'soon')|but is given a string",
+            "round(1.25, '1')|round() takes a long, a duration or a period as its 2nd argument, but is given a string",
+            "floor(${field}, 1d, '2024-04-01')|floor() takes a date or a datetime as its 3rd argument, but is given a "
+            + "string. Cast it, as in toDateTime(x)",
+            "floorTime(${field}, 1M, 'soon')|floorTime() takes a date or a datetime as its 3rd argument",
+            "floorTime('2024-05-15T10:20:00', 1h)|floorTime() takes a date or a datetime as its 1st argument, but is "
+            + "given a string. Cast it, as in toDateTime(x)",
+            "floorMonth('2024-05-15')|floorMonth() takes a date or a datetime, but is given a string",
+            "floorTime(${field}, '15m')|floorTime() takes a duration or a period as its 2nd argument, but is given a "
+            + "string. Cast it, as in toDuration(x)",
+            "floor(1d, 1h)|floor() takes a number, a duration, a date or a datetime as its 1st argument, but is given "
+            + "a period",
+            "roundYear(1d)|roundYear() takes a date or a datetime, but is given a period",
+            "floorTime(100m, 1h)|floorTime() takes a date or a datetime as its 1st argument, but is given a duration"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression, Map.of(), ValDateTime.create(0)))
                 .hasMessageContaining(message);
     }
 
+    // A query parameter is text, so is cast, as other text is.
     @Test
     void queryParameters() throws ParseException {
         final Val time = ValDateTime.create(Instant.parse("2024-05-15T10:20:00Z").toEpochMilli());
 
         for (final String by : new String[]{"PT15M", "15m"}) {
-            assertThat(eval("floor(${field}, param('by'))", Map.of("by", by), time))
+            assertThat(eval("floor(${field}, toDuration(param('by')))", Map.of("by", by), time))
                     .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T10:15:00Z").toEpochMilli()));
         }
-        assertThat(eval("floor(${field}, param('by'))", Map.of("by", "3M"), time))
+        assertThat(eval("floor(${field}, toPeriod(param('by')))", Map.of("by", "3M"), time))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-03-31T23:00:00Z").toEpochMilli()));
-        assertThat(eval("floor(${field}, param('by'))", Map.of("by", "2"), ValDouble.create(1.239)))
+        assertThat(eval("floor(${field}, toLong(param('by')))", Map.of("by", "2"), ValDouble.create(1.239)))
                 .isEqualTo(ValDouble.create(1.23));
-        assertThat(eval("floor(${field}, param('by'))", Map.of("by", "soon"), time).toString())
-                .contains("is not a number of decimal places, a duration or a period: soon");
-        assertThat(eval("floor(${field}, 1w, param('origin'))", Map.of("origin", "2024-01-07T00:00:00"), time))
-                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
-        assertThat(eval("floor(${field}, 1d, '+12024-01-01')", Map.of(), time))
-                .isEqualTo(eval("floor(${field}, 1d, '+12024-01-01T00:00:00')", Map.of(), time));
-        assertThat(eval("floor(${field}, 1w, param('origin'))", Map.of("origin", "1704585600000"), time))
-                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
+        assertThat(eval("floor(${field}, param('by'))", Map.of("by", "15m"), time).toString())
+                .contains("is text, which is not a number of decimal places, a duration or a period. Cast it");
+        // Text that the author wrote with no offset is in the time zone of the query.
+        assertThat(eval("floor(${field}, 1w, toDateTime(param('origin')))", Map.of("origin", "2024-01-07T00:00:00"),
+                time)).isEqualTo(ValDateTime.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
+        assertThat(eval("floor(${field}, 1w, param('origin'))", Map.of("origin", "2024-01-07T00:00:00"), time)
+                .toString()).contains("Cast text, as in toDateTime(x)");
         assertThat(eval("floor(${field}, param('by') + 1)", Map.of("by", "1"), ValDouble.create(1.239)).type())
                 .isEqualTo(Type.ERR);
         assertThat(eval("floor(${field}, 1d, null(), param('zone'))", Map.of("zone", "America/New_York"), time))

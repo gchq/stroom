@@ -41,10 +41,12 @@ class TestMakePeriod {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "makePeriod(0, 0, 2d)|The days 'P2D' is not a whole number",
-            "makePeriod('2h', 0, 0)|The years '2h' is not a whole number",
-            "makePeriod(1.5, 0, 0)|The years '1.5' is not a whole number",
-            "makePeriod(0, '2024-01-01T00:00:00Z', 0)|is not a whole number"})
+            "makePeriod(0, 0, 2d)|makePeriod() takes a long as its 3rd argument, but is given a period",
+            "makePeriod('2h', 0, 0)|makePeriod() takes a long as its 1st argument, but is given a string. Cast it, as "
+            + "in toLong(x)",
+            "makePeriod(1.5, 0, 0)|makePeriod() takes a long as its 1st argument, but is given a double",
+            "makePeriod(0, '2024-01-01T00:00:00Z', 0)|makePeriod() takes a long as its 2nd argument, but is given a "
+            + "string. Cast it, as in toLong(x)"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)

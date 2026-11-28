@@ -38,7 +38,9 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "booleanN",
                                 description = "Additional boolean arguments.",
-                                argType = ValBoolean.class)}))
+                                argType = ValBoolean.class,
+                                isVarargs = true,
+                                minVarargsCount = 1)}))
 class Or extends AbstractManyChildFunction {
 
     static final String NAME = "or";
@@ -69,7 +71,7 @@ class Or extends AbstractManyChildFunction {
                 for (final Generator generator : childGenerators) {
                     if (generator != null) {
                         final Val val = generator.eval(storedValues, childDataSupplier);
-                        if (val != null && val.type().isValue() && val.toBoolean() != null && val.toBoolean()) {
+                        if (val != null && val.type().isValue() && ArgTypes.condition(NAME, val)) {
                             return ValBoolean.TRUE;
                         }
                     }

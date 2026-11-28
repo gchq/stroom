@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "host",
-                                argType = ValString.class,
+                                argType = Val.class,
                                 description = "The host address or name.")
                 }
         )

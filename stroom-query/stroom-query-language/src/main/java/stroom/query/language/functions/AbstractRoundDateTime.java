@@ -54,11 +54,7 @@ abstract class AbstractRoundDateTime extends AbstractDateTimeFunction {
     @Override
     public Generator createGenerator() {
         final Generator childGenerator = function.createGenerator();
-        // Text written in the expression is in the time zone of the query, as its author wrote it.
-        final Supplier<ZoneId> zone = DateReader.isWritten(params[0])
-                ? DateReader.authorZone(queryZone)
-                : queryZone;
-        return new RoundGenerator(childGenerator, new RoundDateCalculator(zone, getAdjuster()));
+        return new RoundGenerator(childGenerator, new RoundDateCalculator(queryZone, getAdjuster()));
     }
 
     @Override

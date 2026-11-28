@@ -49,8 +49,12 @@ abstract class Calculator {
 
     Val calc(final Val current, final Val value) {
         try {
-            if (value.type().isError() ||
-                current.type().isNull()) {
+            if (value instanceof ValString && !current.type().isError()) {
+                // Only a total of a column gets here with text, as the operators refuse it. Text is only read as a
+                // number by a cast, so is left out, as the values that aren't numbers are left out of an aggregate.
+                return current;
+            } else if (value.type().isError() ||
+                       current.type().isNull()) {
                 return value;
             } else if (current.type().isError()) {
                 return current;

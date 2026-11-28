@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.math.BigDecimal;
+import java.text.ParseException;
 import java.time.ZoneId;
 import java.util.function.Supplier;
 
@@ -30,9 +31,10 @@ import java.util.function.Supplier;
         commonReturnType = Val.class,
         commonReturnDescription = "The sum of all values",
         commonDescription = "Adds the value of all arguments together. Minimum of two arguments. Can be expressed as " +
-                "'${field1}+${field2}'. If any argument is a string then the arguments that are not null are joined " +
-                "together. Otherwise returns null if any argument is null, or an error if any argument is not a " +
-                "number, date, duration or period. A duration, e.g. 2h, or a period, e.g. 1d or 1M, can be added to " +
+                "'${field1}+${field2}'. Text is joined to text, and to nothing else: 'a' + 5 is refused, as text " +
+                "is only read as a number by a cast such as toLong(x), and concat() joins values of any type. " +
+                "Returns null if any argument is null, or an error if any argument is not a number, date, " +
+                "datetime, duration or period. A duration, e.g. 2h, or a period, e.g. 1d or 1M, can be added to " +
                 "a date. A period is added on the calendar in the time zone of the query, so adding 1d keeps the " +
                 "local time when the clocks change, and adding 24h does not." +
                 " " + NumericFunction.TYPES_HELP,
@@ -40,7 +42,8 @@ import java.util.function.Supplier;
                 args = @FunctionArg(
                         name = "arg",
                         description = "Field, the result of another function or a constant.",
-                        argType = ValNumber.class,
+                        argType = {ValNumber.class, ValString.class, ValDate.class, ValDateTime.class,
+                                ValDuration.class, ValPeriod.class},
                         isVarargs = true,
                         minVarargsCount = 2)))
 class Add extends NumericFunction {
@@ -48,11 +51,31 @@ class Add extends NumericFunction {
     static final String NAME = "add";
     static final String ALIAS = "+";
 
+    // Text is joined only to text.
+    private static final String MIXED = "'+' joins text only to text. Use concat(), which joins values of any type, "
+                                        + "or cast the text, as in toLong(x)";
+
     private final Calculator calculator;
 
     public Add(final ExpressionContext expressionContext, final String name) {
         super(name, 2, Integer.MAX_VALUE);
         calculator = Calc.create(expressionContext);
+    }
+
+    @Override
+    public void setParams(final Param[] params) throws ParseException {
+        super.setParams(params);
+        boolean text = false;
+        boolean other = false;
+        for (final Param param : params) {
+            if (param instanceof final Val val && val.type().isValue()) {
+                text |= val instanceof ValString;
+                other |= !(val instanceof ValString);
+            }
+        }
+        if (text && other) {
+            throw new ParseException(MIXED, 0);
+        }
     }
 
     @Override
@@ -140,26 +163,35 @@ class Add extends NumericFunction {
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-            boolean concat = false;
+            boolean text = false;
+            boolean other = false;
+            boolean hasNull = false;
             final Val[] vals = new Val[childGenerators.length];
             for (int i = 0; i < vals.length; i++) {
                 final Val val = childGenerators[i].eval(storedValues, childDataSupplier);
                 if (val.type().isError()) {
                     return val;
                 } else if (val instanceof ValString) {
-                    concat = true;
+                    text = true;
+                } else if (val.type().isValue()) {
+                    other = true;
+                } else {
+                    hasNull = true;
                 }
 
                 vals[i] = val;
             }
 
-            // If any of the input values are strings then concatenate them all, leaving out nulls.
-            if (concat) {
+            // Text is joined to text, and null is null, as concat() is for leaving nulls out.
+            if (text) {
+                if (other) {
+                    return ValErr.create(MIXED);
+                } else if (hasNull) {
+                    return ValNull.INSTANCE;
+                }
                 final StringBuilder sb = new StringBuilder();
                 for (final Val val : vals) {
-                    if (val.type().isValue()) {
-                        sb.append(val);
-                    }
+                    sb.append(val);
                 }
                 return ValString.create(sb.toString());
             }

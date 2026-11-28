@@ -34,11 +34,11 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "input",
                                 description = "The input string to extract a sub-string from.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "delimiter",
                                 description = "The string to find in input",
-                                argType = ValString.class),
+                                argType = Val.class),
                 }))
 class SubstringAfter extends AbstractFunction {
 

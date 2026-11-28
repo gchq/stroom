@@ -66,21 +66,29 @@ class TestDatePart {
         assertThat(eval("getWeekBasedYear(" + time + ")")).isEqualTo(ValInteger.create(year));
     }
 
+    // Text is only read as a date by a cast, which reads data with no offset in UTC.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "2024-06-30T23:30:00Z|7",
             "2024-07-01T00:30:00|7",
             "2024-07-01|7",
-            "1719790200000|7",
             "2024-06-30T23:30:00+02:00|6"})
-    void textAndNumbers(final String text, final int expected) throws ParseException {
-        assertThat(eval("getMonth(${field})", ValString.create(text))).isEqualTo(ValInteger.create(expected));
+    void text(final String text, final int expected) throws ParseException {
+        assertThat(eval("getMonth(toDateTime(${field}))", ValString.create(text)))
+                .isEqualTo(ValInteger.create(expected));
+        assertThat(eval("getMonth(${field})", ValString.create(text)))
+                .isEqualTo(ValErr.create("Text is not a date. Cast it, as in toDateTime(x)"));
     }
 
+    // A number is made a date by a function that says its unit.
     @Test
     void numbers() throws ParseException {
-        assertThat(eval("getMonth(${field})", ValLong.create(1719790200000L))).isEqualTo(ValInteger.create(7));
-        assertThat(eval("getMonth(1719790200000)")).isEqualTo(ValInteger.create(7));
+        assertThat(eval("getMonth(fromEpoch(${field}, 'ms'))", ValLong.create(1719790200000L)))
+                .isEqualTo(ValInteger.create(7));
+        assertThat(eval("getMonth(${field})", ValLong.create(1719790200000L)).toString())
+                .contains("A long is not a date. Make a number a datetime with its unit, as in fromEpoch(x, 'ms')");
+        assertThatThrownBy(() -> eval("getMonth(1719790200000)"))
+                .hasMessageContaining("getMonth() takes a date or a datetime, but is given a long");
     }
 
     @ParameterizedTest
@@ -88,13 +96,14 @@ class TestDatePart {
             "getYear(${field})", "datePart(${field}, 'year')", "datePart(2024-01-01T00:00:00Z, ${field})"})
     void nullsAndErrorsAreKept(final String expression) throws ParseException {
         assertThat(eval(expression, ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval(expression, ValString.create(" "))).isEqualTo(ValNull.INSTANCE);
+        // Blank text is text, and not null.
+        assertThat(eval(expression, ValString.create(" ")).type()).isEqualTo(Type.ERR);
         assertThat(eval(expression, ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "getYear(${field})|'soon' is not a date",
+            "getYear(${field})|Text is not a date. Cast it, as in toDateTime(x)",
             "getYear(power(10, 300))|A double is not a date",
             "datePart(2024-01-01T00:00:00Z, ${field})|Unknown part of a date 'soon'. Use one of year, quarter",
             "getYear(2024-01-01T00:00:00Z, ${field})|Unknown time zone 'soon'"})
@@ -119,8 +128,8 @@ class TestDatePart {
             "getYear(${field}, 'Mars/Base')|Unknown time zone 'Mars/Base'",
             "getYear(${field}, '')|There is no time zone",
             "datePart(${field}, 'year', 'Mars/Base')|Unknown time zone 'Mars/Base'",
-            "getYear(1h)|A duration is not a date",
-            "getYear(1M)|A period is not a date"})
+            "getYear(1h)|getYear() takes a date or a datetime, but is given a duration",
+            "getYear(1M)|getYear() takes a date or a datetime, but is given a period"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression)).hasMessageContaining(message);
     }

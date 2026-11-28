@@ -43,11 +43,11 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The displayed text of the annotation link.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_ANNOTATION_ID,
                                         description = "The ID of the annotation.",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${annotation:Id}")}),
                 @FunctionSignature(
                         returnDescription = "A hyperlink to open the annotation edit screen.",
@@ -59,59 +59,59 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The displayed text of the annotation link.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_ANNOTATION_ID,
                                         description = "The ID of the existing annotation or null() if creating " +
                                                       "a new one.",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${annotation:Id}"),
                                 @FunctionArg(
                                         name = Annotation.ARG_STREAM_ID,
                                         description = "The ID of the stream of the linked event. Must be provided " +
                                                       "if no " + Annotation.ARG_ANNOTATION_ID + " is provided.",
                                         isOptional = true,
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${StreamId}"),
                                 @FunctionArg(
                                         name = Annotation.ARG_EVENT_ID,
                                         description = "The ID of the of the linked event. Must be provided " +
                                                       "if no " + Annotation.ARG_ANNOTATION_ID + " is provided.",
                                         isOptional = true,
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${EventId}"),
                                 @FunctionArg(
                                         name = Annotation.ARG_TITLE,
                                         description = "The title of the annotation",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_SUBJECT,
                                         description = "The subject of the annotation.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_STATUS,
                                         description = "The status of the annotation (see " +
                                                       "stroom.annotation.statusValues property for possible values.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_ASSIGNED_TO,
                                         description = "The username of the user that this annotation will be " +
                                                       "assigned to.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_COMMENT,
                                         description = "A comment for this annotation.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_EVENT_ID_LIST,
                                         description = "A comma separated list of event ids, e.g. 1:1,1:5,2:4.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                         })
         })
 class Annotation extends AbstractLink {

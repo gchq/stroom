@@ -59,7 +59,7 @@ import javax.xml.transform.sax.SAXSource;
                         @FunctionArg(
                                 name = "xml",
                                 description = "The XML string to evaluate.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "xpath",
                                 description = "The XPath expression to use for extraction.",

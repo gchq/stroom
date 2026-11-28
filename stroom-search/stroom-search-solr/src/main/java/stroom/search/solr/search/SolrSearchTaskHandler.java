@@ -22,6 +22,7 @@ import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValInteger;
@@ -48,6 +49,7 @@ import org.apache.solr.common.util.DataEntry;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -265,9 +267,10 @@ public class SolrSearchTaskHandler {
                                 values = new Val[fieldNames.length];
                             }
 
-                            if (fieldValue instanceof Long) {
-                                // TODO Need to handle date fields as ValDateTime, assuming they come in as longs,
-                                //  but we need the field type from somewhere
+                            if (fieldValue instanceof final Date date) {
+                                // Solr gives a date field as a date.
+                                values[i] = ValDateTime.ofStored(date.getTime());
+                            } else if (fieldValue instanceof Long) {
                                 values[i] = ValLong.create((Long) fieldValue);
                             } else if (fieldValue instanceof Integer) {
                                 values[i] = ValInteger.create((Integer) fieldValue);
@@ -395,7 +398,7 @@ public class SolrSearchTaskHandler {
                 case BYTEARR:
                     return ValErr.create("Byte array not supported");
                 case DATE:
-                    return ValLong.create(entry.longVal());
+                    return ValDateTime.ofStored(entry.longVal());
                 case DOUBLE:
                     return ValDouble.create(entry.doubleVal());
                 case ENTRY_ITER:

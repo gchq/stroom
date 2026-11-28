@@ -48,16 +48,6 @@ public class TestRoundSecond extends AbstractFunctionTest<RoundSecond> {
         final String formattedInputDown = DateUtil.createNormalDateTimeString(inputMillisDown);
 
         return Stream.of(
-                TestCase.of(
-                        "string date (formatted)",
-                        ValDateTime.create(expectedMillis),
-                        ValString.create(formattedInput)
-                ),
-                TestCase.of(
-                        "string date (formatted)",
-                        ValDateTime.create(expectedMillisDown),
-                        ValString.create(formattedInputDown)
-                )
         );
     }
 }

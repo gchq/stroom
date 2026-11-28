@@ -31,15 +31,15 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "years",
-                                argType = ValInteger.class,
+                                argType = ValLong.class,
                                 description = "The years."),
                         @FunctionArg(
                                 name = "months",
-                                argType = ValInteger.class,
+                                argType = ValLong.class,
                                 description = "The months."),
                         @FunctionArg(
                                 name = "days",
-                                argType = ValInteger.class,
+                                argType = ValLong.class,
                                 description = "The days.")}))
 class MakePeriod extends AbstractCalendarFunction {
 

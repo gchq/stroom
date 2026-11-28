@@ -37,7 +37,9 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "booleanN",
                                 description = "Additional boolean arguments.",
-                                argType = ValBoolean.class)}))
+                                argType = ValBoolean.class,
+                                isVarargs = true,
+                                minVarargsCount = 1)}))
 class And extends AbstractManyChildFunction {
 
     static final String NAME = "and";
@@ -70,7 +72,7 @@ class And extends AbstractManyChildFunction {
                         return ValBoolean.FALSE;
                     }
                     final Val val = generator.eval(storedValues, childDataSupplier);
-                    if (val == null || !val.type().isValue() || val.toBoolean() == null || !val.toBoolean()) {
+                    if (val == null || !val.type().isValue() || !ArgTypes.condition(NAME, val)) {
                         return ValBoolean.FALSE;
                     }
                 }

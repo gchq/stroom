@@ -31,7 +31,8 @@ package stroom.query.language.functions;
                         args = @FunctionArg(
                                 name = "expression",
                                 description = "Grouped field or the result of another function",
-                                argType = ValNumber.class)),
+                                argType = {ValNumber.class, ValDate.class, ValDateTime.class, ValDuration.class,
+                                        ValPeriod.class})),
                 @FunctionSignature(
                         category = FunctionCategory.MATHEMATICS,
                         description = "Determines the sum of all the arguments. " +
@@ -39,7 +40,8 @@ package stroom.query.language.functions;
                         args = @FunctionArg(
                                 name = "arg",
                                 description = "Field, the result of another function or a constant.",
-                                argType = ValNumber.class,
+                                argType = {ValNumber.class, ValDate.class, ValDateTime.class, ValDuration.class,
+                                        ValPeriod.class},
                                 isVarargs = true,
                                 minVarargsCount = 2))
         })

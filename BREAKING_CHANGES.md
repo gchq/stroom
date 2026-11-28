@@ -8,6 +8,30 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v8.0]
 
+* Functions and operators no longer read text as a number, a date, a duration or a boolean: only the casts, `to…()`,
+  and `parse…()` read text. A constant of a type that a function doesn't take is refused when the expression is
+  parsed, with the cast that would make it one, and a value of a row of such a type is an error for the row. So
+  `'5' * 2`, `getYear('2024-07-01')`, `if('true', 1, 2)`, `round(x, '2')`, `ago('1d')` and
+  `floorTime(x, 'PT1H')` are refused, and `getYear(Field)` of a field of text is an error for each row. A number is no
+  longer read as milliseconds since the epoch by a function of dates, such as `getYear(1719820800000)` or
+  `formatDate(Millis)`, nor as milliseconds by a function of durations, such as `formatDuration(5000)`, nor read by
+  `parseDate()`, `parseDuration()` or `parseISODuration()`. `parseDate()` of a datetime is refused too, where it
+  read the datetime's text back. `+` joins text only to text, so `'a' + 5` and `'a' + true()` are refused, and text
+  joined to a null is null, where the null was left out. A total, an average, a standard deviation or a variance of a
+  column leaves out text, where it read text that was a number, and `average(a, b)` of text is an error. An origin of `floor()`,
+  `ceiling()` and `round()` is a date or a datetime, and a multiple to round to is a duration or a period. Blank text
+  given to a function other than a cast is text, where it was null. The text functions, such as `upperCase()` and
+  `substring()`, still take a value of any type, as `concat()` does. The help of each function lists the types that
+  each of its arguments takes.
+
+  **Cast text that is read as another type**, e.g. change `getYear(Field)` to `getYear(toDateTime(Field))`,
+  `'5' * 2` to `toLong('5') * 2`, `floorTime(x, 'PT1H')` to `floorTime(x, 1h)` or
+  `floorTime(x, toDuration('PT1H'))`, `floor(x, param('by'))` to `floor(x, toDuration(param('by')))`, a number of
+  milliseconds such as `getYear(Millis)` to `getYear(fromEpoch(Millis, 'ms'))`, `formatDuration(Millis)` to
+  `formatDuration(Millis * 1ms)`, `parseDuration(Seconds, 's')` to `Seconds * 1s`, an origin such as
+  `'2024-04-01'` to `toDate('2024-04-01')`, `parseDate(EventTime)` of a datetime to `EventTime`, and `'a' + x` to
+  `concat('a', x)`.
+
 * The values that `if()` and `case()` give, and those given to `max(a, b)` and `min(a, b)`, must be of one type, with
   the widening of arithmetic: a long widens to a decimal or a double, a decimal to a double, and a date to a date and
   time. Constants that aren't of one type, such as `if(x, 1, 'none')`, are refused when the expression is parsed, and

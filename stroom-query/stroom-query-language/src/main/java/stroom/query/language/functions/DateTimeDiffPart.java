@@ -27,9 +27,9 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
-/// A part of the calendar or the clock whose boundaries [DatetimeDiff] counts, on the local calendar and clock of a
+/// A part of the calendar or the clock whose boundaries [DateTimeDiff] counts, on the local calendar and clock of a
 /// time zone, as Kusto's `datetime_diff` does.
-enum DatetimeDiffPart {
+enum DateTimeDiffPart {
     YEAR("year", null),
     QUARTER("quarter", null),
     MONTH("month", null),
@@ -50,7 +50,7 @@ enum DatetimeDiffPart {
     private final String name;
     private final ChronoUnit clockUnit;
 
-    DatetimeDiffPart(final String name, final ChronoUnit clockUnit) {
+    DateTimeDiffPart(final String name, final ChronoUnit clockUnit) {
         this.name = name;
         this.clockUnit = clockUnit;
     }
@@ -60,8 +60,8 @@ enum DatetimeDiffPart {
     /// @param name The name, such as `month`, in any case.
     /// @return The part.
     /// @throws DateTimeException If there is no part with that name.
-    static DatetimeDiffPart fromName(final String name) {
-        for (final DatetimeDiffPart part : values()) {
+    static DateTimeDiffPart fromName(final String name) {
+        for (final DateTimeDiffPart part : values()) {
             if (part.name.equalsIgnoreCase(name)) {
                 return part;
             }

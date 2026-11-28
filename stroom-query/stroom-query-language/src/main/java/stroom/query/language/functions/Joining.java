@@ -71,7 +71,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "limit",
                                         description = "The maximum number of values to concatenate together.",
-                                        argType = ValInteger.class),
+                                        argType = ValLong.class),
                         })
         })
 class Joining extends AbstractFunction implements AggregateFunction {

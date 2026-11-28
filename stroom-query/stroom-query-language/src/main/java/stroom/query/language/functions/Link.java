@@ -41,7 +41,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The text to display on the link.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = "url",
                                         description = "The URL to link to. The URL will be URL encoded.",
@@ -54,7 +54,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The text to display on the link.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = "url",
                                         description = "The URL to link to. The URL will be URL encoded.",

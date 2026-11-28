@@ -34,11 +34,11 @@ import java.util.regex.Pattern;
                         @FunctionArg(
                                 name = "input",
                                 description = "The string to test using the regex pattern.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "pattern",
                                 description = "The regex pattern to test with.",
-                                argType = ValString.class)}))
+                                argType = Val.class)}))
 class Match extends AbstractManyChildFunction {
 
     static final String NAME = "match";

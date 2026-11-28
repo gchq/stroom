@@ -31,7 +31,7 @@ package stroom.query.language.functions;
                         @FunctionArg(
                                 name = "value",
                                 description = "A number or a duration.",
-                                argType = ValNumber.class)}))
+                                argType = {ValNumber.class, ValDuration.class})}))
 class Abs extends NumericFunction {
 
     static final String NAME = "abs";

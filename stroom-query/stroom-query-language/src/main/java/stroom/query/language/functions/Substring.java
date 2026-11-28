@@ -33,15 +33,15 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "input",
                                 description = "The input string to extract a sub-string from.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "startIndex",
                                 description = "The index of the start of the sub-string range (zero based, inclusive).",
-                                argType = ValInteger.class),
+                                argType = ValLong.class),
                         @FunctionArg(
                                 name = "endIndex",
                                 description = "The index of the end of the sub-string range (zero based, exclusive).",
-                                argType = ValInteger.class),
+                                argType = ValLong.class),
                 }))
 class Substring extends AbstractFunction {
 
@@ -177,6 +177,12 @@ class Substring extends AbstractFunction {
                 return ValErr.wrap(endVal);
             }
 
+            // A position is a number: text is only read as one by a cast.
+            for (final Val pos : new Val[]{startVal, endVal}) {
+                if (!pos.type().isNumber()) {
+                    return ValErr.create(ArgTypes.notTaken(NAME, pos, "a long", "toLong"));
+                }
+            }
             final String value = val.toString();
             final Integer startPos = startVal.toInteger();
             final Integer endPos = endVal.toInteger();

@@ -39,11 +39,11 @@ import java.math.BigDecimal;
                         @FunctionArg(
                                 name = "dividend",
                                 description = "The number or duration to divide by the divisor.",
-                                argType = Val.class),
+                                argType = {ValNumber.class, ValDuration.class}),
                         @FunctionArg(
                                 name = "divisor",
                                 description = "The number or duration to divide the dividend by.",
-                                argType = Val.class,
+                                argType = {ValNumber.class, ValDuration.class},
                                 isVarargs = true,
                                 minVarargsCount = 1)
                 }))

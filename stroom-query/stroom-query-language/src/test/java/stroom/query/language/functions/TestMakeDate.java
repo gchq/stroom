@@ -30,7 +30,6 @@ class TestMakeDate {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "makeDate(2024, 7, 1)|2024-07-01",
-            "makeDate('2024', '7', '1')|2024-07-01",
             "makeDate(2024, 2, 29)|2024-02-29",
             "makeDate(1, 1, 1)|0001-01-01",
             "makeDate(9999, 12, 31)|9999-12-31"})
@@ -56,7 +55,9 @@ class TestMakeDate {
             + "for a time of day or a time zone",
             "makeDate(2024, 7, 1, 'Europe/London')|Use makeDateTime()",
             "makeDate(2024, 13, 1)|MonthOfYear",
-            "makeDate(2024, 1.5, 1)|The month '1.5' is not a whole number",
+            "makeDate(2024, 1.5, 1)|makeDate() takes a long as its 2nd argument, but is given a double",
+            "makeDate('2024', '7', '1')|makeDate() takes a long as its 1st argument, but is given a string. Cast it, "
+            + "as in toLong(x)",
             "makeDate(10000, 1, 1)|The year 10000 is not in the years 1 to 9999",
             "makeDate(2024, 1)|Invalid number of parameters"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {

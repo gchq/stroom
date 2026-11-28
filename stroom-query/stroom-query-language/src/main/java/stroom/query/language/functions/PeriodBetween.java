@@ -35,11 +35,11 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "start",
-                                argType = ValDateTime.class,
-                                description = "The date to start from. " + DateReader.TEXT_HELP),
+                                argType = {ValDate.class, ValDateTime.class},
+                                description = "The date to start from. " + DateReader.DAY_HELP),
                         @FunctionArg(
                                 name = "end",
-                                argType = ValDateTime.class,
+                                argType = {ValDate.class, ValDateTime.class},
                                 description = "The date to end at. The period is negative if it is before the start."),
                         @FunctionArg(
                                 name = "timezone",
@@ -63,11 +63,6 @@ class PeriodBetween extends AbstractCalendarFunction {
     @Override
     int getZonePos(final Param[] params) {
         return 2;
-    }
-
-    @Override
-    boolean isDate(final int pos) {
-        return pos <= 1;
     }
 
     @Override

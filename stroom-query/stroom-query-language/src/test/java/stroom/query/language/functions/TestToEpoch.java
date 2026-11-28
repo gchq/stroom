@@ -51,17 +51,19 @@ class TestToEpoch {
                 DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(2024-01-01T00:00:00Z, 's')", ValNull.INSTANCE))
                 .isEqualTo(ValLong.create(1704067200L));
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(${field}, 's')", ValString.create("2024-01-01T00:00:00Z")))
+                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(toDateTime(${field}), 's')",
+                ValString.create("2024-01-01T00:00:00Z")))
                 .isEqualTo(ValLong.create(1704067200L));
-        // Text with no offset is in UTC, so needs no time zone either.
+        // Text with no offset is cast in UTC, so needs no time zone either.
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(${field}, 's')", ValString.create("2024-01-01T00:00:00")))
+                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(toDateTime(${field}), 's')",
+                ValString.create("2024-01-01T00:00:00")))
                 .isEqualTo(ValLong.create(1704067200L));
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "toEpoch(${field}, 's')|'soon' is not a date"})
+            "toEpoch(${field}, 's')|Text is not a date. Cast it, as in toDateTime(x)"})
     void errors(final String expression, final String message) throws ParseException {
         final Val val = eval(expression, ValString.create("soon"));
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);

@@ -86,7 +86,6 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
 
         assertThat(evalInLondon("typeOf(parseDate('2024-07-01T08:00:00Z'))", ValNull.INSTANCE))
                 .isEqualTo(ValString.create("datetime"));
-        assertThat(evalInLondon("parseDate(" + millis + ")", ValNull.INSTANCE)).isEqualTo(ValDateTime.create(millis));
     }
 
     @Test
@@ -104,17 +103,20 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
 
     // Without a pattern a number is milliseconds, but a pattern is of text.
     @Test
+    // Only text is parsed: a number is made a date by a function that says its unit, such as fromEpoch(x, 'ms').
     void numbers() throws ParseException {
         final ValDateTime date = ValDateTime.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
-        assertThat(evalInLondon("parseDate(1719820800000)", ValNull.INSTANCE)).isEqualTo(date);
-        assertThat(evalInLondon("parseDate(2024-07-01T08:00:00Z)", ValNull.INSTANCE)).isEqualTo(date);
-        assertThat(evalInLondon("parseDate(${field})", ValLong.create(1719820800000L))).isEqualTo(date);
-        assertThat(evalInLondon("parseDate(${field})", date)).isEqualTo(date);
-
-        final ValDateTime day = ValDateTime.create(Instant.parse("2024-06-30T23:00:00Z").toEpochMilli());
-        assertThat(evalInLondon("parseDate(20240701, 'yyyyMMdd')", ValNull.INSTANCE)).isEqualTo(day);
+        for (final String constant : new String[]{"1719820800000", "2024-07-01T08:00:00Z", "20240701, 'yyyyMMdd'"}) {
+            assertThatThrownBy(() -> evalInLondon("parseDate(" + constant + ")", ValNull.INSTANCE))
+                    .isInstanceOf(TokenException.class)
+                    .hasMessageContaining("parseDate() takes a string or a date");
+        }
+        assertThat(evalInLondon("parseDate(${field})", ValLong.create(1719820800000L)))
+                .isEqualTo(ValErr.create("parseDate() takes text, but is given a long"));
+        assertThat(evalInLondon("parseDate(${field})", date))
+                .isEqualTo(ValErr.create("parseDate() takes text, but is given a datetime"));
         // In a field it is data, which is in UTC.
-        assertThat(evalInLondon("parseDate(${field}, 'yyyyMMdd')", ValLong.create(20240701)))
+        assertThat(evalInLondon("parseDate(toString(${field}), 'yyyyMMdd')", ValLong.create(20240701)))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z")));
     }
 
@@ -130,7 +132,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
             for (final String literal : new String[]{"2h", "1d"}) {
                 assertThatThrownBy(() -> evalInLondon("parseDate(" + literal + pattern + ")", ValNull.INSTANCE))
                         .as(literal + pattern)
-                        .hasMessageContaining(" is not a date");
+                        .hasMessageContaining("parseDate() takes a string or a date");
             }
             for (final String literal : new String[]{"2h", "1d", "'soon'"}) {
                 assertThatThrownBy(() -> evalInLondon("parseDate(" + literal + pattern + ")", ValNull.INSTANCE))

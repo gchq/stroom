@@ -33,7 +33,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The link text to display.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Stepping.ARG_ID,
                                         description = "The ID of the stream to step.",
@@ -46,7 +46,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The link text to display.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Stepping.ARG_ID,
                                         description = "The ID of the stream to step.",
@@ -66,7 +66,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The link text to display.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Stepping.ARG_ID,
                                         description = "The ID of the stream to step.",

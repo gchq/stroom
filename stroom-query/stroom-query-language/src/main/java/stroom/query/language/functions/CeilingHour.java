@@ -33,9 +33,8 @@ import java.time.Duration;
                 args = {
                         @FunctionArg(
                                 name = "time",
-                                description = "The date, a number of milliseconds since the epoch (1 Jan 1970), or " +
-                                        "text of either. Text that is not a date gives a null.",
-                                argType = Val.class)}))
+                                description = "The date or datetime. " + DateReader.DAY_HELP,
+                                argType = {ValDate.class, ValDateTime.class})}))
 class CeilingHour extends AbstractRoundDateTime {
 
     static final String NAME = "ceilingHour";

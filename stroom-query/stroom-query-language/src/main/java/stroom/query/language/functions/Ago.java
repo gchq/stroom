@@ -36,8 +36,9 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "amount",
-                                argType = Val.class,
-                                description = "The duration or period, e.g. 2h or 1M, or text of one.")}))
+                                argType = {ValDuration.class, ValPeriod.class},
+                                description = "The duration or period, e.g. 2h or 1M. Text is cast first, as in "
+                                              + "toDuration(x).")}))
 class Ago extends AbstractCalendarFunction {
 
     static final String NAME = "ago";
@@ -66,10 +67,8 @@ class Ago extends AbstractCalendarFunction {
     private static Val toAmount(final Val val) {
         if (val instanceof ValDuration || val instanceof ValPeriod) {
             return val;
-        } else if (val instanceof ValString) {
-            return TimeRounder.parseMultiple(val.toString());
         }
-        throw new IllegalArgumentException(Casts.article(val.type()) + " is not a duration or period");
+        throw new IllegalArgumentException(ArgTypes.notTaken(NAME, val, "a duration or a period", "toDuration"));
     }
 
     @Override

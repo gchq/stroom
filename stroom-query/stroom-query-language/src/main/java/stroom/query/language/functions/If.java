@@ -81,17 +81,11 @@ class If extends AbstractManyChildFunction {
             }
         }
 
-        if (params[0] instanceof final Val val && val.type().isValue()) {
-            final Boolean condition = val.toBoolean();
-            if (condition == null) {
-                throw new ParseException("Expecting a condition for first argument of '" + name + "' function", 0);
-            }
-        }
-
         if (simple) {
-            // Static computation, in which a null condition gives the third.
-            final Boolean condition = ((Val) params[0]).toBoolean();
-            gen = new StaticValueGen((Val) (Boolean.TRUE.equals(condition)
+            // Static computation, in which a null condition gives the third. A constant of another type than a
+            // boolean or a number has been refused.
+            final Val condition = (Val) params[0];
+            gen = new StaticValueGen((Val) (condition.type().isValue() && ArgTypes.condition(name, condition)
                     ? params[1]
                     : params[2]));
         }
@@ -138,12 +132,8 @@ class If extends AbstractManyChildFunction {
             }
 
             try {
-                final Boolean condition = val.toBoolean();
-                if (condition == null) {
-                    return ValErr.create("Expecting a condition");
-                }
                 // Only the branch that is given is worked out.
-                return oneType.fit(childGenerators[condition
+                return oneType.fit(childGenerators[ArgTypes.condition(NAME, val)
                         ? 1
                         : 2].eval(storedValues, childDataSupplier));
             } catch (final RuntimeException e) {

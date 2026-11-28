@@ -35,8 +35,8 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "time",
-                                argType = ValDateTime.class,
-                                description = "The date and time. " + DateReader.TEXT_HELP),
+                                argType = {ValDate.class, ValDateTime.class},
+                                description = "The date or datetime. " + DateReader.DAY_HELP),
                         @FunctionArg(
                                 name = "timezone",
                                 argType = ValString.class,
@@ -59,11 +59,6 @@ class TimeOfDay extends AbstractCalendarFunction {
     @Override
     int getZonePos(final Param[] params) {
         return 1;
-    }
-
-    @Override
-    boolean isDate(final int pos) {
-        return pos == 0;
     }
 
     @Override

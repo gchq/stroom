@@ -34,17 +34,15 @@ import java.util.function.Supplier;
                         description = "Formats the supplied duration as a string in its largest unit, e.g. 1.5h.",
                         args = @FunctionArg(
                                 name = "value",
-                                argType = Val.class,
-                                description = "The duration, a number of milliseconds or text that parseDuration " +
-                                              "can read.")),
+                                argType = ValDuration.class,
+                                description = "The duration. Text is cast first, as in toDuration(x).")),
                 @FunctionSignature(
                         description = "Formats the supplied duration as a string using the supplied pattern.",
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = Val.class,
-                                        description = "The duration, a number of milliseconds or text that " +
-                                                      "parseDuration can read."),
+                                        argType = ValDuration.class,
+                                        description = "The duration. Text is cast first, as in toDuration(x)."),
                                 @FunctionArg(
                                         name = "pattern",
                                         argType = ValString.class,

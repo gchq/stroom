@@ -40,27 +40,27 @@ import java.util.regex.Pattern;
                         @FunctionArg(
                                 name = "input",
                                 description = "The input string to test the regex patterns against.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "pattern1",
                                 description = "A regex pattern to test against the input string.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "result1",
                                 description = "The result of the function if test1 matches.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "patternN",
                                 description = "A regex pattern to test against the input string.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "resultN",
                                 description = "The result of the function if testN matches.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "otherwise",
                                 description = "The result of the function if none of the test arguments match.",
-                                argType = ValString.class)}))
+                                argType = Val.class)}))
 class Decode extends AbstractManyChildFunction {
 
     static final String NAME = "decode";

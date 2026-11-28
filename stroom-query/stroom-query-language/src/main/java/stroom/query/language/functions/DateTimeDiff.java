@@ -22,8 +22,8 @@ import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
-        name = DatetimeDiff.NAME,
-        aliases = DatetimeDiff.ALIAS,
+        name = DateTimeDiff.NAME,
+        aliases = DateTimeDiff.ALIAS,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Calendar",
         commonReturnType = ValLong.class,
@@ -31,8 +31,8 @@ import java.util.function.Supplier;
                                   + "before the second.",
         signatures = @FunctionSignature(
                 description = "Counts how many of a part of the calendar or the clock begin after one date and up "
-                              + "to another, as Kusto's datetime_diff does, so datetimeDiff('day', a, b) is the "
-                              + "number of midnights from b to a, and datetimeDiff('month', 2024-02-01, 2024-01-31) "
+                              + "to another, as Kusto's datetime_diff does, so dateTimeDiff('day', a, b) is the "
+                              + "number of midnights from b to a, and dateTimeDiff('month', 2024-02-01, 2024-01-31) "
                               + "is 1. They are counted on the calendar and the clock of the time zone. A week "
                               + "begins on a Monday, as in ISO 8601 and the rest of Stroom, where Kusto's begins on "
                               + "a Sunday. dateDiff() counts whole units instead.",
@@ -45,14 +45,14 @@ import java.util.function.Supplier;
                                               "hour, minute, second, millisecond, microsecond and nanosecond."),
                         @FunctionArg(
                                 name = "date1",
-                                argType = ValDateTime.class,
+                                argType = {ValDate.class, ValDateTime.class},
                                 description = "The date or datetime to count to. A date is midnight in the time "
-                                              + "zone. " + DateReader.TEXT_HELP),
+                                              + "zone. " + DateReader.DAY_HELP),
                         @FunctionArg(
                                 name = "date2",
-                                argType = ValDateTime.class,
+                                argType = {ValDate.class, ValDateTime.class},
                                 description = "The date or datetime to count from. A date is midnight in the "
-                                              + "time zone. " + DateReader.TEXT_HELP),
+                                              + "time zone. " + DateReader.DAY_HELP),
                         @FunctionArg(
                                 name = "timezone",
                                 argType = ValString.class,
@@ -60,16 +60,16 @@ import java.util.function.Supplier;
                                 description = "The time zone, e.g. 'Europe/London', which can be a field. The time "
                                               + "zone of the query if it is not given. Text of a date with no "
                                               + "offset is in the given time zone.")}))
-class DatetimeDiff extends AbstractCalendarFunction {
+class DateTimeDiff extends AbstractCalendarFunction {
 
-    static final String NAME = "datetimeDiff";
+    static final String NAME = "dateTimeDiff";
     static final String ALIAS = "datetime_diff";
 
     /// Creates the function.
     ///
     /// @param expressionContext The context of the expression, such as the time zone of the query.
     /// @param name              The name the function was called by.
-    public DatetimeDiff(final ExpressionContext expressionContext, final String name) {
+    public DateTimeDiff(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, 3, 4);
     }
 
@@ -79,14 +79,9 @@ class DatetimeDiff extends AbstractCalendarFunction {
     }
 
     @Override
-    boolean isDate(final int pos) {
-        return pos == 1 || pos == 2;
-    }
-
-    @Override
     void checkConstant(final int pos, final Val val) {
         if (pos == 0) {
-            DatetimeDiffPart.fromName(val.toString());
+            DateTimeDiffPart.fromName(val.toString());
         } else {
             DateReader.check(val);
         }
@@ -94,7 +89,7 @@ class DatetimeDiff extends AbstractCalendarFunction {
 
     @Override
     Val evaluate(final Val[] vals, final Supplier<ZoneId> zone) {
-        final DatetimeDiffPart part = DatetimeDiffPart.fromName(vals[0].toString());
+        final DateTimeDiffPart part = DateTimeDiffPart.fromName(vals[0].toString());
         final ZonedDateTime date1 = DateReader.read(vals[1], zone);
         final ZonedDateTime date2 = DateReader.read(vals[2], zone);
         return ValLong.create(part.between(date2, date1));

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.math.BigDecimal;
 import java.text.ParseException;
 import java.time.Instant;
 
@@ -39,11 +40,12 @@ class TestFromEpoch {
             "-1|us|1969-12-31T23:59:59.999999Z"})
     void dates(final String amount, final String unit, final Instant expected) throws ParseException {
         final ValDateTime date = ValDateTime.create(expected);
-        assertThat(eval("fromEpoch(${field}, '" + unit + "')", ValString.create(amount))).isEqualTo(date);
-        if (!amount.contains(".")) {
-            assertThat(eval("fromEpoch(${field}, '" + unit + "')", ValLong.create(Long.parseLong(amount))))
-                    .isEqualTo(date);
-        }
+        final Val number = amount.contains(".")
+                ? ValDecimal.create(new BigDecimal(amount))
+                : ValLong.create(Long.parseLong(amount));
+        assertThat(eval("fromEpoch(${field}, '" + unit + "')", number)).isEqualTo(date);
+        // Text is only read as a number by a cast.
+        assertThat(eval("fromEpoch(toDecimal(${field}), '" + unit + "')", ValString.create(amount))).isEqualTo(date);
         // A number written in an expression is still a double, which holds about 15 digits.
         if (amount.length() <= 15) {
             assertThat(eval("fromEpoch(" + amount + ", '" + unit + "')")).isEqualTo(date);
@@ -65,9 +67,9 @@ class TestFromEpoch {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "fromEpoch(${field}, 's')|'soon' is not a number",
+            "fromEpoch(${field}, 's')|fromEpoch() takes a number, but is given a string. Cast it, as in toDouble(x)",
             "fromEpoch(1, ${field})|Unknown unit 'soon'. Use one of s, ms, us, ns",
-            "fromEpoch('1e300', 's')|is too large to be a date"})
+            "fromEpoch(power(10, 300), 's')|is too large to be a date"})
     void errors(final String expression, final String message) throws ParseException {
         final Val val = eval(expression, ValString.create("soon"));
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
@@ -77,7 +79,8 @@ class TestFromEpoch {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "fromEpoch(${field}, 'sec')|Unknown unit 'sec'",
-            "fromEpoch(1h, 's')|is not a number"})
+            "fromEpoch(1h, 's')|fromEpoch() takes a number as its 1st argument, but is given a duration",
+            "fromEpoch('1e300', 's')|fromEpoch() takes a number as its 1st argument, but is given a string"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression)).hasMessageContaining(message);
     }

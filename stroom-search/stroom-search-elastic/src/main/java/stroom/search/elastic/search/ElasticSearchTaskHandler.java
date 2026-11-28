@@ -20,10 +20,13 @@ import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.Coprocessors;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
@@ -75,6 +78,8 @@ import jakarta.json.JsonValue;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -94,6 +99,8 @@ import java.util.stream.Collectors;
 public class ElasticSearchTaskHandler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticSearchTaskHandler.class);
+    // The format of a date that Elasticsearch gives as milliseconds since the epoch.
+    private static final String EPOCH_MILLIS = "epoch_millis";
     private static final char FIELD_PATH_SEPARATOR = '.';
     public static final ThreadPool SCROLL_REQUEST_THREAD_POOL =
             new ThreadPoolImpl("Elasticsearch Scroll Request");
@@ -344,8 +351,13 @@ public class ElasticSearchTaskHandler {
                 rerankScoreFieldNames.add(target.scoreField());
             }
 
+            // Dates are asked for as milliseconds since the epoch, whatever the format of the mapping, so that
+            // they can be given as datetimes.
+            final Set<String> dateFieldNames = getDateFieldNames(elasticIndex);
             searchRequestBuilder.fields(fieldNames.stream().toList().stream()
-                    .map(fieldName -> FieldAndFormat.of(f -> f.field(fieldName)))
+                    .map(fieldName -> dateFieldNames.contains(fieldName)
+                            ? FieldAndFormat.of(f -> f.field(fieldName).format(EPOCH_MILLIS))
+                            : FieldAndFormat.of(f -> f.field(fieldName)))
                     .toList()
             );
 
@@ -362,7 +374,7 @@ public class ElasticSearchTaskHandler {
                 // Continue requesting results until we have all results
                 while (!taskContext.isTerminated() && !searchHits.isEmpty()) {
                     totalHitCount += searchHits.size();
-                    processResultBatch(fieldIndex, rerankTargets, queryParams,
+                    processResultBatch(fieldIndex, dateFieldNames, rerankTargets, queryParams,
                             resultStore, valuesConsumer, errorConsumer, hitCount, searchHits);
 
                     final long totalHits = totalHitCount;
@@ -444,6 +456,7 @@ public class ElasticSearchTaskHandler {
      * Receive a batch of search hits and send each one to the values consumer
      */
     void processResultBatch(final FieldIndex fieldIndex,
+                            final Set<String> dateFieldNames,
                             final List<RerankTarget> rerankTargets,
                             final ElasticQueryParams queryParams,
                             final ResultStore resultStore,
@@ -500,12 +513,17 @@ public class ElasticSearchTaskHandler {
                             values = new Val[fieldIndex.size()];
                         }
 
+                        final boolean date = dateFieldNames.contains(fieldName);
                         if (fieldValue instanceof final Collection<?> collectionValue) {
                             // Multivalued fields (including values gathered from across nested objects) are
                             // flattened to a single, comma-delimited string.
                             values[insertAt] = ValString.create(collectionValue.stream()
-                                    .map(Object::toString)
+                                    .map(value -> date
+                                            ? toDateTime(fieldName, value).toString()
+                                            : value.toString())
                                     .collect(Collectors.joining(", ")));
+                        } else if (date) {
+                            values[insertAt] = toDateTime(fieldName, fieldValue);
                         } else {
                             values[insertAt] = Val.create(fieldValue);
                         }
@@ -520,6 +538,36 @@ public class ElasticSearchTaskHandler {
             throw e;
         } catch (final RuntimeException e) {
             error(errorConsumer, e);
+        }
+    }
+
+    /// Gives the names of the fields of the index that hold dates.
+    ///
+    /// @param elasticIndex the index doc, holding the fields in the index mapping
+    /// @return the names of the date fields
+    static Set<String> getDateFieldNames(final ElasticIndexDoc elasticIndex) {
+        return NullSafe.list(elasticIndex.getFields())
+                .stream()
+                .filter(field -> FieldType.DATE.equals(field.getFldType()))
+                .map(ElasticIndexField::getFldName)
+                .collect(Collectors.toSet());
+    }
+
+    /// Makes a datetime of a date that Elasticsearch gives in milliseconds since the epoch. A `date_nanos` field
+    /// gives a fraction of a millisecond, as in `1704067200000.123456`.
+    ///
+    /// @param fieldName the name of the field, for the error
+    /// @param value     the value that Elasticsearch gives, text or a number
+    /// @return the datetime, or an error if the value is not a number of milliseconds
+    static Val toDateTime(final String fieldName, final Object value) {
+        try {
+            final BigDecimal millis = new BigDecimal(value.toString());
+            final BigDecimal whole = millis.setScale(0, RoundingMode.FLOOR);
+            final int nanoOfMilli = millis.subtract(whole).movePointRight(6).intValue();
+            return ValDateTime.ofStored(whole.longValueExact(), nanoOfMilli);
+        } catch (final NumberFormatException | ArithmeticException e) {
+            return ValErr.create(LogUtil.message("The value '{}' of date field '{}' is not a number of milliseconds",
+                    value, fieldName));
         }
     }
 

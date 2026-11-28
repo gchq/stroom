@@ -169,7 +169,7 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
         @JsonProperty
         private final String name;
         @JsonProperty
-        private final Type argType;
+        private final List<Type> argTypes;
         @JsonProperty
         private final boolean optional;
         @JsonProperty
@@ -185,7 +185,7 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
 
         @JsonCreator
         public Arg(@JsonProperty("name") final String name,
-                   @JsonProperty("argType") final Type argType,
+                   @JsonProperty("argTypes") final List<Type> argTypes,
                    @JsonProperty("optional") final Boolean optional,
                    @JsonProperty("varargs") final Boolean varargs,
                    @JsonProperty("minVarargsCount") final Integer minVarargsCount,
@@ -193,7 +193,7 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
                    @JsonProperty("allowedValues") final List<String> allowedValues,
                    @JsonProperty("defaultValue") final String defaultValue) {
             this.name = name;
-            this.argType = argType;
+            this.argTypes = argTypes;
             this.optional = Objects.requireNonNullElse(optional, false);
             this.varargs = Objects.requireNonNullElse(varargs, false);
             this.minVarargsCount = Objects.requireNonNullElse(minVarargsCount, 0);
@@ -206,8 +206,9 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
             return name;
         }
 
-        public Type getArgType() {
-            return argType;
+        /// @return The types that the argument takes, any of which it can be.
+        public List<Type> getArgTypes() {
+            return argTypes;
         }
 
         public boolean isOptional() {
@@ -247,7 +248,7 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
                     && varargs == arg.varargs
                     && minVarargsCount == arg.minVarargsCount
                     && Objects.equals(name, arg.name)
-                    && argType == arg.argType
+                    && Objects.equals(argTypes, arg.argTypes)
                     && Objects.equals(description, arg.description)
                     && Objects.equals(allowedValues, arg.allowedValues)
                     && Objects.equals(defaultValue, arg.defaultValue);
@@ -256,7 +257,7 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
         @Override
         public int hashCode() {
             return Objects.hash(name,
-                    argType,
+                    argTypes,
                     optional,
                     varargs,
                     minVarargsCount,
@@ -269,7 +270,7 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
         public String toString() {
             return "Arg{" +
                     "name='" + name + '\'' +
-                    ", argType=" + argType +
+                    ", argTypes=" + argTypes +
                     ", optional=" + optional +
                     ", varargs=" + varargs +
                     ", minVarargsCount=" + minVarargsCount +
@@ -288,6 +289,7 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
     public enum Type {
 
         UNKNOWN("Unknown"),
+        ANY("Any"),
         BOOLEAN("Boolean"),
         DOUBLE("Double"),
         ERROR("Error"),
@@ -295,7 +297,14 @@ public final class QueryHelpFunctionSignature extends QueryHelpData {
         LONG("Long"),
         NULL("Null"),
         NUMBER("Number"),
-        STRING("String");
+        STRING("String"),
+        DECIMAL("Decimal"),
+        DATE("Date"),
+        DATETIME("Datetime"),
+        DURATION("Duration"),
+        PERIOD("Period"),
+        IP("IP address"),
+        XML("XML");
 
         private final String name;
 

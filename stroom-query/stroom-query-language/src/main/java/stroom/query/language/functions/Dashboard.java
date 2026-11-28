@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -42,7 +42,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -50,7 +50,7 @@ import java.util.function.Supplier;
                                         description = "The UUID for the dashboard to link to."),
                                 @FunctionArg(
                                         name = "params",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A String of space separated parameters to pass into the " +
                                                       "dashboard, e.g. 'userId=user1 building=hq'"),
                         }),
@@ -58,7 +58,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -66,7 +66,7 @@ import java.util.function.Supplier;
                                         description = "The UUID for the dashboard to link to."),
                                 @FunctionArg(
                                         name = "params",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A String of space separated parameters to pass into the " +
                                                       "dashboard, e.g. 'userId=user1 building=hq'"),
                                 @FunctionArg(
@@ -79,7 +79,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -87,7 +87,7 @@ import java.util.function.Supplier;
                                         description = "The UUID for the dashboard to link to."),
                                 @FunctionArg(
                                         name = "params",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A String of space separated parameters to pass into the " +
                                                       "dashboard, e.g. 'userId=user1 building=hq'"),
                                 @FunctionArg(
@@ -97,7 +97,7 @@ import java.util.function.Supplier;
                                                       "('self' or 'tab')"),
                                 @FunctionArg(
                                         name = "title",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A custom title for the dashboard.")
                         })})
 class Dashboard extends AbstractLink {

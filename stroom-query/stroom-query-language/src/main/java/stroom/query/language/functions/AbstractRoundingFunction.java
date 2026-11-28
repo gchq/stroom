@@ -86,10 +86,7 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
             final ValErr valErr = ValErr.create(e.getMessage());
             rounder = (val, zone) -> valErr;
         }
-        // Text written in the expression is in the time zone of the query, as its author wrote it.
-        final Supplier<ZoneId> queryZone = DateReader.isWritten(params[0])
-                ? DateReader.authorZone(new QueryZone(expressionContext))
-                : new QueryZone(expressionContext);
+        final Supplier<ZoneId> queryZone = new QueryZone(expressionContext);
         return childGenerators.length > ZONE_POS
                 ? new Gen(new Generator[]{childGenerators[0], childGenerators[ZONE_POS]}, rounder, queryZone)
                 : new Gen(new Generator[]{childGenerators[0]}, rounder, queryZone);
@@ -111,10 +108,12 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
             throw new IllegalArgumentException("Invalid second argument of '" + name + "': " + param + " - "
                                                + ConstantParam.whyNotConstant(param));
         }
-        final Val by = val instanceof ValString
-                ? parseBy(val.toString())
-                : val;
-        if (by instanceof ValDuration || by instanceof ValPeriod) {
+        final Val by = val;
+        if (by instanceof ValString) {
+            throw new IllegalArgumentException("The second argument of '" + name + "' is text, which is not a number "
+                                               + "of decimal places, a duration or a period. Cast it, as in "
+                                               + "toDuration(x)");
+        } else if (by instanceof ValDuration || by instanceof ValPeriod) {
             return createTimeRounder(by, originParam);
         }
         if (params.length > ORIGIN_POS) {
@@ -124,7 +123,9 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
         if (by instanceof ValDateTime) {
             throw new IllegalArgumentException("Second argument of '" + name + "' can't be a date");
         }
-        final Integer precision = by.toInteger();
+        final Integer precision = by.type().isNumber() && by.toDouble() == Math.rint(by.toDouble())
+                ? by.toInteger()
+                : null;
         if (precision == null || precision <= 0) {
             throw new IllegalArgumentException(
                     "Precision argument of '" + name + "' must be positive number if specified");
@@ -143,24 +144,8 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
         return (val, zone) -> timeRounder.round(val, zone, zone.get());
     }
 
-    // A duration exactly, or a number of milliseconds.
     private static Duration toDuration(final Val by) {
-        return by instanceof final ValDuration duration
-                ? duration.toDuration()
-                : Duration.ofMillis(by.toLong());
-    }
-
-    // Reads a number of decimal places, duration or period from text, which is how a query parameter gives them.
-    private Val parseBy(final String text) {
-        try {
-            if (TimeRounder.isNumber(text.trim())) {
-                return ValDouble.create(Double.parseDouble(text.trim()));
-            }
-            return TimeRounder.parseMultiple(text);
-        } catch (final DateTimeException | ArithmeticException e) {
-            throw new IllegalArgumentException("Second argument of '" + name + "' is not a number of decimal places, "
-                                               + "a duration or a period: " + text, e);
-        }
+        return ((ValDuration) by).toDuration();
     }
 
     private Rounder createNumberRounder(final Double decimalPlaces) {
@@ -182,6 +167,12 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
                 return roundDecimal(decimal.getValue(), decimalPlaces == null
                         ? 0
                         : decimalPlaces.intValue());
+            } else if (val instanceof ValDate) {
+                // A day is whole already.
+                return val;
+            } else if (val.type().isValue() && !val.type().isNumber()) {
+                // Text is only read as a number by a cast.
+                return ValErr.create(ArgTypes.notTaken(name, val, "a number, a duration or a date", "toDouble"));
             }
             return calculator.calc(val);
         };

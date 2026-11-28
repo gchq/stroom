@@ -65,7 +65,7 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `1.5 / 0.0` | | error | 0 |
 | `9223372036854775807 + 1` | | error | 3 |
 | `'a' + 'b'` | `ab` | text | 0 |
-| `'a' + 5` | | refused | 4 |
+| `'a' + 5` | | refused | 2 |
 | `1h + 5` | | refused | 4 |
 | `1d + 2h` | | refused | 4 |
 | `1h = 3600000` | | refused | 4 |
@@ -78,10 +78,10 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `toDuration(1d) + 2h` | `1d2h` | duration | 0 |
 | `abs(-5)` | `5` | long | 3 |
 | `abs(-1h)` | `1h` | duration | 2 |
-| `abs(1d)` | | refused | 4 |
+| `abs(1d)` | | refused | 2 |
 | `abs(-9223372036854775808)` | | error | 3 |
 | `sign(-2.5)` | `-1` | long | 2 |
-| `datetimeDiff('day', 2024-07-03, 2024-07-01)` | `2` | long | 3 |
+| `dateTimeDiff('day', 2024-07-03, 2024-07-01)` | `2` | long | 3 |
 
 ## Casts
 

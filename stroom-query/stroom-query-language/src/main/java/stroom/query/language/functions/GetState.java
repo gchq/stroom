@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
+import java.time.ZoneId;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -42,13 +43,15 @@ import java.util.function.Supplier;
                                 argType = ValString.class),
                         @FunctionArg(
                                 name = "effectiveTime",
-                                description = "The effective time for the state lookup.",
-                                argType = ValDateTime.class,
+                                description = "The effective time for the state lookup. A date is its midnight " +
+                                              "in the time zone of the query.",
+                                argType = {ValDate.class, ValDateTime.class},
                                 isOptional = true)}))
 class GetState extends AbstractManyChildFunction {
 
     static final String NAME = "getState";
     private final StateProvider stateProvider;
+    private final Supplier<ZoneId> zone;
     private Generator gen;
     private String map;
     private String key;
@@ -58,6 +61,7 @@ class GetState extends AbstractManyChildFunction {
         super(name, 2, 3);
         this.stateProvider = expressionContext.getStateProvider();
         Objects.requireNonNull(stateProvider, "Null state provider");
+        this.zone = new QueryZone(expressionContext);
     }
 
     @Override
@@ -72,7 +76,7 @@ class GetState extends AbstractManyChildFunction {
         }
         if (params.length > 2) {
             if (params[2] instanceof final Val val) {
-                effectiveTimeMs = Millis.cutOff(val);
+                effectiveTimeMs = toMillis(val, zone);
             }
         } else {
             effectiveTimeMs = System.currentTimeMillis();
@@ -96,23 +100,31 @@ class GetState extends AbstractManyChildFunction {
 
     @Override
     protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(stateProvider, map, key, effectiveTimeMs, childGenerators);
+        return new Gen(stateProvider, zone, map, key, effectiveTimeMs, childGenerators);
+    }
+
+    // A date is its midnight in the time zone of the query, as an origin is.
+    private static long toMillis(final Val val, final Supplier<ZoneId> zone) {
+        return DateReader.readInstant(val, zone).toEpochMilli();
     }
 
     private static final class Gen extends AbstractManyChildGenerator {
 
         private final StateProvider stateProvider;
+        private final Supplier<ZoneId> zone;
         private final String map;
         private final String key;
         private final Long effectiveTimeMs;
 
         Gen(final StateProvider stateProvider,
+            final Supplier<ZoneId> zone,
             final String map,
             final String key,
             final Long effectiveTimeMs,
             final Generator[] childGenerators) {
             super(childGenerators);
             this.stateProvider = stateProvider;
+            this.zone = zone;
             this.map = map;
             this.key = key;
             this.effectiveTimeMs = effectiveTimeMs;
@@ -142,7 +154,7 @@ class GetState extends AbstractManyChildFunction {
                 if (map != null && key != null && effectiveTimeMs == null) {
                     final Val val = childGenerators[2].eval(storedValues, childDataSupplier);
                     if (val.type().isValue()) {
-                        effectiveTimeMs = Millis.cutOff(val);
+                        effectiveTimeMs = toMillis(val, zone);
                     }
                 }
 

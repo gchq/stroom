@@ -38,7 +38,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestValDurationUtil {
 
     public static final String ERR_TEXT = ValDurationUtil.PARSE_ERROR_MESSAGE;
+    private static final Val TEXT_ERROR = ValErr.create("Text is not a duration. Cast it, as in toDuration(x)");
+    private static final Val LONG_ERROR = ValErr.create(
+            "A long is not a duration. Make a number a duration with its unit, as in x * 1ms");
+    private static final Val DOUBLE_ERROR = ValErr.create(
+            "A double is not a duration. Make a number a duration with its unit, as in x * 1ms");
 
+    // Only a duration is formatted: text is cast with toDuration(), and a number is given its unit.
     @TestFactory
     Stream<DynamicTest> formatDuration_val() {
         return TestUtil.buildDynamicTestStream()
@@ -47,20 +53,13 @@ class TestValDurationUtil {
                 .withAssertions(TestValDurationUtil::getTestAssertions)
                 .withNameFunction(TestValDurationUtil::getTestName)
                 .addCase(Val.create(null), ValNull.INSTANCE)
-                .addCase(Val.create(""), ValNull.INSTANCE)
-                .addCase(Val.create(1000), Val.create("1s"))
-                .addCase(Val.create(1000L), Val.create("1s"))
-                .addCase(Val.create(1000F), Val.create("1s"))
-                .addCase(Val.create(1000D), Val.create("1s"))
-                .addCase(Val.create(1000.123D), Val.create("1s"))
-                .addCase(Val.create("1000"), Val.create("1s"))
-                .addCase(Val.create("1000.123"), Val.create("1s"))
-                .addCase(Val.create(60_000L), Val.create("1m"))
+                .addCase(Val.create(Duration.ofSeconds(1)), Val.create("1s"))
+                .addCase(Val.create(Duration.ofMinutes(1)), Val.create("1m"))
                 .addCase(Val.create(Duration.ofDays(1)), Val.create("1d"))
-                .addCase(Val.create("10d"), Val.create("10d"))
-                .addCase(Val.create("P1D"), Val.create("1d"))
-                .addCase(Val.create("foo"), ValErr.create(ERR_TEXT))
-                .addCase(Val.create("P1D foo"), ValErr.create(ERR_TEXT))
+                .addCase(Val.create(""), TEXT_ERROR)
+                .addCase(Val.create("10d"), TEXT_ERROR)
+                .addCase(Val.create(1000L), LONG_ERROR)
+                .addCase(Val.create(1000D), DOUBLE_ERROR)
                 .build();
     }
 
@@ -72,18 +71,11 @@ class TestValDurationUtil {
                 .withAssertions(TestValDurationUtil::getTestAssertions)
                 .withNameFunction(TestValDurationUtil::getTestName)
                 .addCase(Val.create(null), ValNull.INSTANCE)
-                .addCase(Val.create(""), ValNull.INSTANCE)
-                .addCase(Val.create(1000), Val.create("PT1S"))
-                .addCase(Val.create(1000L), Val.create("PT1S"))
-                .addCase(Val.create(1000F), Val.create("PT1S"))
-                .addCase(Val.create(1000D), Val.create("PT1S"))
-                .addCase(Val.create("1000"), Val.create("PT1S"))
-                .addCase(Val.create(60_000L), Val.create("PT1M"))
+                .addCase(Val.create(Duration.ofSeconds(1)), Val.create("PT1S"))
                 .addCase(Val.create(Duration.ofDays(2)), Val.create("PT48H"))
                 .addCase(Val.create(Duration.ofDays(10)), Val.create("PT240H")) // Durarion.toString doesn't use 'D'
-                .addCase(Val.create("10d"), Val.create("PT240H"))
-                .addCase(Val.create("P1D"), Val.create("PT24H"))
-                .addCase(Val.create("foo"), ValErr.create(ERR_TEXT))
+                .addCase(Val.create("P1D"), TEXT_ERROR)
+                .addCase(Val.create(1000L), LONG_ERROR)
                 .build();
     }
 
@@ -325,26 +317,11 @@ class TestValDurationUtil {
         }
     }
 
-    @Test
-    void textOfADurationIsReadTheSameByEveryFunction() {
-        for (final String text : List.of("0.7d", "-1.5h", "1h 30m", " PT1H ", "-PT1H", "-5", "1E3", "1500us", "'1h'",
-                "99999999999999999999", "1M", "1H", "soon")) {
-            final Val val = ValString.create(text);
-            final Val duration = ValDurationUtil.toDuration(val);
-            assertThat(ValDurationUtil.formatDuration(val)).as(text)
-                    .isEqualTo(ValDurationUtil.formatDuration(duration));
-            assertThat(ValDurationUtil.formatISODuration(val)).as(text)
-                    .isEqualTo(ValDurationUtil.formatISODuration(duration));
-        }
-    }
-
     // A number too large to be a duration is an error value, as is what toDuration gives for anything that isn't one.
     @Test
     void numberThatIsTooLarge() {
         assertThat(ValDurationUtil.toDuration(ValLong.create(1_000_000_000_000_000_000L))).isInstanceOf(ValErr.class);
         assertThat(ValDurationUtil.toDuration(ValPeriod.create(0, 0, Integer.MAX_VALUE))).isInstanceOf(ValErr.class);
-        assertThat(ValDurationUtil.formatDuration(ValLong.create(1_000_000_000_000_000_000L)))
-                .isInstanceOf(ValErr.class);
     }
 
     // mon is a month in text, as it is in a literal.
@@ -366,7 +343,6 @@ class TestValDurationUtil {
             "-315537897599999,-3652059d"})
     void formatDurationOfNegatives(final long millis, final String expected) {
         assertThat(ValDurationUtil.formatDuration(ValDuration.create(millis))).isEqualTo(ValString.create(expected));
-        assertThat(ValDurationUtil.formatDuration(ValLong.create(millis))).isEqualTo(ValString.create(expected));
     }
 
     private static void getTestAssertions(final TestOutcome<?, ?> testOutcome) {

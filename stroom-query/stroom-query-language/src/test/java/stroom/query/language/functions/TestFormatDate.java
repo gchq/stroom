@@ -46,7 +46,7 @@ class TestFormatDate {
                 : otherParams;
         final long millis = Instant.parse("2024-07-01T08:00:00Z").toEpochMilli();
 
-        assertThat(evalInLondon("formatDate(" + millis + params + ")", ValNull.INSTANCE))
+        assertThat(evalInLondon("formatDate(2024-07-01T08:00:00Z" + params + ")", ValNull.INSTANCE))
                 .isEqualTo(ValString.create(expected));
         assertThat(evalInLondon("formatDate(${field}" + params + ")", ValDateTime.create(millis)))
                 .isEqualTo(ValString.create(expected));
@@ -86,7 +86,8 @@ class TestFormatDate {
         for (final String zone : new String[]{"'UTC'", "${field}"}) {
             assertThatThrownBy(() -> evalInLondon("formatDate('abc', 'HH', " + zone + ")", ValString.create("UTC")))
                     .isInstanceOf(TokenException.class)
-                    .hasMessageContaining("'abc' is not a date");
+                    .hasMessageContaining("formatDate() takes a date or a datetime as its 1st argument, but is "
+                                          + "given a string. Cast it, as in toDateTime(x)");
         }
         assertThatThrownBy(() -> DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "formatDate(${field})", ValDateTime.create(0)))
@@ -94,30 +95,33 @@ class TestFormatDate {
                 .hasMessageContaining("Unknown time zone 'Mars/Base'");
     }
 
+    // Text is only read as a date by a cast.
     @Test
     void textWithNoOffset() throws ParseException {
         final ValString field = ValString.create("2024-07-01T09:00:00");
         // Written in the expression, it is in the time zone of the query, as its author wrote it.
-        assertThat(evalInLondon("formatDate('2024-07-01T09:00:00')", field))
+        assertThat(evalInLondon("formatDate(toDateTime('2024-07-01T09:00:00'))", field))
                 .isEqualTo(ValString.create("2024-07-01T09:00:00.000+0100"));
-        assertThat(evalInLondon("formatDate('2024-07-01T09:00:00', \"HH:mm'Z'\")", field))
+        assertThat(evalInLondon("formatDate(toDateTime('2024-07-01T09:00:00'), \"HH:mm'Z'\")", field))
                 .isEqualTo(ValString.create("08:00Z"));
         // In a field it is data, which is in UTC if it doesn't say, and shown in the time zone of the query.
-        assertThat(evalInLondon("formatDate(${field})", field))
+        assertThat(evalInLondon("formatDate(toDateTime(${field}))", field))
                 .isEqualTo(ValString.create("2024-07-01T10:00:00.000+0100"));
-        assertThat(evalInLondon("formatDate(${field}, \"HH:mm'Z'\")", field))
+        assertThat(evalInLondon("formatDate(toDateTime(${field}), \"HH:mm'Z'\")", field))
                 .isEqualTo(ValString.create("09:00Z"));
         for (final String date : new String[]{"'2024-07-01T09:00:00'", "${field}"}) {
-            // It is read in a time zone that is given, and shown in it.
-            assertThat(evalInLondon("formatDate(" + date + ", 'HH XX', 'America/New_York')", field))
+            // It is read in a time zone that the cast is given.
+            assertThat(evalInLondon("formatDate(toDateTime(" + date + ", 'America/New_York'), 'HH XX', "
+                                    + "'America/New_York')", field))
                     .isEqualTo(ValString.create("09 -0400"));
         }
-        assertThat(evalInLondon("formatDate(${field})", ValString.create(" "))).isEqualTo(ValNull.INSTANCE);
-        // A blank is null whatever the time zone is.
-        assertThat(evalInLondon("formatDate(${field}, 'HH', ${field})", ValString.create(" ")))
-                .isEqualTo(ValNull.INSTANCE);
-        assertThat(evalInLondon("formatDate('', 'HH', ${field})", ValString.create("Mars/Base")))
-                .isEqualTo(ValNull.INSTANCE);
+        // Text, blank or not, is not a date.
+        for (final String text : new String[]{"2024-07-01T09:00:00", " "}) {
+            assertThat(evalInLondon("formatDate(${field})", ValString.create(text)))
+                    .isEqualTo(ValErr.create("Text is not a date. Cast it, as in toDateTime(x)"));
+        }
+        assertThatThrownBy(() -> evalInLondon("formatDate('', 'HH', ${field})", ValString.create("UTC")))
+                .isInstanceOf(TokenException.class);
     }
 
     @Test

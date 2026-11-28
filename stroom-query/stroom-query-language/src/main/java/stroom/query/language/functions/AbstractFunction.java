@@ -43,6 +43,8 @@ abstract class AbstractFunction implements Function, Appendable {
                     (minParams == maxParams ? minParams : (minParams + " to " + maxParams)) +
                     ", got " + params.length, 0);
         }
+        // A constant of a type that the function doesn't take is refused, as its help says.
+        ArgTypes.check(this, name, params);
         this.params = params;
     }
 

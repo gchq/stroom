@@ -36,34 +36,34 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "year",
-                                argType = ValInteger.class,
+                                argType = ValLong.class,
                                 description = "The year."),
                         @FunctionArg(
                                 name = "month",
-                                argType = ValInteger.class,
+                                argType = ValLong.class,
                                 description = "The month, from 1 to 12."),
                         @FunctionArg(
                                 name = "day",
-                                argType = ValInteger.class,
+                                argType = ValLong.class,
                                 description = "The day of the month, from 1."),
                         @FunctionArg(
                                 name = "hour",
-                                argType = ValInteger.class,
+                                argType = {ValLong.class, ValString.class},
                                 isOptional = true,
                                 description = "The hour, from 0 to 23."),
                         @FunctionArg(
                                 name = "minute",
-                                argType = ValInteger.class,
+                                argType = {ValLong.class, ValString.class},
                                 isOptional = true,
                                 description = "The minute, from 0 to 59."),
                         @FunctionArg(
                                 name = "second",
-                                argType = ValInteger.class,
+                                argType = {ValLong.class, ValString.class},
                                 isOptional = true,
                                 description = "The second, from 0 to 59."),
                         @FunctionArg(
                                 name = "millisecond",
-                                argType = ValInteger.class,
+                                argType = {ValLong.class, ValString.class},
                                 isOptional = true,
                                 description = "The millisecond, from 0 to 999."),
                         @FunctionArg(

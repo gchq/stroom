@@ -44,21 +44,13 @@ class TestRoundMinute extends AbstractFunctionTest<RoundMinute> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date",
+                        "datetime",
                         ValDateTime.create(truncatedUp.toEpochMilli()),
-                        ValLong.create(time.toEpochMilli())),
+                        ValDateTime.create(time.toEpochMilli())),
                 TestCase.of(
-                        "string date",
-                        ValDateTime.create(truncatedUp.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
-                TestCase.of(
-                        "long date",
+                        "datetime",
                         ValDateTime.create(truncated.toEpochMilli()),
-                        ValLong.create(timeT.toEpochMilli())),
-                TestCase.of(
-                        "string date",
-                        ValDateTime.create(truncated.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(timeT.toEpochMilli())))
+                        ValDateTime.create(timeT.toEpochMilli()))
         );
     }
 }

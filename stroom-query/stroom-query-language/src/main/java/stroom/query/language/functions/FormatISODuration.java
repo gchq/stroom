@@ -34,9 +34,8 @@ import java.util.function.Supplier;
                                 "are shown as 24 hours.",
                         args = @FunctionArg(
                                 name = "value",
-                                argType = ValString.class,
-                                description = "The duration, a number of milliseconds or text that parseDuration can " +
-                                        "read."))
+                                argType = ValDuration.class,
+                                description = "The duration. Text is cast first, as in toDuration(x)."))
         })
 class FormatISODuration extends AbstractFunction {
 

@@ -16580,9 +16580,12 @@
               "type" : "string"
             }
           },
-          "argType" : {
-            "type" : "string",
-            "enum" : [ "UNKNOWN", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING" ]
+          "argTypes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "UNKNOWN", "ANY", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING", "DECIMAL", "DATE", "DATETIME", "DURATION", "PERIOD", "IP", "XML" ]
+            }
           },
           "defaultValue" : {
             "type" : "string"
@@ -26868,7 +26871,7 @@
             },
             "returnType" : {
               "type" : "string",
-              "enum" : [ "UNKNOWN", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING" ]
+              "enum" : [ "UNKNOWN", "ANY", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING", "DECIMAL", "DATE", "DATETIME", "DURATION", "PERIOD", "IP", "XML" ]
             }
           }
         } ]

@@ -65,22 +65,18 @@ class TestCeilingDay extends AbstractFunctionTest<CeilingDay> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date",
+                        "datetime",
                         ValDateTime.create(truncated.toEpochMilli()),
-                        ValLong.create(time.toEpochMilli())),
+                        ValDateTime.create(time.toEpochMilli())),
                 TestCase.of(
-                        "string date",
-                        ValDateTime.create(truncated.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
-                TestCase.of(
-                        "long date New York",
+                        "datetime New York",
                         ValDateTime.create(truncatedNY.toEpochMilli()),
-                        ValLong.create(timeNY.toEpochMilli())),
+                        ValDateTime.create(timeNY.toEpochMilli())),
 
                 TestCase.of(
-                        "long date Tokyo",
+                        "datetime Tokyo",
                         ValDateTime.create(truncatedTokyo.toEpochMilli()),
-                        ValLong.create(timeTokyo.toEpochMilli()))
+                        ValDateTime.create(timeTokyo.toEpochMilli()))
         );
     }
 

@@ -22,6 +22,7 @@ import stroom.query.language.functions.TimeRounder.Origin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -207,27 +208,19 @@ class TestTimeRounder {
         }
     }
 
+    // Text is only read as a date or a duration by a cast, and a number by a function that says its unit.
     @ParameterizedTest
-    @CsvSource({
-            "2024-05-15T10:20:00Z,2024-05-15T10:00:00Z",
-            "2024-05-15T10:20:00+02:00,2024-05-15T08:00:00Z",
-            // In London, which is an hour ahead of UTC in May.
-            "2024-05-15T10:20:00,2024-05-15T09:00:00Z",
-            "1715768400000,2024-05-15T10:00:00Z"})
-    void textDates(final String text, final Instant expected) {
-        assertThat(create(Mode.FLOOR, "PT1H", null).round(ValString.create(text), LONDON))
-                .isEqualTo(ValDateTime.create(expected.toEpochMilli()));
+    @ValueSource(strings = {"2024-05-15T10:20:00Z", "2024-05-15T10:20:00", "1715768400000", "100m", "PT100M", " ",
+            "foo"})
+    void textIsAnError(final String text) {
+        assertThat(create(Mode.FLOOR, "PT1H", null).round(ValString.create(text), LONDON).toString())
+                .contains("Text is not a date or a duration. Cast it, as in toDateTime(x) or toDuration(x)");
     }
 
-    @ParameterizedTest
-    @CsvSource({
-            "100m,3600000",
-            "PT100M,3600000",
-            "1h40m,3600000",
-            "1.5h,3600000"})
-    void textDurations(final String text, final long expected) {
-        assertThat(create(Mode.FLOOR, "PT1H", null).round(ValString.create(text), LONDON))
-                .isEqualTo(ValDuration.create(expected));
+    @Test
+    void numberIsAnError() {
+        assertThat(create(Mode.FLOOR, "PT1H", null).round(ValLong.create(1715768400000L), LONDON).toString())
+                .contains("A long is not a date. Make a number a datetime with its unit");
     }
 
     // Each has a duration, what to round to, then its floor, ceiling and nearest, in milliseconds.
@@ -250,12 +243,6 @@ class TestTimeRounder {
                 .isEqualTo(ValDuration.create(ceiling));
         assertThat(create(Mode.ROUND, multiple, null).round(duration, LONDON))
                 .isEqualTo(ValDuration.create(nearest));
-    }
-
-    @Test
-    void monIsAMonthInText() {
-        assertThat(TimeRounder.parseMultiple("3mon")).isEqualTo(ValPeriod.create(0, 3, 0));
-        assertThat(TimeRounder.parseMultiple("1y2mon")).isEqualTo(ValPeriod.create(1, 2, 0));
     }
 
     // A part of a millisecond counts, so a ceiling is never before the value it rounds.
@@ -294,10 +281,6 @@ class TestTimeRounder {
                 .contains("An origin can only be used to round a date");
         assertThat(create(Mode.FLOOR, "PT1H", null).round(ValPeriod.create(0, 0, 1), LONDON).toString())
                 .contains("Can't round a period");
-        assertThat(create(Mode.FLOOR, "PT1H", null).round(ValString.create("foo"), LONDON).toString())
-                .contains("'foo' is not a date or a duration");
-        assertThat(create(Mode.FLOOR, "PT1H", null).round(ValString.create(" "), LONDON))
-                .isEqualTo(ValNull.INSTANCE);
         assertThat(create(Mode.CEILING, "PT1H", null).round(ValDuration.create(315537897599999L), LONDON).type())
                 .isEqualTo(Type.ERR);
         assertThat(create(Mode.CEILING, "P1Y", null).round(ValDateTime.create(253402300799999L), LONDON).type())

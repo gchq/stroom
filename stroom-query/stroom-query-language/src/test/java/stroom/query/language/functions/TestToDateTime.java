@@ -39,19 +39,20 @@ class TestToDateTime {
     @ValueSource(strings = {"2024-02-30T10:00:00", "2023-02-29T10:00:00Z", "2024-04-31T00:00:00+01:00",
             "2024-04-31T24:00:00Z", "2024-02-30"})
     void dayThatTheMonthDoesNotHave(final String text) throws ParseException {
-        for (final String function : new String[]{"getDayOfMonth", "formatDate"}) {
+        // Text is only read as a date by a cast.
+        for (final String function : new String[]{"getDayOfMonth", "formatDate", "floorDay"}) {
             assertThat(eval(function + "(${field})", ValString.create(text)))
-                    .isEqualTo(ValErr.create("'" + text + "' is not a date"));
+                    .isEqualTo(ValErr.create("Text is not a date. Cast it, as in toDateTime(x)"));
         }
         // A cast of text that can't be read is null.
         assertThat(eval("toDateTime(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("getDayOfMonth(toDateTime(${field}))", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
         assertThatThrownBy(() -> eval("toDateTime('" + text + "')"))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("'" + text + "' can't be read as a datetime");
-        assertThat(eval("floorDay(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
-        assertThatThrownBy(() -> eval("floor(2024-07-01T00:00:00Z, 1d, '" + text + "')", ValNull.INSTANCE))
+        assertThatThrownBy(() -> eval("floor(2024-07-01T00:00:00Z, 1d, toDateTime('" + text + "'))", ValNull.INSTANCE))
                 .isInstanceOf(TokenException.class)
-                .hasMessageContaining("Invalid date");
+                .hasMessageContaining("can't be read as a datetime");
     }
 
     // Text of a datetime is not a number.
@@ -87,18 +88,18 @@ class TestToDateTime {
                 .isEqualTo(ValDateTime.create(expected.toEpochMilli()));
     }
 
-    // Text in a field with no offset is in UTC unless the function is given a time zone, and the parts of a date are
-    // in the time zone of the query unless it is given one.
+    // Text in a field with no offset is cast in UTC unless the cast is given a time zone, and the parts of a date are
+    // in the time zone of the query unless the function is given one.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "getHour(${field})|10",
-            "getHour(${field}, 'Europe/London')|9",
-            "getHour(${field}, 'UTC')|9",
-            "formatDate(${field}, 'HH')|10",
-            "formatDate(${field}, 'HH', 'Europe/London')|09",
-            "formatDate(floorDay(${field}), 'yyyy-MM-dd HH')|2024-07-01 00",
-            "dateDiff('hour', ${field}, 2024-07-01T10:00:00Z)|1",
-            "dateDiff('hour', ${field}, 2024-07-01T10:00:00Z, 'Europe/London')|2"})
+            "getHour(toDateTime(${field}))|10",
+            "getHour(toDateTime(${field}, 'Europe/London'), 'Europe/London')|9",
+            "getHour(toDateTime(${field}, 'UTC'), 'UTC')|9",
+            "formatDate(toDateTime(${field}), 'HH')|10",
+            "formatDate(toDateTime(${field}, 'Europe/London'), 'HH', 'Europe/London')|09",
+            "formatDate(floorDay(toDateTime(${field})), 'yyyy-MM-dd HH')|2024-07-01 00",
+            "dateDiff('hour', toDateTime(${field}), 2024-07-01T10:00:00Z)|1",
+            "dateDiff('hour', toDateTime(${field}, 'Europe/London'), 2024-07-01T10:00:00Z, 'Europe/London')|2"})
     void textIsInUtcAndPartsAreInTheZoneOfTheQuery(final String expression, final String expected)
             throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
@@ -110,7 +111,7 @@ class TestToDateTime {
     // a field it is data, which is in UTC unless the function is given a time zone.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "getDayOfMonth('2024-07-01')|1",
+            "getDayOfMonth(toDate('2024-07-01'))|1",
             "toDateTime('2024-07-01')|2024-07-01T04:00:00.000Z",
             "toDate('2024-07-01')|2024-07-01",
             "toDateTime(toDate('2024-07-01'))|2024-07-01T04:00:00.000Z",
@@ -121,11 +122,11 @@ class TestToDateTime {
             "parseDate(toDate(${field}), 'yyyy-MM-dd', 'UTC')|2024-07-01T00:00:00.000Z",
             "toDate(${field})|2024-07-01",
             "parseDate('2024-07-01')|2024-07-01T04:00:00.000Z",
-            "formatDate(floorDay('2024-07-01'), 'yyyy-MM-dd')|2024-07-01",
-            "getDayOfMonth(${field})|30",
-            "getDayOfMonth(${field}, 'America/New_York')|1",
-            "getDayOfMonth(${field}, 'Asia/Tokyo')|1",
-            "formatDate(floorDay(${field}), 'yyyy-MM-dd')|2024-06-30",
+            "formatDate(floorDay(toDate('2024-07-01')), 'yyyy-MM-dd')|2024-07-01",
+            "getDayOfMonth(toDateTime(${field}))|30",
+            "getDayOfMonth(toDateTime(${field}, 'America/New_York'), 'America/New_York')|1",
+            "getDayOfMonth(toDateTime(${field}, 'Asia/Tokyo'), 'Asia/Tokyo')|1",
+            "formatDate(floorDay(toDateTime(${field})), 'yyyy-MM-dd')|2024-06-30",
             "toDateTime(${field})|2024-07-01T00:00:00.000Z",
             "parseDate(${field})|2024-07-01T00:00:00.000Z",
             "parseDate(${field}, 'yyyy-MM-dd')|2024-07-01T00:00:00.000Z",

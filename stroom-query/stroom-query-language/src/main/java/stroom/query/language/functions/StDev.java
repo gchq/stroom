@@ -38,7 +38,7 @@ import java.util.function.Supplier;
                         args = @FunctionArg(
                                 name = "values",
                                 description = "Grouped field or the result of another function",
-                                argType = ValNumber.class)),
+                                argType = {ValNumber.class, ValDuration.class, ValPeriod.class})),
                 @FunctionSignature(
                         category = FunctionCategory.MATHEMATICS,
                         subCategories = "Statistical",
@@ -46,7 +46,7 @@ import java.util.function.Supplier;
                         args = @FunctionArg(
                                 name = "value",
                                 description = "Field, the result of another function or a constant.",
-                                argType = ValNumber.class,
+                                argType = {ValNumber.class, ValDuration.class, ValPeriod.class},
                                 isVarargs = true,
                                 minVarargsCount = 2))
         })
@@ -164,6 +164,8 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
                 final Val val = gen.eval(storedValues, childDataSupplier);
                 if (!val.type().isValue()) {
                     return val;
+                } else if (val instanceof ValString) {
+                    return ValErr.create(ArgTypes.notTaken(NAME, val, "a number", "toDouble"));
                 }
                 final Double value = DateArithmetic.toStatistic(val);
                 if (value != null) {

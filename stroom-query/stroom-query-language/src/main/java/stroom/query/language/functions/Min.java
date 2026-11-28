@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                         args = @FunctionArg(
                                 name = "values",
                                 description = "Grouped field or the result of another function",
-                                argType = ValNumber.class)),
+                                argType = Val.class)),
                 @FunctionSignature(
                         category = FunctionCategory.MATHEMATICS,
                         description = "Determines the minimum value from all the arguments. Nulls are left out, and " +

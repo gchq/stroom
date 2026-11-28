@@ -67,7 +67,10 @@ class ParsePeriod extends AbstractCast {
 
         @Override
         Val cast(final Val val) {
-            return ValPeriodUtil.parsePeriod(val);
+            // Only text is read.
+            return val.type().isValue() && !(val instanceof ValString)
+                    ? ValErr.create(ArgTypes.notTaken(NAME, val, "text", null))
+                    : ValPeriodUtil.parsePeriod(val);
         }
     }
 }

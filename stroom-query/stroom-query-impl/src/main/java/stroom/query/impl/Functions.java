@@ -23,13 +23,20 @@ import stroom.query.language.functions.FunctionFactory;
 import stroom.query.language.functions.FunctionSignature;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValNumber;
+import stroom.query.language.functions.ValPeriod;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.functions.ValXml;
 import stroom.query.shared.CompletionItem;
 import stroom.query.shared.CompletionSnippet;
 import stroom.query.shared.CompletionsRequest;
@@ -323,7 +330,7 @@ public class Functions {
         if (functionArg != null) {
             return new Arg(
                     convertString(functionArg.name()),
-                    convertType(functionArg.argType()),
+                    convertArgTypes(functionArg.argType()),
                     functionArg.isOptional(),
                     functionArg.isVarargs(),
                     functionArg.minVarargsCount(),
@@ -366,6 +373,13 @@ public class Functions {
         }
     }
 
+    private static List<Type> convertArgTypes(final Class<? extends Val>[] types) {
+        return Arrays.stream(types)
+                .map(Functions::convertType)
+                .distinct()
+                .toList();
+    }
+
     private static Type convertType(final Class<? extends Val> type) {
         if (ValBoolean.class.equals(type)) {
             return Type.BOOLEAN;
@@ -374,7 +388,8 @@ public class Functions {
         } else if (ValErr.class.equals(type)) {
             return Type.ERROR;
         } else if (ValInteger.class.equals(type)) {
-            return Type.INTEGER;
+            // There are no integers, as a narrower number is only a way to store a long.
+            return Type.LONG;
         } else if (ValLong.class.equals(type)) {
             return Type.LONG;
         } else if (ValNull.class.equals(type)) {
@@ -383,8 +398,22 @@ public class Functions {
             return Type.STRING;
         } else if (ValNumber.class.equals(type)) {
             return Type.NUMBER;
+        } else if (ValDecimal.class.equals(type)) {
+            return Type.DECIMAL;
+        } else if (ValDate.class.equals(type)) {
+            return Type.DATE;
+        } else if (ValDateTime.class.equals(type)) {
+            return Type.DATETIME;
+        } else if (ValDuration.class.equals(type)) {
+            return Type.DURATION;
+        } else if (ValPeriod.class.equals(type)) {
+            return Type.PERIOD;
+        } else if (ValIp.class.equals(type)) {
+            return Type.IP;
+        } else if (ValXml.class.equals(type)) {
+            return Type.XML;
         } else if (Val.class.equals(type)) {
-            return Type.UNKNOWN;
+            return Type.ANY;
         } else {
             return Type.UNKNOWN;
         }
@@ -548,7 +577,7 @@ public class Functions {
 
                                 table.elem("tr", tr -> {
                                     tr.elem("td", td -> td.append(argName));
-                                    tr.elem("td", td -> td.append(convertType(arg.getArgType())));
+                                    tr.elem("td", td -> td.append(convertTypes(arg.getArgTypes())));
                                     tr.elem("td", td -> td.append(descriptionBuilder.toString()));
                                 });
                             });
@@ -570,11 +599,19 @@ public class Functions {
         return addedContent.get();
     }
 
+    // The types that an argument takes, any of which it can be, such as "Date or Datetime".
+    private String convertTypes(final List<Type> types) {
+        return NullSafe.list(types)
+                .stream()
+                .map(this::convertType)
+                .collect(Collectors.joining(" or "));
+    }
+
     private String convertType(final Type type) {
-        final String number = "Number";
         return switch (type) {
-            case LONG, DOUBLE, INTEGER, NUMBER -> number;
+            case INTEGER -> Type.LONG.getName();
             case STRING -> "Text";
+            case UNKNOWN -> Type.ANY.getName();
             default -> type.getName();
         };
     }

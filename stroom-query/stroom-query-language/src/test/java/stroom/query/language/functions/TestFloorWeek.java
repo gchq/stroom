@@ -39,13 +39,9 @@ public class TestFloorWeek extends AbstractFunctionTest<FloorWeek> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date",
+                        "datetime",
                         ValDateTime.create(floored.toEpochMilli()),
-                        ValLong.create(time.toEpochMilli())),
-                TestCase.of(
-                        "string date",
-                        ValDateTime.create(floored.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli())))
+                        ValDateTime.create(time.toEpochMilli()))
         );
     }
 }

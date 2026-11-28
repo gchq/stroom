@@ -32,9 +32,8 @@ import java.time.Duration;
                         "of the query. Halfway is rounded up.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The date, a number of milliseconds since the epoch (1 Jan 1970), or text of " +
-                                "either. Text that is not a date gives a null. " + DateReader.TEXT_HELP,
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class RoundHour extends AbstractRoundDateTime {
 
     static final String NAME = "roundHour";

@@ -39,7 +39,7 @@ package stroom.query.language.functions;
                                 @FunctionArg(
                                         name = "windows",
                                         description = "How many windows earlier, as a whole number from 1.",
-                                        argType = ValInteger.class)}),
+                                        argType = ValLong.class)}),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -49,7 +49,7 @@ package stroom.query.language.functions;
                                 @FunctionArg(
                                         name = "windows",
                                         description = "How many windows earlier, as a whole number from 1.",
-                                        argType = ValInteger.class),
+                                        argType = ValLong.class),
                                 @FunctionArg(
                                         name = "default",
                                         description = "The value to give when the earlier window has none.",

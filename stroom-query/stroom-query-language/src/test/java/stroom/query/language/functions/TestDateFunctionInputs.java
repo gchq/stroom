@@ -24,6 +24,7 @@ import stroom.query.language.functions.ref.ValueReferenceIndex;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.text.ParseException;
 import java.time.Instant;
@@ -144,8 +145,7 @@ class TestDateFunctionInputs {
                             "toEpoch({}, 's')"))
             .map(Argument::new)
             .toList();
-    // These give a null for text that is not a date, and an error in every row for a mistake in a constant, as they
-    // always have.
+    // These gave a null for text that is not a date, but now don't read text, as the others don't.
     private static final List<Argument> OLDER_DATE_ARGUMENTS = Stream.concat(
                     Stream.of("isWeekend", "floorDay", "floorHour", "floorMinute", "floorSecond", "floorWeek",
                                     "floorMonth", "floorYear", "ceilingDay", "ceilingHour", "ceilingMinute",
@@ -157,7 +157,7 @@ class TestDateFunctionInputs {
                             "roundTime({}, 1d)"))
             .map(Argument::new)
             .toList();
-    // This only reads numbers if there is no pattern, and text must be in the pattern.
+    // This reads text, which must be in the pattern if there is one, and not numbers.
     private static final List<Argument> PARSE_DATE_ARGUMENTS =
             Stream.of("parseDate({})", "parseDate({}, 'yyyy-MM-dd')")
                     .map(Argument::new)
@@ -181,7 +181,7 @@ class TestDateFunctionInputs {
                     // Units.
                     "datePart(" + DATE + ", {})",
                     "dateDiff({}, " + DATE + ", " + LATER_DATE + ")",
-                    "datetimeDiff({}, " + DATE + ", " + LATER_DATE + ")",
+                    "dateTimeDiff({}, " + DATE + ", " + LATER_DATE + ")",
                     "fromEpoch(1, {})",
                     "toEpoch(" + DATE + ", {})",
                     // Time zones.
@@ -191,7 +191,7 @@ class TestDateFunctionInputs {
                     "dateDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "periodBetween(" + DATE + ", " + LATER_DATE + ", {})",
                     "makeDateTime(2024, 7, 1, 0, 0, 0, 0, {})",
-                    "datetimeDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
+                    "dateTimeDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "floor(" + DATE + ", 1d, null(), {})",
                     "formatDate(" + DATE + ", 'HH', {})",
                     "parseDate('2024-07-03 09', 'yyyy-MM-dd HH', {})")
@@ -216,14 +216,14 @@ class TestDateFunctionInputs {
             .toList();
     // These give an error in every row for a mistake in a constant, as they always have.
     private static final List<Argument> DURATION_ARGUMENTS = Stream.of(
-                    "parseDuration({})",
                     "formatDuration({})",
                     "formatDuration({}, 'd.hh:mm:ss')",
                     "formatISODuration({})")
             .map(Argument::new)
             .toList();
-    // Numbers and text must be in the pattern.
+    // These read text, which must be in the pattern if there is one.
     private static final List<Argument> PATTERN_ARGUMENTS = Stream.of(
+                    "parseDuration({})",
                     "parseDuration({}, 'h:mm')",
                     "parseDuration({}, 's')")
             .map(Argument::new)
@@ -232,11 +232,10 @@ class TestDateFunctionInputs {
     private static final List<Argument> VARIED_ARGUMENTS = Stream.of(
                     "formatDate(" + DATE + ", {})",
                     "parseDate('2024', {})",
-                    // A number that is written is text that isn't in ISO format.
                     "parseISODuration({})",
                     "parseDuration('1:30', {})",
                     // The last can be an hour or a time zone.
-                    "makeDate(2024, 7, 1, {})")
+                    "makeDateTime(2024, 7, 1, {})")
             .map(Argument::new)
             .toList();
     // There is no origin if it is written as null(), but a named one could be a query parameter with no value.
@@ -258,11 +257,7 @@ class TestDateFunctionInputs {
     }
 
     static Stream<Argument> dateArguments() {
-        return DATE_ARGUMENTS.stream();
-    }
-
-    static Stream<Argument> olderDateArguments() {
-        return OLDER_DATE_ARGUMENTS.stream();
+        return Stream.of(DATE_ARGUMENTS, OLDER_DATE_ARGUMENTS).flatMap(List::stream);
     }
 
     static Stream<Argument> durationArguments() {
@@ -377,93 +372,71 @@ class TestDateFunctionInputs {
         assertThat(problems).isEmpty();
     }
 
+    // Text is only read as a number by a cast, such as toDouble(x).
     @ParameterizedTest
     @MethodSource("numberArguments")
-    void textIsRoundedToANumber(final Argument argument) {
+    void onlyANumberIsRounded(final Argument argument) {
         final List<String> problems = new ArrayList<>();
-        final List<Input> inputs = new ArrayList<>(NUMBERS);
-        inputs.add(text("1e300"));
-        inputs.add(text("12345678901234567890.7"));
-        for (final Input input : inputs) {
-            // A long keeps its type, and is whole already.
-            if (input.val instanceof ValLong) {
-                final Val val = argument.evalField(LONDON, input).val;
+        for (final Input input : NUMBERS) {
+            final Val val = argument.evalField(LONDON, input).val;
+            if (isText(input)) {
+                if (!val.type().isError()) {
+                    problems.add(input + " gives " + val + " not an error");
+                }
+            } else if (input.val instanceof ValLong) {
+                // A long keeps its type, and is whole already.
                 if (!val.equals(input.val)) {
                     problems.add(input + " gives " + val + " not " + input.val);
                 }
-                continue;
-            }
-            final Val number = ValDouble.create(input.val.toDouble());
-            final Val expected = argument.evalField(LONDON, field("number", number)).val;
-            final Val val = argument.evalField(LONDON, input).val;
-            if (!(val instanceof ValDouble) || !val.equals(expected)) {
-                problems.add(input + " gives " + val + " not " + expected);
+            } else if (!(val instanceof ValDouble)) {
+                problems.add(input + " gives " + val + " not a double");
             }
         }
         assertThat(problems).isEmpty();
     }
 
+    // Text is only read as a date by a cast, such as toDateTime(x), and a number by a function that says its unit.
     @ParameterizedTest
     @MethodSource("dateArguments")
-    void datesAreReadTheSame(final Argument argument) {
-        assertDates(argument, Stream.of(DURATIONS, PERIODS, ERRORS).flatMap(List::stream).toList());
+    void onlyADateIsADate(final Argument argument) {
+        assertOnly(argument, DATES.getFirst());
     }
 
     @ParameterizedTest
-    @MethodSource("olderDateArguments")
-    void datesAreReadTheSameByOlderFunctions(final Argument argument) {
-        final List<Input> notDates = Stream.of(DURATIONS, PERIODS, ERRORS).flatMap(List::stream).toList();
-        assertDates(argument, notDates.stream()
-                .filter(input -> !isText(input))
-                .toList());
-
-        // They have always given a null for this, so saved dashboards may have it.
-        for (final Input input : notDates.stream().filter(TestDateFunctionInputs::isText).toList()) {
-            assertThat(argument.evalField(LONDON, input).getSummary()).as(input.name).isEqualTo(NO_VALUE);
+    @MethodSource("dateOrDurationArguments")
+    void onlyADateOrADurationIsRoundedAsOne(final Argument argument) {
+        // A duration can't be rounded to a multiple of months.
+        if (argument.template().contains("1M")) {
+            assertOnly(argument, DATES.getFirst());
+        } else {
+            assertOnly(argument, DATES.getFirst(), DURATIONS.getFirst());
         }
     }
 
-    @ParameterizedTest
-    @MethodSource("dateArguments")
-    void datesThatAreTooLargeAreErrors(final Argument argument) {
-        final List<String> problems = new ArrayList<>();
-        for (final Input input : TOO_LARGE) {
-            for (final Result result : argument.evalEveryWay(LONDON, input)) {
-                final String message = result.val == null
-                        ? result.thrown.getMessage()
-                        : result.val.toString();
-                if (!result.getSummary().equals(ERROR)
-                    || !(message.contains("is too large to be a date")
-                         || message.contains("is not in the years 1 to 9999"))) {
-                    problems.add(input + " gives " + message);
-                }
-            }
-        }
-        assertThat(problems).isEmpty();
-    }
-
-    @ParameterizedTest
-    @MethodSource("olderDateArguments")
-    void textOfDatesThatAreTooLargeIsNullInOlderFunctions(final Argument argument) {
-        for (final Input input : TOO_LARGE) {
-            assertThat(argument.evalEveryWay(LONDON, input))
-                    .as(input.name)
-                    .extracting(Result::getSummary)
-                    .containsOnly(NO_VALUE);
-        }
-    }
-
+    // Text is only read as a duration by a cast, such as toDuration(x), and a period of days is not a duration.
     @ParameterizedTest
     @MethodSource("durationArguments")
-    void durationsAreReadTheSame(final Argument argument) {
+    void onlyADurationIsADuration(final Argument argument) {
+        assertOnly(argument, DURATIONS.getFirst());
+    }
+
+    // What parses text reads text, and nothing else.
+    @ParameterizedTest
+    @ValueSource(strings = {"parseDuration({})", "parseISODuration({})"})
+    void durationsAreParsedFromText(final String template) {
+        final Argument argument = new Argument(template);
         final List<String> problems = new ArrayList<>();
         for (final Input input : ALL) {
-            // The same as it would be for the duration itself, as the functions of durations read it.
-            final Val duration = ValDurationUtil.toDuration(input.val);
-            final String expected = argument.evalField(LONDON, field("duration", duration)).getSummary();
-            final String actual = argument.evalField(LONDON, input).getSummary();
-            if (!actual.equals(expected)) {
-                problems.add(input + " gives " + actual + " not " + expected);
+            final Val val = argument.evalField(LONDON, input).val;
+            if (isText(input)) {
+                final Val expected = template.startsWith("parseISO")
+                        ? ValDurationUtil.parseISODuration(input.val)
+                        : ValDurationUtil.toDuration(input.val);
+                if (!val.equals(expected)) {
+                    problems.add(input + " gives " + val + " not " + expected);
+                }
+            } else if (input.val.type().isValue() && !val.type().isError()) {
+                problems.add(input + " gives " + val + " not an error");
             }
         }
         assertThat(problems).isEmpty();
@@ -473,41 +446,25 @@ class TestDateFunctionInputs {
         return input.val instanceof ValString;
     }
 
-    @ParameterizedTest
-    @MethodSource("dateOrDurationArguments")
-    void datesAreReadTheSameByFunctionsThatAlsoRoundDurations(final Argument argument) {
-        assertDates(argument, ERRORS.stream()
-                .filter(input -> !input.name.equals("'1M 2h'"))
-                .toList());
-    }
-
-    private static void assertDates(final Argument argument, final List<Input> notDates) {
+    // Each of the values given is taken, and anything else that isn't null, text included, is an error.
+    private static void assertOnly(final Argument argument, final Input... taken) {
         final List<String> problems = new ArrayList<>();
-        for (final Input input : Stream.concat(DATES.stream(), NUMBERS.stream()).toList()) {
-            // The same as it would be for the date itself. Text of a time with no offset is read in a time zone that
-            // the function is given, so is the same as that text with the offset of London in July.
-            final Input same = argument.template().contains("'Europe/London'") && NO_OFFSET.contains(input)
-                    ? text(input.text().contains("T")
-                    ? input.text() + "+01:00"
-                    : input.text() + "T00:00:00+01:00")
-                    : input;
-            final Val date = readDate(same.val);
-            final String expected = argument.evalField(LONDON, field("date", date)).getSummary();
+        final List<Input> takenInputs = List.of(taken);
+        for (final Input input : Stream.concat(ALL.stream(), TOO_LARGE.stream()).toList()) {
             final String actual = argument.evalField(LONDON, input).getSummary();
-            if (!actual.equals(expected) || actual.equals(ERROR)) {
+            final String expected;
+            if (takenInputs.contains(input)) {
+                expected = argument.evalField(LONDON, field("value", input.val)).getSummary();
+                if (expected.equals(ERROR)) {
+                    problems.add(input + " is an error");
+                }
+            } else {
+                expected = input.val.type().isNull()
+                        ? NO_VALUE
+                        : ERROR;
+            }
+            if (!actual.equals(expected)) {
                 problems.add(input + " gives " + actual + " not " + expected);
-            }
-        }
-        for (final Input input : NULLS) {
-            final String actual = argument.evalField(LONDON, input).getSummary();
-            if (!actual.equals(NO_VALUE)) {
-                problems.add(input + " gives " + actual);
-            }
-        }
-        for (final Input input : notDates) {
-            final String actual = argument.evalField(LONDON, input).getSummary();
-            if (!actual.equals(ERROR)) {
-                problems.add(input + " gives " + actual);
             }
         }
         assertThat(problems).isEmpty();
@@ -520,18 +477,6 @@ class TestDateFunctionInputs {
                         .timeZone(UserTimeZone.fromId(zone))
                         .build())
                 .build();
-    }
-
-    // The date, as the functions of dates read it.
-    private static Val readDate(final Val val) {
-        if (DateReader.isBlank(val)) {
-            return ValNull.INSTANCE;
-        }
-        try {
-            return ValDateTime.create(DateReader.readInstant(val, new QueryZone(LONDON)));
-        } catch (final RuntimeException e) {
-            return ValErr.create(e.getMessage());
-        }
     }
 
     private static Input literal(final String source, final Val val) {

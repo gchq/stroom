@@ -64,9 +64,9 @@ class TestRoundDateTimeConstantDuration {
 
     @Test
     void floorTimeTreatsAParameterAsItTreatsALiteral() throws Exception {
-        final String fromLiteral = evaluate("floorTime(${time}, 'PT10M')", Map.of());
+        final String fromLiteral = evaluate("floorTime(${time}, toDuration('PT10M'))", Map.of());
         final String fromParam = evaluate(
-                "floorTime(${time}, param('bucketWidth'))",
+                "floorTime(${time}, toDuration(param('bucketWidth')))",
                 Map.of("bucketWidth", "PT10M"));
 
         assertThat(fromLiteral).isEqualTo("2026-01-01T10:40:00.000Z");
@@ -79,17 +79,17 @@ class TestRoundDateTimeConstantDuration {
     void ceilingTimeTreatsAParameterAsItTreatsALiteral() throws Exception {
         // The expected value is pinned, not just compared to the literal's: two identical errors
         // would satisfy an equality check and prove nothing.
-        assertThat(evaluate("ceilingTime(${time}, 'PT10M')", Map.of()))
+        assertThat(evaluate("ceilingTime(${time}, toDuration('PT10M'))", Map.of()))
                 .isEqualTo("2026-01-01T10:50:00.000Z");
-        assertThat(evaluate("ceilingTime(${time}, param('w'))", Map.of("w", "PT10M")))
+        assertThat(evaluate("ceilingTime(${time}, toDuration(param('w')))", Map.of("w", "PT10M")))
                 .isEqualTo("2026-01-01T10:50:00.000Z");
     }
 
     @Test
     void roundTimeTreatsAParameterAsItTreatsALiteral() throws Exception {
-        assertThat(evaluate("roundTime(${time}, 'PT10M')", Map.of()))
+        assertThat(evaluate("roundTime(${time}, toDuration('PT10M'))", Map.of()))
                 .isEqualTo("2026-01-01T10:40:00.000Z");
-        assertThat(evaluate("roundTime(${time}, param('w'))", Map.of("w", "PT10M")))
+        assertThat(evaluate("roundTime(${time}, toDuration(param('w')))", Map.of("w", "PT10M")))
                 .isEqualTo("2026-01-01T10:40:00.000Z");
     }
 
@@ -113,7 +113,7 @@ class TestRoundDateTimeConstantDuration {
      */
     @Test
     void anUnmappedParameterSaysSoRatherThanBlamingTheExpression() throws Exception {
-        assertThat(evaluate("floorTime(${time}, param('missing'))", Map.of()))
+        assertThat(evaluate("floorTime(${time}, toDuration(param('missing')))", Map.of()))
                 .contains("no value was supplied");
     }
 }

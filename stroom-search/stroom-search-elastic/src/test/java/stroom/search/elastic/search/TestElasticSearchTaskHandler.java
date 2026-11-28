@@ -25,7 +25,9 @@ import stroom.query.common.v2.ResultStore;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
@@ -51,6 +53,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.StringReader;
 import java.math.BigInteger;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -706,7 +709,7 @@ class TestElasticSearchTaskHandler {
                         {"a": ["x"]}"""))
                 .highlight("a", List.of("<em>x</em>", "<em>x</em>")));
 
-        handler.processResultBatch(fieldIndex("a"), List.of(), new ElasticQueryParams(),
+        handler.processResultBatch(fieldIndex("a"), Set.of(), List.of(), new ElasticQueryParams(),
                 resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit));
 
         verify(resultStore).addHighlights(Set.of("<em>x</em>"));
@@ -720,7 +723,7 @@ class TestElasticSearchTaskHandler {
             throw exception;
         };
 
-        handler(false).processResultBatch(fieldIndex("a"), List.of(), new ElasticQueryParams(),
+        handler(false).processResultBatch(fieldIndex("a"), Set.of(), List.of(), new ElasticQueryParams(),
                 resultStore, failingConsumer, errorConsumer, new AtomicLong(),
                 List.of(hit("1", """
                         {"a": ["x"]}""")));
@@ -769,8 +772,61 @@ class TestElasticSearchTaskHandler {
     private void processResultBatch(final FieldIndex fieldIndex,
                                     final List<Hit<ObjectNode>> hits,
                                     final AtomicLong hitCount) {
-        handler(false).processResultBatch(fieldIndex, List.of(), new ElasticQueryParams(),
+        processResultBatch(fieldIndex, Set.of(), hits, hitCount);
+    }
+
+    private void processResultBatch(final FieldIndex fieldIndex,
+                                    final Set<String> dateFieldNames,
+                                    final List<Hit<ObjectNode>> hits,
+                                    final AtomicLong hitCount) {
+        handler(false).processResultBatch(fieldIndex, dateFieldNames, List.of(), new ElasticQueryParams(),
                 resultStore, valuesConsumer, errorConsumer, hitCount, hits);
+    }
+
+    @Test
+    void testProcessResultBatch_datesAreDatetimes() {
+        // Dates are asked for as milliseconds since the epoch, which the fields API gives as text
+        final FieldIndex fieldIndex = fieldIndex("time", "nanos", "times", "bad", "count");
+        final List<Hit<ObjectNode>> hits = List.of(
+                hit("1", """
+                        {
+                          "time": ["1704067200000"],
+                          "nanos": ["1704067200000.123456"],
+                          "times": ["1704067200000", "1704153600000"],
+                          "bad": ["2024-01-01"],
+                          "count": [1704067200000]
+                        }"""));
+
+        processResultBatch(fieldIndex, Set.of("time", "nanos", "times", "bad"), hits, new AtomicLong());
+
+        final Val[] row = captureRows(1).getFirst();
+        assertThat(row[0])
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z")));
+        assertThat(row[1])
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.000123456Z")));
+        assertThat(row[2])
+                .isEqualTo(ValString.create("2024-01-01T00:00:00.000Z, 2024-01-02T00:00:00.000Z"));
+        assertThat(row[3])
+                .isInstanceOf(ValErr.class);
+        assertThat(row[3].toString())
+                .contains("'2024-01-01' of date field 'bad'");
+        // Not a date field, so still a number
+        assertThat(row[4])
+                .isEqualTo(ValLong.create(1704067200000L));
+    }
+
+    @Test
+    void testGetDateFieldNames() {
+        final ElasticIndexDoc index = ElasticIndexDoc.builder()
+                .uuid("uuid")
+                .name("index")
+                .fields(List.of(field("time", FieldType.DATE, null),
+                        field("host", FieldType.TEXT, null),
+                        field("count", FieldType.LONG, null)))
+                .build();
+
+        assertThat(ElasticSearchTaskHandler.getDateFieldNames(index))
+                .containsExactly("time");
     }
 
     private List<Val[]> captureRows(final int expectedCount) {

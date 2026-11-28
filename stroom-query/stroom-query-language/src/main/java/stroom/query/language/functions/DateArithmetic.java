@@ -351,8 +351,8 @@ final class DateArithmetic {
     }
 
     /// Tells whether an average counts a value: a number, a datetime, a duration or a period does, but a null, or
-    /// text that isn't a number, isn't averaged. A date or an IP address is counted, so that it is refused rather
-    /// than passed over.
+    /// text, isn't averaged, as text is only read as a number by a cast. A date or an IP address is counted, so that
+    /// it is refused rather than passed over.
     ///
     /// @param val The value.
     /// @return True if it is averaged.
@@ -360,7 +360,7 @@ final class DateArithmetic {
         return isTime(val)
                || val instanceof ValDate
                || val instanceof ValIp
-               || (val.type().isValue() && val.toDouble() != null);
+               || (val.type().isValue() && !(val instanceof ValString) && val.toDouble() != null);
     }
 
     private static BigDecimal toEpochNanos(final ValDateTime dateTime) {
@@ -381,10 +381,11 @@ final class DateArithmetic {
             return period.hasOnlyDays()
                     ? Double.valueOf(Duration.ofDays(period.getDays()).toMillis())
                     : null;
-        } else if (val instanceof ValDateTime) {
-            return null;
         }
-        return val.toDouble();
+        // Text is only read as a number by a cast, so is left out, as a datetime is.
+        return val.type().isNumber()
+                ? val.toDouble()
+                : null;
     }
 
     /// Gets the standard deviation of some values, as a duration if that is what they are.

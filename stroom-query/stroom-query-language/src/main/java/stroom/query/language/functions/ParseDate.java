@@ -36,7 +36,7 @@ import java.util.function.Supplier;
                 @FunctionSignature(
                         args = @FunctionArg(
                                 name = "dateString",
-                                argType = ValString.class,
+                                argType = {ValString.class, ValDate.class},
                                 description = "The date string, e.g. '2014-02-22'"),
                         description = "Parse dateString as an ISO 8601 date with an optional time " +
                                 "and offset, e.g. '2014-02-22T12:12:12.888Z' or '2014-02-22'. " +
@@ -46,7 +46,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "dateString",
-                                        argType = ValString.class,
+                                        argType = {ValString.class, ValDate.class},
                                         description = "The date string, e.g. '2014 02 22'"),
                                 @FunctionArg(
                                         name = "pattern",
@@ -60,7 +60,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "dateString",
-                                        argType = ValString.class,
+                                        argType = {ValString.class, ValDate.class},
                                         description = "The date string, e.g. '2014 02 22'"),
                                 @FunctionArg(
                                         name = "pattern",
@@ -149,18 +149,17 @@ class ParseDate extends AbstractFunction {
             return val;
         }
         final String text = val.toString();
-        if (val instanceof ValDuration || val instanceof ValPeriod || text == null) {
-            throw new DateTimeException(Casts.article(val.type()) + " is not a date");
-        } else if (val instanceof ValDate) {
+        if (val instanceof ValDate) {
             // A day is its midnight in the time zone of the query, or one that is given, and not text.
             return ValDateTime.create(DateReader.readInstant(val, zone));
+        } else if (!(val instanceof ValString) || text == null) {
+            // A number is made a datetime by a function that says its unit, such as fromEpoch(x, 'ms').
+            throw new DateTimeException(ArgTypes.notTaken(NAME, val, "text", null));
         } else if (text.isBlank()) {
             return ValNull.INSTANCE;
         } else if (formatter != null) {
             // Not trimmed, as a pattern may have spaces at its start or end.
             return ValDateTime.create(DateUtil.parseInstant(text, formatter, zone));
-        } else if (val instanceof ValNumber) {
-            return ValDateTime.create(DateReader.readInstant(val, zone));
         }
         return ValDateTime.create(DateReader.parseDate(text.trim(), zone));
     }

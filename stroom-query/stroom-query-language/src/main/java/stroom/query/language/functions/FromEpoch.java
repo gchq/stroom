@@ -72,6 +72,9 @@ class FromEpoch extends AbstractCalendarFunction {
     }
 
     private static BigDecimal toNumber(final Val val) {
+        if (!val.type().isNumber()) {
+            throw new IllegalArgumentException(ArgTypes.notTaken(NAME, val, "a number", "toDouble"));
+        }
         // There is no text for a number that is infinite or is not a number.
         final String amount = NullSafe.string(val.toString()).trim();
         if (!TimeRounder.isNumber(amount)) {

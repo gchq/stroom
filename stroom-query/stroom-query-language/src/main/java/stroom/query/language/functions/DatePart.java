@@ -32,8 +32,8 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "time",
-                                argType = ValDateTime.class,
-                                description = "The date and time. " + DateReader.TEXT_HELP),
+                                argType = {ValDate.class, ValDateTime.class},
+                                description = "The date or datetime. " + DateReader.DAY_HELP),
                         @FunctionArg(
                                 name = "part",
                                 argType = ValString.class,
@@ -62,11 +62,6 @@ class DatePart extends AbstractCalendarFunction {
     @Override
     int getZonePos(final Param[] params) {
         return 2;
-    }
-
-    @Override
-    boolean isDate(final int pos) {
-        return pos == 0;
     }
 
     @Override

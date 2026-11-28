@@ -140,7 +140,8 @@ class TestLag {
         assertRefused(WINDOW_CONTEXT, "lag(first(${Bytes}), 1)", "The first parameter of 'lag' must be");
         assertRefused(WINDOW_CONTEXT, "lag(count() + 1, 1)", "The first parameter of 'lag' must be");
         assertRefused(WINDOW_CONTEXT, "lead(count(), 0)", "must be a whole number of windows from 1 to 10000");
-        assertRefused(WINDOW_CONTEXT, "lead(count(), 1.5)", "must be a whole number of windows from 1 to 10000");
+        assertRefused(WINDOW_CONTEXT, "lead(count(), 1.5)",
+                "lead() takes a long as its 2nd argument, but is given a double");
         assertRefused(WINDOW_CONTEXT, "lag(count(), 10001)", "must be a whole number of windows from 1 to 10000");
         assertRefused(WINDOW_CONTEXT, "lag(count(), ${Bytes})", "must be a whole number of windows");
         assertRefused(WINDOW_CONTEXT, "lag(count(), 1, count())", "The third parameter of 'lag' must be a fixed");

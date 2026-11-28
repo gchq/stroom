@@ -85,9 +85,6 @@ class TestDateArithmetic {
             "3 * 20m|3600000",
             "1h / 4|900000",
             "-(1h)|-3600000",
-            "parseDuration(1d)|86400000",
-            "parseDuration(61s)|61000",
-            "parseISODuration(90m)|5400000",
             "parseDuration('1m1s')|61000",
             "parseDuration('-12h')|-43200000",
             "parseDuration('1d 2h 30m')|95400000",
@@ -142,6 +139,59 @@ class TestDateArithmetic {
             "2024-07-01T00:00:00.000000500Z + 1d|2024-07-02T00:00:00.000000500Z"})
     void datesToTheNanosecond(final String expression, final Instant expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDateTime.create(expected));
+    }
+
+    // Text is only read as another type by a cast, and the types that an operator or function doesn't take are
+    // refused when the expression is parsed.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "formatISODuration(1d)|formatISODuration() takes a duration, but is given a period",
+            "parseDuration(1d)|parseDuration() takes a string, but is given a period. Cast it, as in toString(x)",
+            "parseDuration(61s)|parseDuration() takes a string, but is given a duration. Cast it, as in toString(x)",
+            "parseISODuration(90m)|parseISODuration() takes a string, but is given a duration. Cast it, as in "
+            + "toString(x)",
+            "2024-01-01T00:00:00Z * 2|'*' takes a number, a duration or a period as its 1st argument, but is given a "
+            + "datetime",
+            "2024-01-01T00:00:00Z / 1h|'/' takes a number or a duration as its 1st argument, but is given a datetime",
+            "2024-01-01T00:00:00Z / 1d|'/' takes a number or a duration as its 1st argument, but is given a datetime",
+            "2024-01-01T00:00:00Z / 0|'/' takes a number or a duration as its 1st argument, but is given a datetime",
+            "2 / 2024-01-01T00:00:00Z|'/' takes a number or a duration as its 2nd argument, but is given a datetime",
+            "2024-01-01T00:00:00Z / 2024-01-01T00:00:00Z|'/' takes a number or a duration as its 1st argument, but is "
+            + "given a datetime",
+            "1M / 2|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "1d / 2|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "1y / 1M|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "5 % 1M|'%' takes a number or a duration as its 2nd argument, but is given a period",
+            "1M % 5|'%' takes a number or a duration as its 1st argument, but is given a period",
+            "1M % 1h|'%' takes a number or a duration as its 1st argument, but is given a period",
+            "1h % 1M|'%' takes a number or a duration as its 2nd argument, but is given a period",
+            "round(1d)|round() takes a number, a duration, a date or a datetime, but is given a period",
+            "formatDuration(1M)|formatDuration() takes a duration, but is given a period",
+            "formatISODuration(1y)|formatISODuration() takes a duration, but is given a period",
+            "parseISODuration(1M)|parseISODuration() takes a string, but is given a period. Cast it, as in toString(x)",
+            "1d - 'soon'|'-' takes a number, a date, a datetime, a duration or a period as its 2nd argument, but is "
+            + "given a string. Cast it, as in toDouble(x)",
+            "'5' * 1d|'*' takes a number, a duration or a period as its 1st argument, but is given a string. Cast it, "
+            + "as in toDouble(x)",
+            "1h / '2'|'/' takes a number or a duration as its 2nd argument, but is given a string. Cast it, as in "
+            + "toDouble(x)",
+            "1h % '2'|'%' takes a number or a duration as its 2nd argument, but is given a string. Cast it, as in "
+            + "toDouble(x)",
+            "2024-01-01T00:00:00Z / 1000|'/' takes a number or a duration as its 1st argument, but is given a datetime",
+            "1d / 1h|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "36h / 1d|'/' takes a number or a duration as its 2nd argument, but is given a period",
+            "1h % 2024-01-01T00:00:00Z|'%' takes a number or a duration as its 2nd argument, but is given a datetime",
+            "1970-01-01T01:40:00Z % 1h|'%' takes a number or a duration as its 1st argument, but is given a datetime",
+            "25h % 1d|'%' takes a number or a duration as its 2nd argument, but is given a period",
+            "3d % 2d|'%' takes a number or a duration as its 1st argument, but is given a period",
+            "2024-01-01T00:00:00Z ^ 2|'^' takes a number as its 1st argument, but is given a datetime",
+            "1h ^ 2|'^' takes a number as its 1st argument, but is given a duration",
+            "1d ^ 2|'^' takes a number as its 1st argument, but is given a period",
+            "power(2, 1d)|power() takes a number as its 2nd argument, but is given a period"})
+    void refusedForTheirTypes(final String expression, final String message) {
+        assertThatThrownBy(() -> TestCalculator.evalTyped(expression))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
     }
 
     // A datetime, a duration or a period is not a number: one is made by naming the unit. A constant that can't be
@@ -201,26 +251,15 @@ class TestDateArithmetic {
             "1d + 5|as a number has no unit",
             "1h + 1.6|as a number has no unit",
             "average(1h, 1000)|as a number has no unit",
-            "2024-01-01T00:00:00Z / 1000|Can't divide a date",
             "1000 / 1s|Can't divide a double by a duration",
             "1d + 2h|Can't mix a duration and a period",
             "2h + 1d|Can't mix a duration and a period",
             "1w - 1h|Can't mix a duration and a period",
             "1h - 1d|Can't mix a duration and a period",
             "average(1d, 2h)|Can't mix a duration and a period",
-            "1d / 1h|Can't divide by a period",
-            "36h / 1d|Can't divide by a period",
             "5000 % 3s|Both must be durations",
-            "1h % 2024-01-01T00:00:00Z|Both must be durations",
-            "1970-01-01T01:40:00Z % 1h|Both must be durations",
-            "25h % 1d|Both must be durations",
-            "3d % 2d|Both must be durations",
             "100m % 60000|Both must be durations",
             "10ms % 2.5|Both must be durations",
-            "2024-01-01T00:00:00Z ^ 2|A datetime is not a number",
-            "1h ^ 2|A duration is not a number",
-            "1d ^ 2|A period is not a number",
-            "power(2, 1d)|A period is not a number",
             "average(2024-01-01T00:00:00Z, 1h)|Can't average a datetime and a duration",
             "average(1h, 2024-01-01T00:00:00Z)|Can't average a datetime and a duration"})
     void mixedTypesAreRefused(final String expression, final String message) throws ParseException {
@@ -229,8 +268,8 @@ class TestDateArithmetic {
         assertThat(val.toString()).contains(message);
     }
 
-    // The average of datetimes is a datetime, as Kusto's is. A statistic of them, as of text, is null, as they aren't
-    // numbers, and so is the variance of durations, which would be in square milliseconds.
+    // The average of datetimes is a datetime, as Kusto's is. A standard deviation or variance of them isn't taken, as
+    // they aren't amounts. The variance of durations is a number of milliseconds squared.
     @Test
     void totalsOfDatetimes() throws ParseException {
         assertThat(eval("average(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)"))
@@ -238,9 +277,12 @@ class TestDateArithmetic {
         assertThat(eval("average(2024-01-01T00:00:00Z, 2024-01-01T00:00:00.000000001Z, "
                         + "2024-01-01T00:00:00.000000002Z)"))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.000000001Z")));
-        assertThat(eval("stDev(1970-01-01T00:00:01Z, 1970-01-01T00:00:03Z)")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("variance(1s, 3s)")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("variance(1d, 3d)")).isEqualTo(ValNull.INSTANCE);
+        assertThatThrownBy(() -> eval("stDev(1970-01-01T00:00:01Z, 1970-01-01T00:00:03Z)"))
+                .hasMessageContaining("stDev() takes a number, a duration or a period as its 1st argument, but is "
+                                      + "given a datetime");
+        assertThat(eval("variance(1s, 3s)")).isEqualTo(ValDouble.create(1_000_000));
+        // A period of days is as many 24 hours.
+        assertThat(eval("variance(1d, 3d)")).isEqualTo(ValDouble.create(86_400_000.0 * 86_400_000.0));
         assertThat(eval("sum(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)").toString())
                 .contains("Can't add a date to a date");
     }
@@ -276,12 +318,6 @@ class TestDateArithmetic {
             "2024-01-01T00:00:00Z + 2024-01-01T00:00:00Z|Can't add a date to a date",
             "1h - 2024-01-01T00:00:00Z|Can't subtract a date from a duration",
             "1M - 2024-01-01T00:00:00Z|Can't subtract a date from a period",
-            "2024-01-01T00:00:00Z * 2|Can't multiply a date",
-            "2024-01-01T00:00:00Z / 1h|Can't divide a date",
-            "2024-01-01T00:00:00Z / 1d|Can't divide a date",
-            "2024-01-01T00:00:00Z / 0|Can't divide a date",
-            "2 / 2024-01-01T00:00:00Z|Can't divide by a date",
-            "2024-01-01T00:00:00Z / 2024-01-01T00:00:00Z|Can't divide by a date",
             "1M + 1h|Can't mix a duration and a period",
             "1h - 1y|Can't mix a duration and a period",
             "1M + 5|as a number has no unit",
@@ -289,15 +325,8 @@ class TestDateArithmetic {
             "1h * 1d|Can't multiply a duration by a period",
             "1M * 1.5|only be multiplied by a whole number",
             "1M * 3000000000|too long",
-            "1M / 2|Can't divide a period by a number",
-            "1d / 2|Can't divide a period by a number",
-            "1y / 1M|Can't divide by a period",
             "1h / 0|is not a number",
             "1h * 10000000000000|is longer than any two datetimes are apart",
-            "5 % 1M|Both must be durations",
-            "1M % 5|Both must be durations",
-            "1M % 1h|Both must be durations",
-            "1h % 1M|Both must be durations",
             "1h % 0|Both must be durations",
             "1h % 0h|Result of 1h % 0ms is not a number",
             "1h / 0|Result of 1h / 0 is not a number",
@@ -314,8 +343,7 @@ class TestDateArithmetic {
             "2024-01-01T00:00:00Z = 1d|Can't compare a date and a period",
             "1M != 5|Can't compare a double and a period",
             "2024-01-01T00:00:00Z < 1d|Can't compare a date and a period",
-            "round(1d)|Can't round a period",
-            "parseDuration(parsePeriod('P1M'))|can't be used as a duration",
+            "parseDuration(parsePeriod('P1M'))|parseDuration() takes text, but is given a period",
             "average(parsePeriod('P1M'), 1y)|Can't average a period",
             "max(1M)|A period of months or years can't be compared",
             "max(1y, 1y)|A period of months or years can't be compared",
@@ -329,11 +357,8 @@ class TestDateArithmetic {
             "inRange('soon', '1h', '2h')|must be valid ISO date strings",
             "inRange(1h, 'now', '2h')|must be all numeric or all ISO date strings",
             "inRange(true(), '0', '2')|must be all numeric or all ISO date strings",
-            "formatDuration(1M)|can't be used as a duration",
-            "formatDuration(parsePeriod('P1M'))|can't be used as a duration",
-            "formatISODuration(1y)|can't be used as a duration",
-            "formatISODuration(parsePeriod('P1Y'))|can't be used as a duration",
-            "parseISODuration(1M)|can't be used as a duration",
+            "formatDuration(parsePeriod('P1M'))|A period is not a duration. Cast it, as in toDuration(x)",
+            "formatISODuration(parsePeriod('P1Y'))|A period is not a duration. Cast it, as in toDuration(x)",
             "parseDuration('106751991167d8h')|is too long"})
     void errors(final String expression, final String message) throws ParseException {
         final Val val = eval(expression);
@@ -428,7 +453,6 @@ class TestDateArithmetic {
     @CsvSource(delimiter = '|', value = {
             "formatISODuration(61s)|PT1M1S",
             "formatDuration(90m)|1.5h",
-            "formatISODuration(1d)|PT24H",
             "concat(2024-01-01T00:01:01Z - 2024-01-01T00:00:00Z, '')|1m1s",
             "concat(2024-01-01T00:00:00Z - 2024-01-01T12:00:00Z, '')|-12h"})
     void durationText(final String expression, final String expected) throws ParseException {
@@ -447,10 +471,6 @@ class TestDateArithmetic {
             "true() + 1d|Expected a number but got 'true'",
             "1d + true()|Expected a number but got 'true'",
             "true() * 1h|Expected a number but got 'true'",
-            "1d - 'soon'|Expected a number but got 'soon'",
-            "'5' * 1d|Expected a number but got '5'",
-            "1h / '2'|Expected a number but got '2'",
-            "1h % '2'|Expected a number but got '2'",
             "sum(1h, true())|Expected a number but got 'true'",
             "sum(1d, true())|Expected a number but got 'true'"})
     void valuesThatAreNotNumbers(final String expression, final String message) throws ParseException {
@@ -546,11 +566,14 @@ class TestDateArithmetic {
                 .isEqualTo(ValDouble.create(1));
         assertThat(evalGroup("stDev(${field})", ValDateTime.create(1), ValDateTime.create(3)))
                 .isEqualTo(ValNull.INSTANCE);
-        assertThat(evalGroup("variance(${field})", one, three)).isEqualTo(ValNull.INSTANCE);
+        assertThat(evalGroup("variance(${field})", one, three)).isEqualTo(ValDouble.create(3_600_000.0 * 3_600_000.0));
         assertThat(evalGroup("average(${field})", ValPeriod.create(0, 1, 0), day).toString())
                 .contains("Can't average a period");
-        assertThat(evalGroup("average(${field})", ValString.create("a"), ValString.create("b")).toString())
-                .contains("Can't average a string");
+        // Text is only read as a number by a cast, so is left out, as it is of a total.
+        assertThat(evalGroup("average(${field})", ValString.create("a"), ValString.create("b")))
+                .isEqualTo(ValNull.INSTANCE);
+        assertThat(evalGroup("average(${field})", ValString.create("1"), ValLong.create(3)))
+                .isEqualTo(ValDouble.create(3));
         assertThat(evalGroup("stDev(${field})", ValDuration.create(-315537897599999L),
                 ValDuration.create(315537897599999L))).isEqualTo(ValDuration.create(315537897599999L));
     }

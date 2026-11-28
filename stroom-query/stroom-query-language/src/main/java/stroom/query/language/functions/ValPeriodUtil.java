@@ -89,9 +89,12 @@ final class ValPeriodUtil {
     /// @return The text, such as `P1Y2M`, or an error if the value is not a period or the text of one. A null
     /// or an error is returned as it is and blank text gives null.
     static Val formatPeriod(final Val val) {
-        final Val period = parsePeriod(val);
-        return period instanceof ValPeriod
-                ? ValString.create(period.toString())
-                : period;
+        if (val instanceof final ValPeriod period) {
+            return ValString.create(period.toString());
+        }
+        // Text is only read as a period by a cast, such as toPeriod(x).
+        return val.type().isValue()
+                ? ValErr.create(ArgTypes.notTaken(FormatPeriod.NAME, val, "a period", "toPeriod"))
+                : val;
     }
 }

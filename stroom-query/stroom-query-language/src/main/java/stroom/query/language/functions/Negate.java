@@ -30,7 +30,7 @@ import java.math.BigDecimal;
                         @FunctionArg(
                                 name = "value",
                                 description = "Numeric field, function or a constant.",
-                                argType = ValNumber.class)
+                                argType = {ValNumber.class, ValDuration.class, ValPeriod.class})
                 }))
 class Negate extends NumericFunction {
 

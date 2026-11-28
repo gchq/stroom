@@ -35,7 +35,7 @@ import java.math.BigDecimal;
                 args = @FunctionArg(
                         name = "arg",
                         description = "Field, the result of another function or a constant.",
-                        argType = ValNumber.class,
+                        argType = {ValNumber.class, ValDuration.class},
                         isVarargs = true,
                         minVarargsCount = 2)))
 class Divide extends NumericFunction {

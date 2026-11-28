@@ -75,12 +75,14 @@ class TestParsePeriod {
 
     @Test
     void otherTypes() throws ParseException {
-        final Val period = ValPeriod.create(1, 2, 3);
-        assertThat(eval(period)).isEqualTo(period);
+        // Only text is parsed.
+        assertThat(eval(ValPeriod.create(1, 2, 3)))
+                .isEqualTo(ValErr.create("parsePeriod() takes text, but is given a period"));
         assertThat(eval(ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval(ValString.create(" "))).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval(ValDuration.create(1)).toString()).contains("A duration can't be read as a period");
-        assertThat(eval(ValLong.create(1)).toString()).contains("A long can't be read as a period");
+        assertThat(eval(ValDuration.create(1)).toString())
+                .contains("parsePeriod() takes text, but is given a duration");
+        assertThat(eval(ValLong.create(1)).toString()).contains("parsePeriod() takes text, but is given a long");
         assertThat(eval(ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
     }
 

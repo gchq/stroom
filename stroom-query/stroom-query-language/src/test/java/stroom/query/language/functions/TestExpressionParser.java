@@ -210,16 +210,18 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 ValAssertions.valString("that"));
     }
 
+    // Text is only read as a boolean by toBoolean().
     @Test
     void testIf3() {
         compute("if(${val1}, 'this', 'that')",
                 Val.of("true"),
-                ValAssertions.valString("this"));
+                out -> assertThat(out).isEqualTo(ValErr.create(
+                        "if() takes a boolean, but is given a string. Cast it, as in toBoolean(x)")));
     }
 
     @Test
     void testIf4() {
-        compute("if(${val1}, 'this', 'that')",
+        compute("if(toBoolean(${val1}), 'this', 'that')",
                 Val.of("false"),
                 ValAssertions.valString("that"));
     }
@@ -241,7 +243,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     @Test
     void testNotIf() {
         compute("if(not(${val1}), 'this', 'that')",
-                Val.of("false"),
+                Val.of(ValBoolean.FALSE),
                 ValAssertions.valString("this"));
     }
 
@@ -318,17 +320,18 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 ValAssertions.valNull());
     }
 
+    // Text joined to a null is null, as concat() is for leaving nulls out.
     @Test
     void testConcatNullPlus2() {
         compute("${val1}+${val2}+'test'",
                 2,
                 Val.of(ValNull.INSTANCE, ValNull.INSTANCE),
-                ValAssertions.valString("test"));
+                ValAssertions.valNull());
     }
 
     @Test
     void testConcatNullPlus3() {
-        compute("${val1}+${val2}+''",
+        compute("concat(${val1}, ${val2}, '')",
                 2,
                 Val.of(ValNull.INSTANCE, ValNull.INSTANCE),
                 ValAssertions.valString(""));
@@ -363,7 +366,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         compute("${val1}+'test'+${val2}",
                 2,
                 Val.of(ValBoolean.TRUE, ValBoolean.TRUE),
-                ValAssertions.valString("truetesttrue"));
+                out -> assertThat(out).isEqualTo(ValErr.create("'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as in toLong(x)")));
     }
 
 
@@ -1700,7 +1703,9 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testTime(final String expr, final String input, final String expectedResult) {
         final long expectedMs = DateUtil.parseNormalDateTimeString(expectedResult);
         final String expression = expr + "(${val1})";
-        compute(expression, Val.of(input), ValAssertions.valDate(expectedMs));
+        compute(expression,
+                Val.of(ValDateTime.create(DateUtil.parseNormalDateTimeString(input))),
+                ValAssertions.valDate(expectedMs));
     }
 
     @TestFactory
@@ -1774,15 +1779,15 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of(
                                 "formatDate(${val1})",
                                 ValString.create("2014-02-22T12:12:12.888Z"),
-                                ValLong.create(1393071132888L)),
+                                ValDateTime.create(1393071132888L)),
                         TestCase.of(
                                 "formatDate(${val1}, 'yyyy MM dd')",
                                 ValString.create("2014 02 22"),
-                                ValLong.create(1393071132888L)),
+                                ValDateTime.create(1393071132888L)),
                         TestCase.of(
                                 "formatDate(${val1}, 'yyyy MM dd', '+1200')",
                                 ValString.create("2014 02 23"),
-                                ValLong.create(1393071132888L))
+                                ValDateTime.create(1393071132888L))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
                         compute(testCase.expression,
@@ -2097,9 +2102,10 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("if(isNull(${val1}),0,${val1})+${val2}",
                                 ValLong.create(1),
                                 Val.of(ValNull.INSTANCE, ValLong.create(1))),
-                        // Text is still joined without the nulls.
-                        TestCase.of("'a'+null()", ValString.create("a")),
-                        TestCase.of("null()+'a'+'b'", ValString.create("ab")),
+                        // Text joined to a null is null, as concat() is for leaving nulls out.
+                        TestCase.of("'a'+null()", ValNull.INSTANCE),
+                        TestCase.of("null()+'a'+'b'", ValNull.INSTANCE),
+                        TestCase.of("concat('a', null())", ValString.create("a")),
                         // Sum still ignores nulls.
                         TestCase.of("sum(1,null(),2)", ValDouble.create(3))
                 )
@@ -2110,11 +2116,12 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 testCase.inputValues)));
     }
 
+    // Text is only read as a number by a cast, such as toDouble(x).
     @ParameterizedTest
     @ValueSource(strings = {"'5'-3", "3-'5'", "'5'*3", "'5'/3", "'5'%3", "'5'^3", "subtract('5',3)"})
     void testTextInArithmetic(final String expression) {
-        compute(expression, out ->
-                assertThat(out.toString()).isEqualTo("ERR: Expected a number but got '5'"));
+        assertThatThrownBy(() -> TestCalculator.evalTyped(expression))
+                .hasMessageContaining("but is given a string. Cast it, as in toDouble(x)");
     }
 
     @Test
@@ -2151,9 +2158,9 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     @TestFactory
     Stream<DynamicTest> testAddValuesOtherThanPlainNumbers() {
         return Stream.of(
-                        // Booleans can still be joined to text.
-                        TestCase.of("true()+'a'", ValString.create("truea")),
-                        TestCase.of("'a'+true()", ValString.create("atrue")),
+                        // Text is only joined to text.
+                        TestCase.of("true()+'a'", ValErr.create("'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as in toLong(x)")),
+                        TestCase.of("'a'+true()", ValErr.create("'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as in toLong(x)")),
                         // As for the other operators, the first value that can't be added gives the result.
                         TestCase.of("null()+true()", ValNull.INSTANCE),
                         // Booleans can be counted by making them numbers.

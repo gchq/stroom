@@ -45,7 +45,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "json",
                                 description = "The JSON string to evaluate.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "jq",
                                 description = "The JQ expression to use for extraction.",

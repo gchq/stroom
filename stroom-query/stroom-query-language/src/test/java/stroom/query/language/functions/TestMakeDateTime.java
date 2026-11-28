@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.token.TokenException;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,14 +37,12 @@ class TestMakeDateTime {
             "makeDateTime(2024, 7, 1)|2024-06-30T23:00:00Z",
             "makeDateTime(2024, 7, 1, 9)|2024-07-01T08:00:00Z",
             "makeDateTime(2024, 7, 1, 9, 30, 15, 250)|2024-07-01T08:30:15.250Z",
-            "makeDateTime('2024', '7', '1')|2024-06-30T23:00:00Z",
             // Zones.
             "makeDateTime(2024, 7, 1, 'America/New_York')|2024-07-01T04:00:00Z",
             "makeDateTime(2024, 7, 1, 9, 30, 'America/New_York')|2024-07-01T13:30:00Z",
             "makeDateTime(2024, 7, 1, '+02')|2024-06-30T22:00:00Z",
             "makeDateTime(2024, 7, 1, '-05:00')|2024-07-01T05:00:00Z",
             "makeDateTime(2024, 7, 1, 9, '+0400')|2024-07-01T05:00:00Z",
-            "makeDateTime(2024, 7, 1, '9')|2024-07-01T08:00:00Z",
             "makeDateTime(2024, 7, 1, 9, 30, 15, 250, 'America/New_York')|2024-07-01T13:30:15.250Z",
             // 01:30 doesn't happen on 31 March, so it moves forward to 02:30.
             "makeDateTime(2024, 3, 31, 1, 30)|2024-03-31T01:30:00Z",
@@ -65,8 +65,9 @@ class TestMakeDateTime {
     @CsvSource(delimiter = '|', value = {
             "makeDateTime(2024, 7, 1, param('p'))|America/New_York|2024-07-01T04:00:00Z",
             "makeDateTime(2024, 7, 1, param('p'))|+02|2024-06-30T22:00:00Z",
-            "makeDateTime(2024, 7, 1, param('p'))|9|2024-07-01T08:00:00Z",
-            "makeDateTime(2024, 7, param('p'))|2|2024-07-01T23:00:00Z",
+            // A query parameter is text, so a part is cast.
+            "makeDateTime(2024, 7, 1, toLong(param('p')))|9|2024-07-01T08:00:00Z",
+            "makeDateTime(2024, 7, toLong(param('p')))|2|2024-07-01T23:00:00Z",
             "makeDateTime(2024, 7, 1, 0, 0, 0, 0, param('p'))|UTC|2024-07-01T00:00:00Z"})
     void queryParameters(final String expression, final String param, final Instant expected) throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
@@ -77,7 +78,8 @@ class TestMakeDateTime {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "makeDateTime(2024, 7, 1, param('p'))|BST|Unknown time zone 'BST'",
-            "makeDateTime(2024, 7, param('p'))|UTC|needs a year, month and day before the time zone"})
+            "makeDateTime(2024, 7, param('p'))|UTC|'makeDateTime' needs a year, month and day before the time zone",
+            "makeDateTime(2024, 7, 1, param('p'))|9|The hour is text, not a whole number. Cast it, as in toLong(x)"})
     void queryParametersThatCantBeUsed(final String expression,
                                        final String param,
                                        final String message) throws ParseException {
@@ -86,14 +88,14 @@ class TestMakeDateTime {
                 .contains(message);
     }
 
-    // As they are from a field.
+    // Blank text is text, which is not a number, a duration or a name of a unit.
     @ParameterizedTest
     @ValueSource(strings = {
             "makeDateTime(2024, '', 1)", "makeDate(2024, '', 1)", "makePeriod(1, ' ', 0)", "ago('')",
-            "dateDiff('', 2024-01-01T00:00:00Z, day())", "datetimeDiff('', 2024-01-01T00:00:00Z, day())",
+            "dateDiff('', 2024-01-01T00:00:00Z, day())", "dateTimeDiff('', 2024-01-01T00:00:00Z, day())",
             "datePart(2024-01-01T00:00:00Z, '')", "fromEpoch(1, '')", "toEpoch(2024-01-01T00:00:00Z, '')"})
-    void blanksAreNull(final String expression) throws ParseException {
-        assertThat(eval(expression)).isEqualTo(ValNull.INSTANCE);
+    void blanksAreRefused(final String expression) {
+        assertThatThrownBy(() -> eval(expression)).isInstanceOf(TokenException.class);
     }
 
     @ParameterizedTest
@@ -113,13 +115,18 @@ class TestMakeDateTime {
             "makeDateTime(2024, 13, 1)|MonthOfYear",
             "makeDateTime(2024, 1, 1, 24)|HourOfDay",
             "makeDateTime(2024, 1, 1, 0, 0, 0, 1000)|MilliOfSecond",
-            "makeDateTime(2024, 1.5, 1)|The month '1.5' is not a whole number",
-            "makeDateTime(2024, 1, 1, 9h)|The hour '9h' is not a whole number",
+            "makeDateTime(2024, 1.5, 1)|makeDateTime() takes a long as its 2nd argument, but is given a double",
+            "makeDateTime(2024, 1, 1, 9h)|makeDateTime() takes a long or a string as its 4th argument, but is given a "
+            + "duration",
             "makeDateTime(2024, 1, 1, 'Mars/Base')|Unknown time zone 'Mars/Base'",
-            "makeDateTime(2024, 7, 'Europe/London')|needs a year, month and day before the time zone",
-            "makeDateTime(2024, 7, '-1')|needs a year, month and day before the time zone",
-            "makeDateTime(2024, 1, 1d)|The day 'P1D' is not a whole number",
-            "makeDateTime(2024, '2h', 1)|The month '2h' is not a whole number",
+            "makeDateTime(2024, 7, 'Europe/London')|makeDateTime() takes a long as its 3rd argument, but is given a "
+            + "string. Cast it, as in toLong(x)",
+            "makeDateTime(2024, 7, '-1')|makeDateTime() takes a long as its 3rd argument, but is given a string",
+            "makeDateTime(2024, 1, 1d)|makeDateTime() takes a long as its 3rd argument, but is given a period",
+            "makeDateTime(2024, '2h', 1)|makeDateTime() takes a long as its 2nd argument, but is given a string",
+            // Text is only read as a number by a cast.
+            "makeDateTime('2024', '7', '1')|makeDateTime() takes a long as its 1st argument, but is given a string",
+            "makeDateTime(2024, 7, 1, '9')|The hour is text, not a whole number. Cast it, as in toLong(x)",
             "makeDateTime(2024, 1)|Invalid number of parameters",
             "makeDateTime(10000, 1, 1)|The year 10000 is not in the years 1 to 9999",
             "makeDateTime(0, 1, 1)|The year 0 is not in the years 1 to 9999"})

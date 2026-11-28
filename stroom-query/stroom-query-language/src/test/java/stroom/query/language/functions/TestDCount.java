@@ -208,7 +208,7 @@ class TestDCount {
             "dcount(${val}, 2.9) | Accuracy from 0 to 2 expected as second argument",
             "dcount(${val}, -0.5) | Accuracy from 0 to 2 expected as second argument",
             "dcount('a', 3) | Accuracy from 0 to 2 expected as second argument",
-            "dcount(${val}, 'x') | Number expected as second argument",
+            "dcount(${val}, 'x') | dcount() takes a number as its 2nd argument, but is given a string",
             "dcount(${val}, ${val}) | Number expected as second argument",
             "dcount(count()) | dcount cannot be applied to aggregating function"})
     void testBadParams(final String expression, final String message) {

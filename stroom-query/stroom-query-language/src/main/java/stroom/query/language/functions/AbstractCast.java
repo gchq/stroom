@@ -66,6 +66,11 @@ abstract class AbstractCast extends AbstractFunction {
         }
 
         final Generator childGenerator = function.createGenerator();
+        // A cast of a constant, such as of a query parameter, is a constant, so it can be given where one must be,
+        // as in floor(x, toDuration(param('by'))).
+        if (childGenerator instanceof final StaticValueGen constant) {
+            return new StaticValueGen(getCaster().cast(constant.eval(null, null)));
+        }
         return new Gen(childGenerator, getCaster());
     }
 

@@ -58,8 +58,6 @@ final class TimeRounder {
     private static final Pattern SPACED_LITERAL_PATTERN =
             Pattern.compile("\\s*+(?:\\d++(?:\\.\\d++)?\\s*+[A-Za-z]++\\s*+)++");
     private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s++");
-    private static final Pattern ISO_PATTERN = Pattern.compile("[+-]?[Pp].*");
-    private static final Pattern PERIOD_PATTERN = Pattern.compile("(?:\\d++(?:mon|[dwMy]))++");
     private static final int DAYS_PER_WEEK = 7;
     private static final long MILLIS_PER_DAY = Duration.ofDays(1).toMillis();
     private static final int NANOS_PER_MILLI = 1_000_000;
@@ -124,52 +122,6 @@ final class TimeRounder {
         return new TimeRounder(mode, 0, months, days, origin);
     }
 
-    /// Reads a duration or period from text, such as `15m`, `1h 30m`, `1.5h`, `PT15M`, `3M`, `-1d` or `P3M`.
-    ///
-    /// Whole numbers of days, weeks, months and years are a period. Anything else is a duration, as
-    /// [ValDurationUtil#parseMilliseconds(String)] reads it, but not a number with no unit.
-    ///
-    /// @param text The text.
-    /// @return A duration or period.
-    /// @throws DateTimeException   If the text is not a duration or period.
-    /// @throws ArithmeticException If it is too long.
-    static Val parseMultiple(final String text) {
-        final String trimmed = ValDurationUtil.removeQuotes(text.trim());
-        if (ISO_PATTERN.matcher(trimmed).matches()) {
-            return trimmed.toUpperCase(Locale.ROOT).contains("T")
-                    ? ValDuration.create(Duration.parse(trimmed))
-                    : ValPeriod.create(Period.parse(trimmed));
-        }
-        final boolean signed = trimmed.startsWith("-") || trimmed.startsWith("+");
-        final String unsigned = removeSpaces(signed
-                ? trimmed.substring(1)
-                : trimmed);
-        if (PERIOD_PATTERN.matcher(unsigned).matches()) {
-            Period period = Period.ZERO;
-            for (final SimpleDuration part : TimeLiteral.parseCompound(unsigned)) {
-                period = period.plus(TimeLiteral.toPeriod(part));
-            }
-            return ValPeriod.create(trimmed.startsWith("-")
-                    ? period.negated()
-                    : period);
-        }
-        if (isNumber(trimmed)) {
-            throw notAnAmount(text, null);
-        }
-        try {
-            return ValDuration.create(ValDurationUtil.parseMilliseconds(trimmed));
-        } catch (final DateTimeParseException e) {
-            if (ValDurationUtil.PARSE_ERROR_MESSAGE.equals(e.getMessage())) {
-                throw notAnAmount(text, e);
-            }
-            throw e;
-        }
-    }
-
-    private static DateTimeException notAnAmount(final String text, final DateTimeException cause) {
-        return new DateTimeException("'" + text + "' is not a number and a unit, such as 1d", cause);
-    }
-
     /// Removes the spaces around the numbers and units of text such as `1 d` or `1h 30m`. Text that isn't like that is
     /// only trimmed, so that `1 5m` is not read as `15m`.
     ///
@@ -202,7 +154,8 @@ final class TimeRounder {
             return switch (val) {
                 case final ValPeriod ignored -> ValErr.create("Can't round a period");
                 case final ValDuration duration -> ValDuration.create(roundDuration(duration.toDuration()));
-                case final ValString text -> roundText(text.toString().trim(), textZone, zone);
+                case final ValString ignored -> ValErr.create("Text is not a date or a duration. Cast it, as in "
+                                                              + "toDateTime(x) or toDuration(x)");
                 case final ValDateTime dateTime -> roundDate(dateTime.toInstant(), zone);
                 default -> roundDate(DateReader.readInstant(val, textZone), zone);
             };
@@ -213,27 +166,6 @@ final class TimeRounder {
 
     private Val roundDate(final Instant instant, final ZoneId zone) {
         return ValDateTime.create(round(instant.atZone(zone)).toInstant());
-    }
-
-    // Text can be a date, a number of milliseconds since the epoch or a duration.
-    private Val roundText(final String text, final Supplier<ZoneId> textZone, final ZoneId zone) {
-        if (text.isEmpty()) {
-            return ValNull.INSTANCE;
-        }
-        final Instant date = DateReader.parseInstant(text, textZone);
-        if (date != null) {
-            return roundDate(date, zone);
-        }
-        final long millis;
-        try {
-            millis = ValDurationUtil.parseMilliseconds(text);
-        } catch (final DateTimeParseException e) {
-            final String reason = e.getMessage().startsWith(ValDurationUtil.PARSE_ERROR_MESSAGE)
-                    ? ""
-                    : ": " + e.getMessage();
-            throw new IllegalArgumentException("'" + text + "' is not a date or a duration" + reason, e);
-        }
-        return ValDuration.create(roundDuration(Duration.ofMillis(millis)));
     }
 
     /// Tells whether text is a plain number, with no unit.

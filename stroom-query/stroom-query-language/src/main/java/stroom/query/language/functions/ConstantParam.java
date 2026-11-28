@@ -79,8 +79,8 @@ final class ConstantParam {
     /// Gets an optional origin parameter.
     ///
     /// @param param The parameter, or `null`.
-    /// @return The origin, or `null` if there is none. Text with no offset is in whichever time zone it is used in.
-    /// @throws IllegalArgumentException If the origin is not a constant date.
+    /// @return The origin, or `null` if there is none. A date is midnight in whichever time zone it is used in.
+    /// @throws IllegalArgumentException If the origin is not a constant date or datetime.
     static Origin getOrigin(final Param param) {
         if (param == null || param instanceof ValNull || param instanceof Null) {
             return null;
@@ -89,36 +89,18 @@ final class ConstantParam {
         if (val == null) {
             throw new IllegalArgumentException("Invalid origin: " + param + " - " + whyNotConstant(param));
         }
-        if (val instanceof ValDateTime || (val.type().isNumber() && DateReader.isLong(val))) {
-            final Instant instant = val instanceof final ValDateTime dateTime
-                    ? dateTime.toInstant()
-                    : Instant.ofEpochMilli(val.toLong());
+        if (val instanceof final ValDateTime dateTime) {
+            final Instant instant = dateTime.toInstant();
             return zone -> instant.atZone(zone).toLocalDateTime();
+        } else if (val instanceof final ValDate date) {
+            // A date is a local midnight, as a fiscal year starts on 1 April wherever it is.
+            final LocalDateTime local = date.getDate().atStartOfDay();
+            return zone -> local;
         }
-        if (val instanceof ValString) {
-            final String text = val.toString().trim();
-            try {
-                if (TimeRounder.isNumber(text)) {
-                    final Instant instant = Instant.ofEpochMilli(TimeRounder.parseMillis(text));
-                    return zone -> instant.atZone(zone).toLocalDateTime();
-                }
-                if (DateReader.DATE_PATTERN.matcher(text).matches()) {
-                    final LocalDateTime local = LocalDate.parse(text).atStartOfDay();
-                    return zone -> local;
-                }
-                final TemporalAccessor temporal = DateUtil.DEFAULT_ISO_PARSER.parseBest(
-                        text, ZonedDateTime::from, LocalDateTime::from);
-                stroom.util.date.DateUtil.checkDay(text, DateUtil.DEFAULT_ISO_PARSER, LocalDate.from(temporal));
-                if (temporal instanceof final LocalDateTime local) {
-                    return zone -> local;
-                }
-                final Instant instant = Instant.from(temporal);
-                return zone -> instant.atZone(zone).toLocalDateTime();
-            } catch (final DateTimeException | ArithmeticException e) {
-                throw new IllegalArgumentException("Invalid origin: " + e.getMessage(), e);
-            }
-        }
-        throw new IllegalArgumentException("Invalid origin: " + val + " - it must be a date");
+        throw new IllegalArgumentException("Invalid origin: " + val + " - it must be a date or a datetime"
+                                           + (val instanceof ValString
+                ? ". Cast text, as in toDateTime(x)"
+                : ""));
     }
 
     /// Tells whether a parameter is computed per row, as it uses a field or an aggregate. A query parameter is not,

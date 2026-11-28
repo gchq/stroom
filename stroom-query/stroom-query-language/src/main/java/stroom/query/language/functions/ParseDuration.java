@@ -98,6 +98,9 @@ class ParseDuration extends AbstractFunction {
     }
 
     private static Val parse(final Val val, final DurationPattern pattern) {
+        if (val.type().isValue() && !(val instanceof ValString)) {
+            return ValErr.create(ArgTypes.notTaken(NAME, val, "text", null));
+        }
         return pattern == null
                 ? ValDurationUtil.toDuration(val)
                 : ValDurationUtil.toDuration(val, pattern);
