@@ -156,8 +156,8 @@ class TestAskStroomAiEmptySources extends AbstractAiIntegrationTest {
                 .findFirst().orElseThrow(() -> new AssertionError("No sources form: " + forms.keySet()));
         assertThat(sourcesForm).contains("Supported: the 1 Elastic Index(es) you can use holding documents in the "
                                          + "period.")
-                .contains("Left out, holding none: Empty events, Missing events.")
-                .doesNotContain("Lucene events");
+                // The form says nothing of empty indexes (decided by the user 2026-11-28).
+                .doesNotContain("Left out", "Empty events", "Missing events", "Lucene events");
         final String confirmForm = forms.keySet().stream().filter(message -> message.contains(CONFIRM_FORM))
                 .findFirst().orElseThrow(() -> new AssertionError("No confirming form: " + forms.keySet()));
         assertThat(forms.get(confirmForm)).containsExactly("Held events");
