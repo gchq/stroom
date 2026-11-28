@@ -162,7 +162,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         // The removable copy, by explorer.exe in a Word session: attached by time.
         assertThat(read(client, FOLDER + "actions.csv")).containsPattern(
                 "2026-11-13T11:30:00Z,ws-jsmith-01,explorer.exe,removable copy,E:\\\\Q3 Finance Proposal v2\\.docx,"
-                + "s\\d+,time,Endpoint");
+                + "Removable copy E:\\\\Q3 Finance Proposal v2\\.docx,s\\d+,time,Endpoint");
         assertThat(node.getOpenSearchContexts(indexName)).isZero();
     }
 

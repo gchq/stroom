@@ -162,7 +162,7 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
         for (final List<String> period : periods) {
             assertThat(spans).containsPattern("," + Pattern.quote(period.get(2).replace(".000Z", "Z") + ","
                                               + period.get(3).replace(".000Z", "Z") + ",") + "[^,]*"
-                                              + Pattern.quote(period.get(1)) + ",[^,]*,"
+                                              + Pattern.quote(period.get(1)) + "[^,]*,[^,]*,"
                                               + Pattern.quote(period.get(0) + ",activity,"));
         }
         // The user and the time are the index's: the XML's own (CORP\PNGUYEN, 2001) are never the timeline's.
@@ -238,13 +238,13 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
         // Both levels written; the view's charts given.
         final Map<String, Object> view = (Map<String, Object>) result.get("view");
         assertThat((List<Map<String, Object>>) view.get("gantt_charts")).hasSize(2);
-        // Each span's label leads with what happened, its action column saying it whole, by the source's own type
-        // names (its TypeIds) where it has them.
+        // Each span's label leads with what happened (its events' actions, with what they acted on and their count),
+        // its action column saying it whole, by the source's own type names (its TypeIds) where it has them.
         assertThat(read(timelineFolder("mlee") + "spans.csv"))
                 .contains(",locked,logon-screenlock to logon-screenunlock,ws-mlee,pair,")
-                .contains(",proc-start · notepad.exe,proc-start to proc-end,ws-mlee,pair,")
-                .contains(",proc-start · putty.exe,proc-start to proc-end,ws-mlee,pair,")
-                .contains(",Tun-Ascend · network,Tun-Ascend to Tun-Recede,ws-mlee,pair,");
+                .contains(",Execute/Terminate notepad.exe (2 events),proc-start to proc-end,ws-mlee,pair,")
+                .contains(",Execute/Terminate putty.exe (2 events),proc-start to proc-end,ws-mlee,pair,")
+                .contains(",Network (2 events),Tun-Ascend to Tun-Recede,ws-mlee,pair,");
         assertThat(read(timelineFolder("mlee") + "activities.csv").lines().findFirst().orElseThrow())
                 .isEqualTo("activity,activity_label,day,start,end,active_minutes,spans,actions,lanes,evidence,"
                            + "start_event,end_event,bar_label,start_ref,end_ref");

@@ -139,6 +139,14 @@ final class EventLabels {
     /// at most [TimelineSpans#MAX_LABEL_CHARS] characters (the thing cut from the middle to fit); null for no
     /// events.
     String span(final List<Event> events) {
+        return span(events, null);
+    }
+
+    /// @param events A span's events.
+    /// @param own    What the span is labelled by in code (its application, a URL's domain, a key's value), named
+    ///               as its thing where none of its events names one and it isn't one of their actions; or null.
+    /// @return Its label, as [#span(List)] gives it.
+    String span(final List<Event> events, final String own) {
         final List<Event> its = NullSafe.list(events).stream().filter(Objects::nonNull).toList();
         if (its.isEmpty()) {
             return null;
@@ -159,7 +167,11 @@ final class EventLabels {
         final String count = " (" + its.size() + (its.size() == 1
                 ? " event)"
                 : " events)");
-        final String thing = ranked(things).stream().findFirst().orElse(null);
+        // The span's own label only where it isn't an action already (an activity period labelled by its kind).
+        final String thing = ranked(things).stream().findFirst()
+                .orElse(NullSafe.isBlankString(own) || ranked.stream().anyMatch(own.strip()::equalsIgnoreCase)
+                        ? null
+                        : flat(own));
         final String start = join(lead, null);
         final int room = TimelineSpans.MAX_LABEL_CHARS - count.length() - start.length() - (start.isEmpty()
                 ? 0
@@ -174,7 +186,7 @@ final class EventLabels {
 
     /// @param built The spans worked out.
     /// @param byId  Every event of the timeline, by id.
-    /// @return Them with each span's label as shown made from its events ([#span(List)]), but a pair's whose
+    /// @return Them with each span's label as shown made from its events ([#span(List, String)]), but a pair's whose
     /// label is text it was given (e.g. `logged on`), which says what happened already, and a span with none of
     /// its events known, which keep theirs.
     Built labelled(final Built built, final Map<String, Event> byId) {
@@ -184,7 +196,8 @@ final class EventLabels {
                 spans.add(span);
                 continue;
             }
-            final String shown = span(span.eventIds().stream().map(byId::get).filter(Objects::nonNull).toList());
+            final String shown = span(span.eventIds().stream().map(byId::get).filter(Objects::nonNull).toList(),
+                    span.label());
             spans.add(shown == null
                     ? span
                     : span.withShown(shown));

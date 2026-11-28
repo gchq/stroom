@@ -142,6 +142,11 @@ class TestEventLabels {
         assertThat(labels.span(mixed)).isEqualTo("View/Download Finance portal (5 events)");
         assertThat(labels.span(views.subList(0, 1))).isEqualTo("View Q3 board report (1 event)");
         assertThat(labels.span(List.of())).isNull();
+        // Where none of its events names a thing, what the span is labelled by in code.
+        final Event tunnel = event("t1", "network", null, null, null, null);
+        assertThat(labels.span(List.of(tunnel), "vpn.example.com")).isEqualTo("Network vpn.example.com (1 event)");
+        assertThat(labels.span(views, "chrome.exe")).isEqualTo("View Q3 board report (12 events)");
+        assertThat(labels.span(List.of(tunnel), "network")).isEqualTo("Network (1 event)");
         // More actions than are led with: the commonest, then '/…'.
         final Event sent = event("s1", "send", null, "Finance portal", null, null);
         final List<Event> three = new ArrayList<>(mixed);

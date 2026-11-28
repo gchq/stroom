@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -66,7 +67,8 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
         assertThat(result).doesNotContainKey("other_accounts");
         // The proxy's events are Network events: their periods are labelled by the destination.
         final String spans = read("/outputs/timelines/" + InsiderDataset.LEAVER + "/spans.csv");
-        assertThat(spans).contains(" · " + InsiderDataset.PERSONAL_CLOUD + ",");
+        assertThat(spans).containsPattern(",[^,]*" + Pattern.quote(InsiderDataset.PERSONAL_CLOUD)
+                                          + "[^,]* \\(\\d+ events?\\),");
         assertThat(spans).doesNotContain(",network,");
     }
 
@@ -153,12 +155,13 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
         assertThat(placedFocus).anySatisfy(row -> assertThat(activities).contains(row.get("span")));
         assertThat(placedFocus).allSatisfy(row -> {
             assertThat(row.get("action")).isEqualTo("focus.in to focus.out");
-            assertThat(row.get("label")).startsWith("focus.in · ");
+            assertThat(row.get("label")).doesNotStartWith("focus.in · ").endsWith(" (2 events)");
         });
         // The proxy's periods by their destination, led by what was done there.
         assertThat(spans).anySatisfy(row -> {
             assertThat(row.get("kind")).isEqualTo("activity");
-            assertThat(row.get("label")).endsWith(InsiderDataset.PERSONAL_CLOUD);
+            assertThat(row.get("label")).contains(InsiderDataset.PERSONAL_CLOUD)
+                    .containsPattern("\\(\\d+ events?\\)$");
             assertThat(row.get("action")).isNotEmpty();
         });
     }
