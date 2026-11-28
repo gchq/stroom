@@ -172,6 +172,46 @@ public final class MermaidGantt {
                 : 31;
     }
 
+    /// @param name A task's name, or null.
+    /// @return Where the count of events it ends in starts, ` (1 event)` or ` (N events)` (as a timeline's span is
+    /// labelled, e.g. `Download Finance portal (5 events)`), its index at the space before it; -1 where it ends in
+    /// none, or is nothing but one.
+    public static int countSuffixStart(final String name) {
+        if (name == null) {
+            return -1;
+        }
+        final String suffix = name.endsWith(" events)")
+                ? " events)"
+                : name.endsWith(" event)")
+                        ? " event)"
+                        : null;
+        if (suffix == null) {
+            return -1;
+        }
+        final int digitsEnd = name.length() - suffix.length();
+        int digitsStart = digitsEnd;
+        while (digitsStart > 0 && Character.isDigit(name.charAt(digitsStart - 1))) {
+            digitsStart--;
+        }
+        final int open = digitsStart - 1;
+        if (digitsStart == digitsEnd || open < 1 || name.charAt(open) != '(' || name.charAt(open - 1) != ' '
+            || open - 1 == 0) {
+            return -1;
+        }
+        return open - 1;
+    }
+
+    /// @param name A task's name, or null.
+    /// @return Its series, what it is coloured by and kept as one label by: its name without the count of events it
+    /// ends in ([#countSuffixStart]), so `Network example.com (2 events)` and `Network example.com (4 events)` are
+    /// one; the name itself where it ends in none; null for null.
+    public static String withoutCount(final String name) {
+        final int at = countSuffixStart(name);
+        return at < 0
+                ? name
+                : name.substring(0, at);
+    }
+
     // Days since 1970-01-01 of a date in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
     private static long daysFromCivil(final int year, final int month, final int day) {
         final long y = month <= 2

@@ -41,10 +41,10 @@ import java.util.Set;
 /// is escaped; the colours and lines are CSS classes, themed for light and dark (`ask-stroom-ai.css`). The layout's
 /// maths are here, apart from the markup, so they can be tested.
 ///
-/// Colours: a chart without levels colours each task by its name (eight colours in the order the names first
-/// appear, the rest grey). A chart with levels colours each task by its level-1 activity (the task it belongs to at
-/// the broadest level: a family shares a colour, so colours never change between levels), or, as the chart's colour
-/// scheme chooses, by its kind (`%% level`'s third part: a theme, a run, a focus session...). The order of the
+/// Colours: a chart without levels colours each task by its name less the count of events it ends in
+/// ([MermaidGantt#withoutCount]; eight colours in the order the names first appear, the rest grey). A chart with
+/// levels colours each task by its level-1 activity (the task it belongs to at the broadest level: a family shares a
+/// colour, so colours never change between levels), or, as the chart's colour scheme chooses, by its kind (`%% level`'s third part: a theme, a run, a focus session...). The order of the
 /// colours is of the whole chart, every level, so a series keeps its colour; the legend lists only the series of
 /// the tasks the span and level drawn show (decided by the user, 2026-11-28).
 ///
@@ -1667,11 +1667,13 @@ final class AiGanttChart {
                     : null;
         }
 
-        // A task's series: its name in a chart without levels; by kind, its kind (Other for none); by relation,
-        // the name of the level-1 task it belongs to (its own for one), Other for a finer task in none.
+        // A task's series: its name in a chart without levels, less the count of events it ends in (so a span's
+        // label with 2 events and with 4 share a colour, as gantt_chart keeps them as one label); by kind, its kind
+        // (Other for none); by relation, the name of the level-1 task it belongs to (its own for one), Other for a
+        // finer task in none.
         String seriesOf(final Task task) {
             if (!levels) {
-                return task.name();
+                return MermaidGantt.withoutCount(task.name());
             } else if (byKind) {
                 return task.kind() == null
                         ? OTHER

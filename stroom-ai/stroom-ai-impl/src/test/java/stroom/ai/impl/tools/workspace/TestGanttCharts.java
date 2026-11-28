@@ -132,7 +132,8 @@ class TestGanttCharts {
         final String longer = "P10001 spans by host+account and application and window";
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options(longer + GanttChartTool.INCOMPLETE_NOTE, UTC, true)).mermaid())
-                .contains("title " + GanttCharts.clean(longer) + " (incomplete) (times in UTC)\n");
+                .contains("title " + GanttCharts.cleanTitle(longer) + " (incomplete) (times in UTC)\n")
+                .contains("title P10001 spans by host+account and applic\u2026 (incomplete)");
         // A title without the note is cut as any value from the data.
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options("x".repeat(60) + " (incomplete data)", UTC, true)).mermaid())
@@ -184,7 +185,7 @@ class TestGanttCharts {
                 .contains(GanttCharts.NONE + " :")
                 .contains("a b c :");
         // Cut to the longest a label is written.
-        assertThat(GanttCharts.clean("x".repeat(100))).hasSize(GanttCharts.MAX_LABEL_CHARS).endsWith("\u2026");
+        assertThat(GanttCharts.clean("x".repeat(100))).hasSize(GanttCharts.MAX_LABEL_CHARS).contains("\u2026");
         assertThat(MermaidGanttParser.parse(text).taskCount()).isEqualTo(5);
     }
 
@@ -222,6 +223,47 @@ class TestGanttCharts {
         assertThat(chart.folded()).containsExactly(
                 "Merged 2 bar(s) into the bar before of the same label in the same lane (gaps of up to 5 min).",
                 "Left out 1 bar(s) shorter than 1 min.");
+    }
+
+    @Test
+    void aLongLabelIsCutFromTheMiddleKeepingItsCountOfEventsWhole() {
+        // The headless checks of 2026-11-29: cut at its end, a span's label lost its count and the end telling it
+        // apart ("CONNECT/GET jobs.seek-like.example (4 e…").
+        final String label = "CONNECT/GET careers.jobs.seek-like.example (4 events)";
+        final String cut = GanttCharts.clean(label);
+        assertThat(cut).hasSize(GanttCharts.MAX_LABEL_CHARS)
+                .isEqualTo("CONNECT/GET ca\u2026k-like.example (4 events)")
+                .contains("\u2026");
+        assertThat(GanttCharts.clean("View a very long report name, its year at the end: 2027 (1 event)"))
+                .hasSize(GanttCharts.MAX_LABEL_CHARS).startsWith("View a very").endsWith("2027 (1 event)");
+        // Without a count, its start and end kept.
+        assertThat(GanttCharts.clean("\\\\fs01\\finance\\board\\2026\\Q3\\Board report final.docx"))
+                .hasSize(GanttCharts.MAX_LABEL_CHARS).startsWith("\\\\fs01\\finance").endsWith("final.docx")
+                .contains("\u2026");
+        // A count with too little room beside it: the whole cut from the middle.
+        assertThat(GanttCharts.clean("x".repeat(10) + " (" + "9".repeat(35) + " events)"))
+                .hasSize(GanttCharts.MAX_LABEL_CHARS).startsWith("xxxxxxxxxx (99").endsWith("9 events)");
+        // Short ones as they are.
+        assertThat(GanttCharts.clean("View report (2 events)")).isEqualTo("View report (2 events)");
+    }
+
+    @Test
+    void labelsDifferingOnlyInTheirCountsOfEventsAreKeptAsOne() {
+        // The headless checks of 2026-11-29: "Network invoices.corp.example (2 events)" and "(4 events)" counted
+        // as two labels, so more bars were shown as Other.
+        final List<Row> rows = new ArrayList<>();
+        rows.add(new Row(hour(1), hour(1) + 10 * 60_000L, "Network invoices.corp.example (2 events)", "h"));
+        rows.add(new Row(hour(2), hour(2) + 10 * 60_000L, "Network invoices.corp.example (4 events)", "h"));
+        rows.add(new Row(hour(3), hour(3) + 15 * 60_000L, "View report (1 event)", "h"));
+        rows.add(new Row(hour(4), hour(4) + 5 * 60_000L, "Print (1 event)", "h"));
+
+        final Chart chart = GanttCharts.write(rows, new Options(null, UTC, true, 2, 0, 0));
+
+        // Their 20 minutes together keep them, each with its own count, beside the 15 of the next.
+        assertThat(taskNames(chart)).containsExactly("Network invoices.corp.example (2 events)",
+                "Network invoices.corp.example (4 events)", "View report (1 event)", "Other");
+        assertThat(chart.folded()).containsExactly("Kept 2 label(s) (those with the most time, and of markers the "
+                                                   + "most rows); the other 1 (Print) are shown as Other.");
     }
 
     @Test

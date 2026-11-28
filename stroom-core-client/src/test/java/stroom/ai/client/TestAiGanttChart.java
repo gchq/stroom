@@ -133,6 +133,29 @@ class TestAiGanttChart {
     }
 
     @Test
+    void labelsDifferingOnlyInTheirCountsOfEventsShareAColour() {
+        // The headless checks of 2026-11-29: "Network invoices.corp.example (2 events)" and "(4 events)" were
+        // coloured as two labels.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Network invoices.corp.example (2 events) :2026-11-23 09:00:00, 2026-11-23 09:30:00
+                    View report (1 event) :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    Network invoices.corp.example (4 events) :2026-11-23 11:00:00, 2026-11-23 11:30:00
+                """);
+        final List<MermaidGantt.Task> tasks = gantt.getSections().getFirst().tasks();
+
+        assertThat(AiGanttChart.seriesClass(tasks.get(0), gantt, AiGanttChart.BY_RELATION))
+                .isEqualTo("ai-gantt-c1")
+                .isEqualTo(AiGanttChart.seriesClass(tasks.get(2), gantt, AiGanttChart.BY_RELATION));
+        assertThat(AiGanttChart.seriesClass(tasks.get(1), gantt, AiGanttChart.BY_RELATION))
+                .isEqualTo("ai-gantt-c2");
+        // The legend names each series once, without a count.
+        assertThat(AiGanttChart.svg(gantt)).contains(">Network invoices.corp.example<")
+                .doesNotContain("Network invoices.corp.example (2 events)<tspan");
+    }
+
+    @Test
     void aChartIsDrawnWithALanePerSectionBarsMarkersAnAxisAndALegend() {
         final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
                 gantt

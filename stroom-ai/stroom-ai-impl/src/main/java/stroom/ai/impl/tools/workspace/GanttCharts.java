@@ -58,6 +58,9 @@ final class GanttCharts {
     static final int MAX_SECTIONS = 20;
     /// The longest a label or section name is written.
     static final int MAX_LABEL_CHARS = 40;
+    // The fewest characters of a label kept beside its count of events when it is cut; with fewer room, the whole
+    // is cut from the middle.
+    private static final int MIN_CUT_CHARS = 9;
     /// What the labels, and lanes, past the top ones are shown as.
     static final String OTHER = "Other";
     /// What a row with no label, or no lane, is shown as.
@@ -118,10 +121,56 @@ final class GanttCharts {
     }
 
     /// @param text A value from the data, or null.
-    /// @return It as a Mermaid gantt chart may hold it in a task's name, a section's name or the title: Mermaid's
-    /// syntax characters ([MermaidGanttParser#SYNTAX_CHARACTERS], `:`, `,`) and line breaks taken out, its spaces
-    /// collapsed, and cut to [#MAX_LABEL_CHARS]. Empty if nothing is left.
+    /// @return It as a Mermaid gantt chart may hold it in a task's name or a section's name: Mermaid's syntax
+    /// characters ([MermaidGanttParser#SYNTAX_CHARACTERS], `:`, `,`) and line breaks taken out, its spaces
+    /// collapsed, and cut to [#MAX_LABEL_CHARS] ([#cut]). Empty if nothing is left.
     static String clean(final String text) {
+        return cut(flat(text), MAX_LABEL_CHARS);
+    }
+
+    /// @param text A title from the call, or null.
+    /// @return It as [#clean(String)] gives it, but cut at its end (a title reads from its start).
+    static String cleanTitle(final String text) {
+        final String flat = flat(text);
+        return flat.length() > MAX_LABEL_CHARS
+                ? flat.substring(0, MAX_LABEL_CHARS - 1).strip() + "\u2026"
+                : flat;
+    }
+
+    /// @param text     A label, already clean of syntax.
+    /// @param maxChars The longest it is written.
+    /// @return It cut to fit where it is longer: a count of events it ends in (` (5 events)`,
+    /// [MermaidGantt#countSuffixStart]) kept whole and the rest cut from the middle, keeping its start and its end
+    /// (each often what tells two labels apart, e.g. `CONNECT/GET jobs.se…ke.example (4 events)`), an ellipsis
+    /// between them.
+    static String cut(final String text, final int maxChars) {
+        if (text.length() <= maxChars) {
+            return text;
+        }
+        final int at = MermaidGantt.countSuffixStart(text);
+        final int room = at < 0
+                ? 0
+                : maxChars - (text.length() - at);
+        if (room < MIN_CUT_CHARS) {
+            return cutMiddle(text, maxChars);
+        }
+        return cutMiddle(text.substring(0, at), room) + text.substring(at);
+    }
+
+    // A text cut to the chars given from the middle, its start and end kept with an ellipsis between.
+    private static String cutMiddle(final String text, final int chars) {
+        if (text.length() <= chars) {
+            return text;
+        }
+        final int end = (chars - 1) / 2;
+        final int start = chars - 1 - end;
+        return text.substring(0, start).stripTrailing() + "\u2026" + text.substring(text.length() - end)
+                .stripLeading();
+    }
+
+    // A value with Mermaid's syntax characters, `:`, `,` and line breaks taken out and its spaces collapsed; empty
+    // for null.
+    private static String flat(final String text) {
         if (text == null) {
             return "";
         }
@@ -140,10 +189,7 @@ final class GanttCharts {
                 sb.append(c);
             }
         }
-        final String cleaned = sb.toString();
-        return cleaned.length() > MAX_LABEL_CHARS
-                ? cleaned.substring(0, MAX_LABEL_CHARS - 1).strip() + "\u2026"
-                : cleaned;
+        return sb.toString();
     }
 
     /// @param text     A value from the data, or null.
@@ -255,11 +301,14 @@ final class GanttCharts {
     // The rows as items, each label past the top ones as Other. Labels of bars are kept by the most time (bars'
     // lengths), then the most rows, then by name, so the same rows always keep the same labels; labels only of
     // markers (e.g. a file copied), which have no time, by the most rows, then by name, up to half the labels kept
-    // where there are bars too, so a chart of long sessions keeps its markers' labels.
+    // where there are bars too, so a chart of long sessions keeps its markers' labels. A label is kept, and
+    // coloured, by its series (MermaidGantt.withoutCount): labels differing only in their counts of events are one,
+    // each bar still shown with its own count.
     private static List<Item> labelled(final List<Row> rows, final Options options, final List<String> folded) {
         final Map<String, long[]> totals = new HashMap<>();
         for (final Row row : rows.stream().filter(row -> row.level() <= 1).toList()) {
-            final long[] total = totals.computeIfAbsent(taskName(row.label()), label -> new long[2]);
+            final long[] total = totals.computeIfAbsent(MermaidGantt.withoutCount(taskName(row.label())),
+                    label -> new long[2]);
             total[0] += row.end() == null
                     ? 0
                     : row.end() - row.start();
@@ -288,7 +337,7 @@ final class GanttCharts {
         for (final Row row : rows) {
             final String label = taskName(row.label());
             // A finer level's row keeps its own label: it is what the user drills down to.
-            items.add(new Item(kept.contains(label) || row.level() > 1
+            items.add(new Item(kept.contains(MermaidGantt.withoutCount(label)) || row.level() > 1
                     ? label
                     : OTHER, lane(row, options), row.start(), row.end() == null
                     ? row.start()
@@ -421,7 +470,7 @@ final class GanttCharts {
         // The title cut short, but not its notes after it: whether it is incomplete, and its time zone.
         final String given = Objects.requireNonNullElse(options.title(), "Timeline");
         final boolean incomplete = given.endsWith(GanttChartTool.INCOMPLETE_NOTE);
-        final String title = clean(incomplete
+        final String title = cleanTitle(incomplete
                 ? given.substring(0, given.length() - GanttChartTool.INCOMPLETE_NOTE.length())
                 : given);
         sb.append(INDENT).append("title ").append(title.isEmpty()
