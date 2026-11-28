@@ -54,7 +54,7 @@ class TestCompareFeedsTool {
     void setUp() {
         world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);
         facts.sources = List.of("ACME-A", "ACME-B");
-        Mockito.when(overviews.overviews(Mockito.anyList())).thenReturn(List.of(
+        Mockito.when(overviews.overviews(Mockito.anyList(), Mockito.any())).thenReturn(List.of(
                 Map.of("feed", "ACME-A", "streams", 3, "dormant", false),
                 Map.of("feed", "ACME-B", "streams", 2, "dormant", true)));
         Mockito.when(agents.applyingByFeed(Mockito.any(), Mockito.anyList())).thenReturn(Map.of());

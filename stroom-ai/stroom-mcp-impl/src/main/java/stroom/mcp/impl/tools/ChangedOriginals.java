@@ -16,13 +16,14 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -32,9 +33,8 @@ import java.util.Optional;
 /// always overwritten after its backup, never asked about on its own; the approval the user confirms says so.
 final class ChangedOriginals {
 
-    // When an original was last changed, as the approval says it.
-    private static final DateTimeFormatter CHANGED_AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'")
-            .withZone(ZoneOffset.UTC);
+    // When an original was last changed, as the approval says it, in the user's zone (its id after it).
+    private static final DateTimeFormatter CHANGED_AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT);
 
     private final BuildRecords buildRecords;
     private final DocumentWrites writes;
@@ -50,16 +50,20 @@ final class ChangedOriginals {
     /// @param plan    The promotion's steps.
     /// @param backups The folder each original is backed up to before it is overwritten, e.g.
     ///                `System/MCP Workspace/backups`.
+    /// @param zone    The zone the times are said in (the user's).
     /// @return For each write-back whose original changed in production since its working copy was taken: what
     /// changed it, by whom and when, and that it is overwritten after its backup; none when nothing changed (or it
     /// isn't known, for a copy taken before the copied version was recorded).
-    List<String> said(final String build, final List<PromotionLayout.Step> plan, final String backups) {
+    List<String> said(final String build,
+                      final List<PromotionLayout.Step> plan,
+                      final String backups,
+                      final ToolTimeZone zone) {
         final List<String> out = new ArrayList<>();
         for (final PromotionLayout.Step step : plan) {
             if (PromotionLayout.WRITE_BACK.equals(step.action())) {
                 final DocRef copy = new DocRef(String.valueOf(step.doc().get("type")),
                         String.valueOf(step.doc().get("uuid")), Objects.toString(step.doc().get("name"), null));
-                changedSinceCopied(build, copy, step.target(), backups).ifPresent(out::add);
+                changedSinceCopied(build, copy, step.target(), backups, zone).ifPresent(out::add);
             }
         }
         return out;
@@ -70,7 +74,8 @@ final class ChangedOriginals {
     private Optional<String> changedSinceCopied(final String build,
                                                 final DocRef copy,
                                                 final String originalUuid,
-                                                final String backups) {
+                                                final String backups,
+                                                final ToolTimeZone zone) {
         final Object copiedVersion = buildRecords.entry(build, copy.getUuid()).get(BuildRecords.COPY_OF_VERSION);
         if (copiedVersion == null) {
             return Optional.empty();
@@ -83,7 +88,7 @@ final class ChangedOriginals {
                 ? ""
                 : " by " + original.get("updateUser");
         final String when = original.get("updateTimeMs") instanceof final Number ms
-                ? " on " + CHANGED_AT.format(Instant.ofEpochMilli(ms.longValue()))
+                ? " on " + zone.format(CHANGED_AT, Instant.ofEpochMilli(ms.longValue())) + " " + zone.id()
                 : "";
         return Optional.of(copy.getType() + " '" + copy.getName() + "' was changed in production" + by + when
                            + " since it was copied: it is overwritten, its earlier version kept as a backup in "

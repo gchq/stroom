@@ -55,7 +55,7 @@ import java.util.regex.Pattern;
 /// ```
 /// ## Version history
 ///
-/// | Version | Date | Author | How | Change | By | Digest |
+/// | Version | Date (UTC) | Author | How | Change | By | Digest |
 /// | --- | --- | --- | --- | --- | --- | --- |
 /// | 1 | 2026-10-10 | peter.kimberley | agent | Created from its mapping | stroom-mcp 0.16.42 | #3f2a9c1e |
 /// | 2 | 2026-10-12 | jane.doe | by hand | Changed outside the agent (Stroom's editor) |  | #77ab01c2 |
@@ -336,7 +336,7 @@ public final class XsltVersionHistory {
 
     private static String section(final List<Row> rows) {
         final List<String> lines = new ArrayList<>(List.of(HEADING, "", INTRO, "",
-                "| Version | Date | Author | How | Change | By | Digest |",
+                "| Version | Date (UTC) | Author | How | Change | By | Digest |",
                 "| --- | --- | --- | --- | --- | --- | --- |"));
         for (final Row row : rows) {
             lines.add("| " + row.version() + " | " + row.date() + " | " + orDash(clean(row.author())) + " | "

@@ -24,6 +24,8 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.security.shared.AppPermission;
@@ -194,7 +196,9 @@ class BuildStatusTool extends AbstractBuiltInTool {
                 // (decided by the user, 2026-11-25).
                 final List<String> feeds = plan.buildFeeds(build);
                 if (feeds.size() > 1) {
-                    status.put(SOURCE_FEEDS, overviewsProvider.get().overviews(feeds));
+                    final ToolTimeZone zone = UserTimeZones.preference(context);
+                    status.put(SOURCE_FEEDS, overviewsProvider.get().overviews(feeds, zone));
+                    status.putAll(zone.structured());
                 }
             }
             final List<String> skipped = plan.skippedByUser(build);

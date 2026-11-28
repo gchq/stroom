@@ -42,6 +42,8 @@ import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -475,7 +477,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (found.isEmpty()) {
             return Optional.empty();
         }
-        final Map<String, Object> described = existingProvider.get().describe(found.get());
+        final ToolTimeZone zone = UserTimeZones.preference(calling.context());
+        final Map<String, Object> described = existingProvider.get().describe(found.get(), zone);
         final String said = ExistingTranslations.said(described);
         // Its translation described in place (decided with the user 2026-11-25), where one can be told in it: what
         // that covers stated first, so the user can narrow the survey.
@@ -492,7 +495,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                      + "and a catalogue kept with it, in hidden "
                                                                      + "blocks only (its code and your text "
                                                                      + "untouched), no new version. "
-                                                                     + inPlace.said() + " ")
+                                                                     + inPlace.said(zone) + " ")
                                        .orElse("")
                                + "Or " + START_DRAFT.toLowerCase(Locale.ROOT) + " from the sample.";
         final List<String> options = scope.isPresent()
@@ -519,7 +522,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             scope.ifPresent(inPlace -> routes.put(InPlaceInduction.IN_PLACE, START_IN_PLACE + ": its XSLT read into "
                                                                             + "a mapping and catalogue kept with it "
                                                                             + "(hidden blocks only), no new version. "
-                                                                            + inPlace.said()));
+                                                                            + inPlace.said(zone)));
             routes.put(ExistingTranslations.DRAFT, START_DRAFT + " from the sample, the event types catalogued "
                                                    + "here");
             result.put("routes", routes);
@@ -613,7 +616,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             result.put(STATUS, "needs_feeds");
             result.put("feeds", all);
             result.put(HINT, consent.whyInChat(calling.context(), NAME, FEEDS_QUESTION) + ": ask the user in the "
-                             + "chat. " + scope.said() + " " + FEEDS_QUESTION + " Then call again with "
+                             + "chat. " + scope.said(UserTimeZones.preference(calling.context())) + " "
+                             + FEEDS_QUESTION + " Then call again with "
                              + SURVEY_FEEDS_ARG + "=[the feeds they chose] (every one, unless they narrow it).");
             return result;
         }
@@ -660,7 +664,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return Optional.of(chosen);
         }
         final String everyOne = "All " + all.size() + " feeds";
-        final Optional<String> answer = consent.answer(calling.call(), calling.context(), NAME, scope.said(),
+        final Optional<String> answer = consent.answer(calling.call(), calling.context(), NAME,
+                scope.said(UserTimeZones.preference(calling.context())),
                 FEEDS_QUESTION, everyOne);
         if (answer.isEmpty()) {
             return Optional.empty();

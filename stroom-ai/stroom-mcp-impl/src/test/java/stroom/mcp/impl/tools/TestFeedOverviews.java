@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.time.ToolTimeZone;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -36,7 +38,7 @@ class TestFeedOverviews {
         final FeedVolumes.Volume volume = new FeedVolumes.Volume("ACME-OLD", "Raw Events", 12, 4096L, false,
                 last - Duration.ofDays(100).toMillis(), last, false);
 
-        final Map<String, Object> overview = FeedOverviews.overview(volume, NOW);
+        final Map<String, Object> overview = FeedOverviews.overview(volume, NOW, ToolTimeZone.UTC);
 
         assertThat(overview).containsEntry("feed", "ACME-OLD").containsEntry("streams", 12L)
                 .containsEntry("dormant", true).containsEntry("last_stream", "2026-05-09T00:00:00.000Z");
@@ -48,18 +50,19 @@ class TestFeedOverviews {
     void aLiveFeedAnEmptyOneAndAnUnreadOneAreNotDormant() {
         final FeedVolumes.Volume live = new FeedVolumes.Volume("ACME", "Raw Events", 3, null, false, NOW - 1000,
                 NOW - 10, false);
-        assertThat(FeedOverviews.overview(live, NOW)).containsEntry("dormant", false).doesNotContainKey("size");
+        assertThat(FeedOverviews.overview(live, NOW, ToolTimeZone.UTC)).containsEntry("dormant", false)
+                .doesNotContainKey("size");
         // Exactly 30 days is not past it.
         final FeedVolumes.Volume edge = new FeedVolumes.Volume("ACME", "Raw Events", 1, 1L, false,
                 NOW - FeedOverviews.DORMANT_AFTER.toMillis(), NOW - FeedOverviews.DORMANT_AFTER.toMillis(), false);
         assertThat(FeedOverviews.dormant(edge, NOW)).isFalse();
         final FeedVolumes.Volume empty = new FeedVolumes.Volume("NEW", "Raw Events", 0, 0L, false, null, null,
                 false);
-        assertThat(FeedOverviews.overview(empty, NOW)).containsEntry("dormant", false)
+        assertThat(FeedOverviews.overview(empty, NOW, ToolTimeZone.UTC)).containsEntry("dormant", false)
                 .containsEntry("said", "NEW (Raw Events): no streams yet");
         final FeedVolumes.Volume unread = new FeedVolumes.Volume("X", "Raw Events", 0, null, false, null, null,
                 true);
-        assertThat(FeedOverviews.overview(unread, NOW)).doesNotContainKey("dormant")
+        assertThat(FeedOverviews.overview(unread, NOW, ToolTimeZone.UTC)).doesNotContainKey("dormant")
                 .containsEntry("said", "X (Raw Events): its streams couldn't be counted");
     }
 }

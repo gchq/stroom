@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.processing.XsltStages;
 import stroom.ai.impl.tools.processing.XsltStages.Stage;
 import stroom.ai.impl.tools.streams.SteppingWalks;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.contentstore.shared.ContentStoreMetadata;
 import stroom.docref.DocRef;
@@ -453,7 +454,7 @@ class TestInPlaceInduction {
         assertThat(scope.translation().xslt().getUuid()).isEqualTo("hand-xslt");
         assertThat(scope.translation().stage()).isEqualTo(Stage.TRANSLATION);
         assertThat(scope.preProcessed()).isTrue();
-        assertThat(scope.said()).contains("after a pre-processor");
+        assertThat(scope.said(ToolTimeZone.UTC)).contains("after a pre-processor");
         induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope, List.of("VPN-A"));
         assertThat(((XsltDoc) world.docs.get("pre")).getDescription()).isNull();
         assertThat(TranslationInputs.at(world.records().startFrom(BUILD).orElseThrow())).contains(

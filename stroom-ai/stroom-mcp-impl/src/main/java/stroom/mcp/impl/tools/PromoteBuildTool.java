@@ -31,6 +31,8 @@ import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.ai.impl.tools.generation.SourceTypeModule;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.docref.DocRef;
@@ -482,7 +484,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             }
         });
         // How much each new filter's feeds hold: enabled, a new filter processes every stream it selects.
-        final List<String> volumes = volumesSaid(processing);
+        final List<String> volumes = volumesSaid(processing, UserTimeZones.preference(context));
         final List<String> followOnSaid = followOns.stream().map(PromotionProcessing.FollowOn::said).toList();
         final List<String> warnings = new ArrayList<>(facts.buildChecks(docs));
         final List<String> leftOut = moving.isEmpty()
@@ -531,7 +533,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // backup (decided by the user, 2026-11-18): the review and the approval say so, never a question of its own.
         final List<String> changedSaid = changedOriginals.said(build, plan, ExplorerConstants.SYSTEM + "/"
                                                                             + guard.workspaceFolder() + "/"
-                                                                            + PromotionWrites.BACKUPS);
+                                                                            + PromotionWrites.BACKUPS,
+                UserTimeZones.preference(context));
         final String laidOut = layout.promotionTree(plan, creating) + PromotionRoleRoots.rootsNote(roots)
                                + PromotionLayout.warningsNote(layoutWarnings);
         // Shown with the tidy-up's counts, bound to its items alone (found in review, 2026-11-18).
@@ -989,7 +992,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
 
     // How much each new filter's feeds hold, as the review and the approval say it; none without the counts (tests
     // that make the tool themselves).
-    private List<String> volumesSaid(final List<PromotionProcessing.Entry> processing) {
+    private List<String> volumesSaid(final List<PromotionProcessing.Entry> processing, final ToolTimeZone zone) {
         if (feedVolumesProvider == null) {
             return List.of();
         }
@@ -998,7 +1001,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         for (final PromotionProcessing.Entry entry : processing) {
             for (final String feed : entry.feeds()) {
                 if (said.add(feed.toLowerCase(Locale.ROOT) + "|" + entry.streamType())) {
-                    out.add(feedVolumesProvider.get().volume(feed, entry.streamType()).said());
+                    out.add(feedVolumesProvider.get().volume(feed, entry.streamType()).said(zone));
                 }
             }
         }

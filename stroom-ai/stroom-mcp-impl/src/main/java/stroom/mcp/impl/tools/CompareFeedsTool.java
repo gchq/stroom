@@ -28,6 +28,8 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.ZoneSource;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.NullSafe;
@@ -181,7 +183,9 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                 agents.applyingByFeed(context.session(), feeds));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("build", build);
-        result.put("feeds", overviews.overviews(feeds));
+        final ToolTimeZone zone = UserTimeZones.preference(context);
+        result.put("feeds", overviews.overviews(feeds, zone));
+        result.putAll(zone.structured());
         result.put("differences", comparison.json());
         result.put("differences_said", comparison.said().isEmpty()
                 ? List.of("The feeds' records look alike: the same format, fields, kinds of event and time zones.")

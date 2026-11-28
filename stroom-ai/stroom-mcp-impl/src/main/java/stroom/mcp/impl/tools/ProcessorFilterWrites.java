@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.feed.shared.FeedDoc;
 import stroom.meta.shared.Meta;
@@ -292,11 +293,16 @@ class ProcessorFilterWrites {
     /// @param feed       The feed.
     /// @param streamType The stream type it selects.
     /// @param minMs      The time the call gave, in milliseconds.
+    /// @param zone       The zone its times are said in, with their offsets (the user's).
     /// @return The bound, and how the scope says it.
     /// @throws ToolRefusal if it selects none of the feed's streams still to process.
-    FeedBounds feedBounds(final DocRef pipeline, final String feed, final String streamType, final long minMs) {
+    FeedBounds feedBounds(final DocRef pipeline,
+                          final String feed,
+                          final String streamType,
+                          final long minMs,
+                          final ToolTimeZone zone) {
         final long bound = minMs;
-        final String said = StreamProcessing.iso(minMs);
+        final String said = zone.dateTime(minMs);
         final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                 .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
@@ -324,10 +330,10 @@ class ProcessorFilterWrites {
                 .toList();
         if (!waiting.isEmpty()) {
             final String listed = String.join(", ", waiting.stream()
-                    .map(meta -> meta.getId() + " (" + StreamProcessing.iso(meta.getCreateMs()) + ")")
+                    .map(meta -> meta.getId() + " (" + zone.dateTime(meta.getCreateMs()) + ")")
                     .toList());
             throw new ToolRefusal("A filter on feed " + feed + " for " + streamType + " created after "
-                                  + StreamProcessing.iso(bound) + " selects none of the feed's streams still to "
+                                  + zone.dateTime(bound) + " selects none of the feed's streams still to "
                                   + "process, which were all created before then: " + listed + ". To process the "
                                   + "sample, give stream_ids; for the whole feed, created_after at or before the "
                                   + "earliest of them.");
@@ -341,10 +347,12 @@ class ProcessorFilterWrites {
     /// @param filters    The pipeline's filters.
     /// @param expression What the new filter selects.
     /// @param minMs      Its lower bound, or null.
+    /// @param zone       The zone its time is said in, with its offset (the user's).
     /// @throws ToolRefusal if a filter of the pipeline already selects the same, from no later.
     static void refuseDuplicate(final List<ProcessorFilter> filters,
                                 final ExpressionOperator expression,
-                                final Long minMs) {
+                                final Long minMs,
+                                final ToolTimeZone zone) {
         final List<String> wanted = duplicateKey(expression);
         for (final ProcessorFilter filter : filters) {
             final Long earliest = filter.getMinMetaCreateTimeMs();
@@ -352,7 +360,7 @@ class ProcessorFilterWrites {
                 && Objects.requireNonNullElse(earliest, 0L) <= Objects.requireNonNullElse(minMs, 0L)) {
                 throw new ToolRefusal("Processor filter " + filter.getId() + " on this pipeline already selects "
                                       + "these streams" + (earliest != null && earliest != 0
-                        ? " (created after " + StreamProcessing.iso(earliest) + ")"
+                        ? " (created after " + zone.dateTime(earliest) + ")"
                         : "") + ": processing_status shows what it matched. If it matched nothing, the streams are "
                                       + "not what it selects: a new filter that selects them is needed, not the same "
                                       + "one again.");

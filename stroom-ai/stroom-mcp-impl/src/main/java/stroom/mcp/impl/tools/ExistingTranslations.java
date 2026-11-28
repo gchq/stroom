@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.processing.XsltStages.Stage;
 import stroom.ai.impl.tools.processing.XsltStages.StagedXslt;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.pipeline.shared.PipelineDoc;
@@ -41,8 +42,6 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -73,7 +72,6 @@ class ExistingTranslations {
     static final String OTHERS = "others";
     /// The most example TypeIds said.
     private static final int EXAMPLES = 3;
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
 
     private final Provider<SourceTypeRegistries> registries;
     private final Provider<DocFinder> docFinder;
@@ -199,9 +197,10 @@ class ExistingTranslations {
     /// tools built it, when and by whom it was last changed, and the event types it writes (read from its XSLT).
     ///
     /// @param pipeline The pipeline ([#find]).
+    /// @param zone     The zone the day it was changed is in (the user's).
     /// @return It with `xslt` (`name`, `uuid`, and `inherited_from` the template that sets it, where it is
     /// inherited), `built_by_tools`, `changed`, `changed_by`, `event_types` and `examples` where they can be read.
-    Map<String, Object> describe(final Map<String, Object> pipeline) {
+    Map<String, Object> describe(final Map<String, Object> pipeline, final ToolTimeZone zone) {
         final Map<String, Object> out = new LinkedHashMap<>(pipeline);
         final String uuid = String.valueOf(pipeline.get("uuid"));
         try {
@@ -229,7 +228,7 @@ class ExistingTranslations {
                                       || guard.tags(new DocRef(XsltDoc.TYPE, doc.getUuid()))
                                               .contains(WriteGuard.GENERATED));
             if (doc.getUpdateTimeMs() != null) {
-                out.put("changed", DAY.format(Instant.ofEpochMilli(doc.getUpdateTimeMs())));
+                out.put("changed", zone.date(Instant.ofEpochMilli(doc.getUpdateTimeMs())));
             }
             if (NullSafe.isNonBlankString(doc.getUpdateUser())) {
                 out.put("changed_by", doc.getUpdateUser());

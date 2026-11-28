@@ -81,7 +81,7 @@ class TestCatalogueDescribeInPlace {
         final Map<String, Object> described = new LinkedHashMap<>(facts.existing);
         described.put("built_by_tools", false);
         described.put("event_types", 2);
-        Mockito.when(existing.describe(Mockito.anyMap())).thenReturn(described);
+        Mockito.when(existing.describe(Mockito.anyMap(), Mockito.any())).thenReturn(described);
         world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);
         final Map<String, FeedVolumes.Volume> volumes = new LinkedHashMap<>();
         for (final String feed : List.of("ACME-A", "ACME-B")) {

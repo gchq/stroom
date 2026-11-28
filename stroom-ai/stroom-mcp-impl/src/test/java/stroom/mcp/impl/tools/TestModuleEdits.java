@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -98,6 +100,20 @@ class TestModuleEdits {
     }
 
     @Test
+    void aQuestionSaysTheDayTheModuleWasChangedInTheUsersZoneAndANoteInUtc() {
+        // 2026-11-20T14:00Z is the 21st in Sydney.
+        final ModuleEdits.Edit edit = new ModuleEdits.Edit(ModuleEdits.COMMON, "uuid", "PEGA common", EDITOR,
+                Instant.parse("2026-11-20T14:00:00Z").toEpochMilli(), "a value changed", null, null, "digest");
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.PREFERENCE,
+                null);
+
+        assertThat(ModuleEdits.question(edit, "add to it", sydney))
+                .contains("since the tools saved it (by " + EDITOR + ", 2026-11-21 Australia/Sydney): a value changed");
+        // A group's notes are read in other zones.
+        assertThat(edit.by()).isEqualTo(" (by " + EDITOR + ", 2026-11-20 UTC)");
+    }
+
+    @Test
     void anEditedCommonModuleInTheBuildIsKeptBesideTheSharedCallTheBuildAdds() {
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final String common = xsltsInBuild().get("PEGA common");
@@ -113,7 +129,7 @@ class TestModuleEdits {
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
         assertThat(world.asked).filteredOn(intro -> intro.startsWith(COMMON_QUESTION)).singleElement()
                 .satisfies(question -> assertThat(question).contains("'PEGA common' was changed in Stroom since the "
-                                                                     + "tools saved it (by john.smith, 2026-11-20)",
+                                                                     + "tools saved it (by john.smith, 2026-11-20 UTC)",
                         "EventSource/System/Environment is now \"Production\" (was \"Prod\")",
                         "This build needs to add group 'PEGA integration''s shared call(s) to it"));
         // The module keeps the edit, the shared call added beside it, its kept mapping saying what it holds.

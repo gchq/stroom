@@ -67,7 +67,7 @@ class TestCatalogueStartFromExisting {
         described.put("changed_by", "jbloggs");
         described.put("event_types", 4);
         described.put("examples", List.of("1001", "1002", "1003"));
-        Mockito.when(existing.describe(Mockito.anyMap())).thenReturn(described);
+        Mockito.when(existing.describe(Mockito.anyMap(), Mockito.any())).thenReturn(described);
         Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("feed", "ACME")));
         // The build record as the facts read it: what the tool remembers, the plan follows.
         world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);

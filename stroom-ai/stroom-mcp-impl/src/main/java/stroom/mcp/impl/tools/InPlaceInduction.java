@@ -34,6 +34,7 @@ import stroom.ai.impl.tools.processing.TranslationInputText;
 import stroom.ai.impl.tools.processing.XsltStages;
 import stroom.ai.impl.tools.processing.XsltStages.Stage;
 import stroom.ai.impl.tools.processing.XsltStages.StagedXslt;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
@@ -683,11 +684,12 @@ class InPlaceInduction {
     /// @param users        Every pipeline running the XSLT, and their feeds.
     record Scope(DocRef pipeline, StagedXslt translation, boolean preProcessed, XsltUsers.Users users) {
 
+        /// @param zone The zone its feeds' stream times are said in (the user's).
         /// @return It in words, for the user: the XSLT, and what describing it in place covers.
-        String said() {
+        String said(final ToolTimeZone zone) {
             return "Its translation XSLT '" + translation.xslt().getName() + "'" + (preProcessed
                     ? " (after a pre-processor: its records are read where the translation reads them)"
-                    : "") + ". " + users.said();
+                    : "") + ". " + users.said(zone);
         }
     }
 }

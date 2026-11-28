@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaFields;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -55,8 +57,11 @@ class TestFeedVolumes {
         assertThat(volume.streams()).isEqualTo(3);
         assertThat(volume.bytes()).isEqualTo(4096L);
         assertThat(volume.estimated()).isFalse();
-        assertThat(volume.said()).isEqualTo("ACME-A (Raw Events): 3 streams, 4K, created "
-                                            + "2026-01-02T03:04:05.000Z to 2026-11-20T00:00:00.000Z");
+        assertThat(volume.said(ToolTimeZone.UTC)).isEqualTo("ACME-A (Raw Events): 3 streams, 4K, created "
+                                                            + "2026-01-02T03:04:05.000Z to 2026-11-20T00:00:00.000Z");
+        // In the user's zone, with its offset.
+        assertThat(volume.said(new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.PREFERENCE,
+                null))).endsWith("created 2026-01-02T14:04:05.000+11:00 to 2026-11-20T11:00:00.000+11:00");
     }
 
     @Test
@@ -73,21 +78,24 @@ class TestFeedVolumes {
 
         assertThat(volume.estimated()).isTrue();
         assertThat(volume.bytes()).isEqualTo(5_000L * 1024);
-        assertThat(volume.said()).contains("5000 streams, about 4.9M");
+        assertThat(volume.said(ToolTimeZone.UTC)).contains("5000 streams, about 4.9M");
     }
 
     @Test
     void aFeedWithNoStreamsOrUnreadableOrUnsizedIsSaidSo() {
         summary(0);
-        assertThat(volumes.volume("ACME-C", "Raw Events").said()).isEqualTo("ACME-C (Raw Events): no streams yet");
+        assertThat(volumes.volume("ACME-C", "Raw Events").said(ToolTimeZone.UTC))
+                .isEqualTo("ACME-C (Raw Events): no streams yet");
 
         summary(1);
         rows(List.of(new MetaRow(Meta.builder().id(1).build(), null, Map.of())));
-        assertThat(volumes.volume("ACME-C", "Raw Events").said()).startsWith("ACME-C (Raw Events): 1 stream, size "
+        assertThat(volumes.volume("ACME-C", "Raw Events").said(ToolTimeZone.UTC))
+                .startsWith("ACME-C (Raw Events): 1 stream, size "
                                                                              + "not known");
 
         Mockito.when(metaService.getSelectionSummary(any())).thenThrow(new IllegalStateException("no"));
-        assertThat(volumes.volume("ACME-C", "Raw Events").said()).isEqualTo("ACME-C (Raw Events): its streams "
+        assertThat(volumes.volume("ACME-C", "Raw Events").said(ToolTimeZone.UTC))
+                .isEqualTo("ACME-C (Raw Events): its streams "
                                                                             + "couldn't be counted");
     }
 

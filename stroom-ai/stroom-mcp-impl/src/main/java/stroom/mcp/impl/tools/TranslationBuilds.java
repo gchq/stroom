@@ -33,6 +33,8 @@ import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.XsltCompileCheck;
 import stroom.docref.DocRef;
@@ -41,7 +43,6 @@ import stroom.documentation.shared.DocumentationDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.TextConverterDoc.TextConverterType;
 import stroom.pipeline.shared.XsltDoc;
-import stroom.util.date.DateUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -214,10 +215,11 @@ class TranslationBuilds {
             || saved.equals(sent)) {
             return Optional.empty();
         }
-        return Optional.of("the mapping saved with the XSLT " + DateUtil.createNormalDateTimeString(updatedMs)
+        final ToolTimeZone zone = UserTimeZones.preference(context);
+        return Optional.of("the mapping saved with the XSLT " + zone.dateTime(updatedMs)
                            + NullSafe.getOrElse(doc.get().getUpdateUser(), user -> " by " + user, "")
-                           + ", newer than the one you sent " + DateUtil.createNormalDateTimeString(
-                                   sentAt.get().toEpochMilli()) + ": your changes are applied to it");
+                           + ", newer than the one you sent " + zone.dateTime(sentAt.get().toEpochMilli())
+                           + ": your changes are applied to it");
     }
 
     // A mapping kept with a build from an earlier session is used only while the user can still see the build, as
@@ -243,7 +245,7 @@ class TranslationBuilds {
                 .map(when -> (target.startsWith(SentMappings.DRAFT)
                         ? "drafted"
                         : "sent")
-                             + " " + DateUtil.createNormalDateTimeString(when)
+                             + " " + UserTimeZones.preference(context).dateTime(when)
                              + " in an earlier session of yours, the latest for "
                              + (NullSafe.isNonBlankString(build)
                         ? "build " + build

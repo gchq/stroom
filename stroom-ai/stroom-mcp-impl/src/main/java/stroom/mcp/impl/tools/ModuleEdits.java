@@ -22,13 +22,12 @@ import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.HelpersXslt;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,7 +70,6 @@ final class ModuleEdits {
     private static final int MAX_NAMED = 3;
     private static final Pattern HELPERS_VERSION = Pattern.compile("<mcp:module\\b[^>]*\\bversion=\"(\\d+)\"");
     private static final Pattern ENTITY = Pattern.compile("&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|quot|apos|amp);");
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
 
     private ModuleEdits() {
         // Static only.
@@ -98,14 +96,16 @@ final class ModuleEdits {
                 ? Optional.empty()
                 : readValues(kept, code, generate);
         if (read.isPresent()) {
-            return Optional.of(new Edit(COMMON, uuid, doc.getName(), by(doc), changedValues(kept, read.get()),
+            return Optional.of(new Edit(COMMON, uuid, doc.getName(), doc.getUpdateUser(),
+                    doc.getUpdateTimeMs(), changedValues(kept, read.get()),
                     read.get(), null, XsltVersionHistory.digest(code)));
         }
         if (!Optional.of(false).equals(XsltVersionHistory.asGenerated(doc.getDescription(), code))) {
             // As the tools last saved it: an older generator's code, out of date, not an edit.
             return Optional.empty();
         }
-        return Optional.of(new Edit(COMMON, uuid, doc.getName(), by(doc), changedLines(keptCode, code), null,
+        return Optional.of(new Edit(COMMON, uuid, doc.getName(), doc.getUpdateUser(),
+                    doc.getUpdateTimeMs(), changedLines(keptCode, code), null,
                 "the edit changes more than the values its mapping holds (" + changedLines(keptCode, code)
                 + "), so it can't be read into the mapping beside what this build adds",
                 XsltVersionHistory.digest(code)));
@@ -135,7 +135,8 @@ final class ModuleEdits {
                   + ", and this build needs version " + HelpersXslt.VERSION + "'s functions, which can't be "
                   + "added beside the edit (the helpers are the generator's code, with no mapping to read the edit "
                   + "into)";
-        return Optional.of(new Edit(HELPERS, uuid, doc.getName(), by(doc), changedLines(current, code), null,
+        return Optional.of(new Edit(HELPERS, uuid, doc.getName(), doc.getUpdateUser(),
+                    doc.getUpdateTimeMs(), changedLines(current, code), null,
                 unkeepable, XsltVersionHistory.digest(code)));
     }
 
@@ -181,15 +182,16 @@ final class ModuleEdits {
     ///
     /// @param edit  The edit.
     /// @param needs What the build needs to write to the module.
+    /// @param zone  The zone the day it was changed is said in (the user's).
     /// @return The question, plain text.
-    static String question(final Edit edit, final String needs) {
+    static String question(final Edit edit, final String needs, final ToolTimeZone zone) {
         final String what = COMMON.equals(edit.key())
                 ? "The common module"
                 : "The feed's helpers";
         return what + " " + (COMMON.equals(edit.key())
                 ? "was"
                 : "were") + " edited by hand: '" + edit.name() + "' was changed in Stroom since the tools saved it"
-               + edit.by() + ": " + edit.changed() + ". This build needs to " + needs + "." + (edit.keepable()
+               + edit.by(zone) + ": " + edit.changed() + ". This build needs to " + needs + "." + (edit.keepable()
                 ? " Keep the edit (" + (edit.read() != null
                         ? "it is read into the module's mapping, and what the build needs is added beside it"
                         : "nothing is added to it") + "), discard it (the module goes back to the generated code), "
@@ -221,14 +223,14 @@ final class ModuleEdits {
                 : "") + "'" + DISCARD_CHOICE + "' to discard it}; to stop, don't call again. Don't choose for them.";
     }
 
-    // Who changed the module, and when, as a question says it: " (by <user>, <date>)", or "".
-    private static String by(final XsltDoc doc) {
+    // Who changed the module, and when, as a question or note says it: " (by <user>, <date> <zone>)", or "".
+    private static String by(final String user, final Long updatedMs, final ToolTimeZone zone) {
         final List<String> parts = new ArrayList<>();
-        if (NullSafe.isNonBlankString(doc.getUpdateUser())) {
-            parts.add("by " + doc.getUpdateUser());
+        if (NullSafe.isNonBlankString(user)) {
+            parts.add("by " + user);
         }
-        if (doc.getUpdateTimeMs() != null && doc.getUpdateTimeMs() > 0) {
-            parts.add(DATE.format(Instant.ofEpochMilli(doc.getUpdateTimeMs())));
+        if (updatedMs != null && updatedMs > 0) {
+            parts.add(zone.date(Instant.ofEpochMilli(updatedMs)) + " " + zone.id());
         }
         return parts.isEmpty()
                 ? ""
@@ -386,7 +388,8 @@ final class ModuleEdits {
     /// @param key        [#COMMON] or [#HELPERS].
     /// @param uuid       The module's UUID.
     /// @param name       Its name.
-    /// @param by         Who changed it and when, as a question says it (` (by …, …)`), or "".
+    /// @param user       Who last changed it, or null.
+    /// @param updatedMs  When it was last changed, or null.
     /// @param changed    What the edit changed, said briefly.
     /// @param read       The common module's mapping read back from its code, or null (helpers, or values that
     ///                   can't be read).
@@ -395,11 +398,24 @@ final class ModuleEdits {
     record Edit(String key,
                 String uuid,
                 String name,
-                String by,
+                String user,
+                Long updatedMs,
                 String changed,
                 TranslationMapping read,
                 String unkeepable,
                 String digest) {
+
+        /// @return Who changed it and when, as a group's notes and a result say it (` (by …, <date> UTC)`), or "":
+        /// in UTC, as notes are read in other zones.
+        String by() {
+            return by(ToolTimeZone.UTC);
+        }
+
+        /// @param zone The zone the day is said in.
+        /// @return Who changed it and when, as a question says it (` (by …, <date> <zone>)`), or "".
+        String by(final ToolTimeZone zone) {
+            return ModuleEdits.by(user, updatedMs, zone);
+        }
 
         /// @return True if the user may keep the edit.
         boolean keepable() {
@@ -452,9 +468,10 @@ final class ModuleEdits {
     /// @param needs What the build needs to write to the module, as the question says it.
     record Ask(Edit edit, String needs) {
 
+        /// @param zone The zone the day the module was changed is said in (the user's).
         /// @return The question.
-        String question() {
-            return ModuleEdits.question(edit, needs);
+        String question(final ToolTimeZone zone) {
+            return ModuleEdits.question(edit, needs, zone);
         }
     }
 }

@@ -69,6 +69,7 @@ import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.ai.impl.workspace.PatternTimeoutException;
@@ -915,7 +916,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                     final String target,
                                     final ModuleEdits.Ask ask) {
         final ModuleEdits.Edit edit = ask.edit();
-        final String question = ask.question();
+        final String question = ask.question(UserTimeZones.preference(context));
         final String given = NullSafe.map(request.handEditChoices()).get(edit.name());
         if (given != null) {
             if (ModuleEdits.KEEP_CHOICE.equals(given) && !edit.keepable()) {

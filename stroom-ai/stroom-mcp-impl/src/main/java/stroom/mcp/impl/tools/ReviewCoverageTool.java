@@ -43,6 +43,8 @@ import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamSummaries;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventStreams;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.ai.shared.AiToolCategory;
@@ -59,7 +61,6 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -67,6 +68,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -126,8 +128,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     // The most logged values and examples a shape of uncatalogued records shows.
     private static final int MOST_SHAPE_VALUES = 5;
     private static final int MOST_SHAPE_EXAMPLES = 3;
-    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
-            .withZone(ZoneOffset.UTC);
+    // A time as the review says it, to the second with its offset, in the user's zone.
+    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT);
 
     private final DocumentAccess documentAccess;
     private final KeptMappings keptMappings;
@@ -444,12 +446,16 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         affected.put("last_id", affectedList.isEmpty()
                 ? null
                 : affectedList.getLast());
+        final ToolTimeZone zone = UserTimeZones.preference(context);
         affected.put("from", created.isEmpty()
                 ? null
-                : iso(created.stream().min(Long::compare).get()));
+                : iso(created.stream().min(Long::compare).get(), zone));
         affected.put("to", created.isEmpty()
                 ? null
-                : iso(created.stream().max(Long::compare).get()));
+                : iso(created.stream().max(Long::compare).get(), zone));
+        if (!created.isEmpty()) {
+            affected.putAll(zone.structured());
+        }
 
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("pipeline", pipelineDoc.getName());
@@ -1092,10 +1098,10 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         return group;
     }
 
-    private static String iso(final long ms) {
+    private static String iso(final long ms, final ToolTimeZone zone) {
         return ms == 0
                 ? null
-                : ISO.format(Instant.ofEpochMilli(ms));
+                : zone.format(ISO, Instant.ofEpochMilli(ms));
     }
 
     private static String stripLeadingSlashes(final String source) {

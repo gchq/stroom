@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -90,7 +91,7 @@ class TestXsltUsers {
         assertThat(found.streams()).isEqualTo(40);
         // 12 MiB a feed: three survey calls each (5 MB a call).
         assertThat(found.surveyCalls()).isEqualTo(12);
-        assertThat(found.said()).startsWith("It runs in 3 pipelines ('ACME-A-EVENTS', 'ACME-B-EVENTS', "
+        assertThat(found.said(ToolTimeZone.UTC)).startsWith("It runs in 3 pipelines ('ACME-A-EVENTS', 'ACME-B-EVENTS', "
                                             + "'ACME-A-CHILD'), whose filters read 4 feeds: ACME-A (Raw Events): "
                                             + "10 streams")
                 .contains("takes about 12 survey calls (roughly 6 minutes)");
@@ -116,9 +117,9 @@ class TestXsltUsers {
         final XsltUsers.Users found = users.of(XSLT);
 
         assertThat(found.surveyCalls()).isZero();
-        assertThat(found.said()).contains("DORMANT (Raw Events): no streams yet");
+        assertThat(found.said(ToolTimeZone.UTC)).contains("DORMANT (Raw Events): no streams yet");
         assertThat(users.of("nothing").users()).isEmpty();
-        assertThat(users.of("nothing").said()).contains("0 pipelines", "0 feeds: none");
+        assertThat(users.of("nothing").said(ToolTimeZone.UTC)).contains("0 pipelines", "0 feeds: none");
     }
 
     @Test

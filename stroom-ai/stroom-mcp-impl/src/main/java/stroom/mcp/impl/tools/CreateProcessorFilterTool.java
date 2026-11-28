@@ -27,6 +27,8 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.meta.shared.MetaFields;
@@ -299,7 +301,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final ProcessingSources.EventsSource source = sources.eventsSource(call, context, pipeline,
                 stringArg(call, SOURCE_PIPELINE_UUID_ARG), streamIds, streamType);
         final Scope scope = streamIds.isEmpty()
-                ? feedScope(ref, feed, streamType, createdAfter, source.pipeline())
+                ? feedScope(ref, feed, streamType, createdAfter, source.pipeline(), UserTimeZones.preference(context))
                 : sampleScope(pipeline, streamIds);
         ExpressionOperator expression = scope.expression();
         String said = scope.said();
@@ -309,7 +311,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             said += ", only Events from pipeline '" + source.pipeline().getName() + "'";
         }
         if (feed != null) {
-            ProcessorFilterWrites.refuseDuplicate(filters, expression, scope.minMs());
+            ProcessorFilterWrites.refuseDuplicate(filters, expression, scope.minMs(),
+                    UserTimeZones.preference(context));
         }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("pipeline", pipeline.getName());
@@ -476,9 +479,11 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                             final String feed,
                             final String streamType,
                             final String createdAfter,
-                            final DocRef source) {
+                            final DocRef source,
+                            final ToolTimeZone zone) {
         final long given = ProcessorFilterWrites.isoMs(createdAfter);
-        final ProcessorFilterWrites.FeedBounds bounds = filterWrites.feedBounds(pipeline, feed, streamType, given);
+        final ProcessorFilterWrites.FeedBounds bounds = filterWrites.feedBounds(pipeline, feed, streamType, given,
+                zone);
         // With the source pipeline named (below), its Events are those meant, whatever feed they are in: no feed
         // condition (asked for by the user).
         final List<ExpressionItem> children = new ArrayList<>();

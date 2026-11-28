@@ -138,7 +138,7 @@ final class DocumentationVersions {
     /// @param pending The changes pending, previewed as an Unreleased row, or none.
     /// @return The version control block.
     static String block(final List<Map<String, String>> rows, final List<Map<String, String>> pending) {
-        final List<String> lines = new ArrayList<>(List.of(HEADING, "", "| Version | Date | By | Change | Code |",
+        final List<String> lines = new ArrayList<>(List.of(HEADING, "", "| Version | Date (UTC) | By | Change | Code |",
                 "| --- | --- | --- | --- | --- |"));
         for (final Map<String, String> r : rows) {
             lines.add("| " + r.get("version") + " | " + r.get("date") + " | " + cell(r.get("by")) + " | "

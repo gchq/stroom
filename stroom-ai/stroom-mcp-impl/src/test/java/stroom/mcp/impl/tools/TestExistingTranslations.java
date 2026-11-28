@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.XsltStages;
 import stroom.ai.impl.tools.streams.SteppingWalks;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
@@ -127,7 +128,7 @@ class TestExistingTranslations {
                                 .build()))));
 
         final Map<String, Object> described = existing.describe(Map.of("name", "ACME-V1.0-Events", "uuid",
-                "prod-ev"));
+                "prod-ev"), ToolTimeZone.UTC);
 
         assertThat(described.get("xslt")).isEqualTo(Map.of("name", "ACME-V1.0-EVENTS", "uuid", "tr"));
         assertThat(described).containsEntry("built_by_tools", false);
@@ -143,7 +144,7 @@ class TestExistingTranslations {
                 new PipelineLayer(new DocRef(PipelineDoc.TYPE, "child", "ACME Site B"),
                         new PipelineDataBuilder().build()))));
 
-        assertThat(existing.describe(Map.of("name", "ACME Site B", "uuid", "child")).get("xslt"))
+        assertThat(existing.describe(Map.of("name", "ACME Site B", "uuid", "child"), ToolTimeZone.UTC).get("xslt"))
                 .isEqualTo(Map.of("name", "ACME-V1.0-EVENTS", "uuid", "tr", "inherited_from", "ACME translation"));
     }
 

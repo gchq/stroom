@@ -40,6 +40,29 @@ class TestXsltVersionHistory {
     private static final Instant DAY2 = Instant.parse("2026-10-12T00:00:00Z");
 
     @Test
+    void testTheHistorysDatesAreUtcAndSaidSoForReadersInOtherZones() {
+        // Late on the 10th in UTC is the 11th in Sydney: the XSLT's description is shared, so the day stays UTC.
+        final Instant late = Instant.parse("2026-10-10T23:30:00Z");
+        final String released = XsltVersionHistory.consolidate(saved("Acme events", null, "Created from its mapping",
+                CODE, late, "stroom-mcp 0.16.45"), CODE, late);
+
+        assertThat(released).contains("| Version | Date (UTC) | Author | How | Change | By | Digest |");
+        assertThat(XsltVersionHistory.history(released)).singleElement()
+                .satisfies(row -> assertThat(row.date()).isEqualTo("2026-10-10"));
+    }
+
+    @Test
+    void testAHistoryWrittenBeforeTheDateWasSaidUtcIsStillRead() {
+        final String old = "Acme events\n\n## Version history\n\n"
+                           + "| Version | Date | Author | How | Change | By | Digest |\n"
+                           + "| --- | --- | --- | --- | --- | --- | --- |\n"
+                           + "| 1 | 2026-10-10 | peter | agent | Created | stroom-mcp 0.16.42 | #3f2a9c1e |";
+
+        assertThat(XsltVersionHistory.history(old)).singleElement()
+                .satisfies(row -> assertThat(row.date()).isEqualTo("2026-10-10"));
+    }
+
+    @Test
     void testABuildsSavesBecomeOneRowWhenItIsPromotedAndArePreviewedUntilThen() {
         final String first = saved("Acme events", null, "Created from its mapping", CODE, DAY1, "stroom-mcp 0.16.45");
         final String second = saved(first, new Previous(CODE, null, null), "Mapping changes: rule 'logon' replaced",

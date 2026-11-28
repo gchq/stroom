@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
@@ -200,10 +201,11 @@ class XsltUsers {
             return calls;
         }
 
+        /// @param zone The zone the feeds' stream times are said in (the user's).
         /// @return The count and estimate in words, for the user to narrow the survey by: the pipelines, each feed
         /// with its streams, and about how many survey calls and minutes surveying them all takes.
-        String said() {
-            final List<String> feedsSaid = volumes.values().stream().map(FeedVolumes.Volume::said).toList();
+        String said(final ToolTimeZone zone) {
+            final List<String> feedsSaid = volumes.values().stream().map(volume -> volume.said(zone)).toList();
             final int calls = surveyCalls();
             final long minutes = Math.max(1, Math.round(calls * SECONDS_PER_SURVEY_CALL / 60.0));
             final List<String> named = users.stream().map(user -> ToolText.repr(user.pipeline().getName()))

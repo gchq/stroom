@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.StreamSummaries;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
@@ -280,7 +281,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                 if (!waiting.what().isEmpty()) {
                     return plan.nextFor(context, ref, waitingForTheUser(context, request, ref, waiting));
                 }
-                final List<String> unselected = StreamProcessing.unselected(filters, noOutput);
+                final List<String> unselected = StreamProcessing.unselected(filters, noOutput,
+                        UserTimeZones.preference(context));
                 if (!unselected.isEmpty()) {
                     return plan.nextFor(context, ref, nothingWillProcess(request, unselected));
                 }

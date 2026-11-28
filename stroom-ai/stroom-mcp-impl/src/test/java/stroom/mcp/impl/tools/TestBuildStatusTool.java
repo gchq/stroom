@@ -44,7 +44,7 @@ class TestBuildStatusTool {
         final FeedOverviews overviews = Mockito.mock(FeedOverviews.class);
         final List<Map<String, Object>> each = List.of(Map.of("feed", "ACME-A", "dormant", false),
                 Map.of("feed", "ACME-OLD", "dormant", true));
-        Mockito.when(overviews.overviews(List.of("ACME-A", "ACME-OLD"))).thenReturn(each);
+        Mockito.when(overviews.overviews(Mockito.eq(List.of("ACME-A", "ACME-OLD")), Mockito.any())).thenReturn(each);
         final BuildStatusTool tool = new BuildStatusTool(plan, new PendingDocumentation());
         tool.setOverviews(() -> overviews);
 

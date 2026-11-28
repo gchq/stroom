@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.processing.ProcessorTaskFinder;
 import stroom.ai.impl.tools.streams.FeedAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
@@ -208,8 +209,11 @@ class StreamProcessing {
     ///
     /// @param filters A pipeline's processor filters.
     /// @param metas   Streams with no output yet.
+    /// @param zone    The zone the problems' times are said in, with their offsets (the user's).
     /// @return A problem for each stream no enabled filter will process; empty when one will (or might).
-    static List<String> unselected(final List<ProcessorFilter> filters, final List<Meta> metas) {
+    static List<String> unselected(final List<ProcessorFilter> filters,
+                                   final List<Meta> metas,
+                                   final ToolTimeZone zone) {
         final List<String> problems = new ArrayList<>();
         for (final Meta meta : metas) {
             final long created = meta.getCreateMs();
@@ -225,9 +229,11 @@ class StreamProcessing {
                 if (!selects(expression, meta)) {
                     reasons.add("filter " + filter.getId() + " selects " + selects);
                 } else if (created != 0 && isSet(earliest) && created < earliest) {
-                    reasons.add("filter " + filter.getId() + " selects only streams created after " + iso(earliest));
+                    reasons.add("filter " + filter.getId() + " selects only streams created after "
+                                + zone.dateTime(earliest));
                 } else if (created != 0 && isSet(latest) && created > latest) {
-                    reasons.add("filter " + filter.getId() + " selects only streams created before " + iso(latest));
+                    reasons.add("filter " + filter.getId() + " selects only streams created before "
+                                + zone.dateTime(latest));
                 } else if (!filter.isEnabled()) {
                     reasons.add("filter " + filter.getId() + " is disabled");
                 } else {
@@ -238,7 +244,7 @@ class StreamProcessing {
             if (!reasons.isEmpty()) {
                 problems.add("No processor filter of this pipeline will process stream " + meta.getId() + " ("
                              + meta.getFeedName() + ", " + meta.getTypeName() + ", created " + (created != 0
-                        ? iso(created)
+                        ? zone.dateTime(created)
                         : "at an unknown time") + "): " + String.join("; ", reasons));
             }
         }

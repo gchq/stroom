@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.data.shared.StreamTypeNames;
 import stroom.util.shared.ModelStringUtil;
 
@@ -45,25 +46,27 @@ class FeedOverviews {
     }
 
     /// @param feeds The feeds.
+    /// @param zone  The zone the feeds' stream times are shown in (the user's).
     /// @return Each feed's overview ([#overview]), in order.
-    List<Map<String, Object>> overviews(final List<String> feeds) {
+    List<Map<String, Object>> overviews(final List<String> feeds, final ToolTimeZone zone) {
         final long now = System.currentTimeMillis();
         final List<Map<String, Object>> out = new ArrayList<>();
         for (final String feed : feeds) {
-            out.add(overview(volumes.volume(feed, StreamTypeNames.RAW_EVENTS), now));
+            out.add(overview(volumes.volume(feed, StreamTypeNames.RAW_EVENTS), now, zone));
         }
         return out;
     }
 
     /// @param volume What a feed holds of its raw streams.
     /// @param nowMs  Now.
+    /// @param zone   The zone its stream times are shown in, with their offsets.
     /// @return The feed's `feed`, `streams`, `size` (where known), `first_stream` and `last_stream` (ISO), `dormant`
     /// and `said` (it in words, with why it is dormant).
-    static Map<String, Object> overview(final FeedVolumes.Volume volume, final long nowMs) {
+    static Map<String, Object> overview(final FeedVolumes.Volume volume, final long nowMs, final ToolTimeZone zone) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("feed", volume.feed());
         if (volume.unread()) {
-            out.put("said", volume.said());
+            out.put("said", volume.said(zone));
             return out;
         }
         out.put("streams", volume.streams());
@@ -73,14 +76,14 @@ class FeedOverviews {
                     : "") + ModelStringUtil.formatIECByteSizeString(volume.bytes(), true));
         }
         if (volume.firstMs() != null) {
-            out.put("first_stream", StreamProcessing.iso(volume.firstMs()));
+            out.put("first_stream", zone.dateTime(volume.firstMs()));
         }
         if (volume.lastMs() != null) {
-            out.put("last_stream", StreamProcessing.iso(volume.lastMs()));
+            out.put("last_stream", zone.dateTime(volume.lastMs()));
         }
         final boolean dormant = dormant(volume, nowMs);
         out.put("dormant", dormant);
-        out.put("said", volume.said() + (dormant
+        out.put("said", volume.said(zone) + (dormant
                 ? "; dormant: no new stream for " + Duration.ofMillis(nowMs - volume.lastMs()).toDays() + " days. "
                   + "Included like the others: its streams are processed too once its filter runs"
                 : ""));

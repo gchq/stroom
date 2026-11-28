@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.FindMetaCriteria;
 import stroom.meta.shared.MetaExpressionUtil;
@@ -126,8 +127,9 @@ class FeedVolumes {
                   Long lastMs,
                   boolean unread) {
 
+        /// @param zone The zone its times are said in, with their offsets (the user's).
         /// @return It in words, e.g. `ACME-A (Raw Events): 120 streams, 3.4M, created 2026-01-02T... to ...`.
-        String said() {
+        String said(final ToolTimeZone zone) {
             final String of = feed + " (" + streamType + "): ";
             if (unread) {
                 return of + "its streams couldn't be counted";
@@ -144,7 +146,7 @@ class FeedVolumes {
                             : "") + ModelStringUtil.formatIECByteSizeString(bytes, true)) + (firstMs == null
                     || lastMs == null
                     ? ""
-                    : ", created " + StreamProcessing.iso(firstMs) + " to " + StreamProcessing.iso(lastMs));
+                    : ", created " + zone.dateTime(firstMs) + " to " + zone.dateTime(lastMs));
         }
     }
 }

@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.processor.shared.Processor;
 import stroom.processor.shared.ProcessorFilter;
@@ -93,7 +94,8 @@ class TestProcessorFilterWrites {
         final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND).addTerm(feed).build();
         final ProcessorFilter byName = w.filter("tp", 9, true, ExpressionOperator.builder().op(Op.AND)
                 .addTerm(ProcessorFilterWrites.term("Feed", "ACME")).build(), null);
-        assertThatThrownBy(() -> ProcessorFilterWrites.refuseDuplicate(List.of(byName), expression, null))
+        assertThatThrownBy(() -> ProcessorFilterWrites.refuseDuplicate(List.of(byName), expression, null,
+                ToolTimeZone.UTC))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("already selects these streams");
         assertThatThrownBy(() -> w.filterWrites.feedTerm("NO-SUCH-FEED"))

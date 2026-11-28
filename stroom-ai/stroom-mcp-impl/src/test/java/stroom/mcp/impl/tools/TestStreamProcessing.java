@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.streams.FeedAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.meta.shared.Meta;
@@ -38,6 +39,7 @@ import stroom.util.shared.ResultPage;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -112,12 +114,19 @@ class TestStreamProcessing {
         final ProcessorFilter disabled = ProcessorFilter.builder().id(3).enabled(false).build();
         final ProcessorFilter late = ProcessorFilter.builder().id(4).enabled(true).maxMetaCreateTimeMs(1_000L).build();
 
-        assertThat(StreamProcessing.unselected(List.of(disabled, late), List.of(RAW))).containsExactly(
+        assertThat(StreamProcessing.unselected(List.of(disabled, late), List.of(RAW), ToolTimeZone.UTC))
+                .containsExactly(
                 "No processor filter of this pipeline will process stream 6 (ACME, Raw Events, created "
                 + "1970-01-01T00:00:02.000Z): filter 3 is disabled; filter 4 selects only streams created before "
                 + "1970-01-01T00:00:01.000Z");
         assertThat(StreamProcessing.unselected(List.of(disabled, ProcessorFilter.builder().id(5).enabled(true)
-                .build()), List.of(RAW))).isEmpty();
+                .build()), List.of(RAW), ToolTimeZone.UTC)).isEmpty();
+        // In the user's zone, with its offset (Sydney was +10:00 in 1970).
+        assertThat(StreamProcessing.unselected(List.of(late), List.of(RAW), new ToolTimeZone(
+                ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.PREFERENCE, null))).containsExactly(
+                "No processor filter of this pipeline will process stream 6 (ACME, Raw Events, created "
+                + "1970-01-01T10:00:02.000+10:00): filter 4 selects only streams created before "
+                + "1970-01-01T10:00:01.000+10:00");
     }
 
     @Test
