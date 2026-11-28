@@ -100,7 +100,9 @@ A table in the chat, in time order.
 ## The tools
 
 - `find_skills`: search by words, or read one by name (checked first); with `arguments`, its parameters bound and
-  any required one missing asked in a form. The chat's `/skill:<name> name=value` runs one by name this way.
+  any required one missing asked in a form. In Stroom's own chat, `/skills [words]` lists them (all, or those
+  matching the words), typing `/skill:` lists every skill to pick from, and `/skill:<name> name=value` runs one by
+  name this way.
 - `check_skill`: problems (no description or steps, a parameter used but not listed or listed and unused, a tool
   that doesn't exist or the policies deny, an example call off the tool's parameters, a missing index or field, a
   hand edit) and suggestions (a vague step, a value that should be a parameter, a chart the chat doesn't draw, a thin
