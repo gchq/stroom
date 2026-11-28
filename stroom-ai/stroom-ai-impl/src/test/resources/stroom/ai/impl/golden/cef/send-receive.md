@@ -17,7 +17,7 @@ Keys outside ArcSight's CEF dictionary are not used: ArcSight indexes only its d
 
 | Event path | CEF key | ArcSight field | What it holds | Example |
 | --- | --- | --- | --- | --- |
-| `EventTime/TimeCreated` | rt | deviceReceiptTime | When the event happened; milliseconds since 1970 |  |
+| `EventTime/TimeCreated` | rt | deviceReceiptTime | When the event happened; milliseconds since 1970 (a time without an offset read as UTC) |  |
 
 ### Send, Receive events
 

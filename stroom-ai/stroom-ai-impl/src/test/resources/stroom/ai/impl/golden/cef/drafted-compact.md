@@ -18,7 +18,7 @@ Keys outside ArcSight's CEF dictionary are not used: ArcSight indexes only its d
 | Event type | Event path | CEF key | ArcSight field | What it holds | Example |
 | --- | --- | --- | --- | --- | --- |
 | every event | `EventSource/Device/HostName` | dvchost | deviceHostName | Host name of the device that generated the event; at most 100 characters | ss-web-02 |
-| every event | `EventTime/TimeCreated` | rt | deviceReceiptTime | When the event happened; milliseconds since 1970 | 1790552890000 |
+| every event | `EventTime/TimeCreated` | rt | deviceReceiptTime | When the event happened; milliseconds since 1970 (a time without an offset read as UTC) | 1790552890000 |
 | every event | `EventSource/Client/IPAddress` | cs1 | deviceCustomString1 | Custom string, named by its label; labelled 'Client IPAddress' (cs1Label = deviceCustomString1Label); at most 4000 characters | 192.0.2.45 |
 | every event | `EventSource/User/Id` | suser | sourceUserName | Source user: the account that acted; at most 1023 characters | priya.patel |
 | every event | `EventSource/Device/IPAddress` | dvc | deviceAddress | IPv4 address of the device that generated the event | 10.1.2.3 |

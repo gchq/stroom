@@ -122,10 +122,11 @@ on top. A template the instructions name is used for the pipeline whatever else 
 
 ## The line
 
-Extension values escape `\` and `=`, and line breaks as `\n`; `|` needs no escape there. Times (`rt`, `start`,
-`end`, custom dates) are milliseconds since 1970. Each value is cut to its key's length (cs1-cs6 4,000 characters,
-most others 1,023, `act` and `outcome` 63). A key is sent only when its value is not empty, a slot's label only with
-its value. Where a kind of event gives a key the common fields give too, its own value is sent.
+Extension values escape `\` and `=`, and line breaks as `\n`; `|` needs no escape there. Times (`rt`, `start`, `end`,
+custom dates) are milliseconds since 1970, a time without an offset read as UTC. Each value is cut to its key's length
+(cs1-cs6 4,000 characters, most others 1,023, `act` and `outcome` 63). A key is sent only when its value is not empty,
+a slot's label only with its value. Where a kind of event gives a key the common fields give too, its own value is
+sent.
 
 ## Through Kafka
 

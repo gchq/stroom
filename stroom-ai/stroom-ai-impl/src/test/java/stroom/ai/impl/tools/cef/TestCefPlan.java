@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.stream.Collectors;
 import javax.xml.XMLConstants;
 import javax.xml.transform.stream.StreamSource;
@@ -583,6 +584,26 @@ class TestCefPlan {
         assertThat(CefEvents.isIpv4("10.0.0.1")).isTrue();
         assertThat(CefEvents.isIpv4("010.0.0.1")).isFalse();
         assertThat(CefEvents.isIpv4("ss-client.domain.com")).isFalse();
+    }
+
+    @Test
+    void aTimeWithoutAnOffsetIsReadAsUtcWhateverTheServersZone() {
+        // The same on every server: read in the JVM's default zone, a time without an offset gave Sydney's
+        // milliseconds on a Sydney server (decided by the user, 2026-11-28).
+        final TimeZone before = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Australia/Sydney"));
+        try {
+            assertThat(CefEvents.epochMillis("2026-09-27T23:48:10.000")).contains("1790552890000");
+            assertThat(CefEvents.epochMillis("2026-09-27T23:48:10")).contains("1790552890000");
+            assertThat(CefEvents.epochMillis("2026-09-28T09:48:10.000+10:00")).contains("1790552890000");
+            // The XSLT reads it the same way.
+            final CefPlan plan = CefFixtures.drafted().plan();
+            final String events = CefFixtures.EVENTS.replace("2026-09-27T23:48:10.000Z", "2026-09-27T23:48:10.000");
+            final List<String> lines = CefLines.linesIn(CefFixtures.run(plan.xslt(), events));
+            assertThat(pairs(CefLines.parse(lines.getFirst())).get("rt")).isEqualTo("1790552890000");
+        } finally {
+            TimeZone.setDefault(before);
+        }
     }
 
     @Test

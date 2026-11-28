@@ -408,7 +408,7 @@ public final class CefDocs {
                         ? "; labelled '" + f.label() + "' (" + f.key() + "Label = " + labelFullName(f.key()) + ")"
                         : "");
                 if (CefField.EPOCH_MS.equals(f.transform())) {
-                    what += "; milliseconds since 1970";
+                    what += "; milliseconds since 1970 (a time without an offset read as UTC)";
                 } else if (CefField.OUTCOME.equals(f.transform())) {
                     what += "; from Outcome/Success (no Outcome: success)";
                 }

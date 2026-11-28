@@ -153,8 +153,8 @@ public final class CefEvents {
         return "string";
     }
 
-    /// A time as CEF sends it: its whole milliseconds since 1970; a time with no offset is read in the Stroom
-    /// node's time zone.
+    /// A time as CEF sends it: its whole milliseconds since 1970; a time with no offset is read as UTC, the same on
+    /// every Stroom node (decided by the user, 2026-11-28), as the XSLT's `cef:ms` reads it.
     ///
     /// @param value A value.
     /// @return Its milliseconds since 1970, or empty if it is not a time.
@@ -182,7 +182,7 @@ public final class CefEvents {
         return true;
     }
 
-    // The value read as an ISO 8601 time, at its offset (or the Stroom node's zone).
+    // The value read as an ISO 8601 time, at its offset (UTC if it has none).
     private static Optional<java.time.ZonedDateTime> parseIso(final String value) {
         final Matcher matcher = ISO.matcher(value.replace("Z", "+00:00"));
         if (!matcher.matches()) {
@@ -201,7 +201,7 @@ public final class CefEvents {
             }
             final String offset = matcher.group("offset");
             final ZoneId zone = offset == null
-                    ? ZoneId.systemDefault()
+                    ? ZoneOffset.UTC
                     : offset(offset);
             return Optional.of(LocalDateTime.of(date, time).atZone(zone));
         } catch (final DateTimeException | NumberFormatException e) {
