@@ -127,7 +127,10 @@ public class MemoryTool extends AbstractBuiltInTool {
 
     @Override
     public boolean readsUntrustedContent() {
-        // Memory only holds what the user wrote, or changes they could see (and approve) being made.
+        // Memory can hold what the agent copied from tool output (e.g. figures in the chat's notes.md), but the
+        // results it copied from stay in the chat's history, where they taint the chat themselves; and a change to
+        // the user's memory, which reaches later chats, needs the user's approval once the chat has read untrusted
+        // content. So reading memory brings in nothing untrusted that the chat doesn't already hold.
         return false;
     }
 
