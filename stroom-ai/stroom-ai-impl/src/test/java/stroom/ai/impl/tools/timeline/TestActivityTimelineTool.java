@@ -35,11 +35,14 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
+import stroom.ai.impl.tools.instructions.CharacterisePolicy;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.query.IndexDataChecks;
 import stroom.ai.impl.tools.sequence.InMemoryKeyStreams;
 import stroom.ai.impl.tools.skills.SkillCatalogue;
+import stroom.ai.impl.tools.skills.SkillCatalogue.Listed;
+import stroom.ai.impl.tools.skills.SkillDoc;
 import stroom.ai.impl.tools.streams.IndexingTrace;
 import stroom.ai.impl.tools.streams.StreamProvenance;
 import stroom.ai.impl.tools.workspace.GanttChartTool;
@@ -49,6 +52,8 @@ import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGanttParser;
 import stroom.docref.DocRef;
+import stroom.documentation.shared.DocumentationDoc;
+import stroom.explorer.shared.ExplorerConstants;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
@@ -132,7 +137,8 @@ class TestActivityTimelineTool {
         final Map<String, String> endpointMapping = Map.ofEntries(Map.entry("EventTime", "date"),
                 Map.entry("UserName", "keyword"), Map.entry("Computer", "keyword"), Map.entry("Process", "keyword"),
                 Map.entry("WindowTitle", "keyword"), Map.entry("WindowId", "keyword"), Map.entry("Action", "keyword"),
-                Map.entry("Target", "keyword"), Map.entry("Text", "keyword"), Map.entry("StreamId", "long"),
+                Map.entry("Target", "keyword"), Map.entry("Text", "keyword"), Map.entry("Subject", "keyword"),
+                Map.entry("StreamId", "long"),
                 Map.entry("EventId", "long"));
         final Map<String, String> windowsMapping = Map.of("@timestamp", "date", "TargetUserName", "keyword",
                 "Computer", "keyword", "EventID", "keyword");
@@ -653,6 +659,95 @@ class TestActivityTimelineTool {
     }
 
     @Test
+    void anAgentsDocsCharacteriseLinesShapeWhatTheModelSeesButNeverTheTables() {
+        endpoint("jsmith", "11:05", "message", "Teams.exe", null, null, null);
+        endpoint.getLast().put("Text", "LUNCH at one? key Ab12Cd34Ef56Gh78");
+        proxy("09:30", "ws-01", "https://research.example.org/pricing?token=s3cr3tvalue&user=jsmith");
+        Mockito.when(agentInstructions.characteriseRuled(Mockito.any(), Mockito.eq(ENDPOINT))).thenReturn(
+                CharacterisePolicy.parse("- ignore: WindowTitle\n- transform Text: mask tokens 8; lowercase\n",
+                        "the AGENTS doc in /Endpoint"));
+        Mockito.when(agentInstructions.characteriseRuled(Mockito.any(), Mockito.eq(PROXY))).thenReturn(
+                CharacterisePolicy.parse("- transform url: query names only\n", "the AGENTS doc in /Proxy"));
+        final List<ModelSideCalls.Question> asked = new ArrayList<>();
+
+        final String text = characterised(Map.of(), asked);
+
+        assertThat(asked).isNotEmpty();
+        assertThat(asked).anySatisfy(question -> assertThat(question.user()).contains("lunch at one? key <token>"));
+        assertThat(asked).allSatisfy(question -> assertThat(question.user()).doesNotContain("Ab12Cd34Ef56Gh78",
+                "s3cr3tvalue", "Q3 Proposal.docx - Word", "Pricing - Google Chrome"));
+        assertThat(text).contains("- Characterising shaped by the AGENTS doc in /Endpoint: ignore WindowTitle; "
+                                  + "transform Text: mask tokens 8; lowercase (Endpoint).",
+                "- Characterising shaped by the AGENTS doc in /Proxy: transform url: query names only (Proxy).");
+        // The tables and evidence are the events as read.
+        assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIONS_FILE).orElseThrow())
+                .contains("https://research.example.org/pricing?token=s3cr3tvalue&user=jsmith");
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SESSIONS_FILE).orElseThrow())
+                .contains("Q3 Proposal.docx - Word");
+    }
+
+    @Test
+    void withNoCharacteriseLinesTheModelSeesTheValuesAsRead() {
+        endpoint("jsmith", "11:05", "message", "Teams.exe", null, null, null);
+        endpoint.getLast().put("Text", "LUNCH at one? key Ab12Cd34Ef56Gh78");
+        final List<ModelSideCalls.Question> asked = new ArrayList<>();
+
+        final String text = characterised(Map.of(), asked);
+
+        assertThat(asked).anySatisfy(question -> assertThat(question.user())
+                .contains("LUNCH at one? key Ab12Cd34Ef56Gh78"));
+        assertThat(text).doesNotContain("Characterising shaped by");
+    }
+
+    @Test
+    void aSkillsCharacteriseLinesOverrideTheAgentsDocsAKindOfLineAtATime() {
+        endpoint("jsmith", "11:05", "message", "Teams.exe", null, null, null);
+        endpoint.getLast().put("Text", "LUNCH at one? key Ab12Cd34Ef56Gh78");
+        Mockito.when(agentInstructions.characteriseRuled(Mockito.any(), Mockito.eq(ENDPOINT))).thenReturn(
+                CharacterisePolicy.parse("- ignore: WindowTitle\n- transform Text: mask tokens 8; lowercase\n",
+                        "the AGENTS doc in /Endpoint"));
+        final SkillDoc.Skill skill = SkillDoc.parse("""
+                # User activity timeline
+
+                Builds a timeline.
+
+                ## Steps
+
+                1. Build it.
+
+                ## Characterise
+
+                - transform Text: cut middle 12
+                """).skills().getFirst();
+        Mockito.when(skillCatalogue.readable(Mockito.any())).thenReturn(List.of(new Listed(new DocRef(
+                DocumentationDoc.TYPE, "skills-uuid", "SKILLS"), ExplorerConstants.SYSTEM_DOC_REF, "/", skill, -1)));
+        final List<ModelSideCalls.Question> asked = new ArrayList<>();
+
+        final String text = characterised(Map.of("skill", "User activity timeline"), asked);
+
+        // The skill's transform of Text over the doc's; the doc's ignore kept, the skill having none.
+        assertThat(asked).anySatisfy(question -> assertThat(question.user()).contains("LUNCH …6Gh78"));
+        assertThat(asked).allSatisfy(question -> assertThat(question.user()).doesNotContain("<token>",
+                "Q3 Proposal.docx - Word"));
+        assertThat(text).contains("- Characterising shaped by the skill 'User activity timeline' and the AGENTS doc "
+                                  + "in /Endpoint: ignore WindowTitle; transform Text: cut middle 12 (Endpoint).");
+    }
+
+    @Test
+    void aByEventTypeLinesFieldIsReadWithTheEventsAndGivesItsTypeTheRole() {
+        endpoint("jsmith", "11:05", "message", "Teams.exe", null, null, null);
+        endpoint.getLast().put("Subject", "Quarterly budget review");
+        Mockito.when(agentInstructions.characteriseRuled(Mockito.any(), Mockito.eq(ENDPOINT))).thenReturn(
+                CharacterisePolicy.parse("- by event type message: text Subject\n", "the AGENTS doc in /Endpoint"));
+        final List<ModelSideCalls.Question> asked = new ArrayList<>();
+
+        characterised(Map.of(), asked);
+
+        assertThat(asked).anySatisfy(question -> assertThat(question.user()).contains(
+                "\"text\":\"Quarterly budget review\""));
+    }
+
+    @Test
     void aSourceThatIsntAnElasticIndexOrNamesAFieldOrRoleItHasntIsRefused() {
         final Map<String, Object> lucene = new LinkedHashMap<>(endpointSource(false));
         lucene.put("index", LUCENE.getName());
@@ -758,6 +853,51 @@ class TestActivityTimelineTool {
     }
 
     // ------------------------------------------------------------------------------------------------
+
+    // The timeline characterised in a chat at Standard, the endpoint's messages read, the model's questions kept;
+    // the result's text.
+    private String characterised(final Map<String, Object> more, final List<ModelSideCalls.Question> asked) {
+        final ModelSideCalls model = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                synchronized (asked) {
+                    asked.add(question);
+                }
+                if (!question.user().contains("Items:\n")) {
+                    return new Answer("{}", 1, 1);
+                }
+                final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
+                final List<Map<String, Object>> answers = new ArrayList<>();
+                for (final Object item : JsonUtil.readValue(items, List.class)) {
+                    answers.add(Map.of("item", ((Map<?, ?>) item).get("item"), "activity", "not_work",
+                            "confidence", "high", "reason", "personal"));
+                }
+                return new Answer(JsonUtil.writeValueAsString(answers, false), 1, 1);
+            }
+        };
+        final Map<String, Object> call = new LinkedHashMap<>(arguments(Map.of("characterise", true)));
+        call.putAll(more);
+        ((List<Map<String, Object>>) call.get("sources")).set(0, endpointSource(true));
+        final ToolCallContext context = ToolCallContext.builder(ToolSession.chat(CHAT))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
+                        ActivityTimelineTool.LEVEL_STANDARD)))
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .sideCalls(model)
+                .build();
+        return tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(call, false)),
+                context).text();
+    }
 
     private Map<String, Object> arguments(final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();

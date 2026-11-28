@@ -48,6 +48,7 @@ import stroom.ai.impl.tools.compare.CompareActivityTool;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
+import stroom.ai.impl.tools.instructions.CharacterisePolicy;
 import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.TypeRoleRule;
@@ -799,7 +800,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The fields kept with the events (an AGENTS doc's or the skill's ## Fields to keep, the call's keepFields),
         // fetched in the one scan of each source, with a field the lanes are by.
         final TimelineKeptFields.Kept keptFields = keptFields(request, context, plan.sources(), skill);
-        final List<Source> withKept = laneFields(lanes, TimelineKeptFields.applied(plan.sources(), keptFields));
+        // How characterising uses each source's fields (the skill's ## Characterise over the AGENTS docs'), a by
+        // event type line's fields fetched in the same scan.
+        final boolean characterising = booleanArg(request, CHARACTERISE_ARG, false) || view != View.DETAIL;
+        final Map<String, CharacterisePolicy> characterisePolicies = characterising
+                ? characterisePolicies(context, plan.sources(), skill)
+                : Map.of();
+        final List<Source> withKept = withTypeFields(laneFields(lanes, TimelineKeptFields.applied(plan.sources(),
+                keptFields)), characterisePolicies);
         // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
         final TimelineAccounts accounts = new TimelineAccounts(keyStreams(plan.filters()));
         Scan scan = scan(request, context, who, withKept, skill, accounts, plan, plan.period(), deadline, config,
@@ -862,7 +870,6 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Read read = scanned.with(resolved.events(), resolved.extras());
         final TypeRoleLookup roles = new TypeRoleLookup(plan.overrides(), catalogue(provenance),
                 agentsRoles(context, sources));
-        final boolean characterising = booleanArg(request, CHARACTERISE_ARG, false) || view != View.DETAIL;
         final XmlOutcome xml = readXml(context, config, sources, read, plan.fields(), roles, characterising,
                 xmlReads, xmlPaths, eventsXml);
         final Map<Integer, Map<String, CodeRole>> classifiedNow = new LinkedHashMap<>();
@@ -965,12 +972,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The activities view's middle level worked out first (thematic spans and runs), so its questions for the
         // model are counted in the one form asking the user and spent from the same budget (decided by the user,
         // 2026-11-28).
+        // What characterising sees of the events: each source's ## Characterise lines applied (never to the tables).
+        final CharacteriseView characteriseView = characterising
+                ? characteriseView(sources, characterisePolicies, classification, keyed)
+                : CharacteriseView.NONE;
         final Themes themes = characterising
-                ? themesPlan(workspace, folder, built, classification, names, capMs, context)
+                ? themesPlan(workspace, folder, built, classification, names, capMs, context, characteriseView)
                 : null;
         final Characterised characterised = characterising
                 ? characterise(request, context, workspace, config, built, byId, names, folder, zone, periods,
-                themes.plan(), findingDays(silences, zone.zone()), laneQuestion)
+                themes.plan(), findingDays(silences, zone.zone()), laneQuestion, characteriseView)
                 : null;
         // The lanes asked in a form of their own where the model effort wasn't asked with them.
         if (laneQuestion != null && !laneQuestion.asked()) {
@@ -3005,14 +3016,19 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                      final TimelineClassification.Result classification,
                                      final List<String> names,
                                      final long capMs,
-                                     final ToolCallContext context) {
+                                     final ToolCallContext context,
+                                     final CharacteriseView view) {
         final WorkspacePath cachePath = WorkspacePath.parse(folder + THEMES_CACHE_FILE);
         final Map<String, Map<String, Object>> cache = new LinkedHashMap<>(readCache(workspace, cachePath));
-        final Map<String, List<String>> titles = new LinkedHashMap<>();
-        built.combined().sessions().forEach(session -> titles.put(session.id(), session.titles()));
         final Map<String, Event> events = new LinkedHashMap<>();
-        built.actions().forEach(action -> events.put(action.event().id(), action.event()));
-        classification.events().forEach(event -> events.putIfAbsent(event.id(), event));
+        built.actions().forEach(action -> events.put(action.event().id(), view.event(action.event())));
+        classification.events().forEach(event -> events.putIfAbsent(event.id(), view.event(event)));
+        final Map<String, Event> read = new LinkedHashMap<>();
+        classification.events().forEach(event -> read.put(event.id(), event));
+        built.actions().forEach(action -> read.putIfAbsent(action.event().id(), action.event()));
+        final Map<String, List<String>> titles = new LinkedHashMap<>();
+        view.timeline(built.combined(), read).sessions().forEach(session -> titles.put(session.id(),
+                session.titles()));
         final ThematicSpans.Plan plan = ThematicSpans.plan(built.spans(), titles, events, classification.byId(),
                 names, capMs, cache, context.progress());
         return new Themes(plan, cache, cachePath);
@@ -3052,6 +3068,79 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             }
         }
         return days;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Characterise
+
+    // How characterising uses each source's fields, by its index's uuid: the skill's ## Characterise lines over those
+    // of the AGENTS docs where the index is, a kind of line at a time; none where neither has any.
+    private Map<String, CharacterisePolicy> characterisePolicies(final ToolCallContext context,
+                                                                 final List<Source> sources,
+                                                                 final SkillInUse skill) {
+        final CharacterisePolicy skillPolicy = skill == null || skill.listed() == null
+                ? CharacterisePolicy.NONE
+                : CharacterisePolicy.parse(skill.listed().skill().sections().get(CharacterisePolicy.SECTION),
+                        "the skill '" + skill.name() + "'");
+        final Map<String, CharacterisePolicy> out = new LinkedHashMap<>();
+        for (final Source source : sources) {
+            final CharacterisePolicy agents = Objects.requireNonNullElse(agentInstructions.characteriseRuled(
+                    context.session(), source.doc()), CharacterisePolicy.NONE);
+            final CharacterisePolicy policy = skillPolicy.over(agents);
+            if (!policy.isEmpty() || !policy.problems().isEmpty()) {
+                out.put(source.doc().getUuid(), policy);
+            }
+        }
+        return out;
+    }
+
+    // Each source also fetching the fields its by event type lines read.
+    private static List<Source> withTypeFields(final List<Source> sources,
+                                               final Map<String, CharacterisePolicy> policies) {
+        if (policies.isEmpty()) {
+            return sources;
+        }
+        return sources.stream()
+                .map(source -> NullSafe.getOrElse(policies.get(source.doc().getUuid()),
+                        policy -> source.withMoreFields(policy.typeFields()), source))
+                .toList();
+    }
+
+    // What characterising sees of the events: each source's lines, its fields for the roles and its index's fields.
+    private CharacteriseView characteriseView(final List<Source> sources,
+                                              final Map<String, CharacterisePolicy> policies,
+                                              final TimelineClassification.Result classification,
+                                              final Read read) {
+        if (policies.isEmpty()) {
+            return CharacteriseView.NONE;
+        }
+        final List<CharacteriseView.SourceRules> rules = new ArrayList<>();
+        for (final Source source : sources) {
+            final CharacterisePolicy policy = policies.getOrDefault(source.doc().getUuid(),
+                    CharacterisePolicy.NONE);
+            final Map<String, String> roleFields = new LinkedHashMap<>();
+            roleFields.put(CharacterisePolicy.APPLICATION, source.processField());
+            roleFields.put(CharacterisePolicy.TITLE, source.titleField());
+            roleFields.put(CharacterisePolicy.OBJECT, source.objectField());
+            roleFields.put(CharacterisePolicy.TEXT, source.textField());
+            rules.add(new CharacteriseView.SourceRules(source.name(), roleFields, policy.isEmpty()
+                    ? Set.of()
+                    : indexFields(source), policy));
+        }
+        return CharacteriseView.of(rules, classification.byId(), read.extras());
+    }
+
+    // An index's fields, or none where they can't be told.
+    private Set<String> indexFields(final Source source) {
+        try {
+            return target(source.doc(), source.name()).fields().keySet();
+        } catch (final TaskTerminatedException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The fields of {} weren't read for characterising: {}",
+                    source.doc().getName(), e.getMessage()), e);
+            return Set.of();
+        }
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -4093,7 +4182,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                        final List<TimelinePeriods.Period> periods,
                                        final ThematicSpans.Plan themes,
                                        final Set<LocalDate> priorityDays,
-                                       final LaneQuestion laneQuestion) {
+                                       final LaneQuestion laneQuestion,
+                                       final CharacteriseView view) {
         final WorkspacePath correctionsPath = WorkspacePath.parse(folder + CORRECTIONS_FILE);
         final WorkspacePath cachePath = WorkspacePath.parse(folder + CACHE_FILE);
         final List<Map<String, Object>> corrections = new ArrayList<>(readList(workspace, correctionsPath));
@@ -4103,7 +4193,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             // Kept with the investigation, so a re-run keeps them.
             workspace.write(correctionsPath, JsonUtil.writeValueAsString(corrections, true), null);
         }
-        final Timeline timeline = built.combined();
+        final Timeline timeline = view.timeline(built.combined(), byId);
         context.progress().report("Characterising " + timeline.sessions().size() + " session(s)");
         final ActivityCharacterisation.Level effort = effortArg(request);
         final ActivityCharacterisation.Settings settings = new ActivityCharacterisation.Settings(
@@ -4113,8 +4203,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 readCache(workspace, cachePath), estimate -> askLevel(request, context, estimate, effort,
                 laneQuestion), periods, context.progress()).withThemes(themes.pending(), priorityDays)
                 .withTopLinks(Math.max(1, config.getCharacteriseTopLinks()));
-        final Characterised characterised = ActivityCharacterisation.characterise(timeline, byId, names,
-                built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings, context.sideCalls());
+        final Characterised characterised = ActivityCharacterisation.characterise(timeline, view.events(byId),
+                names, built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings,
+                context.sideCalls()).withNotesFirst(view.notes());
         if (!characterised.cache().isEmpty()) {
             workspace.write(cachePath, JsonUtil.writeValueAsString(characterised.cache(), false), null);
         }

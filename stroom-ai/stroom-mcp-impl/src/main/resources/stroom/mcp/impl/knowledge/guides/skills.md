@@ -81,6 +81,17 @@ A table in the chat, in time order.
   compare_activity to tell a person's other accounts; check_skill checks each line can be read. Its
   `- identity:` line (an identity source, as the AGENTS doc's is written) overrides the doc's for the skill's runs;
   check_skill resolves its index and checks its fields.
+- A skill's `## Characterise`: how a site's fields are used when activity_timeline (with `skill`) characterises,
+  applied to what the model is given and to the text signature that asks alike items once, never to the tables or
+  evidence: `- use: <field>, <field>` (the only fields given; a value from no field, e.g. the Events XML's, isn't
+  either), `- ignore: <field>, <field>` (never given; over use), `- transform <field>: <operation>; <operation>`
+  (in order: `query names only` keeps a `?k=v&...` query's names and drops its values, `mask tokens [<n>]` makes
+  runs of at least n (default 24) letters, digits, `+`, `_` or `-` holding a letter and a digit `<token>`,
+  `cut middle <n>`, `lowercase`, `replace /<regex>/ with <text>`) and `- by event type <type>: <role> <field>, ...`
+  (a type's TypeId, element/Action or kind; roles application, title, object, text: read from that field, fetched
+  with the events). Each kind of line overrides the AGENTS doc's (a transform a field, a by event type line a type);
+  without any, characterising is as without the section. The result names the lines that shaped it and any field no
+  source has or reads; check_skill checks the lines and the fields of the indexes its timeline steps name.
 
 ## The tools
 

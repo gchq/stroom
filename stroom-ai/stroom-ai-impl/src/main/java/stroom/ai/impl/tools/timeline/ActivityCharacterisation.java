@@ -2030,6 +2030,19 @@ final class ActivityCharacterisation {
             this(activities, sessions, items, allItems, cache, asked, calls, skipped, modularity, notes, counts,
                     null, false, null);
         }
+
+        /// @param first What the result says of how it was done before its own notes, e.g. which `## Characterise`
+        ///              lines shaped it.
+        /// @return It with them first; itself where there are none.
+        Characterised withNotesFirst(final List<String> first) {
+            if (NullSafe.isEmptyCollection(first)) {
+                return this;
+            }
+            final List<String> all = new ArrayList<>(first);
+            all.addAll(NullSafe.list(notes));
+            return new Characterised(activities, sessions, items, allItems, cache, asked, calls, skipped, modularity,
+                    all, counts, worded, modelAgreed, spend);
+        }
     }
 
 

@@ -53,6 +53,13 @@ inference: a line each, a pair as source: pair start -> end by key, or a type's 
 Fields read with each event and written as columns of events.csv, so a measure per span or activity is a table step
 (groupBy span, sum bytes_out): a line each, source: field, field (or *: for every source), at most 10 a source.
 
+## Characterise
+
+How this site's fields are used when the timeline characterises what the user worked on, a line each, applied to
+what the model is given, never to the tables: use: fields (the only ones given), ignore: fields (never given, e.g. a
+query string), transform field: operations (query names only; mask tokens; cut middle n; lowercase; replace /regex/
+with text) or by event type type: role field (application, title, object or text). None: every field as read.
+
 ## Output
 
 Where the result leads with "Incomplete:", that first, with how to complete it. The timeline in the chat at the

@@ -81,6 +81,11 @@ section in a skill applies to every source it reads) are left out of that index'
 A `## Fields to keep` section's `- <index>: bytes_out, destination.domain` lines (`- *:` for every source; the same
 section in a skill, and the call's `keepFields`) are read with each event and written as columns of `events.csv`, at
 most 10 a source; a field the index doesn't have is left out and said.
+A `## Characterise` section says how the indexes' fields are used when `activity_timeline` characterises what a
+person worked on: `- use: <fields>`, `- ignore: url.query`, `- transform url.original: query names only; mask
+tokens` and `- by event type <type>: object <field>, title <field>` (the skills guide has every operation). Applied
+to what the model is given and the text signatures only, never the tables or evidence; the most specific doc's line
+of each kind is used, and a running skill's line of a kind overrides it.
 An `## Accounts` section tells a person's other accounts where they don't carry the person id (an index read by
 logon id): `- domain CORP: admin {user}_a, admin adm-{user}` (shapes of one domain's accounts, `{user}` the person's
 account without its domain; the domain read from `CORP\x`, `x@corp.example` or a `domain:` field),
@@ -119,7 +124,8 @@ and accounts (and no host field) is then only offered, never used unasked.
 ## What the tools read exactly
 
 The tools apply these sections themselves: `## Fields`, `## Required imports`, `## Component templates`,
-`## Documentation`, `## Event types`, `## Sources`, `## Exclusions`, `## Fields to keep` and `## Accounts`, each a heading of its own (any level) and its `- key: value` bullets, up to the next heading;
+`## Documentation`, `## Event types`, `## Sources`, `## Exclusions`, `## Fields to keep`, `## Accounts` and
+`## Characterise`, each a heading of its own (any level) and its `- key: value` bullets, up to the next heading;
 and `## Ignore`, the folders searches leave out. Only the first section of each name is read. A bullet whose key the tools don't know, a field no index
 there has, or a field line under another heading (e.g. `## Notes`) is left out without a word. Everything else in a
 doc, including prose in those sections, guides the agent only, and no format is asked of it.
