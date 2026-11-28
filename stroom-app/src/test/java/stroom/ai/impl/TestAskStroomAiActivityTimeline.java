@@ -266,6 +266,9 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                         .contains("You classify a user's activity records"))
                 .count();
         assertThat(classifyCalls).as("one call a batch").isGreaterThan(1);
+        // Nearly all of jsmith's activity is on one host: the model effort's form asked for the lanes too, its
+        // recommendation (the default, answered) drawn.
+        assertThat(timeline.text()).contains("as the user chose in the form");
     }
 
     @Test
