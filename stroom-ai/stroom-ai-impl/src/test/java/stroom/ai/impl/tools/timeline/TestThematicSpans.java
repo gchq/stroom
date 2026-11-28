@@ -18,12 +18,16 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolProgress;
+import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Named;
+import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Theme;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Route;
 import stroom.ai.impl.tools.timeline.ThematicSpans.Levels;
 import stroom.ai.impl.tools.timeline.ThematicSpans.Unit;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
+import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
+import stroom.ai.impl.tools.timeline.TimelineSpans.Built;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
 import stroom.ai.impl.workspace.StopSignals;
@@ -438,6 +442,72 @@ class TestThematicSpans {
         StopSignals.assertStopsMidway(() -> () -> build(ModelSideCalls.NONE));
     }
 
+    @Test
+    void theThemesCodeGroupedByWhatTheyShareAreGivenToTheNamingCallTheMostEventsFirst() {
+        // Decided by the user 2026-11-29: the spans merged in code, a run of one text and a span bounded by a key are
+        // named by the model with the activities.
+        web("09:00", "09:05", "https://www.realestate.example.com.au/buy", Map.of());
+        web("09:10", "09:15", "https://m.realestate.example.com.au/rent", Map.of());
+        for (int i = 0; i < 3; i++) {
+            message("10:0" + i, "ops", "restart the print server");
+        }
+        keySpan("session 7", List.of("k1", "k2"));
+
+        final ThematicSpans.Plan plan = plan();
+        final List<Theme> themes = ThematicSpans.toName(plan, spans);
+
+        assertThat(themes).extracting(Theme::id, Theme::events).containsExactly(
+                tuple(plan.coded().getFirst().id(), 3), tuple("m1", 2), tuple("s3", 2));
+        assertThat(themes.getFirst().shared()).startsWith("restart the print server").endsWith("(×3)");
+        assertThat(themes.getFirst().what()).isEmpty();
+        assertThat(themes.get(1).shared()).isEqualTo("example.com.au");
+        assertThat(themes.get(1).what()).hasSize(2).allSatisfy(what -> assertThat(what).endsWith(": View ×1"));
+        assertThat(themes.get(2)).extracting(Theme::shared, Theme::what)
+                .containsExactly("session 7", List.of("Logon ×1, View ×1"));
+    }
+
+    @Test
+    void aThemeCodeGroupedIsShownByTheModelsNameItsKeyAndHowKept() {
+        web("09:00", "09:05", "https://www.realestate.example.com.au/buy", Map.of());
+        web("09:10", "09:15", "https://m.realestate.example.com.au/rent", Map.of());
+        for (int i = 0; i < 3; i++) {
+            message("10:0" + i, "ops", "restart the print server");
+        }
+        keySpan("session 7", List.of("k1", "k2"));
+        final ThematicSpans.Plan plan = plan();
+        final String run = plan.coded().getFirst().id();
+        final Map<String, Named> names = Map.of(
+                "m1", new Named("Browse property listings", "two real-estate sites"),
+                run, new Named("Restart the print server", null),
+                "s3", new Named("Review session seven", null),
+                "s1", new Named("Not a key span", null));
+
+        final Levels levels = ThematicSpans.finish(plan, null, ModelSideCalls.NONE, new LinkedHashMap<>(), 1,
+                ToolProgress.NONE).named(names);
+
+        assertThat(levels.units()).extracting(Unit::id, Unit::label, Unit::reason).contains(
+                tuple("m1", "Browse property listings", "two real-estate sites"),
+                tuple(run, "Restart the print server", ""));
+        assertThat(levels.units()).filteredOn(unit -> unit.id().equals("m1")).singleElement()
+                .extracting(Unit::how).isEqualTo("code: sharing example.com.au");
+        // A theme the model made itself is never renamed.
+        final Unit made = new Unit("t1", Unit.SPANS, "ws-01", 0, 1, "Browse real-estate websites", "model: high",
+                List.of(), List.of(), null, null);
+        assertThat(new Levels(List.of(made), 1, 0, null).named(Map.of("t1", new Named("Other", null))).units())
+                .extracting(Unit::label).containsExactly("Browse real-estate websites");
+        assertThat(Levels.NONE.named(Map.of())).isSameAs(Levels.NONE);
+
+        // A span bounded by a key: its shown text the name with its count; its grouping key as it was.
+        final Built built = new Built(spans, new Timeline(List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of()), List.of(), List.of());
+        final Built shown = ThematicSpans.named(built, names);
+        assertThat(shown.spans()).extracting(Span::label, Span::shownLabel).containsExactly(
+                tuple(spans.get(0).label(), spans.get(0).shownLabel()),
+                tuple(spans.get(1).label(), spans.get(1).shownLabel()),
+                tuple("session 7", "Review session seven (2 events)"));
+        assertThat(ThematicSpans.named(built, Map.of())).isSameAs(built);
+    }
+
     // ------------------------------------------------------------------------------------------------
 
     private Levels build(final ModelSideCalls sideCalls) {
@@ -446,6 +516,18 @@ class TestThematicSpans {
 
     private Levels build(final ModelSideCalls sideCalls, final Map<String, Map<String, Object>> cache) {
         return ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, sideCalls, cache);
+    }
+
+    private ThematicSpans.Plan plan() {
+        return ThematicSpans.plan(spans, Map.of(), events, classified, NAMES, CAP, new LinkedHashMap<>(),
+                ToolProgress.NONE);
+    }
+
+    // A span bounded by a key, on a lane of its own (so nothing merges with it).
+    private void keySpan(final String label, final List<String> eventIds) {
+        final int number = spans.size() + 1;
+        spans.add(new Span(number, Kind.KEY, at("14:00"), at("14:30"), label, "ws-02", "ws-02", "Proxy", eventIds,
+                "by: key", "", false, Map.of("Logon", 1, "View", 1), "Logon ×1, View ×1", null, "Logon", "View"));
     }
 
     // Each run described by its id, as the parallel test's model answers.

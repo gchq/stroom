@@ -1034,7 +1034,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? keptFields
                 : keptFields.withWholeSaid(wholeNotes(whole));
         final TimelineRun run = new TimelineRun(entity, period, capMs, accountsDecided.sources(), plan.notes(),
-                plan.chosen(), read, classification, xml.summary(), timeline, built, byId, inferred.borderline(),
+                plan.chosen(), read, classification, xml.summary(), timeline, characterised == null
+                        ? built
+                        : ThematicSpans.named(built, characterised.themeNames()), byId, inferred.borderline(),
                 characterised, view, drawn == null
                         ? null
                         : drawn.text(), learned, zone, ranges, targets, hostLanes, reading, described, noise,
@@ -3056,7 +3058,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (themes.cache().size() > before) {
             workspace.write(themes.path(), JsonUtil.writeValueAsString(themes.cache(), false), null);
         }
-        return levels;
+        // The themes code grouped by what they share named by the model with the activities, where it named them.
+        return levels.named(characterised.themeNames());
     }
 
     // The days of the findings (a source silent on this host only): Standard asks the model about them first.
@@ -4208,7 +4211,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 Math.max(1, config.getCharacteriseWorkers()), zone.zone(), corrections,
                 readCache(workspace, cachePath), estimate -> askLevel(request, context, estimate, effort,
                 laneQuestion), periods, context.progress()).withThemes(themes.pending(), priorityDays)
-                .withTopLinks(Math.max(1, config.getCharacteriseTopLinks()));
+                .withTopLinks(Math.max(1, config.getCharacteriseTopLinks()))
+                .withNamed(ThematicSpans.toName(themes, built.spans()));
         final Characterised characterised = ActivityCharacterisation.characterise(timeline, view.events(byId),
                 names, built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings,
                 context.sideCalls()).withNotesFirst(view.notes());

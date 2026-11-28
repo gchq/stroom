@@ -175,9 +175,7 @@ final class EventLabels {
                   + (ranked.size() > SPAN_ACTIONS
                         ? "/…"
                         : "");
-        final String count = " (" + its.size() + (its.size() == 1
-                ? " event)"
-                : " events)");
+        final String count = counted("", its.size());
         // The span's own label only where it isn't an action already (an activity period labelled by its kind).
         final String thing = ranked(things).stream().findFirst()
                 .orElse(NullSafe.isBlankString(own) || ranked.stream().anyMatch(own.strip()::equalsIgnoreCase)
@@ -214,6 +212,15 @@ final class EventLabels {
                     : span.withShown(shown));
         }
         return built.withSpans(spans);
+    }
+
+    /// @param label  A span's label.
+    /// @param events How many events it has.
+    /// @return It with its count of events, as a span's label shows it, e.g. `Edit finance spreadsheets (5 events)`.
+    static String counted(final String label, final int events) {
+        return NullSafe.string(label) + " (" + events + (events == 1
+                ? " event)"
+                : " events)");
     }
 
     private Map<String, String> roles(final Event event, final Classified c) {

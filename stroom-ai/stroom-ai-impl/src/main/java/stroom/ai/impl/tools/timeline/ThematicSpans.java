@@ -128,6 +128,8 @@ final class ThematicSpans {
             {"type": "object", "properties": {"answers": {"type": "array", "items": {"type": "array"}}}, \
             "required": ["answers"], "additionalProperties": false}""";
 
+    // How a unit code made says its members were chosen starts so.
+    private static final String CODE_HOW = "code:";
     private static final Pattern TIME_OR_DATE = Pattern.compile("\\b\\d{1,2}:\\d{2}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b");
     private static final Pattern SYNTAX = Pattern.compile("[#;%\"'`{}<>\\\\]");
     private static final Set<String> CONFIDENT = Set.of("high", "medium");
@@ -316,6 +318,69 @@ final class ThematicSpans {
     static boolean isFinest(final Span span) {
         return span.kind() == Kind.FOCUS || span.kind() == Kind.ACTIVITY || span.kind() == Kind.KEY
                || (span.kind() == Kind.PAIR && !span.sessionLevel());
+    }
+
+    /// The themes grouped in code, for the activities' naming call to name as activity phrases with the activities
+    /// (decided by the user 2026-11-29): the spans merged in code, the runs of one text, and the spans bounded by a
+    /// key, each with what it shares and what was done in it as the themes' own questions give them (its spans'
+    /// labels and types), the most events first, at most [ActivityCharacterisation#MAX_THEMES_NAMED].
+    ///
+    /// @param plan  The middle level's plan ([#plan]).
+    /// @param spans The finest spans (the detail view's).
+    /// @return The themes to name.
+    static List<ActivityCharacterisation.Theme> toName(final Plan plan, final List<Span> spans) {
+        final Map<String, Span> byId = new HashMap<>();
+        NullSafe.list(spans).forEach(span -> byId.put(span.id(), span));
+        final List<ActivityCharacterisation.Theme> out = new ArrayList<>();
+        for (final Unit unit : plan.merged()) {
+            final List<Span> members = unit.spans().stream().map(byId::get).filter(Objects::nonNull).toList();
+            final List<String> what = new ArrayList<>();
+            members.forEach(span -> what.add(NullSafe.string(span.label()) + (NullSafe.isBlankString(span.action())
+                    ? ""
+                    : ": " + span.action())));
+            out.add(new ActivityCharacterisation.Theme(unit.id(), unit.label(), firstDistinct(what),
+                    members.stream().mapToInt(span -> span.eventIds().size()).sum()));
+        }
+        for (final Unit run : plan.coded()) {
+            out.add(new ActivityCharacterisation.Theme(run.id(), run.label(), List.of(), run.eventIds().size()));
+        }
+        for (final Span span : NullSafe.list(spans)) {
+            if (span.kind() == Kind.KEY && NullSafe.isNonBlankString(span.label())) {
+                out.add(new ActivityCharacterisation.Theme(span.id(), span.label(), NullSafe.isBlankString(
+                        span.action())
+                        ? List.of()
+                        : List.of(span.action()), span.eventIds().size()));
+            }
+        }
+        // The most events first, else as found.
+        out.sort(Comparator.comparingInt(ActivityCharacterisation.Theme::events).reversed());
+        return List.copyOf(out.subList(0, Math.min(out.size(), ActivityCharacterisation.MAX_THEMES_NAMED)));
+    }
+
+    /// @param built The spans worked out, each labelled as shown ([EventLabels#labelled]).
+    /// @param names The model's names of the themes grouped in code, by their ids ([#toName]).
+    /// @return Them with each span bounded by a key that the model named shown by its name with its count of events
+    /// (e.g. `Edit finance spreadsheets (5 events)`); its grouping key ([Span#label()]) as it was.
+    static TimelineSpans.Built named(final TimelineSpans.Built built,
+                                     final Map<String, ActivityCharacterisation.Named> names) {
+        if (NullSafe.isEmptyMap(names)) {
+            return built;
+        }
+        final List<Span> spans = new ArrayList<>();
+        for (final Span span : built.spans()) {
+            final ActivityCharacterisation.Named name = span.kind() == Kind.KEY
+                    ? names.get(span.id())
+                    : null;
+            spans.add(name == null
+                    ? span
+                    : span.withShown(EventLabels.counted(name.name(), span.eventIds().size())));
+        }
+        return built.withSpans(spans);
+    }
+
+    // At most MAX_UNITS of the texts, each once.
+    private static List<String> firstDistinct(final List<String> texts) {
+        return texts.stream().filter(NullSafe::isNonBlankString).distinct().limit(MAX_UNITS).toList();
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -1029,6 +1094,16 @@ final class ThematicSpans {
             this(id, kind, lane, start, end, label, how, spans, eventIds, activity, activityLabel, "");
         }
 
+        /// @param newLabel  Its label in its place: the model's name of what code grouped.
+        /// @param newReason The model's one-line reason for it, or null to keep its own.
+        /// @return It named so; how its members were chosen as it was.
+        Unit named(final String newLabel, final String newReason) {
+            return new Unit(id, kind, lane, start, end, newLabel, how, spans, eventIds, activity, activityLabel,
+                    NullSafe.isBlankString(newReason)
+                            ? reason
+                            : newReason);
+        }
+
         /// @param newActivity Its activity's id.
         /// @param newLabel    Its activity's label.
         /// @return It placed.
@@ -1068,6 +1143,25 @@ final class ThematicSpans {
         /// @param note     What the result says of a call that failed, or null.
         Levels(final List<Unit> units, final int calls, final int rejected, final String note) {
             this(units, calls, rejected, note, 0, 0);
+        }
+
+        /// @param names The model's names of the themes grouped in code, by their ids ([#toName]).
+        /// @return It with each thematic span or run code made and the model named labelled by its name, with its
+        /// reason; the rest (the model's own, and those it didn't name) as they were.
+        Levels named(final Map<String, ActivityCharacterisation.Named> names) {
+            if (NullSafe.isEmptyMap(names)) {
+                return this;
+            }
+            final List<Unit> out = new ArrayList<>();
+            for (final Unit unit : units) {
+                final ActivityCharacterisation.Named name = unit.how().startsWith(CODE_HOW)
+                        ? names.get(unit.id())
+                        : null;
+                out.add(name == null
+                        ? unit
+                        : unit.named(name.name(), name.reason()));
+            }
+            return new Levels(out, calls, rejected, note, asked, left);
         }
     }
 

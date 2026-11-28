@@ -173,6 +173,18 @@ final class ActivityCharacterisation {
             something of the work, the name may end with it, e.g. "Prepare finance proposal during a remote \
             session on host01". A period is never an activity of its own.""";
 
+    /// What a naming call is told of the themes grouped in code it names too, where there are any (decided by the
+    /// user 2026-11-29: in the one naming call, as activity phrases).
+    static final String NAMING_THEMES = """
+
+            An entry with a theme is no activity: spans or events grouped in code by what they share (its theme: a \
+            document, a domain, a category, a key's value, a repeated text), with what was done in them. Name it the \
+            same way, for what was done, e.g. "Edit finance spreadsheets" for the theme "finance xlsx".""";
+    /// The most themes grouped in code a naming call names, those with the most events first.
+    static final int MAX_THEMES_NAMED = 30;
+    /// The prefix of a theme's id in a naming call, apart from the activities' ids.
+    static final String THEME_ID_PREFIX = "theme ";
+
     private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final Pattern EXTENSION = Pattern.compile("\\.[A-Za-z0-9]{1,5}$");
     private static final Pattern VERSION = Pattern.compile(
@@ -195,6 +207,8 @@ final class ActivityCharacterisation {
     // The JSON schemas of a batch's answer and of the naming's.
     private static final String SCHEMA = SideCallAnswers.rowsSchema(ANSWERS_KEY);
     private static final String NAMING_SCHEMA = SideCallAnswers.KEYED_ROWS_SCHEMA;
+    // The more tokens a naming call's answer may take for each theme it names.
+    private static final int THEME_TOKENS = 40;
 
     private ActivityCharacterisation() {
         // Static only.
@@ -327,13 +341,26 @@ final class ActivityCharacterisation {
         final Map<String, Placement> placedSoFar = new LinkedHashMap<>(placements);
         placedSoFar.putAll(classified.placements());
         final Map<String, String> reasons = new LinkedHashMap<>();
-        if (spend.naming() && sideCalls.available() && !activities.isEmpty()) {
-            progress.report("Characterising: naming " + activityCount(activities.size()) + " with the model");
+        final List<Theme> themes = settings.named();
+        if (spend.naming() && sideCalls.available() && (!activities.isEmpty() || !themes.isEmpty())) {
+            progress.report("Characterising: naming " + activityCount(activities.size()) + (themes.isEmpty()
+                    ? ""
+                    : " and " + themes.size() + " theme(s)") + " with the model");
         }
-        final Map<String, String> labels = labels(activities, during(placedSoFar, sessions, settings.periods()),
-                classified.cache(), spend.naming()
+        final Map<String, String> allLabels = labels(activities, during(placedSoFar, sessions, settings.periods()),
+                themes, classified.cache(), spend.naming()
                         ? sideCalls
                         : ModelSideCalls.NONE, notes, reasons);
+        // The themes' names apart from the activities': a theme keeps its label from code where it has none.
+        final Map<String, String> labels = new LinkedHashMap<>();
+        final Map<String, Named> themeNames = new LinkedHashMap<>();
+        allLabels.forEach((id, label) -> {
+            if (id.startsWith(THEME_ID_PREFIX)) {
+                themeNames.put(id.substring(THEME_ID_PREFIX.length()), new Named(label, reasons.get(id)));
+            } else {
+                labels.put(id, label);
+            }
+        });
         // The periods worded by the model, under the same spend; their plain labels otherwise.
         final PeriodWording.Worded worded = PeriodWording.word(settings.periods(), spend.wording()
                 ? sideCalls
@@ -341,7 +368,7 @@ final class ActivityCharacterisation {
         NullSafe.consume(worded.note(), notes::add);
         if (!spend.naming() && sideCalls.available() && !activities.isEmpty()
             && !classified.cache().containsKey(labelsKey(activities, during(placedSoFar, sessions,
-                settings.periods())))) {
+                settings.periods()), themes))) {
             notes.add("The activities are labelled from their evidence (their main artifacts and terms), not named "
                       + "by the model, as " + (spend.level() == Level.QUICK
                     ? "Quick effort ran."
@@ -375,7 +402,7 @@ final class ActivityCharacterisation {
                 classified.asked(), classified.calls(), classified.skipped(), Leiden.modularity(ids, links,
                 clusters), notes, new Counts(items.size() - loose.size(), classified.reused(), classified.failed(),
                 classified.failedWhy(), classified.questions(), questions.size()), worded,
-                modelAsked && sideCalls.available(), spend);
+                modelAsked && sideCalls.available(), spend, themeNames);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -700,8 +727,8 @@ final class ActivityCharacterisation {
         final List<TextQuestion> pending = questions.stream()
                 .filter(question -> !settings.cache().containsKey(question.key()))
                 .toList();
-        final boolean naming = !activities.isEmpty() && !settings.cache().containsKey(labelsKey(activities,
-                during));
+        final boolean naming = (!activities.isEmpty() || !settings.named().isEmpty())
+                               && !settings.cache().containsKey(labelsKey(activities, during, settings.named()));
         final boolean wording = !PeriodWording.cached(settings.periods(), settings.cache());
         final List<ThematicSpans.Pending> themes = settings.themes();
         if (!sideCalls.available() || (pending.isEmpty() && !naming && !wording && themes.isEmpty())) {
@@ -1377,18 +1404,20 @@ final class ActivityCharacterisation {
     // ------------------------------------------------------------------------------------------------
     // Labels
 
-    // The activities' names from the model, cached with the answers, and its one-line reason for each (into
-    // reasons); none (the names from the evidence kept) without a model, or if its answer can't be read.
+    // The activities' names from the model, and the themes' grouped in code (their ids THEME_ID_PREFIX and theirs),
+    // cached with the answers, and its one-line reason for each (into reasons); none (the names from the evidence
+    // kept) without a model, or if its answer can't be read.
     private static Map<String, String> labels(final List<Activity> activities,
                                               final Map<String, List<String>> during,
+                                              final List<Theme> themes,
                                               final Map<String, Map<String, Object>> cache,
                                               final ModelSideCalls sideCalls,
                                               final List<String> notes,
                                               final Map<String, String> reasons) {
-        if (activities.isEmpty()) {
+        if (activities.isEmpty() && themes.isEmpty()) {
             return Map.of();
         }
-        final String key = labelsKey(activities, during);
+        final String key = labelsKey(activities, during, themes);
         final Map<String, String> labels = new LinkedHashMap<>();
         final Map<String, Object> cached = cache.get(key);
         if (cached != null) {
@@ -1400,10 +1429,14 @@ final class ActivityCharacterisation {
         }
         final Set<String> ids = new LinkedHashSet<>();
         activities.forEach(activity -> ids.add(activity.id()));
+        themes.forEach(theme -> ids.add(THEME_ID_PREFIX + theme.id()));
         try {
-            final String text = sideCalls.ask(new Question(during.isEmpty()
+            final String text = sideCalls.ask(new Question((during.isEmpty()
                     ? NAMING
-                    : NAMING + NAMING_DURING, namingJson(activities, during), 1_000, NAMING_SCHEMA)).text();
+                    : NAMING + NAMING_DURING) + (themes.isEmpty()
+                    ? ""
+                    : NAMING_THEMES), namingJson(activities, during, themes), 1_000 + THEME_TOKENS * themes.size(),
+                    NAMING_SCHEMA)).text();
             final int start = text.indexOf('{');
             final int end = text.lastIndexOf('}');
             final Map<?, ?> read = start < 0 || end <= start
@@ -1459,18 +1492,22 @@ final class ActivityCharacterisation {
     /// @param activities The activities.
     /// @return The cache key of their labels, for [Characterised#cache()] to keep the model's names.
     static String labelsKey(final List<Activity> activities) {
-        return labelsKey(activities, Map.of());
+        return labelsKey(activities, Map.of(), List.of());
     }
 
-    // The cache key of the labels named with the periods the activities fell in.
-    private static String labelsKey(final List<Activity> activities, final Map<String, List<String>> during) {
-        return "labels:" + hash(namingJson(activities, during));
+    // The cache key of the labels named with the periods the activities fell in, and the themes named with them.
+    private static String labelsKey(final List<Activity> activities,
+                                    final Map<String, List<String>> during,
+                                    final List<Theme> themes) {
+        return "labels:" + hash(namingJson(activities, during, themes));
     }
 
     // The activities as a naming call is given them: their profiles, each with the periods it fell in where any
-    // did (none, the profiles as before).
-    private static String namingJson(final List<Activity> activities, final Map<String, List<String>> during) {
-        if (during.isEmpty()) {
+    // did (none, the profiles as before); then the themes grouped in code it names too.
+    private static String namingJson(final List<Activity> activities,
+                                     final Map<String, List<String>> during,
+                                     final List<Theme> themes) {
+        if (during.isEmpty() && themes.isEmpty()) {
             return profilesJson(activities);
         }
         final List<Map<String, Object>> profiles = JsonUtil.readValue(profilesJson(activities), List.class);
@@ -1479,6 +1516,15 @@ final class ActivityCharacterisation {
             if (periods != null) {
                 profile.put("during", periods);
             }
+        }
+        // The themes after the activities (none, the profiles as before, so earlier runs' names are still found).
+        for (final Theme theme : themes) {
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("id", THEME_ID_PREFIX + theme.id());
+            entry.put("theme", theme.shared());
+            entry.put("what", theme.what());
+            entry.put("events", theme.events());
+            profiles.add(entry);
         }
         return JsonUtil.writeValueAsString(profiles, false);
     }
@@ -1662,6 +1708,8 @@ final class ActivityCharacterisation {
     /// @param priorityDays The days Standard asks about first (a finding's), before the most recent.
     /// @param topLinks     The strongest links each session keeps in pass 1's graph (`characteriseTopLinks`), at
     ///                     least 1; links by a shared artifact or by time are kept besides.
+    /// @param named        The themes grouped in code ([ThematicSpans#toName]) the naming call names with the
+    ///                     activities, at most [#MAX_THEMES_NAMED].
     record Settings(int excerptChars,
                     int batchItems,
                     int maxCalls,
@@ -1675,7 +1723,8 @@ final class ActivityCharacterisation {
                     ToolProgress progress,
                     List<ThematicSpans.Pending> themes,
                     Set<LocalDate> priorityDays,
-                    int topLinks) {
+                    int topLinks,
+                    List<Theme> named) {
 
         /// Copies the collections; a null `ask` chooses Thorough where `beyondBudget`, else Standard, the user not
         /// asked; a null `progress` reports nowhere.
@@ -1707,6 +1756,9 @@ final class ActivityCharacterisation {
             priorityDays = priorityDays == null
                     ? Set.of()
                     : Set.copyOf(priorityDays);
+            named = named == null
+                    ? List.of()
+                    : List.copyOf(named.subList(0, Math.min(named.size(), MAX_THEMES_NAMED)));
         }
 
         /// Settings with no themes' questions, no flagged days and each session's [SessionGraph#TOP_K] strongest
@@ -1735,7 +1787,7 @@ final class ActivityCharacterisation {
                  final List<TimelinePeriods.Period> periods,
                  final ToolProgress progress) {
             this(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache, ask, periods,
-                    progress, List.of(), Set.of(), SessionGraph.TOP_K);
+                    progress, List.of(), Set.of(), SessionGraph.TOP_K, List.of());
         }
 
         /// Settings that report nowhere.
@@ -1793,14 +1845,22 @@ final class ActivityCharacterisation {
         /// @return These settings with them.
         Settings withThemes(final List<ThematicSpans.Pending> pending, final Set<LocalDate> days) {
             return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
-                    ask, periods, progress, pending, days, topLinks);
+                    ask, periods, progress, pending, days, topLinks, named);
         }
 
         /// @param links The strongest links each session keeps in pass 1's graph, at least 1.
         /// @return These settings with it.
         Settings withTopLinks(final int links) {
             return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
-                    ask, periods, progress, themes, priorityDays, links);
+                    ask, periods, progress, themes, priorityDays, links, named);
+        }
+
+        /// @param themes The themes grouped in code for the naming call to name with the activities, the most
+        ///               events first; past [#MAX_THEMES_NAMED], the rest keep their labels from code.
+        /// @return These settings with them.
+        Settings withNamed(final List<Theme> themes) {
+            return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
+                    ask, periods, progress, this.themes, priorityDays, topLinks, themes);
         }
     }
 
@@ -1996,6 +2056,8 @@ final class ActivityCharacterisation {
     ///                   other side calls (its thematic spans) are made under the same choice.
     /// @param spend      The thoroughness that ran and what it allowed: the themes' questions it allows
     ///                   ([Spend#themes()]) are asked under it.
+    /// @param themeNames The model's names of the themes grouped in code ([Settings#named()]), by their ids; empty
+    ///                   where it named none (they keep their labels from code).
     record Characterised(List<Activity> activities,
                          Map<String, Placement> sessions,
                          Map<String, Placement> items,
@@ -2009,10 +2071,14 @@ final class ActivityCharacterisation {
                          Counts counts,
                          PeriodWording.Worded worded,
                          boolean modelAgreed,
-                         Spend spend) {
+                         Spend spend,
+                         Map<String, Named> themeNames) {
 
-        /// A null `counts` is none, as is a null `worded`; a null `spend` allowed everything.
+        /// A null `counts` is none, as is a null `worded` or `themeNames`; a null `spend` allowed everything.
         Characterised {
+            themeNames = themeNames == null
+                    ? Map.of()
+                    : Map.copyOf(themeNames);
             counts = counts == null
                     ? new Counts(0, 0, 0, null)
                     : counts;
@@ -2049,7 +2115,7 @@ final class ActivityCharacterisation {
                       final List<String> notes,
                       final Counts counts) {
             this(activities, sessions, items, allItems, cache, asked, calls, skipped, modularity, notes, counts,
-                    null, false, null);
+                    null, false, null, null);
         }
 
         /// @param first What the result says of how it was done before its own notes, e.g. which `## Characterise`
@@ -2062,8 +2128,43 @@ final class ActivityCharacterisation {
             final List<String> all = new ArrayList<>(first);
             all.addAll(NullSafe.list(notes));
             return new Characterised(activities, sessions, items, allItems, cache, asked, calls, skipped, modularity,
-                    all, counts, worded, modelAgreed, spend);
+                    all, counts, worded, modelAgreed, spend, themeNames);
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A theme grouped in code by what its members share, for the naming call to name as an activity phrase (decided
+    /// by the user 2026-11-29): spans merged in code, a run of one text, or a span bounded by a key.
+    ///
+    /// @param id     Its id: its thematic span's or run's ([ThematicSpans.Unit#id()]), or its span's
+    ///               ([TimelineSpans.Span#id()]).
+    /// @param shared What its members share, as its label from code gives it, e.g. `finance xlsx`.
+    /// @param what   What was done in it, as the themes' own model calls are given it: its members' labels and
+    ///               types, at most [ThematicSpans#MAX_UNITS].
+    /// @param events How many events it holds.
+    record Theme(String id, String shared, List<String> what, int events) {
+
+        /// Copies the list.
+        Theme {
+            what = what == null
+                    ? List.of()
+                    : List.copyOf(what);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A theme's name by the model.
+    ///
+    /// @param name   Its name, an activity phrase, e.g. `Edit finance spreadsheets`.
+    /// @param reason The model's one-line reason for it, or null where it gave none.
+    record Named(String name, String reason) {
+
     }
 
 

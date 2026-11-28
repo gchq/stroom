@@ -24,9 +24,11 @@ import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Chosen;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Estimate;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Item;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Level;
+import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Named;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Part;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Placement;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Settings;
+import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Theme;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Options;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
@@ -429,6 +431,87 @@ class TestActivityCharacterisation {
                 .containsEntry("reason", "a [bracket] and a } brace");
         assertThat(read.get("x2")).containsEntry("activity", "not_work");
         assertThat(read.get("x3")).containsEntry("reason", "the model's answer left it out");
+    }
+
+    @Test
+    void themesGroupedInCodeAreNamedInTheActivitiesNamingCallAsActivityPhrases() {
+        // Decided by the user 2026-11-29: a theme code grouped by a shared value ("finance xlsx") is named by the
+        // model in the one naming call, as the activities are; no call of its own.
+        final Theme spreadsheets = new Theme("m1", "finance xlsx", List.of("EXCEL.EXE: Focus ×3"), 12);
+        final Theme session = new Theme("s9", "session 7", List.of("Logon ×1, View ×4"), 5);
+        final ModelSideCalls named = model(question -> {
+            if (!question.system().startsWith(ActivityCharacterisation.NAMING)) {
+                return answers(question);
+            }
+            final Map<String, Object> names = new LinkedHashMap<>();
+            for (final Object profile : JsonUtil.readValue(question.user(), List.class)) {
+                final String id = String.valueOf(((Map<?, ?>) profile).get("id"));
+                names.put(id, switch (id) {
+                    case "theme m1" -> List.of("edit finance spreadsheets.", "three finance workbooks");
+                    // A theme the model gives no name keeps its label from code.
+                    case "theme s9" -> List.of("", "");
+                    default -> "Personal travel";
+                });
+            }
+            return JsonUtil.writeValueAsString(names, false);
+        });
+
+        final Characterised result = characterise(settings(50, 500, List.of()).withNamed(List.of(spreadsheets,
+                session)), named);
+
+        assertThat(result.themeNames()).containsExactly(Map.entry("m1",
+                new Named("Edit finance spreadsheets", "three finance workbooks")));
+        // The activities are named as before, apart from the themes.
+        assertThat(result.activities()).extracting(Activity::label).doesNotContain("Edit finance spreadsheets")
+                .contains("Personal travel");
+        final List<ModelSideCalls.Question> naming = asked.stream()
+                .filter(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
+                .toList();
+        assertThat(naming).hasSize(1);
+        assertThat(naming.getFirst().system()).isEqualTo(ActivityCharacterisation.NAMING
+                                                         + ActivityCharacterisation.NAMING_THEMES);
+        final List<?> given = JsonUtil.readValue(naming.getFirst().user(), List.class);
+        assertThat(new ArrayList<Object>(given.subList(given.size() - 2, given.size()))).containsExactly(
+                Map.of("id", "theme m1", "theme", "finance xlsx", "what", List.of("EXCEL.EXE: Focus ×3"),
+                        "events", 12),
+                Map.of("id", "theme s9", "theme", "session 7", "what", List.of("Logon ×1, View ×4"), "events", 5));
+        assertThat(ActivityCharacterisation.NAMING_THEMES).contains("Name it the same way")
+                .contains("\"Edit finance spreadsheets\"");
+    }
+
+    @Test
+    void themesGroupedInCodeKeepTheirLabelsWhereTheNamingCallFailsOrIsntMade() {
+        final Theme spreadsheets = new Theme("m1", "finance xlsx", List.of(), 12);
+        final ModelSideCalls failing = model(question -> question.system().startsWith(
+                ActivityCharacterisation.NAMING)
+                ? "not JSON"
+                : answers(question));
+
+        assertThat(characterise(settings(50, 500, List.of()).withNamed(List.of(spreadsheets)), failing)
+                .themeNames()).isEmpty();
+        // Quick: no naming call at all.
+        asked.clear();
+        final Settings quick = new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(), Map.of(),
+                estimate -> new Chosen(Level.QUICK, true)).withNamed(List.of(spreadsheets));
+        assertThat(characterise(quick, model(this::answers)).themeNames()).isEmpty();
+        assertThat(asked).isEmpty();
+        // No themes: the naming call's text as before, so earlier runs' cached names are still found.
+        asked.clear();
+        characterise(settings(50, 500, List.of()), model(this::answers));
+        assertThat(asked).filteredOn(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
+                .extracting(ModelSideCalls.Question::system).containsExactly(ActivityCharacterisation.NAMING);
+    }
+
+    @Test
+    void atMostTheMostThemesAreNamed() {
+        final List<Theme> many = new ArrayList<>();
+        for (int i = 0; i < ActivityCharacterisation.MAX_THEMES_NAMED + 5; i++) {
+            many.add(new Theme("m" + i, "theme " + i, List.of(), 1));
+        }
+
+        assertThat(settings(50, 500, List.of()).withNamed(many).named())
+                .hasSize(ActivityCharacterisation.MAX_THEMES_NAMED);
+        assertThat(settings(50, 500, List.of()).withNamed(null).named()).isEmpty();
     }
 
     @Test

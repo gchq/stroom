@@ -542,7 +542,8 @@ class TestActivityTimelineTool {
             @Override
             public Answer ask(final Question question) {
                 calls.incrementAndGet();
-                if (question.system().equals(ActivityCharacterisation.NAMING)) {
+                // The naming call names the themes code grouped too (decided by the user 2026-11-29).
+                if (question.system().startsWith(ActivityCharacterisation.NAMING)) {
                     return new Answer("{\"a1\": \"Q3 proposal\"}", 1, 1);
                 }
                 final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
