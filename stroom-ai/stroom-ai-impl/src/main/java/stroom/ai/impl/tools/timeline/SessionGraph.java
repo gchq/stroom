@@ -45,17 +45,18 @@ import java.util.Set;
 /// - Shared terms link two sessions only where their starts are within [#TERM_WINDOW_MS] of each other; the terms'
 ///   posting lists are in start order, so pairs further apart are never visited. Shared artifacts and closeness in
 ///   time are not bounded by it.
-/// - Each session's [#TOP_K] strongest links are kept (by weight, time included, then by the partner's id number,
-///   lower first, so the result is repeatable), a link kept where it is in either end's top; a link by a shared
-///   artifact or by time is always kept, whatever its rank. Each session keeps a heap of its top while the pairs are
-///   weighed, so the links dropped are never held.
+/// - Each session's strongest links are kept, as many as `characteriseTopLinks` ([#TOP_K] by default; by weight,
+///   time included, then by the partner's id number, lower first, so the result is repeatable), a link kept where
+///   it is in either end's top; a link by a shared artifact or by time is always kept, whatever its rank. Each
+///   session keeps a heap of its top while the pairs are weighed, so the links dropped are never held.
 ///
 /// The links kept, their weights and their order are those every pair's comparison gave: by the first session's
 /// place, then the second's, each pair's weight summed in the first session's order of its terms; then the links of
 /// time alone in start order.
 final class SessionGraph {
 
-    /// The strongest links each session keeps (links by a shared artifact or by time are kept besides).
+    /// The strongest links each session keeps by default (links by a shared artifact or by time are kept besides):
+    /// the default of `characteriseTopLinks`.
     static final int TOP_K = 20;
     /// The furthest apart two sessions' starts may be for shared terms to link them: 7 days.
     static final long TERM_WINDOW_MS = 7L * 24 * 60 * 60 * 1000;
@@ -85,7 +86,7 @@ final class SessionGraph {
         this.hows = hows;
     }
 
-    /// Builds the graph.
+    /// Builds the graph, each session keeping its [#TOP_K] strongest links.
     ///
     /// @param sessions      The sessions, each id once, in the order the clusters' input takes them.
     /// @param words         Each session's words, by its id.
@@ -96,6 +97,27 @@ final class SessionGraph {
                            final Map<String, SessionWords> words,
                            final Map<String, Double> idf,
                            final Set<String> artifactsKept) {
+        return of(sessions, words, idf, artifactsKept, TOP_K);
+    }
+
+    /// Builds the graph.
+    ///
+    /// @param sessions      The sessions, each id once, in the order the clusters' input takes them.
+    /// @param words         Each session's words, by its id.
+    /// @param idf           Each significant term's inverse document frequency.
+    /// @param artifactsKept The artifacts two sessions or more hold.
+    /// @param topLinks      The strongest links each session keeps, at least 1 (links by a shared artifact or by
+    ///                      time are kept besides).
+    /// @return The graph.
+    /// @throws IllegalArgumentException If `topLinks` is less than 1.
+    static SessionGraph of(final List<Session> sessions,
+                           final Map<String, SessionWords> words,
+                           final Map<String, Double> idf,
+                           final Set<String> artifactsKept,
+                           final int topLinks) {
+        if (topLinks < 1) {
+            throw new IllegalArgumentException("topLinks must be at least 1, was " + topLinks);
+        }
         final int count = sessions.size();
         final Map<String, Integer> index = new HashMap<>();
         final SessionWords[] sessionWords = new SessionWords[count];
@@ -112,7 +134,7 @@ final class SessionGraph {
         final TimePairs timePairs = TimePairs.of(sessions, index, byStart);
         final Map<String, Postings> postings = postings(sessionWords, idf, artifactsKept, byStart);
         final Edges always = new Edges();
-        final Tops tops = new Tops(count, numbers);
+        final Tops tops = new Tops(count, numbers, topLinks);
 
         // Shared artifacts and terms: each session's partners later in the order, from its keys' posting lists, the
         // terms' within the window of its start.
@@ -578,19 +600,21 @@ final class SessionGraph {
     // --------------------------------------------------------------------------------
 
 
-    // Each session's strongest links so far: a heap of TOP_K, the weakest first, a link weaker where its weight is
-    // less, or alike where its partner's id number is greater.
+    // Each session's strongest links so far: a heap of `top` links, the weakest first, a link weaker where its weight
+    // is less, or alike where its partner's id number is greater.
     private static final class Tops {
 
         private final int[] numbers;
+        private final int top;
         private final int[] partners;
         private final double[] weights;
         private final byte[] hows;
         private final int[] sizes;
 
-        Tops(final int count, final int[] numbers) {
+        Tops(final int count, final int[] numbers, final int top) {
             this.numbers = numbers;
-            final int slots = Math.multiplyExact(count, TOP_K);
+            this.top = top;
+            final int slots = Math.multiplyExact(count, top);
             this.partners = new int[slots];
             this.weights = new double[slots];
             this.hows = new byte[slots];
@@ -604,9 +628,9 @@ final class SessionGraph {
         }
 
         private void offerTo(final int session, final int partner, final double weight, final byte how) {
-            final int base = session * TOP_K;
+            final int base = session * top;
             final int size = sizes[session];
-            if (size < TOP_K) {
+            if (size < top) {
                 // Up from the end.
                 int at = size;
                 while (at > 0) {
@@ -624,11 +648,11 @@ final class SessionGraph {
                 int at = 0;
                 while (true) {
                     final int left = 2 * at + 1;
-                    if (left >= TOP_K) {
+                    if (left >= top) {
                         break;
                     }
                     final int right = left + 1;
-                    final int child = right < TOP_K
+                    final int child = right < top
                                       && weaker(weights[base + right], partners[base + right],
                                               weights[base + left], partners[base + left])
                             ? right
@@ -664,7 +688,7 @@ final class SessionGraph {
             final int count = sizes.length;
             final int[] offsets = new int[count + 1];
             for (int s = 0; s < count; s++) {
-                for (int at = s * TOP_K; at < s * TOP_K + sizes[s]; at++) {
+                for (int at = s * top; at < s * top + sizes[s]; at++) {
                     if ((hows[at] & ALWAYS) == 0) {
                         offsets[Math.min(s, partners[at]) + 1]++;
                     }
@@ -677,7 +701,7 @@ final class SessionGraph {
             final long[] entries = new long[offsets[count]];
             final int[] fill = Arrays.copyOf(offsets, count);
             for (int s = 0; s < count; s++) {
-                for (int at = s * TOP_K; at < s * TOP_K + sizes[s]; at++) {
+                for (int at = s * top; at < s * top + sizes[s]; at++) {
                     if ((hows[at] & ALWAYS) == 0) {
                         final int first = Math.min(s, partners[at]);
                         final int second = Math.max(s, partners[at]);

@@ -53,6 +53,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// What a user was working on ([ActivityCharacterisation]): anchors from the sessions' graph, the loose items
 /// classified by a stubbed model in batches (an excerpt each, low confidence unclear, a new theme several items
@@ -566,6 +567,19 @@ class TestActivityCharacterisation {
                 "Characterising: 3 of 4 model call(s) done", "Characterising: 4 of 4 model call(s) done");
         assertThat(said).anyMatch(line -> line.startsWith("Characterising: naming ")
                                           && line.endsWith(" with the model"));
+    }
+
+    @Test
+    void settingsKeepTheGraphsDefaultTopUnlessGivenOne() {
+        final Settings settings = settings(50, 500, List.of());
+
+        assertThat(settings.topLinks()).isEqualTo(SessionGraph.TOP_K);
+        assertThat(settings.withThemes(List.of(), Set.of()).topLinks()).isEqualTo(SessionGraph.TOP_K);
+        assertThat(settings.withTopLinks(3).topLinks()).isEqualTo(3);
+        assertThat(settings.withTopLinks(3).withThemes(List.of(), Set.of()).topLinks()).isEqualTo(3);
+        assertThatThrownBy(() -> settings.withTopLinks(0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("topLinks");
     }
 
     @Test

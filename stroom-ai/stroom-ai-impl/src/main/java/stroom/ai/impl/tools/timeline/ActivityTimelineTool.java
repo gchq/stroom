@@ -3952,7 +3952,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 Math.max(0, config.getCharacteriseMaxCalls()), effort == ActivityCharacterisation.Level.THOROUGH,
                 Math.max(1, config.getCharacteriseWorkers()), zone.zone(), corrections,
                 readCache(workspace, cachePath), estimate -> askLevel(request, context, estimate, effort), periods,
-                context.progress()).withThemes(themes.pending(), priorityDays);
+                context.progress()).withThemes(themes.pending(), priorityDays)
+                .withTopLinks(Math.max(1, config.getCharacteriseTopLinks()));
         final Characterised characterised = ActivityCharacterisation.characterise(timeline, byId, names,
                 built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings, context.sideCalls());
         if (!characterised.cache().isEmpty()) {

@@ -134,6 +134,7 @@ appConfig:
       characteriseExcerptChars: 200
       characteriseMaxCalls: 100
       characteriseMaxItems: 1000
+      characteriseTopLinks: 20
       characteriseWorkers: 4
       eqlDefaultMaxspan: "PT5M"
       joinMaxKeys: 1000000

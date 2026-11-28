@@ -61,6 +61,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     static final StroomDuration DEFAULT_SCREEN_TIME_LIMIT = StroomDuration.ofMinutes(60);
     static final long DEFAULT_MAX_KEPT_PAGES_BYTES = 1024L * 1024 * 1024;
     static final int DEFAULT_CHARACTERISE_MAX_CALLS = 100;
+    static final int DEFAULT_CHARACTERISE_TOP_LINKS = 20;
 
     private final long maxFileBytes;
     private final long maxChatBytes;
@@ -92,6 +93,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     private final StroomDuration screenTimeLimit;
     private final long maxKeptPagesBytes;
     private final int characteriseMaxCalls;
+    private final int characteriseTopLinks;
 
     public AiWorkspaceConfig() {
         maxFileBytes = DEFAULT_MAX_FILE_BYTES;
@@ -121,6 +123,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
         timelineMaxXmlEvents = DEFAULT_TIMELINE_MAX_XML_EVENTS;
         characteriseWorkers = DEFAULT_CHARACTERISE_WORKERS;
         characteriseMaxCalls = DEFAULT_CHARACTERISE_MAX_CALLS;
+        characteriseTopLinks = DEFAULT_CHARACTERISE_TOP_LINKS;
         screenAskPeople = DEFAULT_SCREEN_ASK_PEOPLE;
         screenTimeLimit = DEFAULT_SCREEN_TIME_LIMIT;
         maxKeptPagesBytes = DEFAULT_MAX_KEPT_PAGES_BYTES;
@@ -416,7 +419,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                 maxToolArgumentBytes, eqlDefaultMaxspan, joinWorkers, joinPushDownKeys, joinMaxKeys, joinMaxRows,
                 joinTimeLimit, timelineIdleCap, timelineMaxEvents, characteriseExcerptChars, characteriseBatchItems,
                 characteriseMaxItems, timelineMaxXmlEvents, characteriseWorkers, screenAskPeople, screenTimeLimit,
-                null, null);
+                null, null, null);
     }
 
     /// @param maxFileBytes             The largest a workspace file may be, or null for the default.
@@ -461,6 +464,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     ///                                 default.
     /// @param characteriseMaxCalls     The most model calls an activity timeline makes at Standard for
     ///                                 characterising and its themes together, or null for the default.
+    /// @param characteriseTopLinks     The strongest links each session keeps in a characterisation's graph of
+    ///                                 sessions, or null for the default.
     @JsonCreator
     public AiWorkspaceConfig(@JsonProperty("maxFileBytes") final Long maxFileBytes,
                              @JsonProperty("maxChatBytes") final Long maxChatBytes,
@@ -491,7 +496,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                              @JsonProperty("screenAskPeople") final Integer screenAskPeople,
                              @JsonProperty("screenTimeLimit") final StroomDuration screenTimeLimit,
                              @JsonProperty("maxKeptPagesBytes") final Long maxKeptPagesBytes,
-                             @JsonProperty("characteriseMaxCalls") final Integer characteriseMaxCalls) {
+                             @JsonProperty("characteriseMaxCalls") final Integer characteriseMaxCalls,
+                             @JsonProperty("characteriseTopLinks") final Integer characteriseTopLinks) {
         this.maxFileBytes = Objects.requireNonNullElse(maxFileBytes, DEFAULT_MAX_FILE_BYTES);
         this.maxChatBytes = Objects.requireNonNullElse(maxChatBytes, DEFAULT_MAX_CHAT_BYTES);
         this.maxUserBytes = Objects.requireNonNullElse(maxUserBytes, DEFAULT_MAX_USER_BYTES);
@@ -526,6 +532,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
         this.maxKeptPagesBytes = Objects.requireNonNullElse(maxKeptPagesBytes, DEFAULT_MAX_KEPT_PAGES_BYTES);
         this.characteriseMaxCalls = Objects.requireNonNullElse(characteriseMaxCalls,
                 DEFAULT_CHARACTERISE_MAX_CALLS);
+        this.characteriseTopLinks = Objects.requireNonNullElse(characteriseTopLinks,
+                DEFAULT_CHARACTERISE_TOP_LINKS);
     }
 
     /// The limits, with a population screen's defaults.
@@ -797,6 +805,17 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
         return characteriseMaxCalls;
     }
 
+    @JsonPropertyDescription("The strongest links each session keeps in an activity timeline's characterisation, "
+                             + "where sessions are linked by the significant terms they share before being grouped "
+                             + "into activities: fewer is faster and uses less memory on long or busy timelines, "
+                             + "and may split activities whose sessions share only common words. Links by a shared "
+                             + "artifact (a file, page or similar) or by being close in time are always kept "
+                             + "besides. At least 1.")
+    @JsonProperty("characteriseTopLinks")
+    public int getCharacteriseTopLinks() {
+        return characteriseTopLinks;
+    }
+
     @JsonPropertyDescription("The most people a population screen (compare_activity scope population) reads "
                              + "without asking first: past it, the user is shown the people, the pages to read "
                              + "and an estimated time and asked to proceed or narrow it (over MCP, the call "
@@ -852,6 +871,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                ", characteriseBatchItems=" + characteriseBatchItems +
                ", characteriseMaxItems=" + characteriseMaxItems +
                ", characteriseMaxCalls=" + characteriseMaxCalls +
+               ", characteriseTopLinks=" + characteriseTopLinks +
                ", timelineMaxXmlEvents=" + timelineMaxXmlEvents +
                ", characteriseWorkers=" + characteriseWorkers +
                ", screenAskPeople=" + screenAskPeople +

@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Activity;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Preceding;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.SessionWords;
@@ -45,6 +46,7 @@ import java.util.Random;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 /// The characterisation's graph of sessions ([SessionGraph]), and the lookups that place items ([Preceding],
@@ -175,22 +177,7 @@ class TestSessionGraph {
 
     @Test
     void eachSessionKeepsItsStrongestTermsLinksAndEveryArtifactAndTimeLink() {
-        final long hour = 60 * 60_000L;
-        final List<Session> sessions = new ArrayList<>();
-        // 26 sessions sharing four terms alike, an hour apart: 25 links each, all as strong.
-        for (int c = 1; c <= 26; c++) {
-            sessions.add(session(c, c * hour, c * hour + 60_000, "alpha bravo charlie delta c" + c));
-        }
-        // One right after the first, sharing nothing: linked by time only, weaker than its terms' links.
-        sessions.add(session(27, hour + 90_000, hour + 120_000, "echo"));
-        // 25 sessions sharing a document, an hour apart: 24 links each.
-        for (int a = 28; a <= 52; a++) {
-            sessions.add(session(a, a * hour, a * hour + 60_000, "Plan.docx"));
-        }
-        // Others, so the shared terms are significant.
-        for (int o = 53; o <= 72; o++) {
-            sessions.add(session(o, o * hour, o * hour + 60_000, "other" + o));
-        }
+        final List<Session> sessions = topsSessions();
         final Inputs inputs = Inputs.of(sessions);
         assertThat(inputs.idf()).containsKeys("alpha", "bravo", "charlie", "delta");
 
@@ -215,6 +202,93 @@ class TestSessionGraph {
         assertThat(graph.links()).hasSize(26 * 25 / 2 - 15 + 1 + 25 * 24 / 2);
         assertThat(graph.links()).containsExactlyElementsOf(BoundedLinks.links(sessions, inputs.words(),
                 inputs.idf(), inputs.artifactsKept(), new HashMap<>()));
+    }
+
+    @Test
+    void aSmallerTopKeepsFewerTermsLinksAndStillEveryArtifactAndTimeLink() {
+        final List<Session> sessions = topsSessions();
+        final Inputs inputs = Inputs.of(sessions);
+
+        final SessionGraph graph = SessionGraph.of(sessions, inputs.words(), inputs.idf(), inputs.artifactsKept(), 5);
+
+        final Set<String> linked = new LinkedHashSet<>();
+        graph.links().forEach(link -> linked.add(link.source() + "-" + link.target()));
+        // Ties go to the lower ids: each of s1 to s5 keeps the first 5 others, each of s6 to s26 keeps s1 to s5, so
+        // only the links with one end in s1 to s5 are in either end's top.
+        for (int i = 1; i <= 26; i++) {
+            for (int j = i + 1; j <= 26; j++) {
+                assertThat(linked.contains("s" + i + "-s" + j)).as("s%s-s%s", i, j).isEqualTo(i <= 5);
+            }
+        }
+        // Kept whatever their rank: the time link, and every one of the document's.
+        assertThat(linked).contains("s1-s27");
+        for (int i = 28; i <= 52; i++) {
+            for (int j = i + 1; j <= 52; j++) {
+                assertThat(linked).contains("s" + i + "-s" + j);
+            }
+        }
+        assertThat(graph.links()).hasSize(25 + 24 + 23 + 22 + 21 + 1 + 25 * 24 / 2);
+        assertThat(graph.links()).hasSizeLessThan(SessionGraph.of(sessions, inputs.words(), inputs.idf(),
+                inputs.artifactsKept()).links().size());
+        assertThat(graph.links()).containsExactlyElementsOf(BoundedLinks.links(sessions, inputs.words(),
+                inputs.idf(), inputs.artifactsKept(), new HashMap<>(), 5));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            // sessions, documents, vocabulary, skew, shuffled, seed, top links
+            "300, 30, 200, 1, false, 6, 1",
+            "300, 30, 200, 3, true, 7, 3",
+            "1000, 100, 800, 3, false, 10, 7"
+    })
+    void anyTopGivesTheLinksComparingEveryPairAndKeepingEachTopGave(final int count,
+                                                                     final int documents,
+                                                                     final int vocabulary,
+                                                                     final double skew,
+                                                                     final boolean shuffled,
+                                                                     final long seed,
+                                                                     final int topLinks) {
+        final Random random = new Random(seed);
+        final List<Session> sessions = new ArrayList<>(SessionGraphInputs.sessions(random, count, documents,
+                vocabulary, skew));
+        if (shuffled) {
+            Collections.shuffle(sessions, random);
+        }
+        final Inputs inputs = Inputs.of(sessions);
+
+        final List<Link> expected = BoundedLinks.links(sessions, inputs.words(), inputs.idf(),
+                inputs.artifactsKept(), new HashMap<>(), topLinks);
+        final List<Link> links = SessionGraph.of(sessions, inputs.words(), inputs.idf(), inputs.artifactsKept(),
+                topLinks).links();
+
+        assertThat(links).containsExactlyElementsOf(expected);
+        assertThat(links).hasSizeLessThan(SessionGraph.of(sessions, inputs.words(), inputs.idf(),
+                inputs.artifactsKept()).links().size());
+    }
+
+    @Test
+    void theDefaultTopIsTheSettingsDefault() {
+        final List<Session> sessions = topsSessions();
+        final Inputs inputs = Inputs.of(sessions);
+
+        assertThat(new AiWorkspaceConfig().getCharacteriseTopLinks()).isEqualTo(SessionGraph.TOP_K);
+        assertThat(SessionGraph.of(sessions, inputs.words(), inputs.idf(), inputs.artifactsKept(),
+                SessionGraph.TOP_K).links())
+                .containsExactlyElementsOf(SessionGraph.of(sessions, inputs.words(), inputs.idf(),
+                        inputs.artifactsKept()).links());
+    }
+
+    @Test
+    void aTopOfLessThanOneIsRefused() {
+        final List<Session> sessions = topsSessions();
+        final Inputs inputs = Inputs.of(sessions);
+
+        assertThatThrownBy(() -> SessionGraph.of(sessions, inputs.words(), inputs.idf(), inputs.artifactsKept(), 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("topLinks");
+        assertThatThrownBy(() -> SessionGraph.of(sessions, inputs.words(), inputs.idf(), inputs.artifactsKept(),
+                -1))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -461,6 +535,28 @@ class TestSessionGraph {
         return String.join(" ", chosen);
     }
 
+    // 26 sessions linked by terms alone, all as strongly, one linked to the first by time only, 25 sharing a
+    // document, and others so the shared terms are significant.
+    private static List<Session> topsSessions() {
+        final long hour = 60 * 60_000L;
+        final List<Session> sessions = new ArrayList<>();
+        // 26 sessions sharing four terms alike, an hour apart: 25 links each, all as strong.
+        for (int c = 1; c <= 26; c++) {
+            sessions.add(session(c, c * hour, c * hour + 60_000, "alpha bravo charlie delta c" + c));
+        }
+        // One right after the first, sharing nothing: linked by time only, weaker than its terms' links.
+        sessions.add(session(27, hour + 90_000, hour + 120_000, "echo"));
+        // 25 sessions sharing a document, an hour apart: 24 links each.
+        for (int a = 28; a <= 52; a++) {
+            sessions.add(session(a, a * hour, a * hour + 60_000, "Plan.docx"));
+        }
+        // Others, so the shared terms are significant.
+        for (int o = 53; o <= 72; o++) {
+            sessions.add(session(o, o * hour, o * hour + 60_000, "other" + o));
+        }
+        return sessions;
+    }
+
     private static Session session(final int number, final long start, final long end, final String title) {
         return new Session(number, number, "ws-01", "x.exe", start, end, List.of(title), Map.of(), List.of(),
                 List.of(), null, null, null);
@@ -654,6 +750,15 @@ class TestSessionGraph {
                                 final Map<String, Double> idf,
                                 final Set<String> artifactsKept,
                                 final Map<String, Set<String>> why) {
+            return links(sessions, words, idf, artifactsKept, why, SessionGraph.TOP_K);
+        }
+
+        static List<Link> links(final List<Session> sessions,
+                                final Map<String, SessionWords> words,
+                                final Map<String, Double> idf,
+                                final Set<String> artifactsKept,
+                                final Map<String, Set<String>> why,
+                                final int topLinks) {
             final Map<String, Long> starts = new HashMap<>();
             sessions.forEach(session -> starts.put(session.id(), session.start()));
             final Map<String, Double> weights = new LinkedHashMap<>();
@@ -722,7 +827,7 @@ class TestSessionGraph {
             ranked.values().forEach(partners -> {
                 partners.sort(Comparator.comparingDouble(Ranked::weight).reversed()
                         .thenComparingInt(entry -> ActivityCharacterisation.number(entry.partner())));
-                partners.stream().limit(SessionGraph.TOP_K).forEach(entry -> inTop.add(entry.key()));
+                partners.stream().limit(topLinks).forEach(entry -> inTop.add(entry.key()));
             });
 
             final List<Link> links = new ArrayList<>();

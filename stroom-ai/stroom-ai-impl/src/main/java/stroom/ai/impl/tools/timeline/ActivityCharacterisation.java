@@ -263,7 +263,7 @@ final class ActivityCharacterisation {
 
         // Pass 1: the graph and its clusters.
         final List<String> ids = new ArrayList<>(words.keySet());
-        final SessionGraph graph = SessionGraph.of(sessions, words, idf, artifactsKept);
+        final SessionGraph graph = SessionGraph.of(sessions, words, idf, artifactsKept, settings.topLinks());
         final List<Link> links = graph.links();
         final Map<String, Long> activeMs = new HashMap<>();
         sessions.forEach(session -> activeMs.put(session.id(), session.activeMs()));
@@ -1639,6 +1639,8 @@ final class ActivityCharacterisation {
     /// @param themes       The thematic spans' questions not cached ([ThematicSpans#plan]): counted in the one form
     ///                     and spent from the same budget.
     /// @param priorityDays The days Standard asks about first (a finding's), before the most recent.
+    /// @param topLinks     The strongest links each session keeps in pass 1's graph (`characteriseTopLinks`), at
+    ///                     least 1; links by a shared artifact or by time are kept besides.
     record Settings(int excerptChars,
                     int batchItems,
                     int maxCalls,
@@ -1651,11 +1653,17 @@ final class ActivityCharacterisation {
                     List<TimelinePeriods.Period> periods,
                     ToolProgress progress,
                     List<ThematicSpans.Pending> themes,
-                    Set<LocalDate> priorityDays) {
+                    Set<LocalDate> priorityDays,
+                    int topLinks) {
 
         /// Copies the collections; a null `ask` chooses Thorough where `beyondBudget`, else Standard, the user not
         /// asked; a null `progress` reports nowhere.
+        ///
+        /// @throws IllegalArgumentException If `topLinks` is less than 1.
         Settings {
+            if (topLinks < 1) {
+                throw new IllegalArgumentException("topLinks must be at least 1, was " + topLinks);
+            }
             if (ask == null) {
                 final Chosen given = new Chosen(beyondBudget
                         ? Level.THOROUGH
@@ -1680,7 +1688,8 @@ final class ActivityCharacterisation {
                     : Set.copyOf(priorityDays);
         }
 
-        /// Settings with no themes' questions and no flagged days.
+        /// Settings with no themes' questions, no flagged days and each session's [SessionGraph#TOP_K] strongest
+        /// links kept.
         ///
         /// @param excerptChars The most characters of an item's text sent.
         /// @param batchItems   The questions a call.
@@ -1705,7 +1714,7 @@ final class ActivityCharacterisation {
                  final List<TimelinePeriods.Period> periods,
                  final ToolProgress progress) {
             this(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache, ask, periods,
-                    progress, List.of(), Set.of());
+                    progress, List.of(), Set.of(), SessionGraph.TOP_K);
         }
 
         /// Settings that report nowhere.
@@ -1763,7 +1772,14 @@ final class ActivityCharacterisation {
         /// @return These settings with them.
         Settings withThemes(final List<ThematicSpans.Pending> pending, final Set<LocalDate> days) {
             return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
-                    ask, periods, progress, pending, days);
+                    ask, periods, progress, pending, days, topLinks);
+        }
+
+        /// @param links The strongest links each session keeps in pass 1's graph, at least 1.
+        /// @return These settings with it.
+        Settings withTopLinks(final int links) {
+            return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
+                    ask, periods, progress, themes, priorityDays, links);
         }
     }
 
