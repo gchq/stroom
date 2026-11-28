@@ -3593,7 +3593,8 @@ approximates it; where a timeline is asked for and the user hasn't said where, t
   and dashed, its tooltip "no end, still open: at least <duration>"; decided by the user 2026-11-27). Times are
   written in
   the call's zone (`timeZone`, else the user's device's, else UTC, saying so), across a change of clocks too.
-* **Escaping**: every value from the data (labels, lanes, the title) has Mermaid's syntax characters taken out
+* **Escaping** (a title cut at 40 characters keeps its ` (incomplete)` note whole, before ` (times in …)`): every
+  value from the data (labels, lanes, the title) has Mermaid's syntax characters taken out
   (`:`, `,`, `;`, `#`, `%`, quotes, backticks, braces, angle brackets; a backslash is kept, as Mermaid doesn't read
   it as syntax and a path from the data needs it), its line breaks (and Unicode
   line separators and control characters) made spaces, and is cut to 40 characters; a label Mermaid would read as
