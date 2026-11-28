@@ -1299,7 +1299,14 @@ data and, when a question or a skill asks, the backing Event XML.
   attached table's query (its data source under its conditions, `SourceFilters` applying them to every read of that
   index, and its time range as the period where none is given; never row by row), else an attached dashboard's
   sources; the table wins where both are. The call's own sources, filter or period win; a table a tool can't use is
-  passed over saying why. Unreachable indexes are left out of every default, unnamed. Only a table attached with the latest
+  passed over saying why. Unreachable indexes are left out of every default, unnamed.
+* **Window events with no application** (decided by the user 2026-11-28, chat 197): where all or nearly all
+  (at least 90%) of a source's focus, open and close events have no application, the result says so once with the
+  source's other notes (JSON `sources[].no_application`), with how to add it: the application placed in the source's
+  catalogue (the schema's place: `EventDetail/Process/Command` for a Process event; for any other element, which has
+  no application element, a Data of its object, e.g. `EventDetail/View/Object/Data`) or mapped to an index field,
+  named as the application (`- application: <field>` under `## Fields`); its sessions are keyed on window titles
+  meanwhile. Roles aren't changed (an old catalogue without timeline roles is fixed by re-onboarding). Only a table attached with the latest
   question counts, and its time range is the period only where its query is what is read (both decided by the user
   2026-11-28).
 * **Model ids suggested** (decided by the user 2026-11-28): the OpenAI Model settings screen's model id field
