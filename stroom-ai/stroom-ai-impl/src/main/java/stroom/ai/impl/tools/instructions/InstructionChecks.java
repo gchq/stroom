@@ -279,6 +279,10 @@ public final class InstructionChecks {
                 accountsLine(i, line, scope, findings);
                 continue;
             }
+            if (InstructionRules.CHARACTERISE_SECTION.equals(name)) {
+                characteriseLine(line, scope, findings);
+                continue;
+            }
             final Matcher bullet = InstructionRules.BULLET.matcher(line);
             if (!bullet.matches()) {
                 continue;
@@ -323,6 +327,52 @@ public final class InstructionChecks {
                                                           + "the timeline leaves it out.",
                 "write the event type and the object (a prefix ending *); a whole type is an '## "
                 + InstructionRules.EVENT_TYPES_SECTION + "' line's ignore.", List.of(), List.of()));
+    }
+
+    // A `## Characterise` line: one of the keys the timeline reads, each operation one it knows (a replace's regex
+    // checked), each field one an index where the doc applies has (where they are known).
+    private static void characteriseLine(final String line, final Scope scope, final List<Finding> findings) {
+        if (line.isBlank() || !InstructionRules.BULLET.matcher(line).matches()) {
+            return;
+        }
+        final String section = "'## " + InstructionRules.CHARACTERISE_SECTION + "' line";
+        final List<String> unread = CharacterisePolicy.unread(line);
+        if (!unread.isEmpty()) {
+            unread.forEach(why -> findings.add(Finding.problem("unknown_characterise", section + " " + why
+                                                                                      + ", so the timeline leaves "
+                                                                                      + "it out.",
+                    "write '- use: <fields>', '- ignore: <fields>', '- transform <field>: <operation>; ...' ("
+                    + String.join(", ", CharacterisePolicy.OPERATIONS) + ") or '- by event type <type>: <role> "
+                    + "<field>, ...' (" + String.join(", ", CharacterisePolicy.ROLES) + ").", List.of(),
+                    List.of())));
+            return;
+        }
+        if (scope.fields().isEmpty()) {
+            return;
+        }
+        final List<String> missing = CharacterisePolicy.parse(line, null).fields().stream()
+                .filter(field -> !scope.fields().contains(field))
+                .toList();
+        if (missing.isEmpty()) {
+            return;
+        }
+        final List<String> close = missing.stream()
+                .map(field -> {
+                    final List<String> like = closest(field, scope.fields());
+                    return like.size() == 1
+                            ? field + " -> " + like.getFirst()
+                            : null;
+                })
+                .filter(Objects::nonNull)
+                .toList();
+        findings.add(Finding.problem("unknown_characterise_field", section + " '" + line.strip() + "' names "
+                                                                   + String.join(", ", missing) + ", which no "
+                                                                   + "index where the doc applies has, so the "
+                                                                   + "timeline passes over " + (missing.size() == 1
+                ? "it."
+                : "them."), close.isEmpty()
+                ? "give the field as the index names it, or remove it."
+                : "correct the names (" + String.join(", ", close) + ").", List.of(), List.of()));
     }
 
     // An `## Accounts` line: a domain's (or any domain's) shapes, a never line's globs, an exception, or an identity

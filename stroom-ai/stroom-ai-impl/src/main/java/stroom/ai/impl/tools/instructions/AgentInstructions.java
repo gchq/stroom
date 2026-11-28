@@ -311,6 +311,20 @@ public class AgentInstructions {
 
     /// @param session    The session, e.g. the chat.
     /// @param dataSource An index.
+    /// @return The `## Characterise` lines of the AGENTS docs that apply where it is, together (see
+    /// [InstructionRules#characterise]); [CharacterisePolicy#NONE] if none has any, or they can't be read.
+    public CharacterisePolicy characteriseRuled(final ToolSession session, final DocRef dataSource) {
+        try {
+            return InstructionRules.characterise(applyingWhere(session, dataSource, "how characterising uses the "
+                                                                                    + "fields"));
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read how characterising uses the fields for {}", dataSource, e);
+            return CharacterisePolicy.NONE;
+        }
+    }
+
+    /// @param session    The session, e.g. the chat.
+    /// @param dataSource An index.
     /// @return The `## Accounts` lines of the AGENTS docs that apply where it is (see [InstructionRules#accounts]),
     /// most general first; empty if none do, or they can't be read.
     public List<AccountRules.Line> accountsRuled(final ToolSession session, final DocRef dataSource) {

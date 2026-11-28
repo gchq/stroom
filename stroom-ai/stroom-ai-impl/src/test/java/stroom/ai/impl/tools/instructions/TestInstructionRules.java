@@ -220,6 +220,34 @@ class TestInstructionRules {
     }
 
     @Test
+    void theCharacteriseSectionGivesEachKindOfLineTheMostSpecificDocWinning() {
+        final CharacterisePolicy found = InstructionRules.characterise(List.of(
+                doc("/", """
+                        ## Characterise
+                        - ignore: url.query
+                        - transform url.full: query names only
+                        Prose is left to the agent.
+
+                        ## Notes
+                        - use: not read
+                        """),
+                doc("/Indexes", "### Characterise\n- use: url.full\n- transform url.full: lowercase\n"),
+                doc("/Indexes/Other", "## Fields\n- user: UserId\n")));
+
+        assertThat(found.use()).containsExactly("url.full");
+        assertThat(found.ignore()).containsExactly("url.query");
+        assertThat(found.apply("url.full", "A?b=C")).isEqualTo("a?b=c");
+        assertThat(found.from()).containsExactly("the AGENTS doc in /Indexes", "the AGENTS doc in /");
+        assertThat(InstructionRules.characterise(List.of(doc("/", "## Fields\n- user: UserId\n"))))
+                .isSameAs(CharacterisePolicy.NONE);
+        assertThat(InstructionRules.problems("## Characterise\n- keep: url.full\n")).containsExactly(
+                "'## Characterise' line '- keep: url.full' names no key the tools know (use, ignore, transform "
+                + "<field>, by event type <type>), so it would be left out");
+        assertThat(InstructionRules.typedSection("## Characterise")).isEqualTo(
+                InstructionRules.CHARACTERISE_SECTION);
+    }
+
+    @Test
     void theFieldsToKeepSectionGivesEachSourceAndItsFieldsFromEveryDoc() {
         final List<InstructionRules.KeepFieldsRule> found = InstructionRules.keptFields(List.of(
                 doc("/", """

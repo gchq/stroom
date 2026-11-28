@@ -391,6 +391,42 @@ class TestInstructionChecks {
     }
 
     @Test
+    void characteriseLinesAreCheckedAgainstTheIndexesWhereTheDocApplies() {
+        final String text = """
+                ## Characterise
+                - ignore: Host
+                - transform Hots: lowercase
+                - transform Host: parse it
+                - by event type Search: object Nowhere
+                - keep: Host
+                Prose is fine.
+                """;
+
+        final List<Finding> findings = InstructionChecks.check("/", text, FACTS, false);
+
+        assertThat(findings).extracting(Finding::rule, Finding::message).containsExactlyInAnyOrder(
+                tuple("unknown_characterise_field", "'## Characterise' line '- transform Hots: lowercase' names "
+                                                    + "Hots, which no index where the doc applies has, so the "
+                                                    + "timeline passes over it."),
+                tuple("unknown_characterise", "'## Characterise' line '- transform Host: parse it': 'parse it' is "
+                                              + "no operation the tools know (query names only, mask tokens [<n>], "
+                                              + "cut middle <n>, lowercase, replace /<regex>/ with <text>), so the "
+                                              + "timeline leaves it out."),
+                tuple("unknown_characterise_field", "'## Characterise' line '- by event type Search: object "
+                                                    + "Nowhere' names Nowhere, which no index where the doc "
+                                                    + "applies has, so the timeline passes over it."),
+                tuple("unknown_characterise", "'## Characterise' line '- keep: Host' names no key the tools know "
+                                              + "(use, ignore, transform <field>, by event type <type>), so the "
+                                              + "timeline leaves it out."));
+        assertThat(findings).allSatisfy(finding -> assertThat(finding.kind()).isEqualTo(Kind.PROBLEM));
+        assertThat(findings).filteredOn(finding -> finding.message().contains("Hots")).singleElement()
+                .satisfies(finding -> assertThat(finding.fix()).isEqualTo("correct the names (Hots -> Host)."));
+        // Only the form checked where the folder isn't known.
+        assertThat(InstructionChecks.check(null, "## Characterise\n- ignore: Anything\n", Facts.NONE, false))
+                .isEmpty();
+    }
+
+    @Test
     void aScoringSectionIsASkillsSoAnAgentsDocsIsAProblem() {
         final List<Finding> findings = InstructionChecks.check(null, "## Scoring\n- threshold: 4.5\n", Facts.NONE,
                 false);

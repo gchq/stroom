@@ -94,6 +94,15 @@ import java.util.regex.Pattern;
 ///   - timeline: Endpoint events, Proxy events
 ///   ```
 ///
+/// - `## Characterise`: how the indexes' fields are used when an activity timeline characterises what a person was
+///   working on ([CharacterisePolicy]): the fields given to the model, those never given, their values transformed,
+///   and an event type's roles; the same section in a skill overrides it, a kind of line at a time:
+///   ```markdown
+///   ## Characterise
+///   - ignore: url.query
+///   - transform url.original: query names only; mask tokens
+///   ```
+///
 /// The docs are given most general first, as [AgentInstructions.Standing#applyingTo] gives them.
 public final class InstructionRules {
 
@@ -197,6 +206,8 @@ public final class InstructionRules {
     public static final String KEEP_FIELDS_SECTION = "Fields to keep";
     /// The heading of the section of how a person's other accounts are told (the same section in a skill).
     public static final String ACCOUNTS_SECTION = "Accounts";
+    /// The heading of the section of how the fields are used in characterising (the same section in a skill).
+    public static final String CHARACTERISE_SECTION = "Characterise";
     /// The key of a `## Fields to keep` line for every source.
     public static final String ANY_SOURCE = "*";
     /// The most fields a timeline keeps of a source.
@@ -275,6 +286,8 @@ public final class InstructionRules {
     private static final Pattern SCORING_HEADING = Pattern.compile("^#{1,6}\\s*scoring\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern ACCOUNTS_HEADING = Pattern.compile("^#{1,6}\\s*accounts\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
+    private static final Pattern CHARACTERISE_HEADING = Pattern.compile("^#{1,6}\\s*characterise\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     /// The keys a `## Sources` line may have.
     static final Set<String> SOURCES_KEYS = Set.of(TIMELINE_SOURCES);
@@ -545,6 +558,28 @@ public final class InstructionRules {
         return Optional.empty();
     }
 
+    /// How the indexes' fields are used in characterising, by the applicable AGENTS docs' `## Characterise` sections:
+    /// each kind of line the most specific doc's ([CharacterisePolicy#over]).
+    ///
+    /// @param applying The docs that apply, most general first.
+    /// @return The lines together, each citing its doc's folder; [CharacterisePolicy#NONE] where none has any.
+    public static CharacterisePolicy characterise(final List<InstructionDoc> applying) {
+        CharacterisePolicy out = CharacterisePolicy.NONE;
+        for (final InstructionDoc doc : NullSafe.list(applying)) {
+            final String lines = characteriseLines(doc.text());
+            if (!lines.isBlank()) {
+                out = CharacterisePolicy.parse(lines, "the AGENTS doc in " + doc.folder()).over(out);
+            }
+        }
+        return out;
+    }
+
+    /// @param text A doc's text.
+    /// @return Its `## Characterise` section's lines, below the heading; empty if it has none.
+    public static String characteriseLines(final String text) {
+        return section(text, CHARACTERISE_HEADING).orElse("");
+    }
+
     /// @param text A doc's text.
     /// @return Its `## Accounts` section's lines, below the heading; empty if it has none.
     public static String accountLines(final String text) {
@@ -674,6 +709,9 @@ public final class InstructionRules {
         for (final String why : AccountRules.unread(accountLines(text))) {
             out.add("'## " + ACCOUNTS_SECTION + "' line " + why + ", so it would be left out");
         }
+        for (final String why : CharacterisePolicy.unread(characteriseLines(text))) {
+            out.add("'## " + CHARACTERISE_SECTION + "' line " + why + ", so it would be left out");
+        }
         if (SCORING_HEADING.matcher(NullSafe.string(text)).find()) {
             out.add(SCORING_IN_AGENTS_DOC);
         }
@@ -742,6 +780,8 @@ public final class InstructionRules {
             return KEEP_FIELDS_SECTION;
         } else if (ACCOUNTS_HEADING.matcher(text).matches()) {
             return ACCOUNTS_SECTION;
+        } else if (CHARACTERISE_HEADING.matcher(text).matches()) {
+            return CHARACTERISE_SECTION;
         }
         return null;
     }

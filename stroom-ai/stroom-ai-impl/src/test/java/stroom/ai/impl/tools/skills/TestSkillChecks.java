@@ -461,6 +461,72 @@ class TestSkillChecks {
     }
 
     @Test
+    void aSkillsCharacteriseLinesAreCheckedForWhatTheTimelineReadsAndTheFieldsItsSourcesHave() {
+        final Skill skill = SkillDoc.parse("""
+                # User activity timeline
+
+                Builds a timeline of one user's activity.
+
+                ## Steps
+
+                1. Build it:
+                   ```json
+                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "sources": [{"index": "Proxy", \
+                "user": "user"}], "skill": "User activity timeline"}}
+                   ```
+                2. Again, without the skill:
+                   ```json
+                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "sources": [{"index": "Proxy", \
+                "user": "user"}]}}
+                   ```
+
+                ## Characterise
+
+                - use: url, url_typo, [[field]]
+                - transform url: replace /(a*)*/ with x
+                - by event type Search: colour url
+                """).skills().getFirst();
+        final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
+            @Override
+            public DataSource dataSource(final String dataSource) {
+                return new DataSource("Proxy".equals(dataSource), Set.of("url", "user"));
+            }
+        };
+
+        final List<Finding> findings = SkillChecks.check(skill, null, facts).stream()
+                .filter(finding -> "characterise".equals(finding.rule()))
+                .toList();
+
+        assertThat(findings).extracting(Finding::message).containsExactlyInAnyOrder(
+                "Characterise line '- transform url: replace /(a*)*/ with x': 'replace /(a*)*/ with x' repeats a "
+                + "group that repeats itself (e.g. (a+)+), which can take very long, so activity_timeline leaves it "
+                + "out.",
+                "Characterise line '- by event type Search: colour url': 'colour url' isn't '<role> <field>' (the "
+                + "role one of application, title, object, text), so activity_timeline leaves it out.",
+                "An activity_timeline step doesn't name the skill, so it characterises without this Characterise "
+                + "section.",
+                "Characterise names url_typo, which none of the data sources its timeline steps read has, so "
+                + "activity_timeline passes over it.");
+        assertThat(findings).allSatisfy(finding -> assertThat(finding.kind()).isEqualTo(Kind.PROBLEM));
+        // No timeline step naming a source: only the lines' form is checked.
+        final Skill alone = SkillDoc.parse("""
+                # Notes
+
+                Builds a timeline.
+
+                ## Steps
+
+                1. Build it.
+
+                ## Characterise
+
+                - ignore: anything
+                """).skills().getFirst();
+        assertThat(SkillChecks.check(alone, null, facts)).noneMatch(finding -> "characterise".equals(
+                finding.rule()));
+    }
+
+    @Test
     void aTimelineSkillsEventChainsAreCheckedByTheFieldsItsOwnTimelineCallGives() {
         final Skill skill = skill("""
                 ## Steps

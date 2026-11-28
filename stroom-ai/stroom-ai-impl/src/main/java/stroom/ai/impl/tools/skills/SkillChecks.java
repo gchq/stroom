@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.instructions.AccountRules;
+import stroom.ai.impl.tools.instructions.CharacterisePolicy;
 import stroom.ai.impl.tools.instructions.IdentityIndexes;
 import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
@@ -84,6 +85,8 @@ final class SkillChecks {
     static final String COMPARE_SKILL_ARG = "skill";
     /// The tool a timeline skill's steps call, whose fields its Event chains are checked by.
     static final String TIMELINE_TOOL = "activity_timeline";
+    /// The activity_timeline argument naming the skill being run.
+    static final String TIMELINE_SKILL_ARG = "skill";
     /// The most data sources named like a missing one that its fix gives.
     static final int MAX_LIKE = 3;
 
@@ -132,6 +135,7 @@ final class SkillChecks {
         keptFields(skill, facts, findings);
         accounts(skill, facts, findings);
         scoring(skill, findings);
+        characterise(skill, facts, findings);
         timelineReads(skill, facts, findings);
         findingsWritten(skill, findings);
         findings.sort(Comparator.comparing(Finding::kind));
@@ -418,6 +422,73 @@ final class SkillChecks {
                                                     + "under the default, not this Scoring.",
                     "Add \"" + COMPARE_SKILL_ARG + "\": \"" + skill.name() + "\" to each compare_activity call."));
         }
+    }
+
+    // A skill's Characterise: each line one the timeline reads (use, ignore, transform with operations it knows, by
+    // event type with roles it knows); each field one the data sources its timeline steps name have, where their
+    // fields are known; and its activity_timeline steps naming the skill, so the lines are applied.
+    private static void characterise(final Skill skill, final Facts facts, final List<Finding> findings) {
+        final String section = skill.sections().get(CharacterisePolicy.SECTION);
+        if (section == null) {
+            return;
+        }
+        for (final String why : CharacterisePolicy.unread(section)) {
+            findings.add(Finding.problem("characterise", "Characterise line " + why + ", so activity_timeline "
+                                                         + "leaves it out.",
+                    "Write '- use: <fields>', '- ignore: <fields>', '- transform <field>: <operation>; ...' ("
+                    + String.join(", ", CharacterisePolicy.OPERATIONS) + ") or '- by event type <type>: <role> "
+                    + "<field>, ...' (" + String.join(", ", CharacterisePolicy.ROLES) + ")."));
+        }
+        final CharacterisePolicy policy = CharacterisePolicy.parse(section, null);
+        if (policy.isEmpty()) {
+            return;
+        }
+        final List<ExampleCall> timelineCalls = skill.calls().stream()
+                .filter(call -> call.problem() == null && TIMELINE_TOOL.equals(call.tool()))
+                .toList();
+        if (timelineCalls.stream().anyMatch(call -> call.arguments().get(TIMELINE_SKILL_ARG) == null)) {
+            findings.add(Finding.problem("characterise", "An activity_timeline step doesn't name the skill, so it "
+                                                         + "characterises without this Characterise section.",
+                    "Add \"" + TIMELINE_SKILL_ARG + "\": \"" + skill.name() + "\" to each activity_timeline call."));
+        }
+        final Set<String> known = new LinkedHashSet<>();
+        boolean anyKnown = false;
+        for (final String name : timelineSources(timelineCalls)) {
+            final DataSource dataSource = facts.dataSource(name);
+            if (dataSource.usable() && dataSource.fields() != null) {
+                known.addAll(dataSource.fields());
+                anyKnown = true;
+            }
+        }
+        if (!anyKnown) {
+            return;
+        }
+        final List<String> missing = policy.fields().stream()
+                .filter(field -> !hasStandIn(field) && !known.contains(field))
+                .toList();
+        if (!missing.isEmpty()) {
+            findings.add(Finding.problem("characterise", "Characterise names " + String.join(", ", missing)
+                                                         + ", which none of the data sources its timeline steps "
+                                                         + "read has, so activity_timeline passes over "
+                                                         + (missing.size() == 1
+                    ? "it."
+                    : "them."), "Name fields the indexes have (describe_data_source)."));
+        }
+    }
+
+    // The data sources the timeline calls name by an index key, each once, stand-ins left out.
+    private static List<String> timelineSources(final List<ExampleCall> calls) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final ExampleCall call : calls) {
+            walk(call.arguments(), node -> {
+                for (final String key : DATA_SOURCE_KEYS) {
+                    if (node.get(key) instanceof final String name && !isStandIn(name) && !hasStandIn(name)) {
+                        out.add(name.strip());
+                    }
+                }
+            });
+        }
+        return List.copyOf(out);
     }
 
     // A timeline skill's Fields to keep: each line a source and its fields, at most InstructionRules.MAX_KEPT_FIELDS,
