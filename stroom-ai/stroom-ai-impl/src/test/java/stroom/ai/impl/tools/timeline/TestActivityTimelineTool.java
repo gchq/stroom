@@ -70,9 +70,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -316,6 +318,31 @@ class TestActivityTimelineTool {
         assertThat(gantt.taskCount()).isEqualTo(4);
         assertThat(block).contains("section ws-01", "WINWORD.EXE :2026-11-10 09:00:00, 2026-11-10 09:20:00",
                 "chrome.exe :2026-11-10 11:00:00, 2026-11-10 11:10:00");
+    }
+
+    @Test
+    void theSpansNameTheEventsInStroomTheyStartAndEndAtAndTheirChartOpensThem() {
+        json(mcp(), arguments(Map.of()));
+
+        final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
+        assertThat(spans.lines().findFirst().orElseThrow()).endsWith(",start_ref,end_ref");
+        final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
+                        JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SPANS_FILE,
+                                "start", "start", "end", "end", "label", "label", "lane", "lane",
+                                "mergeSeconds", 0, "minSeconds", 0, "timeZone", "UTC"), false)),
+                ToolCalls.inChat(CHAT, files.workspace()));
+        final List<MermaidGantt.Task> tasks = MermaidGanttParser.parse(onlyChart(chart)).getSections().stream()
+                .flatMap(section -> section.tasks().stream())
+                .toList();
+
+        // The first focus in Word (the endpoint's second event, stream 7) starts its focus session.
+        assertThat(tasks).extracting(MermaidGantt.Task::startRef).contains(new MermaidGantt.Ref(7, 2));
+        // Only the endpoint's events are in Stroom by StreamId and EventId.
+        assertThat(tasks.stream().flatMap(task -> Stream.of(task.startRef(), task.endRef()))
+                .filter(Objects::nonNull)
+                .map(MermaidGantt.Ref::streamId)
+                .distinct()
+                .toList()).containsExactly(7L);
     }
 
     @Test

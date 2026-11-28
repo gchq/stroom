@@ -613,6 +613,14 @@ final class TimelineSessions {
                  String streamId,
                  String eventId) {
 
+        /// @return Its event in Stroom as `StreamId:EventId`, for the chat to open, or null where it has no stream
+        /// and event id.
+        String streamRef() {
+            return streamId != null && eventId != null
+                    ? streamId + ":" + eventId
+                    : null;
+        }
+
         /// @return Its stream and event ids where it has them, else its id.
         String ref() {
             return streamId != null && eventId != null

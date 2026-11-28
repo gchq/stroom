@@ -168,7 +168,8 @@ final class TimelineSpans {
                             ? session.startMark()
                             : NullSafe.string(session.endMark()), false, NullSafe.map(session.actionsByKind()),
                     focusAction(session), null, eventAt(session, session.start(), eventsById, classified),
-                    eventAt(session, session.end(), eventsById, classified)));
+                    eventAt(session, session.end(), eventsById, classified), refAt(session, session.start(),
+                    eventsById), refAt(session, session.end(), eventsById)));
         }
         int number = focusCount;
         final List<Session> activitySessions = new ArrayList<>();
@@ -329,6 +330,10 @@ final class TimelineSpans {
         }
         draft.startEvent = startType;
         draft.endEvent = endType;
+        draft.startRef = start.streamRef();
+        draft.endRef = endEvent == null
+                ? null
+                : endEvent.streamRef();
         draft.action = pairAction(startType, endType, c, endEvent == null
                 ? null
                 : classified.get(endEvent.id()));
@@ -401,6 +406,8 @@ final class TimelineSpans {
                     });
                     draft.startEvent = typeName(first, classified.get(first.id()));
                     draft.endEvent = typeName(runEvents.getLast(), classified.get(runEvents.getLast().id()));
+                    draft.startRef = first.streamRef();
+                    draft.endRef = runEvents.getLast().streamRef();
                     draft.action = typesText(draft.types) + " (sharing " + key.path() + ")";
                     draft.lead = lead(draft.types);
                     drafts.add(draft);
@@ -473,6 +480,7 @@ final class TimelineSpans {
                     if (current != null) {
                         current.end = event.time();
                         current.endEvent = typeName(event, classified.get(event.id()));
+                        current.endRef = event.streamRef();
                         drafts.add(current);
                         current = null;
                     }
@@ -491,6 +499,7 @@ final class TimelineSpans {
                     // Active until this, in another application or place.
                     current.end = event.time();
                     current.endEvent = typeName(event, classified.get(event.id()));
+                    current.endRef = event.streamRef();
                     drafts.add(current);
                     current = null;
                 }
@@ -498,6 +507,7 @@ final class TimelineSpans {
                     current = new Draft(lane.getKey(), event.host(), label, event.time(), event.time(),
                             "by: activity", null);
                     current.startEvent = typeName(event, classified.get(event.id()));
+                    current.startRef = event.streamRef();
                 }
                 current.sources.add(options.sourceName(event.source()));
                 current.eventIds.add(event.id());
@@ -508,6 +518,7 @@ final class TimelineSpans {
                 }
                 // Its end, until a later one is added (or an idle start, or another place, ends it).
                 current.endEvent = typeName(event, classified.get(event.id()));
+                current.endRef = event.streamRef();
                 last = event.time();
             }
             if (current != null) {
@@ -613,6 +624,17 @@ final class TimelineSpans {
 
     // A focus session's action: its focus, and its actions by kind.
     // The type of a session's event at a time, its first at it; null if none is at it (an end the idle cap set).
+    // The event in Stroom of a session at a time (`StreamId:EventId`), or null if none there has one.
+    private static String refAt(final Session session, final long time, final Map<String, Event> eventsById) {
+        for (final String id : session.eventIds()) {
+            final Event event = eventsById.get(id);
+            if (event != null && event.time() == time && event.streamRef() != null) {
+                return event.streamRef();
+            }
+        }
+        return null;
+    }
+
     private static String eventAt(final Session session,
                                   final long time,
                                   final Map<String, Event> eventsById,
@@ -794,6 +816,8 @@ final class TimelineSpans {
     /// @param lead     What its label leads with ([#shownLabel]), or null for nothing.
     /// @param startEvent The type of the event it starts at ([#typeName]), or null if not known.
     /// @param endEvent The type of the event it ends at, or null if none is (no end seen, or the idle cap).
+    /// @param startRef The event it starts at in Stroom (`StreamId:EventId`), or null where it has none.
+    /// @param endRef   The event it ends at in Stroom, or null where it has none.
     record Span(int number,
                 Kind kind,
                 long start,
@@ -810,7 +834,9 @@ final class TimelineSpans {
                 String action,
                 String lead,
                 String startEvent,
-                String endEvent) {
+                String endEvent,
+                String startRef,
+                String endRef) {
 
         /// Copies the list and the map.
         Span {
@@ -819,6 +845,46 @@ final class TimelineSpans {
                     ? Map.of()
                     : Collections.unmodifiableMap(new LinkedHashMap<>(types));
             action = NullSafe.string(action);
+        }
+
+        /// A span with no events in Stroom to open.
+        ///
+        /// @param number       Its number.
+        /// @param kind         Its kind.
+        /// @param start        Its start.
+        /// @param end          Its end.
+        /// @param label        Its label.
+        /// @param lane         Its lane.
+        /// @param host         Its host, or null.
+        /// @param sources      The sources of its events, by name.
+        /// @param eventIds     Its events' ids.
+        /// @param how          How it was made.
+        /// @param mark         Why its start or end is uncertain, or empty.
+        /// @param sessionLevel True for a pair bounding a session.
+        /// @param types        Its events' types, and how many of each.
+        /// @param action       What happened in it.
+        /// @param lead         What its label leads with, or null.
+        /// @param startEvent   The type of the event it starts at, or null.
+        /// @param endEvent     The type of the event it ends at, or null.
+        Span(final int number,
+             final Kind kind,
+             final long start,
+             final long end,
+             final String label,
+             final String lane,
+             final String host,
+             final String sources,
+             final List<String> eventIds,
+             final String how,
+             final String mark,
+             final boolean sessionLevel,
+             final Map<String, Integer> types,
+             final String action,
+             final String lead,
+             final String startEvent,
+             final String endEvent) {
+            this(number, kind, start, end, label, lane, host, sources, eventIds, how, mark, sessionLevel, types,
+                    action, lead, startEvent, endEvent, null, null);
         }
 
         /// @return Its label as shown, leading with what happened, e.g. `Focus-Window · Forecast FY27.xlsx`; its
@@ -921,6 +987,9 @@ final class TimelineSpans {
         // The types of the events it starts and ends at, or null.
         private String startEvent;
         private String endEvent;
+        // The events it starts and ends at in Stroom (StreamId:EventId), or null.
+        private String startRef;
+        private String endRef;
 
         Draft(final String lane,
               final String host,
@@ -954,7 +1023,7 @@ final class TimelineSpans {
                     ? action
                     : typesText(types), action != null
                     ? lead
-                    : lead(types), startEvent, endEvent);
+                    : lead(types), startEvent, endEvent, startRef, endRef);
         }
 
         Session session() {

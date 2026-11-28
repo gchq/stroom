@@ -83,6 +83,13 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     static final String START_DETAIL_COLUMN = "start_detail";
     /// The column saying what the event a row ends at was of.
     static final String END_DETAIL_COLUMN = "end_detail";
+    /// The column of the event in Stroom a row starts at, as `StreamId:EventId`, which the chat opens from the chart.
+    static final String START_REF_COLUMN = "start_ref";
+    /// The column of the event in Stroom a row ends at, as `StreamId:EventId`.
+    static final String END_REF_COLUMN = "end_ref";
+    /// The columns of a row's own event in Stroom (a table of events), the event it starts at where it has no
+    /// [#START_REF_COLUMN].
+    static final List<String> EVENT_COLUMNS = List.of("StreamId", "EventId");
     static final String START_ARG = "start";
     static final String END_ARG = "end";
     static final String LABEL_ARG = "label";
@@ -141,8 +148,9 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                                  + "Other), the result saying how. A table with level, id and parent columns is "
                                  + "drawn a level of detail at a time (its kind column colouring it by kind); its "
                                  + "description (or reason, or how), events, active_minutes, start_detail and "
-                                 + "end_detail columns show when a bar is pointed at. Never write "
-                                 + "chart code yourself.")
+                                 + "end_detail columns show when a bar is pointed at; its start_ref and end_ref "
+                                 + "(StreamId:EventId), or StreamId and EventId, columns let the user open the "
+                                 + "events from the chart. Never write chart code yourself.")
                         .chatOnly(" Where a timeline is asked for and the user hasn't said where, ask them "
                                   + "(ask_user): in the chat, or a dashboard (propose_visualisation, kind "
                                   + "timeline, from the same columns). " + CHAT_DRAWS)
@@ -218,6 +226,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         final int[] levels = {named(LEVEL_COLUMN, columns), named(ID_COLUMN, columns), named(PARENT_COLUMN,
                 columns), named(KIND_COLUMN, columns)};
         final AboutColumns about = AboutColumns.in(columns);
+        final RefColumns refs = RefColumns.in(columns);
 
         if (table.rows().isEmpty()) {
             throw new WorkspaceException(path + " has no rows, so there is nothing to draw.");
@@ -234,7 +243,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
             lane = givenLane;
         }
         final List<Row> rows = rows(table.rows(), start, end, label, lane, startEvent, endEvent, levels, about,
-                columns, folded);
+                refs, columns, folded);
         if (rows.isEmpty()) {
             throw new WorkspaceException("No row of " + path + " has a start time that could be read in "
                                          + columns.get(start) + ", so there is nothing to draw.");
@@ -273,6 +282,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                                   final int endEvent,
                                   final int[] levels,
                                   final AboutColumns about,
+                                  final RefColumns refs,
                                   final List<String> columns,
                                   final List<String> folded) {
         final List<Row> rows = new ArrayList<>();
@@ -312,12 +322,13 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                     ? null
                     : cell(row, levels[2]), false, about.aboutOf(row), levels[0] < 0 || levels[3] < 0
                     ? null
-                    : cell(row, levels[3])));
+                    : cell(row, levels[3])).withRefs(refs.startOf(row), refs.endOf(row)));
         }
         for (final int i : open) {
             final Row row = rows.get(i);
+            // Still open: no event ends it.
             rows.set(i, new Row(row.start(), Math.max(row.start(), latest), row.label(), row.lane(), row.startEvent(),
-                    null, row.level(), row.id(), row.parent(), true, row.about(), row.kind()));
+                    null, row.level(), row.id(), row.parent(), true, row.about(), row.kind(), row.startRef(), null));
         }
         if (!open.isEmpty()) {
             folded.add("Drew " + open.size() + " row(s) with no end in " + columns.get(end) + " to the end of the "
@@ -524,6 +535,38 @@ public class GanttChartTool extends AbstractWorkspaceTool {
             return NullSafe.isBlankString(value)
                     ? null
                     : value.strip();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The table's columns of the events in Stroom a row starts and ends at, each -1 where it has none: its start_ref
+    // and end_ref, and its own event's StreamId and EventId (a table of events).
+    private record RefColumns(int start, int end, int streamId, int eventId) {
+
+        private static RefColumns in(final List<String> columns) {
+            return new RefColumns(named(START_REF_COLUMN, columns), named(END_REF_COLUMN, columns),
+                    named(EVENT_COLUMNS.get(0), columns), named(EVENT_COLUMNS.get(1), columns));
+        }
+
+        // The event a row starts at: its start_ref, else its own event; null for none, or none that reads.
+        private MermaidGantt.Ref startOf(final List<String> row) {
+            final MermaidGantt.Ref ref = start < 0
+                    ? null
+                    : MermaidGantt.Ref.parse(cell(row, start));
+            if (ref != null || streamId < 0 || eventId < 0) {
+                return ref;
+            }
+            return MermaidGantt.Ref.parse(NullSafe.string(cell(row, streamId)).strip() + ":"
+                                          + NullSafe.string(cell(row, eventId)).strip());
+        }
+
+        private MermaidGantt.Ref endOf(final List<String> row) {
+            return end < 0
+                    ? null
+                    : MermaidGantt.Ref.parse(cell(row, end));
         }
     }
 }

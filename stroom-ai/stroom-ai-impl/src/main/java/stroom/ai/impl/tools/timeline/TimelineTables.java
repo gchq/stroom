@@ -35,6 +35,7 @@ import stroom.ai.impl.tools.workspace.JoinedValues;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.ai.shared.MermaidGantt;
 import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
@@ -60,13 +61,15 @@ import java.util.stream.Stream;
 /// the detail spans (`spans.csv`: focus sessions, pairs and activity periods) and the activities rolled up from them
 /// (`activities.csv`, filled when the run characterises); and the characterisation's items. Times are UTC. The spans
 /// and actions say each row's role: `actor` for the person's own, `target` for what was done to them
-/// (`includeTargets`: an instant each, in a lane of its own per source, labelled by its type and who did it).
+/// (`includeTargets`: an instant each, in a lane of its own per source, labelled by its type and who did it). The
+/// spans, activities and levels say the events in Stroom each row starts and ends at (`start_ref` and `end_ref`,
+/// `StreamId:EventId`, empty where it has none), for the chat's chart to open them.
 final class TimelineTables {
 
     /// The columns of `spans.csv`.
     static final List<String> SPAN_COLUMNS = List.of("span", "start", "end", "label", "action", "lane", "kind",
             "activity", "activity_label", "host", "source", "events", "how", "uncertain", "role", "start_event",
-            "end_event", "account");
+            "end_event", "account", "start_ref", "end_ref");
     /// The columns of `periods.csv`.
     static final List<String> PERIOD_COLUMNS = List.of("period", "kind", "key", "start", "end", "start_seen",
             "end_seen", "label", "description", "lane", "host", "source", "events", "start_event", "end_event");
@@ -80,7 +83,7 @@ final class TimelineTables {
     /// spans' time), for the chat's chart.
     static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "activity", "activity_label", "day",
             "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
-            "reason", "start_detail", "end_detail", "kind", "description", "active_minutes");
+            "reason", "start_detail", "end_detail", "kind", "description", "active_minutes", "start_ref", "end_ref");
     /// The most ids a level's row lists of what it was made from; the rest are counted.
     static final int MADE_OF_LISTED = 50;
     /// The membership columns of `events.csv`: each event's detail spans, its thematic span or run, its activity,
@@ -95,7 +98,8 @@ final class TimelineTables {
     static final String NO_ACTIVITY = "(no activity)";
     /// The columns of `activities.csv`.
     static final List<String> ACTIVITY_COLUMNS = List.of("activity", "activity_label", "day", "start", "end",
-            "active_minutes", "spans", "actions", "lanes", "evidence", "start_event", "end_event", "bar_label");
+            "active_minutes", "spans", "actions", "lanes", "evidence", "start_event", "end_event", "bar_label",
+            "start_ref", "end_ref");
     // The columns of spans.csv counted for how dense a view is: its lane and its source.
     private static final int SPAN_LANE = SPAN_COLUMNS.indexOf("lane");
     private static final int SPAN_SOURCE = SPAN_COLUMNS.indexOf("source");
@@ -272,14 +276,17 @@ final class TimelineTables {
                                 : labels.getOrDefault(activity, activity), NullSafe.string(span.host()),
                         span.sources(), String.valueOf(span.eventIds().size()), span.how(), span.mark(),
                         TimelineTargets.ACTOR, NullSafe.string(span.startEvent()), NullSafe.string(span.endEvent()),
-                        run.accountOf(span)));
+                        run.accountOf(span), ref(span.startRef()), ref(span.endRef())));
             }
         }
         for (int i = 0; i < done.size(); i++) {
             final TimelineTargets.Done event = done.get(i);
             spanRows.add(List.of("t" + (i + 1), iso(event.time()), iso(event.time()), event.label(), event.label(),
                     event.lane(), TimelineTargets.TARGET, "", "", NullSafe.string(event.host()), event.lane(), "1",
-                    TimelineTargets.LANE, "", TimelineTargets.TARGET, "", "", ""));
+                    TimelineTargets.LANE, "", TimelineTargets.TARGET, "", "", "", ref(event.streamId() == null
+                            || event.eventId() == null
+                            ? null
+                            : event.streamId() + ":" + event.eventId()), ""));
         }
         // Each period a span of its own, on its kind's lane (e.g. `remote session`), labelled by its description.
         for (final TimelinePeriods.Period period : NullSafe.list(run.periods())) {
@@ -287,7 +294,8 @@ final class TimelineTables {
                     periodAction(period), period.words(), PERIOD_KIND, "", "", String.join("; ", period.hosts()),
                     String.join("; ", period.sources()), String.valueOf(period.eventIds().size()), periodHow(period),
                     periodMark(period), TimelineTargets.ACTOR, NullSafe.string(period.startEvent()),
-                    NullSafe.string(period.endEvent()), ""));
+                    NullSafe.string(period.endEvent()), "", ref(periodRef(period, true)), ref(periodRef(period,
+                            false))));
         }
         final WorkspacePath spansPath = path(folder, ActivityTimelineTool.SPANS_FILE);
         writes.add(() -> ToolTables.write(workspace, spansPath, SPAN_COLUMNS, spanRows, sourceDoc));
@@ -312,7 +320,9 @@ final class TimelineTables {
                             : iso(row.end()), minutes(row.activeMs()), String.join(" ", row.spans()),
                     TimelineSpans.typesText(row.actions()), String.join("; ", row.lanes()),
                     String.join("; ", row.evidence()), NullSafe.string(row.startEvent()),
-                    NullSafe.string(row.endEvent()), row.barLabel()));
+                    NullSafe.string(row.endEvent()), row.barLabel(), ref(row.startRef()), row.marker()
+                            ? ""
+                            : ref(row.endRef())));
         }
         final WorkspacePath activitiesPath = path(folder, ActivityTimelineTool.ACTIVITIES_FILE);
         writes.add(() -> ToolTables.write(workspace, activitiesPath, ACTIVITY_COLUMNS, activityRows, sourceDoc));
@@ -501,7 +511,7 @@ final class TimelineTables {
                     .distinct()
                     .toList();
             rows.add(new ActivityRow(activity, label, day, from, to, to - from, List.of(), Map.of(), lanes,
-                    evidence, null, null, label, false));
+                    evidence, null, null, label, false, null, null));
             from = to;
         } while (from < end);
         return rows;
@@ -532,7 +542,7 @@ final class TimelineTables {
                             Instant.ofEpochMilli(span.start()).atZone(zone).toLocalDate(), span.start(), span.end(),
                             span.end() - span.start(), List.of(span.id()), span.types(),
                             List.of(NullSafe.string(span.lane())), List.of(part.artifact()), span.startEvent(),
-                            span.endEvent(), part.artifact() + ", in " + label, true));
+                            span.endEvent(), part.artifact() + ", in " + label, true, span.startRef(), null));
                 }
             }
         }
@@ -609,7 +619,9 @@ final class TimelineTables {
                             ? "period"
                             : "characterisation"), row.marker()
                             ? ""
-                            : minutes(row.activeMs())));
+                            : minutes(row.activeMs()), ref(row.startRef()), row.marker()
+                            ? ""
+                            : ref(row.endRef())));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             final String activity = NullSafe.string(unit.activity());
@@ -635,7 +647,8 @@ final class TimelineTables {
                     ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? ""
                             : minutes(Interval.covered(unit.spans().stream().map(spansById::get)
-                                    .filter(Objects::nonNull).toList(), unit.start(), unit.end()))));
+                                    .filter(Objects::nonNull).toList(), unit.start(), unit.end())),
+                    ref(unitRef(unit, run, spansById, true)), ref(unitRef(unit, run, spansById, false))));
         }
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
@@ -658,7 +671,8 @@ final class TimelineTables {
                             ? ""
                             : detail(events.getFirst()), events.isEmpty()
                             ? ""
-                            : detail(events.getLast()), kindWords(span.kind()), described(null, span.how()), ""));
+                            : detail(events.getLast()), kindWords(span.kind()), described(null, span.how()), "",
+                    ref(span.startRef()), ref(span.endRef())));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             if (!ThematicSpans.Unit.RUN.equals(unit.kind())) {
@@ -676,11 +690,53 @@ final class TimelineTables {
                                 : labels.getOrDefault(activity, activity), day(event.time(), zone),
                         iso(event.time()), iso(event.time()), eventLabel(event), NullSafe.nonBlankStringElse(
                                 event.host(), run.sourceName(event.source())), "event of the run", "1", event.ref(),
-                        "", "", "", "", "", "", "event", described(null, "event of the run"), ""));
+                        "", "", "", "", "", "", "event", described(null, "event of the run"), "",
+                        ref(event.streamRef()), ""));
             }
         }
         rows.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
         return rows;
+    }
+
+    // An event in Stroom as a table holds it: `StreamId:EventId`, or empty where it has none (or none that reads).
+    private static String ref(final String ref) {
+        final MermaidGantt.Ref read = MermaidGantt.Ref.parse(ref);
+        return read == null
+                ? ""
+                : read.text();
+    }
+
+    // The event in Stroom a period starts (or ends) at: of its evidence, the first (its start's) where its start was
+    // seen, the last (its end's) where its end was; null where it wasn't, or the event has none.
+    private static String periodRef(final TimelinePeriods.Period period, final boolean start) {
+        if (period.refs().isEmpty() || (start
+                ? period.startEvent()
+                : period.endEvent()) == null) {
+            return null;
+        }
+        return start
+                ? period.refs().getFirst()
+                : period.refs().getLast();
+    }
+
+    // The event in Stroom a thematic span or run starts (or ends) at: a run's first (or last) event's, a thematic
+    // span's of the span starting (or ending) it; null for none.
+    private static String unitRef(final ThematicSpans.Unit unit,
+                                  final TimelineRun run,
+                                  final Map<String, Span> spansById,
+                                  final boolean start) {
+        if (ThematicSpans.Unit.RUN.equals(unit.kind())) {
+            final List<Event> events = unit.eventIds().stream().map(id -> run.byId().get(id))
+                    .filter(Objects::nonNull).sorted(Comparator.comparingLong(Event::time)).toList();
+            return events.isEmpty()
+                    ? null
+                    : (start
+                            ? events.getFirst()
+                            : events.getLast()).streamRef();
+        }
+        return Interval.refAt(unit.spans().stream().map(spansById::get).filter(Objects::nonNull).toList(), start
+                ? unit.start()
+                : unit.end(), start);
     }
 
     // A span's kind as a level's row says it, for the chat to colour it by.
@@ -787,7 +843,11 @@ final class TimelineTables {
                         ? period.startEvent()
                         : null, to == period.end()
                         ? period.endEvent()
-                        : null, period.shown(), false));
+                        : null, period.shown(), false, from == period.start()
+                        ? periodRef(period, true)
+                        : null, to == period.end()
+                        ? periodRef(period, false)
+                        : null));
                 from = to;
             } while (from < period.end());
         }
@@ -867,6 +927,9 @@ final class TimelineTables {
     /// @param endEvent The type of the event it ends at, the same way.
     /// @param barLabel What its bar or marker is labelled on the chart: the activity's label, or a minor part's.
     /// @param marker   True for a minor part's marker, drawn where its span starts.
+    /// @param startRef The event in Stroom it starts at (`StreamId:EventId`), the same way as its start event, or
+    ///                 null.
+    /// @param endRef   The event in Stroom it ends at, or null.
     record ActivityRow(String activity,
                        String label,
                        LocalDate day,
@@ -880,7 +943,9 @@ final class TimelineTables {
                        String startEvent,
                        String endEvent,
                        String barLabel,
-                       boolean marker) {
+                       boolean marker,
+                       String startRef,
+                       String endRef) {
 
     }
 
@@ -1137,7 +1202,8 @@ final class TimelineTables {
                         covered(inDay, from, to), inDay.stream().map(Span::id).toList(), actions, inDay.stream()
                         .map(Span::lane).distinct().toList(), evidence.getOrDefault(activity, List.of()),
                         eventAt(inDay, from, true), eventAt(inDay, to, false),
-                        labels.getOrDefault(activity, activity), false));
+                        labels.getOrDefault(activity, activity), false, refAt(inDay, from, true), refAt(inDay, to,
+                        false)));
                 from = to;
             } while (from < end);
             return rows;
@@ -1154,6 +1220,23 @@ final class TimelineTables {
                             : span.endEvent();
                     if (event != null) {
                         return event;
+                    }
+                }
+            }
+            return null;
+        }
+
+        // The event in Stroom a span starts (or ends) at at a time, or null if none does or it has none.
+        static String refAt(final List<Span> spans, final long time, final boolean start) {
+            for (final Span span : spans) {
+                if ((start
+                        ? span.start()
+                        : span.end()) == time) {
+                    final String ref = start
+                            ? span.startRef()
+                            : span.endRef();
+                    if (ref != null) {
+                        return ref;
                     }
                 }
             }

@@ -171,6 +171,49 @@ class TestGanttChartTool {
     }
 
     @Test
+    void theColumnsOfTheEventsInStroomEachRowStartsAndEndsAtAreWrittenForTheChatToOpen() {
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/spans.csv"), """
+                start,end,label,lane,start_ref,end_ref
+                2026-11-23T09:00:00Z,2026-11-23T17:00:00Z,logged on,host-1,10:1,10:9
+                2026-11-23T10:00:00Z,2026-11-23T10:30:00Z,Word,host-1,,
+                2026-11-23T11:00:00Z,2026-11-23T11:30:00Z,Excel,host-1,not a ref,e12
+                2026-11-23T12:00:00Z,,Copy,host-1,11:4,11:5
+                """, null);
+
+        final String chart = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":\"end\","
+                                        + "\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":\"UTC\"}"));
+
+        assertThat(chart).contains("""
+                    logged on :2026-11-23 09:00:00, 2026-11-23 17:00:00
+                    %% refs 10:1 | 10:9
+                    Word :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    Excel :2026-11-23 11:00:00, 2026-11-23 11:30:00
+                """);
+        // Still open: its start's event, and none ends it.
+        assertThat(chart).contains("""
+                    %% refs 11:4 |
+                """);
+    }
+
+    @Test
+    void aTableOfEventsHasEachRowsOwnEventOpenedFromItsMarker() {
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/events.csv"), """
+                time,title,StreamId,EventId
+                2026-11-23T09:00:00Z,Logon,10,1
+                2026-11-23T09:10:00Z,Copy,,
+                """, null);
+
+        final String chart = chart(call("{\"path\":\"/outputs/events.csv\",\"start\":\"time\","
+                                        + "\"label\":\"title\",\"timeZone\":\"UTC\"}"));
+
+        assertThat(chart).contains("""
+                    Logon :milestone, 2026-11-23 09:00:00, 0d
+                    %% refs 10:1 |
+                    Copy :milestone, 2026-11-23 09:10:00, 0d
+                """);
+    }
+
+    @Test
     void aLevelsTablesDescriptionHowEventsAndDetailsAreWrittenForTheChatToShowOnABar() {
         // As a timeline's levels table has them: the model's reason before code's rule, a count of events, and what
         // a finest span's start and end events were of.
