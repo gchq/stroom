@@ -334,7 +334,7 @@ class TestActivityTimelineTool {
         json(mcp(), arguments(Map.of()));
 
         final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
-        assertThat(spans.lines().findFirst().orElseThrow()).endsWith(",start_ref,end_ref");
+        assertThat(spans.lines().findFirst().orElseThrow()).endsWith(",start_ref,end_ref,start_detail,end_detail");
         final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SPANS_FILE,
                                 "start", "start", "end", "end", "label", "label", "lane", "lane",
@@ -352,6 +352,13 @@ class TestActivityTimelineTool {
                 .map(MermaidGantt.Ref::streamId)
                 .distinct()
                 .toList()).containsExactly(7L);
+        // Each bar's ends name its first and last events' labels, for its tooltip (the headless checks of
+        // 2026-11-29: a chart of spans.csv had none).
+        assertThat(tasks).filteredOn(task -> !task.isMarker()).isNotEmpty().allSatisfy(task -> {
+            assertThat(task.about()).isNotNull();
+            assertThat(task.about().startDetail()).isNotBlank();
+            assertThat(task.about().endDetail()).isNotBlank();
+        });
     }
 
     @Test

@@ -88,6 +88,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntConsumer;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -714,6 +715,18 @@ class TestActivityTimelineAnySource {
             assertThat(Instant.parse(piece.get("end"))).isAfterOrEqualTo(Instant.parse(run.get("start")));
         }
         assertThat(runs).extracting(row -> row.get("parent")).doesNotHaveDuplicates();
+        // Each piece and run names the labels of the events it starts and ends at, and each run's event its own,
+        // for their tooltips (the headless checks of 2026-11-29: they named only the events' kinds).
+        final List<String> labels = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
+                .stream().map(TestActivityTimelineAnySource::detail).toList();
+        assertThat(Stream.concat(pieces.stream(), runs.stream()).toList()).allSatisfy(row -> {
+            assertThat(row.get("start_detail")).isNotEmpty().isIn(labels);
+            assertThat(row.get("end_detail")).isNotEmpty().isIn(labels);
+        });
+        assertThat(levels).filteredOn(row -> "event".equals(row.get("kind"))).isNotEmpty().allSatisfy(row -> {
+            assertThat(row.get("start_detail")).isEqualTo(row.get("bar_label"));
+            assertThat(row.get("start_event")).isEqualTo("process.start");
+        });
     }
 
     @Test
@@ -1228,7 +1241,32 @@ class TestActivityTimelineAnySource {
         // The site visits' are their addresses.
         assertThat(finest).extracting(row -> row.get("start_detail")).anySatisfy(detail -> assertThat(detail)
                 .contains("example."));
-        assertThat(merged).allSatisfy(row -> assertThat(row.get("start_detail") + row.get("end_detail")).isEmpty());
+        // A merged span's are its first and last events' labels too, and an activity's those of the events it
+        // starts and ends at (the headless checks of 2026-11-29: their bars' ends named only the events' kinds).
+        for (final Map<String, String> row : merged) {
+            final List<Map<String, String>> members = events.stream()
+                    .filter(event -> row.get("id").equals(event.get("merged")))
+                    .toList();
+            final String first = members.stream().map(event -> event.get("time")).min(String::compareTo)
+                    .orElseThrow();
+            final String last = members.stream().map(event -> event.get("time")).max(String::compareTo)
+                    .orElseThrow();
+            assertThat(row.get("start_detail")).isNotEmpty().isIn(members.stream()
+                    .filter(event -> first.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
+                    .toList());
+            assertThat(row.get("end_detail")).isNotEmpty().isIn(members.stream()
+                    .filter(event -> last.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
+                    .toList());
+        }
+        final List<String> labels = events.stream().map(TestActivityTimelineAnySource::detail).toList();
+        // And the detail spans' rows, for a chart of spans.csv.
+        final List<Map<String, String>> spans = csv(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)
+                .orElseThrow()).stream().filter(row -> "actor".equals(row.get("role"))
+                                                       && !"period".equals(row.get("kind"))).toList();
+        assertThat(spans).isNotEmpty().allSatisfy(row -> {
+            assertThat(row.get("start_detail")).isNotEmpty().isIn(labels);
+            assertThat(row.get("end_detail")).isNotEmpty().isIn(labels);
+        });
         assertThat(((Map<String, Object>) result.get("levels")).get("made_of"))
                 .isEqualTo(TimelineResult.WORKINGS_SAID);
         assertThat(((Map<String, Object>) result.get("files")).get("membership"))
