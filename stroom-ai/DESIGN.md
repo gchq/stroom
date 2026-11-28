@@ -1664,6 +1664,20 @@ is the user's choice.
   accounts. Every result names the recommended lanes (`view.lanes.said`, `recommended`), e.g. "Lanes by host (1
   lane). Recommended: application (4 values, 98% of events)". Nothing is asked where nothing fits better than host
   (the user confirmed both rules).
+* **Events opened from the chart, and Copy at the drawn level (2026-11-28)**: `gantt_chart` writes
+  `%% refs <StreamId:EventId> | <StreamId:EventId>` per task from a table's `start_ref`/`end_ref` columns (else a
+  row's own `StreamId`/`EventId`); the timeline's spans, activities and levels tables carry them. A click on a bar's
+  end or a marker opens the event through the chat's link handling (`?action=open-stream&id=&recordNo=`: Stroom's data
+  viewer checks access; the chart fetches nothing); a pinned bar's tooltip stays open beside it, listing its start
+  and end events as links (Tab reaches them) until unpinned. Copy as Markdown writes each chart with levels at the
+  level drawn (`MermaidGantt.atLevel` and `MermaidGanttWriter`); the download keeps the whole block.
+* **Every time shown in the user's zone (decided by the user 2026-11-28)**: every time a tool or the chat shows
+  (results' text and JSON, forms, approvals, notes, buttons' details, the chat's download) is in the call's zone: its
+  `timeZone`, else the user's Stroom time zone preference (`UserTimeZones.preference` for tools without `timeZone`),
+  written by `ToolTimeZone.dateTime`/`date`/`format` (in UTC the text is as before), the result saying the zone.
+  Workspace tables, query expressions, aggregate keys, ids, build and survey records stay UTC (a table's preview
+  beside zoned times says "(times in UTC, as the table keeps them)"); dates written into shared documents stay UTC
+  and are labelled (version history `Date (UTC)`, a group's note `<date> UTC`).
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),

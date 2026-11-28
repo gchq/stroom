@@ -3638,6 +3638,9 @@ opens it in a resizable Stroom dialog drawn at the dialog's width, with the same
   by the parser and, line by line, by a port of Mermaid's gantt lexer rules (`TestGanttChartExamples`), as there is
   no Mermaid offline; paste one into the Mermaid Live Editor to check it against Mermaid itself.
 
+* **Events from the chart** (2026-11-28): `start_ref` and `end_ref` columns (StreamId:EventId), or a row's
+  `StreamId` and `EventId`, are written as `%% refs`, so the user can open a bar's end or a marker's event in Stroom
+  from the chart; a pinned bar's tooltip lists them as links. Copy as Markdown copies each chart at its drawn level.
 * **What a bar holds** (2026-11-28): a table's `description` (else `reason`, else `how`), `events` (a count),
   `start_detail` and `end_detail` columns are written after each task as
   `%% about <text> | <events> | <start detail> | <end detail>` (stripped like the events, `:` and `,` kept, the text
