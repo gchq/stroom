@@ -169,6 +169,8 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
         GIVEN(""),
         /// The user's device's zone, as the chat's browser sends it.
         BROWSER(", the user's device's time zone"),
+        /// The user's Stroom time zone preference (their own, else the site's default).
+        PREFERENCE(", your Stroom time zone preference"),
         /// UTC, as the user's device's zone isn't known (see the note).
         FALLBACK("");
 

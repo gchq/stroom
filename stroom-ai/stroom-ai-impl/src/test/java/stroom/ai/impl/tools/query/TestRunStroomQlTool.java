@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.time.ChatBrowserZones;
+import stroom.ai.impl.tools.time.PreferredTimeZones;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
@@ -37,6 +38,9 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
 import stroom.query.shared.QuerySearchRequest;
 import stroom.resource.api.ResourceStore;
+import stroom.security.api.SecurityContext;
+import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesService;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
@@ -180,11 +184,15 @@ class TestRunStroomQlTool {
                 .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(1)).get());
         final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService, () -> stroomQlSources,
                 () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
-        // The chat's browser sent the user's device's zone.
+        // The user's preference is their device's zone, which the chat's browser sent.
         final ChatBrowserZones browserZones = new ChatBrowserZones();
         browserZones.record(1, "Australia/Canberra");
         final ChatToolCallContexts contexts = ToolCalls.chatContexts(workspace);
         contexts.setBrowserZones(browserZones);
+        final UserPreferencesService preferences = Mockito.mock(UserPreferencesService.class);
+        Mockito.when(preferences.fetch()).thenReturn(UserPreferences.builder().timeZone(UserTimeZone.local()).build());
+        contexts.setPreferredTimeZones(new PreferredTimeZones(() -> preferences,
+                () -> Mockito.mock(SecurityContext.class)));
 
         tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
                 "{\"query\": \"from web where EventTime > day() eval D = day() eval H = formatDate(EventTime, 'HH') "

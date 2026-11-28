@@ -19,6 +19,7 @@ package stroom.ai.impl.tools;
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.time.ChatBrowserZones;
+import stroom.ai.impl.tools.time.PreferredTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 
@@ -36,6 +37,7 @@ public class ChatToolCallContexts {
     private final Provider<McpElicitations> elicitationsProvider;
     private final Provider<AiChatRunManager> runManagerProvider;
     private ChatBrowserZones browserZones;
+    private PreferredTimeZones preferredTimeZones;
     private ModelSideCalls.ForChat sideCalls;
 
     /// @param workspace            The workspaces of the chats.
@@ -55,6 +57,14 @@ public class ChatToolCallContexts {
     @Inject
     public void setBrowserZones(final ChatBrowserZones browserZones) {
         this.browserZones = browserZones;
+    }
+
+    /// @param preferredTimeZones Reads the user's Stroom time zone preference, the tools' default zone. Optional:
+    ///                           it needs Stroom's user preferences, which a module of the tools alone (e.g. in a
+    ///                           test) doesn't have, so its chats' tools don't know the preference (UTC, said).
+    @com.google.inject.Inject(optional = true)
+    public void setPreferredTimeZones(final PreferredTimeZones preferredTimeZones) {
+        this.preferredTimeZones = preferredTimeZones;
     }
 
     /// @param sideCalls Makes a run's side calls to the chat's model (see [ModelSideCalls]). Optional: bound beside
@@ -87,6 +97,10 @@ public class ChatToolCallContexts {
                 .localZoneId(browserZones == null
                         ? null
                         : browserZones.get(chatId))
+                // Read as the run's user, who the call is made for on this thread.
+                .preferredTimeZone(preferredTimeZones == null
+                        ? null
+                        : preferredTimeZones.forCurrentUser())
                 .build();
     }
 

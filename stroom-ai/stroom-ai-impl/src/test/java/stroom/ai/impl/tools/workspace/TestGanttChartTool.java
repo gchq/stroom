@@ -118,7 +118,7 @@ class TestGanttChartTool {
     }
 
     @Test
-    void withoutAZoneTheUsersDeviceZoneIsUsedOrUtcSayingSo() {
+    void withoutAZoneTheUsersPreferenceIsUsedOrUtcSayingSo() {
         final ToolResult drawn = call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"label\":\"Application\"}");
 
         assertThat(chart(drawn))
@@ -126,7 +126,7 @@ class TestGanttChartTool {
                 .contains("section 2026-11-23 Mon")
                 // No end column: every row is a marker.
                 .contains("Chrome :milestone, 2026-11-23 09:00:00, 0d");
-        assertThat(drawn.text()).contains(UserTimeZones.DEVICE_NOT_KNOWN);
+        assertThat(drawn.text()).contains(UserTimeZones.PREFERENCE_NOT_KNOWN);
     }
 
     @Test

@@ -17,10 +17,12 @@
 package stroom.ai.impl.tools;
 
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.query.api.UserTimeZone;
 
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -43,6 +45,7 @@ public final class ToolCallContext {
     private final ToolRunContext runContext;
     private final StroomLinks links;
     private final String localZoneId;
+    private final Supplier<Optional<UserTimeZone>> preferredTimeZone;
     private final ModelSideCalls sideCalls;
     // The thread the call is served on (the context is made on it): an MCP client's cancel interrupts it.
     private final Thread callThread;
@@ -58,6 +61,7 @@ public final class ToolCallContext {
         this.runContext = builder.runContext;
         this.links = Objects.requireNonNullElse(builder.links, StroomLinks.CHAT);
         this.localZoneId = builder.localZoneId;
+        this.preferredTimeZone = once(builder.preferredTimeZone);
         this.sideCalls = Objects.requireNonNullElse(builder.sideCalls, ModelSideCalls.NONE);
         this.callThread = Thread.currentThread();
     }
@@ -170,6 +174,13 @@ public final class ToolCallContext {
         return Optional.ofNullable(localZoneId).filter(id -> !id.isBlank());
     }
 
+    /// @return The user's Stroom time zone preference ([stroom.ui.config.shared.UserPreferences#getTimeZone()]),
+    /// read when first asked for and then the same for the rest of the call, or empty if it isn't known (none was
+    /// given to the builder, or it couldn't be read).
+    public Optional<UserTimeZone> preferredTimeZone() {
+        return preferredTimeZone.get();
+    }
+
     /// @return How the call's tool may ask a model for something outside the chat's conversation (a side call): the
     /// chat's model in a chat, the client's by MCP sampling over `/mcp` where the client offers it, else
     /// [ModelSideCalls#NONE].
@@ -201,8 +212,20 @@ public final class ToolCallContext {
                 .runContext(runContext)
                 .links(links)
                 .localZoneId(localZoneId)
+                .preferredTimeZone(() -> preferredTimeZone().orElse(null))
                 .sideCalls(ModelSideCalls.NONE)
                 .build();
+    }
+
+    // The supplier's value, got when first asked for and then kept; empty if there is no supplier or it gave none.
+    private static Supplier<Optional<UserTimeZone>> once(final Supplier<UserTimeZone> supplier) {
+        if (supplier == null) {
+            return Optional::empty;
+        }
+        final AtomicReference<Optional<UserTimeZone>> got = new AtomicReference<>();
+        return () -> got.updateAndGet(existing -> existing != null
+                ? existing
+                : Optional.ofNullable(supplier.get()));
     }
 
     /// Builds a [ToolCallContext].
@@ -218,6 +241,7 @@ public final class ToolCallContext {
         private ToolRunContext runContext;
         private StroomLinks links;
         private String localZoneId;
+        private Supplier<UserTimeZone> preferredTimeZone;
         private ModelSideCalls sideCalls;
 
         private Builder(final ToolSession session) {
@@ -286,6 +310,15 @@ public final class ToolCallContext {
         /// @return This builder.
         public Builder localZoneId(final String localZoneId) {
             this.localZoneId = localZoneId;
+            return this;
+        }
+
+        /// @param preferredTimeZone Gives the user's Stroom time zone preference when a tool first asks for it (it
+        ///                          is asked at most once in the call), giving null if it can't be read; or null if
+        ///                          it isn't known.
+        /// @return This builder.
+        public Builder preferredTimeZone(final Supplier<UserTimeZone> preferredTimeZone) {
+            this.preferredTimeZone = preferredTimeZone;
             return this;
         }
 

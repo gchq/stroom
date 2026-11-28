@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.query.api.UserTimeZone;
 import stroom.ui.config.shared.UserPreferences;
 import stroom.util.shared.NullSafe;
@@ -25,7 +26,6 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Optional;
@@ -35,8 +35,8 @@ import java.util.regex.Pattern;
 /// Times as the user sees them in Stroom: in their preferences' date and time pattern and time zone
 /// ([UserPreferences#getDateTimePattern()], [UserPreferences#getTimeZone()]), as a dashboard's table formats a date
 /// (Stroom's `DateTimeFormatter`: the pattern in English, in the zone) and so as its "add to annotation" stores the
-/// rows. A zone preference of the user's device's own (`Local`) is the device's zone where the chat sent it, else
-/// UTC, said.
+/// rows. The zone is the preference's as [UserTimeZones#ofPreference] gives it: a preference of the user's device's
+/// own (`Local`) is the device's zone where the chat sent it, else UTC, said.
 ///
 /// @param formatter The pattern, as a formatter.
 /// @param pattern   The pattern, e.g. `yyyy-MM-dd'T'HH:mm:ss.SSSXX`.
@@ -59,29 +59,18 @@ record AnnotationTimes(DateTimeFormatter formatter, String pattern, ZoneId zone,
                 NullSafe.get(preferences, UserPreferences::getDateTimePattern),
                 UserPreferences.DEFAULT_DATE_TIME_PATTERN);
         final UserTimeZone timeZone = NullSafe.get(preferences, UserPreferences::getTimeZone);
-        ZoneId zone = ZoneOffset.UTC;
-        String note = null;
-        if (timeZone != null && timeZone.getUse() == UserTimeZone.Use.LOCAL) {
-            final Optional<ZoneId> device = deviceZone.flatMap(AnnotationTimes::zoneOf);
-            if (device.isPresent()) {
-                zone = device.get();
-            } else {
-                note = "The user's preferences give their device's time zone, which isn't known here, so times "
-                       + "are in UTC.";
-            }
-        } else if (timeZone != null && timeZone.getUse() == UserTimeZone.Use.ID) {
-            zone = zoneOf(timeZone.getId()).orElse(ZoneOffset.UTC);
-        } else if (timeZone != null && timeZone.getUse() == UserTimeZone.Use.OFFSET) {
-            zone = ZoneOffset.ofHoursMinutes(NullSafe.getInt(timeZone.getOffsetHours()),
-                    NullSafe.getInt(timeZone.getOffsetMinutes()));
-        }
+        final UserTimeZones.Preferred preferred = UserTimeZones.ofPreference(timeZone, deviceZone);
+        final String note = preferred.fallback() == UserTimeZones.Fallback.DEVICE_NOT_KNOWN
+                ? "The user's preferences give their device's time zone, which isn't known here, so times are in "
+                  + "UTC."
+                : null;
         DateTimeFormatter formatter;
         try {
             formatter = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH);
         } catch (final IllegalArgumentException e) {
             formatter = DateTimeFormatter.ofPattern(UserPreferences.DEFAULT_DATE_TIME_PATTERN, Locale.ENGLISH);
         }
-        return new AnnotationTimes(formatter, pattern, zone, note);
+        return new AnnotationTimes(formatter, pattern, preferred.zone(), note);
     }
 
     /// @param epochMs A time in epoch milliseconds, or null.
@@ -159,14 +148,6 @@ record AnnotationTimes(DateTimeFormatter formatter, String pattern, ZoneId zone,
                     ? time + ":00"
                     : time) + normalised).toInstant());
         } catch (final DateTimeException e) {
-            return Optional.empty();
-        }
-    }
-
-    private static Optional<ZoneId> zoneOf(final String id) {
-        try {
-            return Optional.of(ZoneId.of(id));
-        } catch (final RuntimeException e) {
             return Optional.empty();
         }
     }

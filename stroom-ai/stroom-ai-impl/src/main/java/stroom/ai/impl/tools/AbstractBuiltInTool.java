@@ -35,7 +35,7 @@ import java.util.Map;
 public abstract class AbstractBuiltInTool implements StroomTool {
 
     /// The time zone of a call that has times in it: its `timeZone` argument ([UserTimeZones#ARG]), else the
-    /// user's device's zone, or UTC where that isn't known.
+    /// user's Stroom time zone preference, or UTC where that zone isn't known.
     ///
     /// @param request The call.
     /// @param context The call's context.

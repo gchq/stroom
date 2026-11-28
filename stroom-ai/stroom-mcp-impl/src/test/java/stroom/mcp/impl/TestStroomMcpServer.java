@@ -34,18 +34,23 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolStoppedException;
+import stroom.ai.impl.tools.time.PreferredTimeZones;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.shared.AiToolAccess;
 import stroom.ai.shared.AiToolCategory;
 import stroom.config.common.UriFactory;
 import stroom.mcp.impl.tools.FormsRequired;
+import stroom.query.api.UserTimeZone;
 import stroom.security.api.SecurityContext;
 import stroom.security.api.UserIdentity;
 import stroom.security.shared.AppPermission;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskTerminatedException;
 import stroom.task.shared.ThreadPool;
+import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesService;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.UserRef;
 
@@ -115,6 +120,7 @@ class TestStroomMcpServer {
     private final AiChatRunManager runManager = Mockito.mock(AiChatRunManager.class);
     private final AiAuditLog auditLog = Mockito.mock(AiAuditLog.class);
     private final UriFactory uriFactory = Mockito.mock(UriFactory.class);
+    private final UserPreferencesService preferencesService = Mockito.mock(UserPreferencesService.class);
     private final List<String> ran = Collections.synchronizedList(new ArrayList<>());
     private final List<ToolCallContext> contexts = Collections.synchronizedList(new ArrayList<>());
     // What a tool does instead of saying it ran, by its name.
@@ -167,7 +173,8 @@ class TestStroomMcpServer {
         final McpForms forms = new McpForms(AiConfig::new);
         final McpTools mcpTools = new McpTools(() -> builtInTools, () -> policies,
                 new McpApprovals(forms), forms, workspaces, () -> chatWorkspace,
-                () -> runManager, () -> auditLog, () -> uriFactory, new ToolCallGuard());
+                () -> runManager, () -> auditLog, () -> uriFactory, new ToolCallGuard(),
+                new PreferredTimeZones(() -> preferencesService, () -> securityContext));
         // Notifications are sent at once, on the thread given them, unless held.
         final Executor notifier = task -> {
             if (holdNotifications.get()) {
@@ -256,6 +263,26 @@ class TestStroomMcpServer {
             Mockito.verify(auditLog).toolCall(Mockito.any(), Mockito.eq("read_thing"), Mockito.eq("{\"q\":\"x\"}"),
                     Mockito.eq("Run"), Mockito.eq(true), Mockito.eq(false));
         }
+    }
+
+    @Test
+    void aCallsDefaultTimeZoneIsTheUsersStroomPreferenceReadAsThem() {
+        // Chat 197: the timeline was in UTC though the user's preference named their zone.
+        final List<UserRef> readAs = Collections.synchronizedList(new ArrayList<>());
+        Mockito.when(preferencesService.fetch()).thenAnswer(invocation -> {
+            readAs.add(currentUser);
+            return UserPreferences.builder().timeZone(UserTimeZone.fromId("Australia/Canberra")).build();
+        });
+        behaviours.put("read_thing", context -> ToolResult.text(UserTimeZones.resolve(null, context).stated()
+                                                                + " " + UserTimeZones.resolve(null, context).source()));
+        try (final McpSyncClient client = client(false, null)) {
+            final CallToolResult result = client.callTool(new CallToolRequest("read_thing", Map.of()));
+
+            assertThat(text(result)).startsWith("Times are in Australia/Canberra (+1")
+                    .endsWith("), your Stroom time zone preference. PREFERENCE");
+        }
+        // Once for the call, as the session's user.
+        assertThat(readAs).containsExactly(ALICE);
     }
 
     @Test

@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolCallGuard;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolStoppedException;
+import stroom.ai.impl.tools.time.PreferredTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -90,6 +91,7 @@ class McpTools {
     private final Provider<AiAuditLog> auditLogProvider;
     private final Provider<UriFactory> uriFactoryProvider;
     private final ToolCallGuard guard;
+    private final PreferredTimeZones preferredTimeZones;
 
     @Inject
     McpTools(final Provider<BuiltInTools> builtInToolsProvider,
@@ -101,7 +103,8 @@ class McpTools {
              final Provider<AiChatRunManager> runManagerProvider,
              final Provider<AiAuditLog> auditLogProvider,
              final Provider<UriFactory> uriFactoryProvider,
-             final ToolCallGuard guard) {
+             final ToolCallGuard guard,
+             final PreferredTimeZones preferredTimeZones) {
         this.builtInToolsProvider = builtInToolsProvider;
         this.policiesProvider = policiesProvider;
         this.approvals = approvals;
@@ -112,6 +115,7 @@ class McpTools {
         this.auditLogProvider = auditLogProvider;
         this.uriFactoryProvider = uriFactoryProvider;
         this.guard = guard;
+        this.preferredTimeZones = preferredTimeZones;
     }
 
     /// The tools offered to a session: those its user's policies grant, except the chat's own.
@@ -264,6 +268,8 @@ class McpTools {
                 .limits(SessionLimits.lookedUp(chatWorkspace::limits))
                 .links(StroomLinks.absolute(uriFactoryProvider.get().uiUri("").toString()))
                 .sideCalls(new McpSampling(session, exchange, forms.formTimeout()))
+                // The session's user's, read as them (the call is served as them on this thread).
+                .preferredTimeZone(preferredTimeZones.forCurrentUser())
                 .build();
     }
 

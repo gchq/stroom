@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,19 +38,56 @@ class TestUserTimeZones {
     private static final ToolCaller MCP_CLIENT = new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "client");
 
     @Test
-    void defaultInAChatIsTheDevicesZone() {
-        final ToolTimeZone zone = UserTimeZones.resolve(null, chat("Australia/Canberra"));
+    void defaultIsThePreferredZoneId() {
+        final ToolTimeZone zone = UserTimeZones.resolve(null, chat("Europe/London",
+                UserTimeZone.fromId("Australia/Canberra")));
+
+        assertThat(zone.zone()).isEqualTo(CANBERRA);
+        assertThat(zone.source()).isEqualTo(Source.PREFERENCE);
+        assertThat(zone.note()).isNull();
+        assertThat(zone.stated()).startsWith("Times are in Australia/Canberra (+1")
+                .endsWith("), your Stroom time zone preference.");
+        assertThat(zone.structured()).containsEntry("time_zone", "Australia/Canberra")
+                .containsEntry("time_zone_source", "preference");
+    }
+
+    @Test
+    void defaultIsThePreferredUtc() {
+        final ToolTimeZone zone = UserTimeZones.resolve(null, chat("Australia/Canberra", UserTimeZone.utc()));
+
+        assertThat(zone.isUtc()).isTrue();
+        assertThat(zone.source()).isEqualTo(Source.PREFERENCE);
+        assertThat(zone.stated()).isEqualTo("Times are in UTC, your Stroom time zone preference.");
+    }
+
+    @Test
+    void defaultIsThePreferredOffset() {
+        assertThat(UserTimeZones.resolve(null, mcp(UserTimeZone.fromOffset(5, 30))).zone())
+                .isEqualTo(ZoneOffset.ofHoursMinutes(5, 30));
+        assertThat(UserTimeZones.resolve(null, mcp(UserTimeZone.fromOffset(-3, -30))).zone())
+                .isEqualTo(ZoneOffset.ofHoursMinutes(-3, -30));
+        final ToolTimeZone zone = UserTimeZones.resolve(null, mcp(UserTimeZone.fromOffset(11, 0)));
+        assertThat(zone.source()).isEqualTo(Source.PREFERENCE);
+        assertThat(zone.stated()).isEqualTo("Times are in +11:00, your Stroom time zone preference.");
+        // A zero offset is UTC.
+        assertThat(UserTimeZones.resolve(null, mcp(UserTimeZone.fromOffset(0, 0))).isUtc()).isTrue();
+    }
+
+    @Test
+    void defaultForAPreferenceOfLocalIsTheDevicesZone() {
+        final ToolTimeZone zone = UserTimeZones.resolve(null, chat("Australia/Canberra", UserTimeZone.local()));
 
         assertThat(zone.zone()).isEqualTo(CANBERRA);
         assertThat(zone.source()).isEqualTo(Source.BROWSER);
         assertThat(zone.stated()).startsWith("Times are in Australia/Canberra (+1")
                 .endsWith("), the user's device's time zone.");
-        assertThat(UserTimeZones.resolve("", chat("+05:30")).zone()).isEqualTo(ZoneOffset.ofHoursMinutes(5, 30));
+        assertThat(UserTimeZones.resolve("", chat("+05:30", UserTimeZone.local())).zone())
+                .isEqualTo(ZoneOffset.ofHoursMinutes(5, 30));
     }
 
     @Test
-    void defaultOverMcpIsUtcAndSaysSo() {
-        final ToolTimeZone zone = UserTimeZones.resolve(null, mcp());
+    void defaultForAPreferenceOfLocalOverMcpIsUtcAndSaysSo() {
+        final ToolTimeZone zone = UserTimeZones.resolve(null, mcp(UserTimeZone.local()));
 
         assertThat(zone.isUtc()).isTrue();
         assertThat(zone.source()).isEqualTo(Source.FALLBACK);
@@ -61,24 +99,77 @@ class TestUserTimeZones {
     }
 
     @Test
-    void defaultInAChatWhoseDevicesZoneIsntKnownIsUtcAndSaysSo() {
-        assertThat(UserTimeZones.resolve(null, chat(null)).note()).isEqualTo(UserTimeZones.DEVICE_NOT_KNOWN);
-        assertThat(UserTimeZones.resolve(null, chat("Not/AZone")).isUtc()).isTrue();
+    void defaultForAPreferenceOfLocalInAChatWhoseDevicesZoneIsntKnownIsUtcAndSaysSo() {
+        assertThat(UserTimeZones.resolve(null, chat(null, UserTimeZone.local())).note())
+                .isEqualTo(UserTimeZones.DEVICE_NOT_KNOWN);
+        assertThat(UserTimeZones.resolve(null, chat("Not/AZone", UserTimeZone.local())).isUtc()).isTrue();
+    }
+
+    @Test
+    void defaultWhenThePreferenceIsntKnownIsUtcAndSaysSo() {
+        final ToolTimeZone zone = UserTimeZones.resolve(null, chat("Australia/Canberra", null));
+
+        assertThat(zone.isUtc()).isTrue();
+        assertThat(zone.source()).isEqualTo(Source.FALLBACK);
+        assertThat(zone.note()).isEqualTo(UserTimeZones.PREFERENCE_NOT_KNOWN);
+        assertThat(UserTimeZones.resolve(null, mcp()).note()).isEqualTo(UserTimeZones.PREFERENCE_NOT_KNOWN);
+    }
+
+    @Test
+    void defaultForAPreferredZoneIdThatIsntOneIsUtcAndSaysSo() {
+        final ToolTimeZone zone = UserTimeZones.resolve(null, mcp(UserTimeZone.fromId("Mars/Olympus")));
+
+        assertThat(zone.isUtc()).isTrue();
+        assertThat(zone.source()).isEqualTo(Source.FALLBACK);
+        assertThat(zone.stated()).isEqualTo("Times are in UTC. "
+                                            + UserTimeZones.preferenceNotAZone("Mars/Olympus"));
+    }
+
+    @Test
+    void thePreferenceIsReadOncePerCall() {
+        final AtomicInteger reads = new AtomicInteger();
+        final ToolCallContext context = ToolCallContext.builder(ToolSession.chat(1))
+                .preferredTimeZone(() -> {
+                    reads.incrementAndGet();
+                    return UserTimeZone.fromId("Australia/Canberra");
+                })
+                .build();
+
+        UserTimeZones.resolve(null, context);
+        UserTimeZones.resolve(null, context);
+        UserTimeZones.resolve(null, context.forStepCall(null));
+
+        assertThat(reads).hasValue(1);
+        // Not read at all when the call gives its zone.
+        final AtomicInteger unread = new AtomicInteger();
+        UserTimeZones.resolve("UTC", ToolCallContext.builder(ToolSession.chat(1))
+                .preferredTimeZone(() -> {
+                    unread.incrementAndGet();
+                    return UserTimeZone.utc();
+                })
+                .build());
+        assertThat(unread).hasValue(0);
     }
 
     @Test
     void localIsTheDevicesZoneOrUtcSayingSo() {
-        assertThat(UserTimeZones.resolve("LOCAL", chat("Australia/Canberra")).zone()).isEqualTo(CANBERRA);
+        // Whatever the preference.
+        assertThat(UserTimeZones.resolve("LOCAL", chat("Australia/Canberra", UserTimeZone.utc())).zone())
+                .isEqualTo(CANBERRA);
         assertThat(UserTimeZones.resolve("local", mcp()).note()).isEqualTo(UserTimeZones.DEVICE_NOT_KNOWN);
     }
 
     @Test
-    void aGivenZoneWinsOverTheDevices() {
-        final ToolTimeZone zone = UserTimeZones.resolve("Europe/London", chat("Australia/Canberra"));
+    void aGivenZoneWinsOverThePreferenceAndTheDevices() {
+        final ToolTimeZone zone = UserTimeZones.resolve("Europe/London", chat("Australia/Canberra",
+                UserTimeZone.fromId("Asia/Tokyo")));
 
         assertThat(zone.zone()).isEqualTo(ZoneId.of("Europe/London"));
         assertThat(zone.source()).isEqualTo(Source.GIVEN);
-        assertThat(UserTimeZones.resolve("UTC", chat("Australia/Canberra")).isUtc()).isTrue();
+        assertThat(UserTimeZones.resolve("UTC", chat("Australia/Canberra", UserTimeZone.local())).isUtc())
+                .isTrue();
+        assertThat(UserTimeZones.resolve("UTC", chat("Australia/Canberra", UserTimeZone.local())).source())
+                .isEqualTo(Source.GIVEN);
     }
 
     @Test
@@ -126,11 +217,22 @@ class TestUserTimeZones {
         assertThat(ToolTimeZone.UTC.dateTimeSettings(1L).getReferenceTime()).isEqualTo(1L);
     }
 
-    private static ToolCallContext chat(final String browserZone) {
-        return ToolCallContext.builder(ToolSession.chat(1)).localZoneId(browserZone).build();
+    private static ToolCallContext chat(final String browserZone, final UserTimeZone preference) {
+        return ToolCallContext.builder(ToolSession.chat(1))
+                .localZoneId(browserZone)
+                .preferredTimeZone(preference == null
+                        ? null
+                        : () -> preference)
+                .build();
     }
 
     private static ToolCallContext mcp() {
         return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "s1", MCP_CLIENT)).build();
+    }
+
+    private static ToolCallContext mcp(final UserTimeZone preference) {
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "s1", MCP_CLIENT))
+                .preferredTimeZone(() -> preference)
+                .build();
     }
 }
