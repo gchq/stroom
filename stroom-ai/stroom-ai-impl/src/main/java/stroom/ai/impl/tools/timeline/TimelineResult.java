@@ -46,6 +46,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -740,6 +741,16 @@ final class TimelineResult {
         map.put("items", characterised.allItems().size());
         map.put("items_placed", placed);
         map.put("model_calls", characterised.calls());
+        // The thoroughness that ran, its budget, and what it left to code (decided by the user, 2026-11-28).
+        final ActivityCharacterisation.Spend spend = characterised.spend();
+        map.put("level", spend.level().name().toLowerCase(Locale.ROOT));
+        map.put("budget_calls", spend.budget());
+        map.put("distinct_texts", characterised.counts().distinct());
+        map.put("questions_asked", characterised.counts().questions());
+        if (spend.questionsLeft() > 0 || spend.themesLeft() > 0) {
+            map.put("left_to_code", Map.of("items", characterised.skipped(), "distinct_texts", spend.questionsLeft(),
+                    "theme_questions", spend.themesLeft()));
+        }
         map.put("items_linked_in_code", characterised.counts().linked());
         map.put("items_reused", characterised.counts().reused());
         map.put("items_asked", characterised.asked());
@@ -1112,6 +1123,10 @@ final class TimelineResult {
         if (levels != null) {
             map.put("thematic_spans_and_runs", levels.units().size());
             map.put("model_calls", levels.calls());
+            map.put("questions_asked", levels.asked());
+            if (levels.left() > 0) {
+                map.put("questions_left_to_code", levels.left());
+            }
             if (levels.rejected() > 0) {
                 map.put("answers_rejected", levels.rejected());
             }
@@ -1412,7 +1427,11 @@ final class TimelineResult {
         if (counts.reused() > 0) {
             sb.append(", ").append(counts.reused()).append(" reused from an earlier run");
         }
-        sb.append(", ").append(characterised.asked()).append(" sent to the model in ").append(characterised.calls())
+        sb.append(", ").append(characterised.asked()).append(" sent to the model");
+        if (counts.questions() > 0 && counts.questions() < characterised.asked()) {
+            sb.append(" as ").append(counts.questions()).append(" distinct text(s)");
+        }
+        sb.append(" in ").append(characterised.calls())
                 .append(" call(s) outside this conversation: ").append(characterised.asked() - counts.failed())
                 .append(" classified");
         if (counts.failed() > 0) {

@@ -46,6 +46,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -59,10 +64,13 @@ import java.util.regex.Pattern;
 ///   (an artifact of its titles), or [#SHARED_TERMS] significant terms.
 /// - **Runs of point events** (messages, commands: an action or a process start with its own text or command):
 ///   grouped by a thread key found in the events' keys (the one splitting them into the most groups of at least
-///   [#MIN_RUN], else the host), split on gaps past the idle cap; a run is at least [#MIN_RUN] events.
-/// - **The model decides the rest**, in batched side calls cached by their content (only what code couldn't): each
-///   run's content described (it may split a run where its topic changes), and each chain of neighbouring units on
-///   a lane answered `one` (with a description) or `separate`. Everything it answers is checked in code: only what
+///   [#MIN_RUN], else the host), split on gaps past the idle cap; a run is at least [#MIN_RUN] events. A run whose
+///   events all share one text signature ([TextSignature]) is described in code.
+/// - **The model decides the rest**, in batched side calls (only what code couldn't), each question's answer cached
+///   by its content: each run's content described (it may split a run where its topic changes), and each chain of
+///   neighbouring units on a lane answered `one` (with a description) or `separate`. The questions are worked out
+///   first ([#plan]), so their calls are counted with characterising's in the one form asking the user and spent
+///   from the same budget, then asked in parallel ([#finish]). Everything it answers is checked in code: only what
 ///   it was given, never times, always its evidence ([#check]); a failed check leaves code's result.
 final class ThematicSpans {
 
@@ -144,6 +152,7 @@ final class ThematicSpans {
 
     /// Works out the middle level, saying what it is doing: its start, and how many of the model calls are done as
     /// each ends (seen in chat 197: its calls ran for minutes with "Characterising 3301 session(s)" still shown).
+    /// Every question not cached is asked, a call at a time.
     ///
     /// @param spans      The finest spans (the detail view's).
     /// @param titles     Each focus session's window titles, by span id.
@@ -164,14 +173,127 @@ final class ThematicSpans {
                         final ModelSideCalls sideCalls,
                         final Map<String, Map<String, Object>> cache,
                         final ToolProgress progress) {
+        final Plan plan = plan(spans, titles, events, classified, names, capMs, cache, progress);
+        return finish(plan, null, sideCalls, cache, 1, progress);
+    }
+
+    /// Works out what code can of the middle level, and the questions for the model (decided by the user,
+    /// 2026-11-28): before the model is asked anything, so their calls are counted in the one form asking the user
+    /// ([ActivityCharacterisation.Settings#themes()]) and spent from the same budget.
+    ///
+    /// @param spans      The finest spans (the detail view's).
+    /// @param titles     Each focus session's window titles, by span id.
+    /// @param events     Every event of the timeline, by id.
+    /// @param classified The events' classifications, by event id: their keys.
+    /// @param names      Each source's name, by its place.
+    /// @param capMs      The idle cap.
+    /// @param cache      The cache of the model's answers, read only.
+    /// @param progress   Where it says what it is doing.
+    /// @return The plan, with the questions whose answers aren't cached ([Plan#pending()]).
+    static Plan plan(final List<Span> spans,
+                     final Map<String, List<String>> titles,
+                     final Map<String, Event> events,
+                     final Map<String, Classified> classified,
+                     final List<String> names,
+                     final long capMs,
+                     final Map<String, Map<String, Object>> cache,
+                     final ToolProgress progress) {
         final List<Span> finest = spans.stream().filter(ThematicSpans::isFinest).toList();
         progress.report("Grouping " + finest.size() + " span(s) into themes");
         final List<Unit> merged = merged(finest, titles, events, classified, capMs);
-        final List<Unit> runs = runs(events.values(), classified, names, capMs);
-        final Asked asked = ask(finest, merged, runs, events, capMs, sideCalls, cache, progress);
-        final List<Unit> units = new ArrayList<>(asked.units());
+        final List<Unit> allRuns = runs(events.values(), classified, names, capMs);
+        // A run whose events all share one text signature (the same command again and again) is a theme in code:
+        // nothing for the model to describe.
+        final List<Unit> runs = new ArrayList<>();
+        final List<Unit> coded = new ArrayList<>();
+        for (final Unit run : allRuns) {
+            final Unit same = sameSignature(run, events);
+            if (same == null) {
+                runs.add(run);
+            } else {
+                coded.add(same);
+            }
+        }
+        final List<Chain> chains = chains(finest, merged, capMs);
+        final List<Asked> questions = new ArrayList<>();
+        chains.forEach(chain -> questions.add(new Asked(chain.id(), chain.question(), chain.start())));
+        for (final Unit run : runs) {
+            ToolDeadline.checkStop();
+            questions.add(new Asked(run.id(), runQuestion(run, events), run.start()));
+        }
+        // Each question once by its content (two alike are asked once), those cached left out.
+        final Map<String, Pending> pending = new LinkedHashMap<>();
+        for (final Asked question : questions) {
+            if (!cache.containsKey(question.key())) {
+                pending.putIfAbsent(question.key(), new Pending(question.key(), question.time()));
+            }
+        }
+        return new Plan(merged, runs, coded, chains, questions, List.copyOf(pending.values()), events);
+    }
+
+    /// The middle level from a plan: the questions allowed and not cached asked in batches, in parallel up to the
+    /// workers (decided by the user, 2026-11-28: with characterising's workers), each answer cached by its
+    /// question's content; the rest code's.
+    ///
+    /// @param plan      The plan ([#plan]).
+    /// @param allowed   The keys of the questions the model may be asked ([Pending#key()]); null for all.
+    /// @param sideCalls The model; [ModelSideCalls#NONE] for none.
+    /// @param cache     The cache of the model's answers, read and added to.
+    /// @param workers   The calls made at once.
+    /// @param progress  Where it says what it is doing.
+    /// @return The thematic spans and runs, in time order, and what the model did.
+    static Levels finish(final Plan plan,
+                         final Set<String> allowed,
+                         final ModelSideCalls sideCalls,
+                         final Map<String, Map<String, Object>> cache,
+                         final int workers,
+                         final ToolProgress progress) {
+        final boolean asking = sideCalls != null && sideCalls.available();
+        final List<Asked> toAsk = new ArrayList<>();
+        final Set<String> keys = new LinkedHashSet<>();
+        for (final Asked question : plan.questions()) {
+            if (!cache.containsKey(question.key()) && (allowed == null || allowed.contains(question.key()))
+                && keys.add(question.key())) {
+                toAsk.add(question);
+            }
+        }
+        final List<List<Asked>> batches = new ArrayList<>();
+        if (asking) {
+            for (int from = 0; from < toAsk.size(); from += BATCH) {
+                batches.add(toAsk.subList(from, Math.min(toAsk.size(), from + BATCH)));
+            }
+        }
+        final Called called = call(batches, sideCalls, Math.clamp(workers, 1, Math.max(1, batches.size())),
+                progress);
+        // Kept by each question's content, in the batches' order whatever order the workers ended in.
+        for (int b = 0; b < batches.size(); b++) {
+            final Map<String, Object> answer = called.answers().get(b);
+            if (answer == null) {
+                continue;
+            }
+            for (final Asked question : batches.get(b)) {
+                final Object one = answer.get(question.id());
+                cache.put(question.key(), one instanceof final Map<?, ?> map
+                        ? castMap(map)
+                        : Map.of());
+            }
+        }
+        final int left = (int) plan.pending().stream()
+                .filter(one -> !cache.containsKey(one.key()))
+                .count();
+        final Map<String, Map<String, Object>> answers = new LinkedHashMap<>();
+        for (final Asked question : plan.questions()) {
+            final Map<String, Object> answer = cache.get(question.key());
+            if (answer != null && !answer.isEmpty()) {
+                answers.put(question.id(), answer);
+            }
+        }
+        final Assembled assembled = assemble(plan, answers, plan.events());
+        final List<Unit> units = new ArrayList<>(assembled.units());
         units.sort(Comparator.comparingLong(Unit::start).thenComparing(Unit::id));
-        return new Levels(units, asked.calls(), asked.rejected(), asked.note());
+        return new Levels(units, batches.size(), assembled.rejected(), called.note(), asking
+                ? toAsk.size()
+                : 0, left);
     }
 
     /// @param span A span of the detail view.
@@ -400,16 +522,9 @@ final class ThematicSpans {
     // ------------------------------------------------------------------------------------------------
     // The model
 
-    private static Asked ask(final List<Span> finest,
-                             final List<Unit> merged,
-                             final List<Unit> runs,
-                             final Map<String, Event> events,
-                             final long capMs,
-                             final ModelSideCalls sideCalls,
-                             final Map<String, Map<String, Object>> cache,
-                             final ToolProgress progress) {
-        // The chains: neighbouring units on a lane (a code group, or a span in none), each within the cap of the
-        // last, at most MAX_UNITS.
+    // The chains: neighbouring units on a lane (a code group, or a span in none), each within the cap of the last,
+    // at most MAX_UNITS.
+    private static List<Chain> chains(final List<Span> finest, final List<Unit> merged, final long capMs) {
         final Map<String, Unit> unitOfSpan = new HashMap<>();
         merged.forEach(unit -> unit.spans().forEach(span -> unitOfSpan.put(span, unit)));
         final Map<String, List<Object>> byLane = new LinkedHashMap<>();
@@ -443,75 +558,124 @@ final class ThematicSpans {
             }
             addChain(chains, chain);
         }
-        final List<Map<String, Object>> questions = new ArrayList<>();
-        chains.forEach(chain -> questions.add(chain.question()));
-        final Map<String, Unit> runsById = new LinkedHashMap<>();
-        for (final Unit run : runs) {
-            ToolDeadline.checkStop();
-            runsById.put(run.id(), run);
-            questions.add(runQuestion(run, events));
+        return chains;
+    }
+
+    // The batches asked, in parallel up to the workers; each batch's answer by question id (null where its call
+    // failed), in the batches' order, and what the result says of a failure.
+    private static Called call(final List<List<Asked>> batches,
+                               final ModelSideCalls sideCalls,
+                               final int workers,
+                               final ToolProgress progress) {
+        final List<Map<String, Object>> answers = new ArrayList<>();
+        if (batches.isEmpty()) {
+            return new Called(answers, null);
         }
-        final Map<String, Map<String, Object>> answers = new LinkedHashMap<>();
-        int calls = 0;
-        String note = null;
-        // Each batch's question text, and the calls those with no answer cached take.
-        final List<String> batches = new ArrayList<>();
-        for (int from = 0; from < questions.size(); from += BATCH) {
-            batches.add(JsonUtil.writeValueAsString(questions.subList(from, Math.min(questions.size(),
-                    from + BATCH)), false));
-        }
-        final boolean asking = sideCalls != null && sideCalls.available();
-        final long toCall = asking
-                ? batches.stream().filter(data -> !cache.containsKey(CACHE_PREFIX + hash(data))).count()
-                : 0;
-        if (toCall > 0) {
-            progress.report("Grouping into themes: " + questions.size() + " question(s) for the model in " + toCall
-                            + " call(s)");
-        }
-        for (final String data : batches) {
-            ToolDeadline.checkStop();
-            final String key = CACHE_PREFIX + hash(data);
-            Map<String, Object> cached = cache.get(key);
-            if (cached == null && asking) {
-                try {
-                    calls++;
-                    cached = read(sideCalls.ask(new Question(SYSTEM, "Questions:\n" + data, ANSWER_TOKENS))
-                            .text());
-                    cache.put(key, cached);
-                } catch (final TaskTerminatedException e) {
-                    throw e;
-                } catch (final SideCallException e) {
-                    note = "Some thematic spans are code's alone: " + NullSafe.nonBlankStringElse(e.getMessage(),
-                            "the model couldn't be asked") + ".";
-                } catch (final RuntimeException e) {
-                    note = "Some thematic spans are code's alone: the model's answer couldn't be read.";
-                    // Kept as no answer, so a re-run of the same spans doesn't ask again.
-                    cached = Map.of();
-                    cache.put(key, cached);
-                } finally {
-                    progress.report("Grouping into themes: " + calls + " of " + toCall + " model call(s) done");
+        final int count = batches.stream().mapToInt(List::size).sum();
+        progress.report("Grouping into themes: " + count + " question(s) for the model in " + batches.size()
+                        + " call(s)");
+        final AtomicInteger done = new AtomicInteger();
+        // Each batch's failure by its place, so the one said is the first in the batches' order whatever order
+        // the workers ended them in.
+        final String[] notes = new String[batches.size()];
+        if (workers <= 1) {
+            for (int b = 0; b < batches.size(); b++) {
+                answers.add(callOne(batches.get(b), b, sideCalls, notes, done, progress));
+            }
+        } else {
+            try (final ExecutorService executor = Executors.newFixedThreadPool(workers,
+                    Thread.ofVirtual().name("ai-themes-", 1).factory())) {
+                final List<Future<Map<String, Object>>> futures = new ArrayList<>();
+                for (int b = 0; b < batches.size(); b++) {
+                    final int at = b;
+                    futures.add(executor.submit(ToolDeadline.carried(() -> callOne(batches.get(at), at, sideCalls,
+                            notes, done, progress))));
+                }
+                for (final Future<Map<String, Object>> future : futures) {
+                    answers.add(await(future));
                 }
             }
-            if (cached != null) {
-                cached.forEach((id, answer) -> {
-                    if (answer instanceof final Map<?, ?> map) {
-                        answers.put(id, castMap(map));
-                    }
-                });
+        }
+        String note = null;
+        synchronized (notes) {
+            for (final String one : notes) {
+                if (one != null) {
+                    note = one;
+                    break;
+                }
             }
         }
-        final int[] rejected = {0};
+        return new Called(answers, note);
+    }
+
+    // One batch asked: its answer by question id; empty where it couldn't be read (kept, so a re-run doesn't ask
+    // again); null where the call failed.
+    private static Map<String, Object> callOne(final List<Asked> batch,
+                                               final int at,
+                                               final ModelSideCalls sideCalls,
+                                               final String[] notes,
+                                               final AtomicInteger done,
+                                               final ToolProgress progress) {
+        ToolDeadline.checkStop();
+        final List<Map<String, Object>> questions = new ArrayList<>();
+        batch.forEach(question -> questions.add(question.question()));
+        try {
+            return read(sideCalls.ask(new Question(SYSTEM, "Questions:\n" + JsonUtil.writeValueAsString(questions,
+                    false), ANSWER_TOKENS)).text());
+        } catch (final TaskTerminatedException e) {
+            throw e;
+        } catch (final SideCallException e) {
+            noted(notes, at, "Some thematic spans are code's alone: " + NullSafe.nonBlankStringElse(e.getMessage(),
+                    "the model couldn't be asked") + ".");
+            return null;
+        } catch (final RuntimeException e) {
+            noted(notes, at, "Some thematic spans are code's alone: the model's answer couldn't be read.");
+            return Map.of();
+        } finally {
+            synchronized (done) {
+                progress.report("Grouping into themes: " + done.incrementAndGet() + " of " + notes.length
+                                + " model call(s) done");
+            }
+        }
+    }
+
+    private static void noted(final String[] notes, final int at, final String note) {
+        synchronized (notes) {
+            notes[at] = note;
+        }
+    }
+
+    private static Map<String, Object> await(final Future<Map<String, Object>> future) {
+        try {
+            return future.get();
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TaskTerminatedException();
+        } catch (final ExecutionException e) {
+            if (e.getCause() instanceof final RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException(e.getCause());
+        }
+    }
+
+    // The middle level from the answers (by question id): each chain the model made one, the code groups it didn't
+    // absorb, each run described or as code made it, and the runs code settled by their one signature.
+    private static Assembled assemble(final Plan plan,
+                                      final Map<String, Map<String, Object>> answers,
+                                      final Map<String, Event> events) {
+        int rejected = 0;
         final List<Unit> out = new ArrayList<>();
         final Set<String> absorbed = new LinkedHashSet<>();
         int made = 0;
-        for (final Chain chain : chains) {
+        for (final Chain chain : plan.chains()) {
             ToolDeadline.checkStop();
             final Map<String, Object> answer = answers.get(chain.id());
             final String description = answer == null
                     ? null
                     : check(chain, answer);
             if (answer != null && description == null && !"separate".equals(answer.get("answer"))) {
-                rejected[0]++;
+                rejected++;
             }
             if (description != null) {
                 made++;
@@ -520,8 +684,8 @@ final class ThematicSpans {
                 chain.units().forEach(unit -> absorbed.add(unit.id()));
             }
         }
-        merged.stream().filter(unit -> !absorbed.contains(unit.id())).forEach(out::add);
-        for (final Unit run : runsById.values()) {
+        plan.merged().stream().filter(unit -> !absorbed.contains(unit.id())).forEach(out::add);
+        for (final Unit run : plan.runs()) {
             ToolDeadline.checkStop();
             final Map<String, Object> answer = answers.get(run.id());
             final List<Unit> described = answer == null
@@ -529,14 +693,47 @@ final class ThematicSpans {
                     : checkRun(run, answer, events);
             if (described == null) {
                 if (answer != null) {
-                    rejected[0]++;
+                    rejected++;
                 }
                 out.add(run);
             } else {
                 out.addAll(described);
             }
         }
-        return new Asked(out, calls, rejected[0], note);
+        out.addAll(plan.coded());
+        return new Assembled(out, rejected);
+    }
+
+    // A run as a theme in code where every event of it has one text signature ([TextSignature]): named by its
+    // first event's text and how many; null where they differ.
+    private static Unit sameSignature(final Unit run, final Map<String, Event> events) {
+        String signature = null;
+        String first = null;
+        for (final String id : run.eventIds()) {
+            final String text = runText(events.get(id));
+            final String one = TextSignature.of(text);
+            if (one.isEmpty() || (signature != null && !signature.equals(one))) {
+                return null;
+            }
+            if (signature == null) {
+                signature = one;
+                first = text;
+            }
+        }
+        if (signature == null) {
+            return null;
+        }
+        return new Unit(run.id(), Unit.RUN, run.lane(), run.start(), run.end(),
+                shortened(ActivityCharacterisation.excerpt(first, MAX_DESCRIPTION_CHARS), MAX_DESCRIPTION_CHARS - 8)
+                + " (×" + run.eventIds().size() + ")", "code: every event of the run has one text signature",
+                List.of(), run.eventIds(), null, null);
+    }
+
+    // A run's event's text as the model is given it: its text, else what it touched.
+    private static String runText(final Event event) {
+        return event == null
+                ? ""
+                : NullSafe.nonBlankStringElse(event.text(), NullSafe.string(event.object()));
     }
 
     private static void addChain(final List<Chain> chains, final List<Object> members) {
@@ -552,8 +749,7 @@ final class ThematicSpans {
         for (final String id : run.eventIds().stream().limit(RUN_EVENTS).toList()) {
             at++;
             final Event event = events.get(id);
-            shown.add(Map.of("id", "e" + at, "text", ActivityCharacterisation.excerpt(NullSafe.nonBlankStringElse(
-                    event.text(), NullSafe.string(event.object())), EVENT_CHARS)));
+            shown.add(Map.of("id", "e" + at, "text", ActivityCharacterisation.excerpt(runText(event), EVENT_CHARS)));
         }
         final Map<String, Object> question = new LinkedHashMap<>();
         question.put("id", run.id());
@@ -833,14 +1029,27 @@ final class ThematicSpans {
     /// @param calls    The model calls made.
     /// @param rejected The model's answers that failed the checks (code's result kept).
     /// @param note     What the result says of a call that failed, or null.
-    record Levels(List<Unit> units, int calls, int rejected, String note) {
+    /// @param asked    The questions asked.
+    /// @param left     The questions not asked and not cached: code's result kept (Quick, past the budget, or no
+    ///                 model).
+    record Levels(List<Unit> units, int calls, int rejected, String note, int asked, int left) {
 
         /// No middle level.
-        static final Levels NONE = new Levels(List.of(), 0, 0, null);
+        static final Levels NONE = new Levels(List.of(), 0, 0, null, 0, 0);
 
         /// Copies the list.
         Levels {
             units = List.copyOf(units);
+        }
+
+        /// With no counts of the questions.
+        ///
+        /// @param units    The thematic spans and runs, in time order.
+        /// @param calls    The model calls made.
+        /// @param rejected The model's answers that failed the checks.
+        /// @param note     What the result says of a call that failed, or null.
+        Levels(final List<Unit> units, final int calls, final int rejected, final String note) {
+            this(units, calls, rejected, note, 0, 0);
         }
     }
 
@@ -853,6 +1062,16 @@ final class ThematicSpans {
     /// @param id      Its question's id.
     /// @param members Its spans (in no code group) and code groups, in time order.
     record Chain(String id, List<Object> members) {
+
+        /// @return Its first member's start.
+        long start() {
+            return members.stream()
+                    .mapToLong(member -> member instanceof final Span span
+                            ? span.start()
+                            : ((Unit) member).start())
+                    .min()
+                    .orElse(0);
+        }
 
         /// @return Its labels and domains, as the evidence must name one of.
         List<String> names() {
@@ -992,8 +1211,82 @@ final class ThematicSpans {
     // --------------------------------------------------------------------------------
 
 
-    // What the model step made.
-    private record Asked(List<Unit> units, int calls, int rejected, String note) {
+    /// A question for the model.
+    ///
+    /// @param id       Its id in a call: its chain's or run's.
+    /// @param question It as given.
+    /// @param time     Where it falls in time.
+    record Asked(String id, Map<String, Object> question, long time) {
 
+        /// @return Its cache key: its content without its id, so a re-run whose ids moved (a chain more before it)
+        /// still finds it, and two questions alike are one.
+        String key() {
+            final Map<String, Object> content = new LinkedHashMap<>(question);
+            content.remove("id");
+            return CACHE_PREFIX + "q:" + hash(JsonUtil.writeValueAsString(content, false));
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The batches' answers, by question id, in the batches' order (null where a call failed), and the note of a
+    // failure.
+    private record Called(List<Map<String, Object>> answers, String note) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The middle level assembled, and how many of the model's answers failed the checks.
+    private record Assembled(List<Unit> units, int rejected) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A question the model may be asked, as the budget is spent ([ActivityCharacterisation.Settings#themes()]).
+    ///
+    /// @param key  Its cache key, the same for questions alike.
+    /// @param time When it falls: its chain's or run's start.
+    record Pending(String key, long time) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What code worked out of the middle level, and the questions for the model.
+    ///
+    /// @param merged    The spans merged in code.
+    /// @param runs      The runs of point events for the model to describe.
+    /// @param coded     The runs settled in code (one signature in every event).
+    /// @param chains    The chains for the model.
+    /// @param questions Every question, in order.
+    /// @param pending   The questions whose answers aren't cached, each once.
+    /// @param events    Every event of the timeline, by id.
+    record Plan(List<Unit> merged,
+                List<Unit> runs,
+                List<Unit> coded,
+                List<Chain> chains,
+                List<Asked> questions,
+                List<Pending> pending,
+                Map<String, Event> events) {
+
+        /// Copies the lists.
+        Plan {
+            merged = List.copyOf(merged);
+            runs = List.copyOf(runs);
+            coded = List.copyOf(coded);
+            chains = List.copyOf(chains);
+            questions = List.copyOf(questions);
+            pending = List.copyOf(pending);
+        }
     }
 }

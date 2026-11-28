@@ -249,7 +249,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "runAnyway" : {
-      "description" : "True where the user has agreed to classify every loose item (the form asking them first then offers all; where no form can be shown, the only way any is sent to the model), or to lanes by an Events XML value where no form can be shown.",
+      "description" : "True where the user has agreed to characterise thoroughly, past the budget of model calls (where no form can be shown; else the form's default), or to lanes by an Events XML value where no form can be shown.",
       "type" : "boolean"
     },
     "skill" : {

@@ -20,8 +20,10 @@ import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Activity;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Characterised;
-import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Choice;
+import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Chosen;
+import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Estimate;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Item;
+import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Level;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Part;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Placement;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Settings;
@@ -219,14 +221,19 @@ class TestActivityCharacterisation {
     }
 
     @Test
-    void eachItemsTextIsSentAsAnExcerptOfTheCap() {
+    void eachItemsTextIsSentAsAnExcerptOfTheCapCutAtAWord() {
         characterise(settings(50, 20, List.of()), model(this::answers));
 
         final String sent = asked.getFirst().user();
         assertThat(sent).contains(ActivityCharacterisation.excerpt(PROMPT, 20)).doesNotContain(PROMPT);
-        assertThat(ActivityCharacterisation.excerpt(PROMPT, 20)).hasSize(21).endsWith("…");
-        assertThat(sent).contains("\"session\":{\"application\":\"chrome.exe\"");
-        assertThat(sent).contains("\"session_before\":{\"application\":\"WINWORD.EXE\"");
+        // Cut at the last word that fits (decided by the user, 2026-11-28).
+        assertThat(ActivityCharacterisation.excerpt(PROMPT, 20)).isEqualTo("How do I phrase a…");
+        assertThat(ActivityCharacterisation.excerpt("abcdefghijklmnopqrstuvwxyz", 10)).isEqualTo("abcdefghij…");
+        assertThat(ActivityCharacterisation.excerpt("short", 20)).isEqualTo("short");
+        // Each session once, by id; the one before only where its application differs.
+        assertThat(sent).contains("Sessions:\n").contains("{\"application\":\"chrome.exe\"")
+                .contains("\"session\":\"s2\"").contains("\"session_before\":\"s1\"")
+                .contains("{\"application\":\"WINWORD.EXE\"");
     }
 
     @Test
@@ -409,39 +416,66 @@ class TestActivityCharacterisation {
     }
 
     @Test
-    void pastTheBudgetTheRestAreLeftUnclassifiedUnlessTheUserAgrees() {
-        final Characterised capped = characterise(new Settings(500, 50, 2, false, 1, ZoneOffset.UTC, List.of(),
-                Map.of(), (items, budget, calls) -> Choice.BUDGET), model(this::answers));
+    void standardSpendsTheBudgetOfModelCallsMostRecentFirstAndThoroughAsksEverything() {
+        // A question a call, a budget of three calls: the names first, then the two most recent questions.
+        final Characterised capped = characterise(new Settings(500, 1, 3, false, 1, ZoneOffset.UTC, List.of(),
+                Map.of(), estimate -> new Chosen(Level.STANDARD, true)), model(this::answers));
+        assertThat(capped.calls()).isEqualTo(2);
         assertThat(capped.asked()).isEqualTo(2);
         assertThat(capped.skipped()).isEqualTo(2);
-        assertThat(capped.notes()).anyMatch(note -> note.startsWith("Classified the first 2 of 4 loose items"));
+        // The latest two loose items (the "numbers" message at 14:05 and the holiday session at 12:00), not the
+        // earliest.
+        assertThat(capped.items()).containsKey("numbers").doesNotContainKey("prompt");
+        assertThat(capped.spend()).extracting(ActivityCharacterisation.Spend::level,
+                ActivityCharacterisation.Spend::questionsLeft).containsExactly(Level.STANDARD, 2);
+        assertThat(capped.notes()).anyMatch(note -> note.startsWith("Standard ran, as the user chose, within the "
+                                                                    + "budget of 3 model call(s)")
+                                                    && note.contains("2 loose item(s) (2 distinct text(s)) and 0 "
+                                                                     + "theme question(s) were left to code"));
+        assertThat(asked).filteredOn(question -> question.system().equals(ActivityCharacterisation.NAMING))
+                .hasSize(1);
 
-        final Characterised agreed = characterise(new Settings(500, 50, 2, false, 1, ZoneOffset.UTC, List.of(),
-                Map.of(), (items, budget, calls) -> Choice.ALL), model(this::answers));
+        asked.clear();
+        final Characterised agreed = characterise(new Settings(500, 1, 3, false, 1, ZoneOffset.UTC, List.of(),
+                Map.of(), estimate -> new Chosen(Level.THOROUGH, true)), model(this::answers));
         assertThat(agreed.asked()).isEqualTo(4);
         assertThat(agreed.skipped()).isZero();
+        assertThat(agreed.calls()).isEqualTo(4);
+        assertThat(agreed.notes()).contains("Thorough ran, as the user chose: every question was asked.");
+    }
+
+    @Test
+    void quickAsksTheModelNothing() {
+        final Characterised quick = characterise(new Settings(500, 50, 100, false, 1, ZoneOffset.UTC, List.of(),
+                Map.of(), estimate -> new Chosen(Level.QUICK, true)), model(this::answers));
+
+        assertThat(asked).isEmpty();
+        assertThat(quick.calls()).isZero();
+        assertThat(quick.modelAgreed()).isFalse();
+        assertThat(quick.items()).doesNotContainKey("prompt").containsKey("ready");
+        assertThat(quick.notes()).contains("Quick ran, as the user chose: code alone, no model calls; 4 loose "
+                                           + "item(s) (4 distinct text(s)) and 0 theme question(s) were left to "
+                                           + "code.");
     }
 
     @Test
     void theUserIsAskedBeforeAnyItemGoesToTheModelWithinTheBudgetToo() {
         // Decided by the user (2026-11-26; seen in chat 197, characterised unasked over a year).
-        final List<int[]> asked = new ArrayList<>();
+        final List<Estimate> asked = new ArrayList<>();
         final Characterised declined = characterise(new Settings(500, 3, 1_000, false, 1, ZoneOffset.UTC,
-                List.of(), Map.of(), (items, budget, calls) -> {
-                    asked.add(new int[]{items, budget, calls});
-                    return Choice.NONE;
+                List.of(), Map.of(), estimate -> {
+                    asked.add(estimate);
+                    return new Chosen(Level.QUICK, true);
                 }), model(this::answers));
 
-        // Two batches of loose items, and the activities' names.
-        assertThat(asked).singleElement().satisfies(one -> assertThat(one).containsExactly(4, 1_000, 3));
+        // Two batches of loose items, and the activities' names: within the budget, Standard is Thorough.
+        assertThat(asked).singleElement().satisfies(one -> assertThat(one).isEqualTo(new Estimate(4, 4, 0, 3, 3,
+                1_000, 1, 1)));
         assertThat(declined.calls()).isZero();
         assertThat(declined.notes()).anyMatch(note -> note.startsWith("The activities are labelled from their "
                                                                       + "evidence"));
         assertThat(declined.asked()).isZero();
         assertThat(declined.skipped()).isEqualTo(4);
-        assertThat(declined.notes()).anyMatch(note -> note.startsWith("The user chose not to have the 4 loose "
-                                                                      + "item(s) classified by the model (about 2 "
-                                                                      + "model call(s))"));
     }
 
     @Test
@@ -449,11 +483,11 @@ class TestActivityCharacterisation {
         // Chat 197: "Characterising 3301 session(s)" stayed on screen through about 189 model calls.
         final List<String> said = Collections.synchronizedList(new ArrayList<>());
         final Characterised result = characterise(new Settings(500, 1, 1_000, false, 3, ZoneOffset.UTC, List.of(),
-                Map.of(), (items, budget, calls) -> Choice.ALL, List.of(), said::add), model(this::answers));
+                Map.of(), estimate -> new Chosen(Level.THOROUGH, true), List.of(), said::add), model(this::answers));
 
         assertThat(result.calls()).isEqualTo(4);
         assertThat(said).containsSubsequence("Characterising: linking 6 session(s) by their words",
-                "Characterising: classifying 4 loose item(s) in 4 model call(s)");
+                "Characterising: classifying 4 loose item(s) (4 distinct text(s)) in 4 model call(s)");
         // Each end said once, the count rising whatever order the workers end in.
         assertThat(said).filteredOn(line -> line.endsWith("model call(s) done")).containsExactly(
                 "Characterising: 1 of 4 model call(s) done", "Characterising: 2 of 4 model call(s) done",
@@ -470,14 +504,23 @@ class TestActivityCharacterisation {
     }
 
     @Test
-    void whereTheUserCantBeAskedNothingGoesToTheModel() {
-        final Characterised unasked = characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(),
-                Map.of(), (items, budget, calls) -> Choice.UNASKED), model(this::answers));
+    void whereTheUserCantBeAskedStandardRunsWithinTheBudgetAndRunAnywayIsThorough() {
+        // Decided by the user, 2026-11-28 (before: nothing went to the model without runAnyway).
+        final Characterised unasked = characterise(new Settings(500, 1, 3, false, 1, ZoneOffset.UTC, List.of(),
+                Map.of(), null), model(this::answers));
 
-        assertThat(unasked.calls()).isZero();
-        assertThat(unasked.skipped()).isEqualTo(4);
-        assertThat(unasked.notes()).anyMatch(note -> note.contains("the user is asked first, and can't be asked "
-                                                                   + "here") && note.contains("runAnyway=true"));
+        assertThat(unasked.spend().level()).isEqualTo(Level.STANDARD);
+        assertThat(unasked.calls()).isEqualTo(2);
+        assertThat(unasked.skipped()).isEqualTo(2);
+        assertThat(unasked.notes()).anyMatch(note -> note.startsWith("Standard ran within the budget of 3 model "
+                                                                     + "call(s)")
+                                                     && note.contains("The user couldn't be asked")
+                                                     && note.contains("runAnyway=true"));
+
+        final Characterised anyway = characterise(new Settings(500, 1, 3, true, 1, ZoneOffset.UTC, List.of(),
+                Map.of(), null), model(this::answers));
+        assertThat(anyway.spend().level()).isEqualTo(Level.THOROUGH);
+        assertThat(anyway.skipped()).isZero();
     }
 
     @Test
@@ -532,7 +575,7 @@ class TestActivityCharacterisation {
     @Test
     void thePeriodsArentWordedWhenTheUserDeclinesTheModel() {
         final Settings settings = new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(), Map.of(),
-                (items, budget, calls) -> ActivityCharacterisation.Choice.NONE,
+                estimate -> new Chosen(Level.QUICK, true),
                 List.of(period(1, "09:00", "11:00", List.of("host01"))));
 
         final Characterised result = characterise(settings, model(this::answers));
@@ -541,7 +584,162 @@ class TestActivityCharacterisation {
         assertThat(result.worded().descriptions()).isEmpty();
     }
 
+    @Test
+    void itemsAlikeButForTheirNumbersAreOneQuestionWhoseAnswerIsEveryOnesAndTheirSessionIsSentOnce() {
+        // Chat 197: 9,374 loose items over a year, most of them a few texts with other numbers in them, each asked
+        // with its session's application and titles again (decided by the user, 2026-11-28).
+        events.add(new Event(at("14:06") + 30_000, 2, "ping1", Role.ACTION, "message", "ws-01", "Teams.exe", null,
+                null, null, "ping 10.0.0.1 failed after 3 tries", null, null));
+        events.add(new Event(at("14:07"), 2, "ping2", Role.ACTION, "message", "ws-01", "Teams.exe", null, null,
+                null, "ping 10.0.0.2 failed after 4 tries", null, null));
+        rebuild();
+
+        final Characterised result = characterise(settings(50, 500, List.of()), model(this::answers));
+
+        final List<Map<String, Object>> sent = sentItems(asked.getFirst());
+        assertThat(sent).filteredOn(item -> String.valueOf(item.get("text")).startsWith("ping ")).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.get("item")).isEqualTo("ping1");
+                    assertThat(item.get("count")).isEqualTo(2);
+                    // To the minute; the host its session's, so left out; its source not its session's, so given.
+                    assertThat(item.get("time")).isEqualTo("2026-11-10T14:06");
+                    assertThat(item).doesNotContainKey("host").containsEntry("source", "Messages");
+                });
+        assertThat(result.items().get("ping2")).isEqualTo(new Placement("ping2", ActivityCharacterisation.UNCLEAR,
+                ActivityCharacterisation.BY_MODEL, "low", result.items().get("ping1").reason()));
+        assertThat(result.items().get("ping1").activity()).isEqualTo(ActivityCharacterisation.UNCLEAR);
+        // Each session once in the call, however many of its items are asked about.
+        final String user = asked.getFirst().user();
+        assertThat(user.split("\"application\":\"OUTLOOK.EXE\"", -1)).hasSize(2);
+    }
+
+    @Test
+    void aReRunWithMoreOfAnActivityAndOneNewItemAsksOnlyAboutTheNewItem() {
+        // Chat 197: the cache keyed on every activity's profile, so a change to any (here, more time on the
+        // proposal) re-asked every item.
+        final Characterised first = characterise(settings(50, 500, List.of()), model(this::answers));
+        focus("16:00", "WINWORD.EXE", "Q3 Finance Proposal.docx - Word");
+        action("taxi", 2, "16:10", "Teams.exe", null, "booking a taxi to the station");
+        idle("16:40");
+        rebuild();
+        asked.clear();
+
+        characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(), first.cache(), null),
+                model(this::answers));
+
+        assertThat(asked).filteredOn(question -> question.system().equals(ActivityCharacterisation.SYSTEM))
+                .singleElement().satisfies(question -> assertThat(sentItems(question)).singleElement()
+                        .satisfies(item -> assertThat(item.get("item")).isEqualTo("taxi")));
+    }
+
+    @Test
+    void anItemIsOfferedOnlyTheActivitiesActiveNearItsDayTheNearestFirst() {
+        final Map<String, List<TimelineSessions.Session>> byActivity = new LinkedHashMap<>();
+        final long day = at("12:00");
+        final long dayMs = 24L * 60 * 60_000;
+        // a1 on the day, a2 three days before, a3 eight days after (too far), a4 seven days after.
+        byActivity.put("a1", List.of(session(1, day, day + 60_000)));
+        byActivity.put("a2", List.of(session(2, day - 3 * dayMs, day - 3 * dayMs + 60_000)));
+        byActivity.put("a3", List.of(session(3, day + 8 * dayMs, day + 8 * dayMs + 60_000)));
+        byActivity.put("a4", List.of(session(4, day + 7 * dayMs, day + 7 * dayMs + 60_000)));
+
+        assertThat(ActivityCharacterisation.nearby(byActivity, at("09:00"), ZoneOffset.UTC))
+                .containsExactly("a1", "a2", "a4");
+
+        // At most twenty, the nearest first, by id where as near.
+        final Map<String, List<TimelineSessions.Session>> many = new LinkedHashMap<>();
+        for (int i = 30; i >= 1; i--) {
+            many.put("a" + i, List.of(session(i, day + (i % 3) * dayMs, day + (i % 3) * dayMs + 1)));
+        }
+        final List<String> offered = ActivityCharacterisation.nearby(many, day, ZoneOffset.UTC);
+        assertThat(offered).hasSize(ActivityCharacterisation.NEARBY_MAX).startsWith("a3", "a6", "a9")
+                .doesNotContain("a2");
+    }
+
+    @Test
+    void anAnswerNamingAnActivityNotOfferedNearTheItemIsUnclear() {
+        // The proposal's sessions are on the 10th; an item a fortnight later is offered none of its activities.
+        events.add(new Event(at("10:00") + 14 * 24L * 60 * 60_000, 2, "later", Role.ACTION, "message", "ws-01",
+                "Teams.exe", null, null, null, "see you at the offsite", null, null));
+        rebuild();
+
+        final Characterised result = characterise(settings(50, 500, List.of()), model(question -> {
+            if (question.system().equals(ActivityCharacterisation.NAMING)) {
+                return answers(question);
+            }
+            final List<Map<String, Object>> answers = new ArrayList<>();
+            for (final Map<String, Object> item : sentItems(question)) {
+                answers.add(Map.of("item", item.get("item"), "activity", "a1", "confidence", "high", "reason",
+                        "the proposal"));
+            }
+            return JsonUtil.writeValueAsString(answers, false);
+        }));
+
+        assertThat(result.items().get("prompt").activity()).isEqualTo("a1");
+        assertThat(result.items().get("later")).extracting(Placement::activity, Placement::reason)
+                .containsExactly(ActivityCharacterisation.UNCLEAR, "named no activity offered (a1)");
+        // Its call lists the activities it may name.
+        assertThat(asked).anySatisfy(question -> assertThat(sentItems(question)).anySatisfy(item -> {
+            assertThat(item.get("item")).isEqualTo("later");
+            assertThat(item.get("activities")).isEqualTo(List.of());
+        }));
+    }
+
+    @Test
+    void theThemesQuestionsAreCountedInTheOneFormAndSpentFromTheSameBudgetFlaggedDaysFirst() {
+        // Twenty-five theme questions: two calls of twenty; one on a flagged day, the 3rd.
+        final List<ThematicSpans.Pending> themes = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            themes.add(new ThematicSpans.Pending("themes:q:" + i, at("10:00") + i * 60_000L));
+        }
+        final long flaggedTime = Instant.parse("2026-11-03T10:00:00Z").toEpochMilli();
+        themes.add(new ThematicSpans.Pending("themes:q:flagged", flaggedTime));
+        final List<Estimate> estimates = new ArrayList<>();
+        final Settings settings = new Settings(500, 1, 3, false, 1, ZoneOffset.UTC, List.of(), Map.of(),
+                estimate -> {
+                    estimates.add(estimate);
+                    return new Chosen(Level.STANDARD, true);
+                }).withThemes(themes, Set.of(java.time.LocalDate.of(2026, 11, 3)));
+
+        final Characterised result = characterise(settings, model(this::answers));
+
+        // Thorough: four questions a call each, two theme calls, and the names.
+        assertThat(estimates).singleElement().satisfies(estimate -> {
+            assertThat(estimate.themeQuestions()).isEqualTo(26);
+            assertThat(estimate.thoroughCalls()).isEqualTo(4 + 2 + 1);
+            assertThat(estimate.standardCalls()).isEqualTo(3);
+        });
+        // Standard: the names, then the flagged day's theme question, the latest loose item (14:05) and the latest
+        // theme questions that still fit their one call of twenty.
+        assertThat(result.spend().themes()).hasSize(20).contains("themes:q:flagged", "themes:q:24")
+                .doesNotContain("themes:q:0");
+        assertThat(result.spend().themesLeft()).isEqualTo(6);
+        assertThat(result.spend().questionsLeft()).isEqualTo(3);
+        assertThat(result.calls()).isEqualTo(1);
+        assertThat(result.items()).containsKey("numbers").doesNotContainKeys("prompt", "flights");
+    }
+
     // ------------------------------------------------------------------------------------------------
+
+    private void rebuild() {
+        timeline = TimelineSessions.build(events, new Options(30 * 60_000L, at("18:00") + 30 * 24L * 60 * 60_000,
+                at("18:00") + 30 * 24L * 60 * 60_000, ZoneOffset.UTC, List.of("Endpoint", "AI chat", "Messages"),
+                Set.of()));
+        byId = new LinkedHashMap<>();
+        events.forEach(event -> byId.put(event.id(), event));
+    }
+
+    // The items a call sent, as the model reads them.
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> sentItems(final ModelSideCalls.Question question) {
+        final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
+        return (List<Map<String, Object>>) JsonUtil.readValue(items, List.class);
+    }
+
+    private static TimelineSessions.Session session(final int number, final long start, final long end) {
+        return new TimelineSessions.Session(number, 0, "ws-01", "x.exe", start, end, List.of(), Map.of(), List.of(),
+                List.of(), null, null, null);
+    }
 
     private static TimelinePeriods.Period period(final int number,
                                                  final String from,

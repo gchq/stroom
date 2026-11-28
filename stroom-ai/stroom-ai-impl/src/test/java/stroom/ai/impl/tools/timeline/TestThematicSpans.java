@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Route;
 import stroom.ai.impl.tools.timeline.ThematicSpans.Levels;
@@ -32,9 +33,13 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,11 +51,14 @@ class TestThematicSpans {
 
     private static final long CAP = 30 * 60_000L;
     private static final List<String> NAMES = List.of("Proxy", "Chat", "Endpoint");
+    // Words for messages that differ by more than a number, so their run's signatures differ.
+    private static final List<String> WORDS = List.of("travel", "staffing", "licences", "training", "hardware",
+            "catering", "printing", "postage", "rent", "power");
 
     private final List<Span> spans = new ArrayList<>();
     private final Map<String, Event> events = new LinkedHashMap<>();
     private final Map<String, Classified> classified = new LinkedHashMap<>();
-    private final List<ModelSideCalls.Question> asked = new ArrayList<>();
+    private final List<ModelSideCalls.Question> asked = Collections.synchronizedList(new ArrayList<>());
     private int ids;
 
     @Test
@@ -81,8 +89,8 @@ class TestThematicSpans {
     void pointEventsAreRunsByTheirThreadKeySplitOnLongGapsAndTooFewAreNone() {
         // Messages in two channels, interleaved; one channel's run broken by a gap past the cap.
         for (int i = 0; i < 4; i++) {
-            message("10:0" + i, "budget", "Q3 budget line " + i);
-            message("10:0" + i + ":30", "lunch", "lunch? " + i);
+            message("10:0" + i, "budget", "Q3 budget line for " + WORDS.get(i));
+            message("10:0" + i + ":30", "lunch", "lunch at the " + WORDS.get(i + 4) + " place?");
         }
         message("12:00", "budget", "late one");
         message("12:01", "budget", "and another");
@@ -218,7 +226,7 @@ class TestThematicSpans {
     @Test
     void anAnswerFailingItsChecksLeavesCodesResult() {
         for (int i = 0; i < 3; i++) {
-            message("10:0" + i, "budget", "Q3 budget " + i);
+            message("10:0" + i, "budget", "Q3 budget for " + WORDS.get(i));
         }
         web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
         web("09:06", "09:10", "https://homes.example.net/", Map.of());
@@ -267,11 +275,123 @@ class TestThematicSpans {
     }
 
     @Test
+    void aRunWhoseEventsAllShareOneSignatureIsAThemeInCodeAndNeverAsked() {
+        // Decided by the user, 2026-11-28: the same command again and again needs no model to describe it.
+        for (int i = 0; i < 4; i++) {
+            message("10:0" + i, "ops", "ping 10.0.0." + i + " timed out");
+        }
+        final ModelSideCalls model = model(question -> "[]");
+
+        final Levels levels = build(model);
+
+        assertThat(asked).isEmpty();
+        assertThat(levels.units()).singleElement().satisfies(unit -> {
+            assertThat(unit.kind()).isEqualTo(Unit.RUN);
+            assertThat(unit.label()).isEqualTo("ping 10.0.0.0 timed out (×4)");
+            assertThat(unit.how()).isEqualTo("code: every event of the run has one text signature");
+            assertThat(unit.eventIds()).hasSize(4);
+        });
+    }
+
+    @Test
+    void eachQuestionsAnswerIsCachedByItsContentSoAReRunWithOneMoreAsksOnlyIt() {
+        // Chat 197: cached per batch of twenty, so one more question re-asked all twenty.
+        for (int i = 0; i < 3; i++) {
+            message("10:0" + i, "budget", "Q3 budget for " + WORDS.get(i));
+            message("10:0" + i + ":30", "rota", "weekend rota for " + WORDS.get(i + 3));
+        }
+        web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
+        web("09:06", "09:10", "https://homes.example.net/", Map.of());
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+        final ModelSideCalls model = model(question -> "[]");
+        build(model, cache);
+        assertThat(asked).singleElement().satisfies(question -> assertThat(question.user()).contains("\"c1\"",
+                "\"r1\"", "\"r2\""));
+        asked.clear();
+        // A new channel's run, earlier than the others, so the ids move.
+        for (int i = 0; i < 3; i++) {
+            message("08:0" + i, "lunch", "lunch at the " + WORDS.get(i + 6) + " place?");
+        }
+
+        build(model, cache);
+
+        assertThat(asked).singleElement().satisfies(question -> assertThat(question.user()).contains("lunch at the")
+                .doesNotContain("Q3 budget").doesNotContain("weekend rota").doesNotContain("realestate"));
+    }
+
+    @Test
+    void onlyTheQuestionsAllowedAreAskedTheRestLeftToCode() {
+        for (int i = 0; i < 3; i++) {
+            message("10:0" + i, "budget", "Q3 budget for " + WORDS.get(i));
+        }
+        web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
+        web("09:06", "09:10", "https://homes.example.net/", Map.of());
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+        final ThematicSpans.Plan plan = ThematicSpans.plan(spans, Map.of(), events, classified, NAMES, CAP, cache,
+                ToolProgress.NONE);
+        assertThat(plan.pending()).hasSize(2);
+
+        final Levels none = ThematicSpans.finish(plan, Set.of(), model(question -> "[]"), cache, 4,
+                ToolProgress.NONE);
+        assertThat(asked).isEmpty();
+        assertThat(none.calls()).isZero();
+        assertThat(none.left()).isEqualTo(2);
+
+        final Levels one = ThematicSpans.finish(plan, Set.of(plan.pending().getFirst().key()),
+                model(question -> "[]"), cache, 4, ToolProgress.NONE);
+        assertThat(one.calls()).isEqualTo(1);
+        assertThat(one.asked()).isEqualTo(1);
+        assertThat(one.left()).isEqualTo(1);
+    }
+
+    @Test
+    void theBatchesRunInParallelAndTheResultIsTheSameWhateverOrderTheyEnd() {
+        // Forty-five runs: three calls of twenty, the first answered last.
+        for (int r = 0; r < 45; r++) {
+            for (int i = 0; i < 3; i++) {
+                message(String.format("%02d:%02d", 1 + r / 6, (r % 6) * 10 + i), "channel " + r,
+                        "topic " + WORDS.get(r % 10) + " number " + WORDS.get(i) + " " + r);
+            }
+        }
+        final CountDownLatch others = new CountDownLatch(2);
+        final ModelSideCalls slowFirst = model(question -> {
+            final List<?> given = JsonUtil.readValue(question.user().substring(question.user().indexOf('[')),
+                    List.class);
+            final String first = String.valueOf(((Map<?, ?>) given.getFirst()).get("id"));
+            if ("r1".equals(first)) {
+                try {
+                    others.await(10, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            } else {
+                others.countDown();
+            }
+            return slowFirstAnswer(question);
+        });
+        final List<String> said = Collections.synchronizedList(new ArrayList<>());
+
+        final ThematicSpans.Plan plan = ThematicSpans.plan(spans, Map.of(), events, classified, NAMES, CAP,
+                Map.of(), ToolProgress.NONE);
+        final Levels parallel = ThematicSpans.finish(plan, null, slowFirst, new LinkedHashMap<>(), 3, said::add);
+        final Levels oneByOne = ThematicSpans.finish(plan, null, model(TestThematicSpans::slowFirstAnswer),
+                new LinkedHashMap<>(), 1, ToolProgress.NONE);
+
+        assertThat(parallel.calls()).isEqualTo(3);
+        assertThat(parallel.units()).isEqualTo(oneByOne.units());
+        assertThat(parallel.units()).hasSize(45).allSatisfy(unit -> assertThat(unit.label()).startsWith(
+                "talked about r"));
+        assertThat(said).filteredOn(line -> line.endsWith("model call(s) done")).containsExactly(
+                "Grouping into themes: 1 of 3 model call(s) done", "Grouping into themes: 2 of 3 model call(s) done",
+                "Grouping into themes: 3 of 3 model call(s) done");
+    }
+
+    @Test
     void aStopFromTheChatOrAnMcpCancelEndsTheWorkPartWay() {
         for (int i = 0; i < 10; i++) {
             web(String.format("09:%02d", i * 5), String.format("09:%02d", i * 5 + 3),
                     "https://site" + (i % 3) + ".example.com/" + i, Map.of());
-            message(String.format("10:%02d", i), "budget", "Q3 budget line " + i);
+            message(String.format("10:%02d", i), "budget", "Q3 budget line for " + WORDS.get(i));
         }
 
         StopSignals.assertStopsMidway(() -> () -> build(ModelSideCalls.NONE));
@@ -280,8 +400,24 @@ class TestThematicSpans {
     // ------------------------------------------------------------------------------------------------
 
     private Levels build(final ModelSideCalls sideCalls) {
-        return ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, sideCalls,
-                new LinkedHashMap<>());
+        return build(sideCalls, new LinkedHashMap<>());
+    }
+
+    private Levels build(final ModelSideCalls sideCalls, final Map<String, Map<String, Object>> cache) {
+        return ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, sideCalls, cache);
+    }
+
+    // Each run described by its id, as the parallel test's model answers.
+    private static String slowFirstAnswer(final ModelSideCalls.Question question) {
+        final List<?> given = JsonUtil.readValue(question.user().substring(question.user().indexOf('[')),
+                List.class);
+        final List<Map<String, Object>> answers = new ArrayList<>();
+        for (final Object one : given) {
+            final String id = String.valueOf(((Map<?, ?>) one).get("id"));
+            answers.add(Map.of("id", id, "description", "talked about " + id, "confidence", "high", "evidence",
+                    List.of("e1")));
+        }
+        return JsonUtil.writeValueAsString(answers, false);
     }
 
     private void web(final String from, final String to, final String url, final Map<String, String> keys) {

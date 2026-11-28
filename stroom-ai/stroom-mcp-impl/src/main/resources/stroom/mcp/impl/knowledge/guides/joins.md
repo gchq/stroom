@@ -131,8 +131,10 @@ for that user alone as the streaming join reads a side, and worked out in code.
 - Two levels, three views (`view`): `detail` (spans.csv, lanes by host or source), `activities` (activities.csv, a
   lane a day or an activity; turns `characterise` on), `both`. The result gives gantt_chart's arguments for each and
   says when one is too dense for one chart. With `characterise`: activities, spans tied by the documents, pages and
-  terms they share (Leiden clusters), and loose items classified by a model outside the conversation. Labels are
-  inferences. Corrections (`move`, `merge`, `rename`) are kept with the chat.
+  terms they share (Leiden clusters), and loose items classified by a model outside the conversation, near-duplicate
+  texts asked once. Labels are inferences. The user picks how thoroughly, once: Quick (code alone), Standard (at most
+  `characteriseMaxCalls` model calls, flagged days and the most recent first; over MCP without a form) or Thorough
+  (everything; `runAnyway` over MCP). Corrections (`move`, `merge`, `rename`) are kept with the chat.
 - On a dashboard: a dashboard can't read the chat's workspace, so propose_timeline_dashboard writes spans.csv or
   activities.csv, as it is, as a CSV Data Connection (typed, `start` its time field, a dated snapshot named for the
   entity and period) with its timeline chart, in a folder the user chooses, then a dashboard of them. It holds the

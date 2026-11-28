@@ -523,7 +523,7 @@ class TestActivityTimelineAnySource {
         // In the chat, the user's yes (everything ticked, the default) leaves them out before the model is asked.
         asked.clear();
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.EXCLUDE, List.of("noise-1"),
-                ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.CLASSIFY));
+                ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.LEVEL_STANDARD));
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "activities")), false)), chat(questions, model)).text();
         final Map<String, Object> noiseForm = questions.forms.stream()
@@ -557,7 +557,7 @@ class TestActivityTimelineAnySource {
         Mockito.when(agentInstructions.exclusionsRuled(Mockito.any(), Mockito.eq(EVENTS))).thenReturn(List.of(
                 new InstructionRules.ExclusionRule("view", "https://telemetry.example.net/*", "/Indexes")));
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.BEYOND_FORM,
-                ActivityTimelineTool.CLASSIFY));
+                ActivityTimelineTool.LEVEL_STANDARD));
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "activities")), false)), chat(questions, model(new ArrayList<>(), "[]")))
@@ -831,7 +831,7 @@ class TestActivityTimelineAnySource {
 
         // In the chat, with the user given: the rest named for the calling model, nothing asked yet.
         final Questions questions = new Questions(Map.of("index_1_event_type", "EventTypeName",
-                ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.CLASSIFY));
+                ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.LEVEL_STANDARD));
         final Map<String, Object> given = Map.of("sources", List.of(Map.of("index", "Flat", "user", "UserName")));
         final String first = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(given), false)), chat(questions, model(new ArrayList<>(), "{}"))).text();
@@ -895,7 +895,7 @@ class TestActivityTimelineAnySource {
             web(at("12:00") + i * 30_000L, "pat", "https://telemetry.example.net/ping");
         }
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.BEYOND_FORM,
-                ActivityTimelineTool.CLASSIFY), ActivityTimelineTool.EXCLUDE);
+                ActivityTimelineTool.LEVEL_STANDARD), ActivityTimelineTool.EXCLUDE);
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "activities")), false)), chat(questions, model(new ArrayList<>(), "[]")))

@@ -729,7 +729,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// the items' ids): each item of the request's `Items:` list in the activity of the first rule whose `matches`
     /// its text or titles match (the activity listed by that `name`, else a new one so named), else unclear.
     ///
-    /// @param asked The request's question: its `Activities:` and `Items:` lists.
+    /// @param asked The request's question: its `Sessions:` (where any), `Activities:` and `Items:` lists.
     /// @param rules The rules, in order.
     /// @return The answer, as the model gives it.
     static String classified(final String asked, final List<Map<String, Object>> rules) {
@@ -737,15 +737,22 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (items < 0) {
             return "[]";
         }
-        final List<Map<String, Object>> activities = asked.startsWith("Activities:")
-                ? EvalCases.maps(JsonUtil.readValue(asked.substring("Activities:".length(), items).strip(),
-                List.class))
+        // Each session the items fell in is given once, before the activities, by its id.
+        final int activitiesAt = asked.indexOf("Activities:");
+        final Map<String, Object> sessions = asked.startsWith("Sessions:") && activitiesAt > 0
+                ? EvalCases.map(JsonUtil.readValue(asked.substring("Sessions:".length(), activitiesAt).strip(),
+                Map.class))
+                : Map.of();
+        final List<Map<String, Object>> activities = activitiesAt >= 0
+                ? EvalCases.maps(JsonUtil.readValue(asked.substring(activitiesAt + "Activities:".length(), items)
+                .strip(), List.class))
                 : List.of();
         final List<Map<String, Object>> answer = new ArrayList<>();
         for (final Map<String, Object> item : EvalCases.maps(JsonUtil.readValue(asked.substring(items
                                                                                                  + "Items:".length())
                 .strip(), List.class))) {
-            final String text = item.get("text") + " " + EvalCases.map(item.get("session")).get("titles");
+            final String text = item.get("text") + " " + EvalCases.map(sessions.get(String.valueOf(
+                    item.get("session")))).get("titles");
             final Map<String, Object> rule = rules.stream()
                     .filter(one -> Pattern.compile(String.valueOf(one.get("matches")), Pattern.CASE_INSENSITIVE)
                             .matcher(text).find())

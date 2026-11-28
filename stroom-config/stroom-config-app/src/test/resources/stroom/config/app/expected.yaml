@@ -128,7 +128,8 @@ appConfig:
     unattendedAfter: "PT10M"
     workspace:
       characteriseBatchItems: 50
-      characteriseExcerptChars: 500
+      characteriseExcerptChars: 200
+      characteriseMaxCalls: 100
       characteriseMaxItems: 1000
       characteriseWorkers: 4
       eqlDefaultMaxspan: "PT5M"

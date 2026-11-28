@@ -463,13 +463,14 @@ class TestActivityTimelineTool {
 
         // The user agrees first (decided by the user, 2026-11-26: always asked before any item goes to the model).
         final FormAnswers agreeing = FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
-                ActivityTimelineTool.CLASSIFY));
+                ActivityTimelineTool.LEVEL_STANDARD));
         final String first = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 withText, false)), chat(model, agreeing)).text();
         assertThat(agreeing.asked()).singleElement().asString()
-                .isEqualTo("Characterising asks the model, outside this conversation: about 2 model call(s), to "
-                           + "classify 2 loose item(s) (messages, prompts) and name the activities. Characterise with "
-                           + "the model?");
+                .isEqualTo("Characterising asks the model, outside this conversation, about 2 loose item(s) (2 "
+                           + "distinct text(s)) and 1 theme question(s), and names the activities. Quick: code alone, "
+                           + "no model calls. Standard (recommended): about 3 model call(s), about 1 min. Thorough: "
+                           + "about 3 model call(s), about 1 min. How thoroughly?");
 
         assertThat(first).contains("\"The Q3 proposal\"").contains("sent to the model in 1 call(s) outside this "
                                                                     + "conversation: 2 classified;");
@@ -487,16 +488,24 @@ class TestActivityTimelineTool {
         assertThat(second).contains("\"The Q3 proposal\"");
         assertThat(calls.get()).isZero();
 
-        // Declined, or no form to ask in: nothing goes to the model. A message sent instead ends the call.
+        // Quick: nothing goes to the model. With no form to ask in, Standard runs within the budget (decided by
+        // the user, 2026-11-28). A message sent instead ends the call.
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
                                                                 + ActivityTimelineTool.CACHE_FILE), "{}", null);
         calls.set(0);
         final String declined = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 withText, false)), chat(model, FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
-                ActivityTimelineTool.DONT_CLASSIFY)))).text();
-        assertThat(declined).contains("The user chose not to have the 2 loose item(s) classified by the model");
+                ActivityTimelineTool.LEVEL_QUICK)))).text();
+        assertThat(declined).contains("Quick ran, as the user chose: code alone, no model calls; 2 loose item(s) (2 "
+                                      + "distinct text(s)) and 0 theme question(s) were left to code.");
+        assertThat(calls.get()).isZero();
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
-                false)), chat(model)).text()).contains("the user is asked first, and can't be asked here");
+                false)), chat(model)).text()).contains("Standard ran within the budget of 100 model call(s)")
+                .contains("nothing was left to code");
+        assertThat(calls.get()).isPositive();
+        new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
+                                                                + ActivityTimelineTool.CACHE_FILE), "{}", null);
+        calls.set(0);
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
                 false)), chat(model, FormAnswers.sendingInstead("Only the last week, please"))).text())
                 .contains("The user sent a message instead of answering 'Characterise with the model?': \"Only "
@@ -540,7 +549,7 @@ class TestActivityTimelineTool {
         final ToolCallContext context = ToolCallContext.builder(ToolSession.chat(CHAT))
                 .workspace(new SessionWorkspace(files.workspace(), CHAT))
                 .userQuestions(FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
-                        ActivityTimelineTool.CLASSIFY)))
+                        ActivityTimelineTool.LEVEL_STANDARD)))
                 .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
                 .sideCalls(model)
                 .progress(said::add)
@@ -553,7 +562,7 @@ class TestActivityTimelineTool {
         assertThat(characterising).as(String.join("\n", said)).isNotNegative();
         assertThat(said.subList(characterising, said.size())).as(String.join("\n", said))
                 .containsSubsequence("Characterising: linking 4 session(s) by their words",
-                        "Characterising: classifying 2 loose item(s) in 1 model call(s)",
+                        "Characterising: classifying 2 loose item(s) (2 distinct text(s)) in 1 model call(s)",
                         "Characterising: 1 of 1 model call(s) done",
                         "Writing the timeline's tables");
         assertThat(said).anyMatch(line -> line.startsWith("Grouping ") && line.endsWith(" into themes"));

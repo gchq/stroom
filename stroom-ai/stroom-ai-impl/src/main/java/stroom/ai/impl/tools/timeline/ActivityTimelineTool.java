@@ -145,6 +145,7 @@ import jakarta.inject.Provider;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -283,10 +284,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String THEMES_CACHE_FILE = "themes-cache.json";
     /// The form's key for characterising with the model, asked before the model is called at all.
     static final String BEYOND_FORM = "classify";
-    static final String CLASSIFY = "Characterise";
-    static final String CLASSIFY_ALL = "Characterise, classifying them all";
-    static final String CLASSIFY_BUDGET = "Characterise, classifying up to the budget";
-    static final String DONT_CLASSIFY = "Don't call the model";
+    /// The form's title asking how thoroughly the model is asked, and its levels.
+    static final String LEVEL_TITLE = "Characterise with the model?";
+    static final String LEVEL_QUICK = "Quick (code only)";
+    static final String LEVEL_STANDARD = "Standard (recommended)";
+    static final String LEVEL_THOROUGH = "Thorough (everything)";
+    // The most days of findings asked about first.
+    private static final int MAX_FINDING_DAYS = 31;
     /// The form's key for the user fields no way found.
     static final String USER_FIELDS_FORM = "timeline-user-fields";
     /// The form's key for the fields a later call in a chat still couldn't map.
@@ -696,10 +700,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                 .description("Optional: the analyst's corrections to the activities, kept with "
                                              + "this investigation so a re-run keeps them.")
                                 .build())
-                        .addBooleanProperty(RUN_ANYWAY_ARG, "True where the user has agreed to classify every "
-                                                            + "loose item (the form asking them first then "
-                                                            + "offers all; where no form can be shown, the only "
-                                                            + "way any is sent to the model), or to lanes by an "
+                        .addBooleanProperty(RUN_ANYWAY_ARG, "True where the user has agreed to characterise "
+                                                            + "thoroughly, past the budget of model calls (where "
+                                                            + "no form can be shown; else the form's default), or "
+                                                            + "to lanes by an "
                                                             + "Events XML value where no form can be shown.")
                         .addEnumProperty(EVENTS_XML_ARG, List.of(EVENTS_XML_AS_NEEDED, EVENTS_XML_EACH),
                                 "Optional: each to read every event's Events XML (within the cap) and classify "
@@ -876,14 +880,20 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 period.fromMs(), period.toMs(), options);
 
         final String folder = FOLDER + safe(entity) + "/";
-        final Characterised characterised = characterising
-                ? characterise(request, context, workspace, config, built, byId, names, folder, zone, periods)
+        // The activities view's middle level worked out first (thematic spans and runs), so its questions for the
+        // model are counted in the one form asking the user and spent from the same budget (decided by the user,
+        // 2026-11-28).
+        final Themes themes = characterising
+                ? themesPlan(workspace, folder, built, classification, names, capMs, context)
                 : null;
-        // The activities view's middle level: thematic spans and runs, the model asked under the characterisation's
-        // choice.
+        final Characterised characterised = characterising
+                ? characterise(request, context, workspace, config, built, byId, names, folder, zone, periods,
+                themes.plan(), findingDays(silences, zone.zone()))
+                : null;
+        // The model asked under the characterisation's choice.
         final ThematicSpans.Levels levels = characterised == null
                 ? ThematicSpans.Levels.NONE
-                : themes(context, workspace, folder, built, classification, names, capMs, characterised);
+                : themes(context, workspace, themes, characterised, config);
         // The model's descriptions of the periods, where it was asked; their plain labels otherwise.
         final List<TimelinePeriods.Period> described = characterised == null
                 ? periods
@@ -2209,7 +2219,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // table, and no event code the call, a skill, its catalogue or an AGENTS doc gives a role), in time order up to
     // the cap, so the schema's table reads its element and Action from the XML before its code is classified; and,
     // characterising, an event of a typed source with no content mapped (its object, title or text), spread over the
-    // period up to characterisation's budget. Each path read is named with its index, to add to the index plan.
+    // period up to characteriseMaxItems. Each path read is named with its index, to add to the index plan.
     // Reading each event's (the call's eventsXml each), every other event's XML is read too, in time order after
     // those, within the cap, each event classified from its own.
     private XmlOutcome readXml(final ToolCallContext context,
@@ -2770,31 +2780,60 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // ------------------------------------------------------------------------------------------------
     // Thematic spans
 
-    // The middle level, its model answers cached beside the characterisation's.
-    private static ThematicSpans.Levels themes(final ToolCallContext context,
-                                               final SessionWorkspace workspace,
-                                               final String folder,
-                                               final Built built,
-                                               final TimelineClassification.Result classification,
-                                               final List<String> names,
-                                               final long capMs,
-                                               final Characterised characterised) {
+    // The middle level's plan, its model answers cached beside the characterisation's.
+    private static Themes themesPlan(final SessionWorkspace workspace,
+                                     final String folder,
+                                     final Built built,
+                                     final TimelineClassification.Result classification,
+                                     final List<String> names,
+                                     final long capMs,
+                                     final ToolCallContext context) {
         final WorkspacePath cachePath = WorkspacePath.parse(folder + THEMES_CACHE_FILE);
         final Map<String, Map<String, Object>> cache = new LinkedHashMap<>(readCache(workspace, cachePath));
-        final int before = cache.size();
         final Map<String, List<String>> titles = new LinkedHashMap<>();
         built.combined().sessions().forEach(session -> titles.put(session.id(), session.titles()));
         final Map<String, Event> events = new LinkedHashMap<>();
         built.actions().forEach(action -> events.put(action.event().id(), action.event()));
         classification.events().forEach(event -> events.putIfAbsent(event.id(), event));
-        final ThematicSpans.Levels levels = ThematicSpans.build(built.spans(), titles, events, classification.byId(),
-                names, capMs, characterised.modelAgreed()
+        final ThematicSpans.Plan plan = ThematicSpans.plan(built.spans(), titles, events, classification.byId(),
+                names, capMs, cache, context.progress());
+        return new Themes(plan, cache, cachePath);
+    }
+
+    // The middle level: the questions the characterisation's spend allows asked, in parallel with its workers.
+    private static ThematicSpans.Levels themes(final ToolCallContext context,
+                                               final SessionWorkspace workspace,
+                                               final Themes themes,
+                                               final Characterised characterised,
+                                               final AiWorkspaceConfig config) {
+        final int before = themes.cache().size();
+        final ActivityCharacterisation.Spend spend = characterised.spend();
+        final ThematicSpans.Levels levels = ThematicSpans.finish(themes.plan(), spend.themes(),
+                characterised.modelAgreed()
                         ? context.sideCalls()
-                        : ModelSideCalls.NONE, cache, context.progress());
-        if (cache.size() > before) {
-            workspace.write(cachePath, JsonUtil.writeValueAsString(cache, false), null);
+                        : ModelSideCalls.NONE, themes.cache(), Math.max(1, config.getCharacteriseWorkers()),
+                context.progress());
+        if (themes.cache().size() > before) {
+            workspace.write(themes.path(), JsonUtil.writeValueAsString(themes.cache(), false), null);
         }
         return levels;
+    }
+
+    // The days of the findings (a source silent on this host only): Standard asks the model about them first.
+    private static Set<LocalDate> findingDays(final List<TimelineSilences.Checked> silences, final ZoneId zone) {
+        final Set<LocalDate> days = new LinkedHashSet<>();
+        for (final TimelineSilences.Checked one : NullSafe.list(silences)) {
+            if (one.kind() != TimelineSilences.Kind.TARGETED) {
+                continue;
+            }
+            LocalDate day = Instant.ofEpochMilli(one.silence().fromMs()).atZone(zone).toLocalDate();
+            final LocalDate last = Instant.ofEpochMilli(one.silence().toMs()).atZone(zone).toLocalDate();
+            while (!day.isAfter(last) && days.size() < MAX_FINDING_DAYS) {
+                days.add(day);
+                day = day.plusDays(1);
+            }
+        }
+        return days;
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -3829,7 +3868,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                        final List<String> names,
                                        final String folder,
                                        final ToolTimeZone zone,
-                                       final List<TimelinePeriods.Period> periods) {
+                                       final List<TimelinePeriods.Period> periods,
+                                       final ThematicSpans.Plan themes,
+                                       final Set<LocalDate> priorityDays) {
         final WorkspacePath correctionsPath = WorkspacePath.parse(folder + CORRECTIONS_FILE);
         final WorkspacePath cachePath = WorkspacePath.parse(folder + CACHE_FILE);
         final List<Map<String, Object>> corrections = new ArrayList<>(readList(workspace, correctionsPath));
@@ -3844,10 +3885,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final boolean runAnyway = booleanArg(request, RUN_ANYWAY_ARG, false);
         final ActivityCharacterisation.Settings settings = new ActivityCharacterisation.Settings(
                 Math.max(1, config.getCharacteriseExcerptChars()), Math.max(1, config.getCharacteriseBatchItems()),
-                Math.max(0, config.getCharacteriseMaxItems()), runAnyway, Math.max(1, config.getCharacteriseWorkers()),
+                Math.max(0, config.getCharacteriseMaxCalls()), runAnyway, Math.max(1, config.getCharacteriseWorkers()),
                 zone.zone(), corrections, readCache(workspace, cachePath),
-                (items, budget, calls) -> askClassify(request, context, items, budget, calls, runAnyway), periods,
-                context.progress());
+                estimate -> askLevel(request, context, estimate, runAnyway), periods,
+                context.progress()).withThemes(themes.pending(), priorityDays);
         final Characterised characterised = ActivityCharacterisation.characterise(timeline, byId, names,
                 built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings, context.sideCalls());
         if (!characterised.cache().isEmpty()) {
@@ -3856,51 +3897,69 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return characterised;
     }
 
-    // Before any loose item goes to the model, the user is asked (decided by the user, 2026-11-26): all, up to the
-    // budget (offered only past it), or none. Where no form can be shown, only runAnyway sends them.
-    private ActivityCharacterisation.Choice askClassify(final ToolCall request,
-                                                        final ToolCallContext context,
-                                                        final int items,
-                                                        final int budget,
-                                                        final int calls,
-                                                        final boolean runAnyway) {
+    // Before anything goes to the model, the user is asked how thoroughly (decided by the user, 2026-11-26 and
+    // 2026-11-28): Quick, Standard (the default) or Thorough, each with its model calls and rough time, the thematic
+    // spans' counted in. Where no form can be shown, Standard within the budget, or Thorough with runAnyway.
+    private ActivityCharacterisation.Chosen askLevel(final ToolCall request,
+                                                     final ToolCallContext context,
+                                                     final ActivityCharacterisation.Estimate estimate,
+                                                     final boolean runAnyway) {
         if (!context.session().isChat() || !context.userQuestions().canAsk()) {
-            return runAnyway
-                    ? ActivityCharacterisation.Choice.ALL
-                    : ActivityCharacterisation.Choice.UNASKED;
+            return new ActivityCharacterisation.Chosen(runAnyway
+                    ? ActivityCharacterisation.Level.THOROUGH
+                    : ActivityCharacterisation.Level.STANDARD, false);
         }
-        final boolean past = items > budget;
-        final List<String> choices = past
-                ? List.of(CLASSIFY_ALL, CLASSIFY_BUDGET, DONT_CLASSIFY)
-                : List.of(CLASSIFY, DONT_CLASSIFY);
+        final List<String> choices = List.of(LEVEL_QUICK, LEVEL_STANDARD, LEVEL_THOROUGH);
         final Map<String, Object> field = new LinkedHashMap<>();
         field.put("type", "string");
-        field.put("title", "Characterise with the model?");
+        field.put("title", LEVEL_TITLE);
         field.put("enum", choices);
-        field.put("default", past && !runAnyway
-                ? CLASSIFY_BUDGET
-                : choices.getFirst());
+        field.put("default", runAnyway
+                ? LEVEL_THOROUGH
+                : LEVEL_STANDARD);
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
         form.put("properties", Map.of(BEYOND_FORM, field));
         form.put("required", List.of(BEYOND_FORM));
-        final String question = "Characterising asks the model, outside this conversation: about " + calls
-                                + " model call(s), " + (items == 0
-                ? "to name the activities"
-                : "to classify " + items + " loose item(s) (messages, prompts" + (past
-                        ? "; past the budget of " + budget
-                        : "") + ") and name the activities") + ". Characterise with the model?";
         final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
-                BEYOND_FORM), question, form);
-        McpElicitations.unlessSentInstead(answer, "Characterise with the model?", NAME, "");
+                BEYOND_FORM), levelQuestion(estimate), form);
+        McpElicitations.unlessSentInstead(answer, LEVEL_TITLE, NAME, "");
         final String chosen = answer.action() == ElicitResult.Action.ACCEPT
                 ? String.valueOf(NullSafe.map(answer.content()).get(BEYOND_FORM))
-                : DONT_CLASSIFY;
-        return switch (chosen) {
-            case CLASSIFY, CLASSIFY_ALL -> ActivityCharacterisation.Choice.ALL;
-            case CLASSIFY_BUDGET -> ActivityCharacterisation.Choice.BUDGET;
-            default -> ActivityCharacterisation.Choice.NONE;
+                : LEVEL_QUICK;
+        final ActivityCharacterisation.Level level = switch (chosen) {
+            case LEVEL_STANDARD -> ActivityCharacterisation.Level.STANDARD;
+            case LEVEL_THOROUGH -> ActivityCharacterisation.Level.THOROUGH;
+            default -> ActivityCharacterisation.Level.QUICK;
         };
+        return new ActivityCharacterisation.Chosen(level, true);
+    }
+
+    /// @param estimate What each level would send.
+    /// @return The form's question: what is to be asked, and each level's model calls and rough time.
+    static String levelQuestion(final ActivityCharacterisation.Estimate estimate) {
+        final StringBuilder sb = new StringBuilder("Characterising asks the model, outside this conversation");
+        if (estimate.items() > 0) {
+            sb.append(", about ").append(estimate.items()).append(" loose item(s) (").append(estimate.questions())
+                    .append(" distinct text(s))");
+        }
+        if (estimate.themeQuestions() > 0) {
+            sb.append(estimate.items() > 0
+                    ? " and "
+                    : ", about ").append(estimate.themeQuestions()).append(" theme question(s)");
+        }
+        sb.append(", and names the activities. Quick: code alone, no model calls. Standard (recommended): ")
+                .append(callsAndTime(estimate, estimate.standardCalls()));
+        if (estimate.standardCalls() < estimate.thoroughCalls()) {
+            sb.append(", within the budget of ").append(estimate.budget()).append(" (flagged days and the most "
+                                                                                  + "recent first; the rest by code)");
+        }
+        return sb.append(". Thorough: ").append(callsAndTime(estimate, estimate.thoroughCalls()))
+                .append(". How thoroughly?").toString();
+    }
+
+    private static String callsAndTime(final ActivityCharacterisation.Estimate estimate, final int calls) {
+        return "about " + calls + " model call(s), about " + estimate.minutes(calls) + " min";
     }
 
     @SuppressWarnings("unchecked")
@@ -4143,6 +4202,17 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
 
     // What a probe found: the field holding the EventDetail element, or null.
+    // The thematic spans' plan, with its cache and where the cache is kept.
+    private record Themes(ThematicSpans.Plan plan,
+                          Map<String, Map<String, Object>> cache,
+                          WorkspacePath path) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
     private record Probed(String element) {
 
     }

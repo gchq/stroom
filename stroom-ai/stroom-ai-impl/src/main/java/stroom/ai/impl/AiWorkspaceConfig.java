@@ -52,7 +52,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     static final StroomDuration DEFAULT_JOIN_TIME_LIMIT = StroomDuration.ofMinutes(15);
     static final StroomDuration DEFAULT_TIMELINE_IDLE_CAP = StroomDuration.ofMinutes(30);
     static final int DEFAULT_TIMELINE_MAX_EVENTS = 200_000;
-    static final int DEFAULT_CHARACTERISE_EXCERPT_CHARS = 500;
+    static final int DEFAULT_CHARACTERISE_EXCERPT_CHARS = 200;
     static final int DEFAULT_CHARACTERISE_BATCH_ITEMS = 50;
     static final int DEFAULT_CHARACTERISE_MAX_ITEMS = 1_000;
     static final int DEFAULT_TIMELINE_MAX_XML_EVENTS = 50_000;
@@ -60,6 +60,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     static final int DEFAULT_SCREEN_ASK_PEOPLE = 300;
     static final StroomDuration DEFAULT_SCREEN_TIME_LIMIT = StroomDuration.ofMinutes(60);
     static final long DEFAULT_MAX_KEPT_PAGES_BYTES = 1024L * 1024 * 1024;
+    static final int DEFAULT_CHARACTERISE_MAX_CALLS = 100;
 
     private final long maxFileBytes;
     private final long maxChatBytes;
@@ -90,6 +91,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     private final int screenAskPeople;
     private final StroomDuration screenTimeLimit;
     private final long maxKeptPagesBytes;
+    private final int characteriseMaxCalls;
 
     public AiWorkspaceConfig() {
         maxFileBytes = DEFAULT_MAX_FILE_BYTES;
@@ -118,6 +120,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
         characteriseMaxItems = DEFAULT_CHARACTERISE_MAX_ITEMS;
         timelineMaxXmlEvents = DEFAULT_TIMELINE_MAX_XML_EVENTS;
         characteriseWorkers = DEFAULT_CHARACTERISE_WORKERS;
+        characteriseMaxCalls = DEFAULT_CHARACTERISE_MAX_CALLS;
         screenAskPeople = DEFAULT_SCREEN_ASK_PEOPLE;
         screenTimeLimit = DEFAULT_SCREEN_TIME_LIMIT;
         maxKeptPagesBytes = DEFAULT_MAX_KEPT_PAGES_BYTES;
@@ -307,8 +310,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     ///                                 model, or null for the default.
     /// @param characteriseBatchItems   The items a characterisation sends the model in one call, or null for the
     ///                                 default.
-    /// @param characteriseMaxItems     The most items a characterisation sends the model in one run without the
-    ///                                 user agreeing, or null for the default.
+    /// @param characteriseMaxItems     The most events of a source whose Events XML a characterisation reads for
+    ///                                 their content, or null for the default.
     public AiWorkspaceConfig(final Long maxFileBytes,
                              final Long maxChatBytes,
                              final Long maxUserBytes,
@@ -371,8 +374,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     ///                                 model, or null for the default.
     /// @param characteriseBatchItems   The items a characterisation sends the model in one call, or null for the
     ///                                 default.
-    /// @param characteriseMaxItems     The most items a characterisation sends the model in one run without the
-    ///                                 user agreeing, or null for the default.
+    /// @param characteriseMaxItems     The most events of a source whose Events XML a characterisation reads for
+    ///                                 their content, or null for the default.
     /// @param timelineMaxXmlEvents     The most events whose Events XML an activity timeline reads, or null for the
     ///                                 default.
     /// @param characteriseWorkers      The calls a characterisation makes to the model at once, or null for the
@@ -413,7 +416,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                 maxToolArgumentBytes, eqlDefaultMaxspan, joinWorkers, joinPushDownKeys, joinMaxKeys, joinMaxRows,
                 joinTimeLimit, timelineIdleCap, timelineMaxEvents, characteriseExcerptChars, characteriseBatchItems,
                 characteriseMaxItems, timelineMaxXmlEvents, characteriseWorkers, screenAskPeople, screenTimeLimit,
-                null);
+                null, null);
     }
 
     /// @param maxFileBytes             The largest a workspace file may be, or null for the default.
@@ -445,8 +448,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     ///                                 model, or null for the default.
     /// @param characteriseBatchItems   The items a characterisation sends the model in one call, or null for the
     ///                                 default.
-    /// @param characteriseMaxItems     The most items a characterisation sends the model in one run without the
-    ///                                 user agreeing, or null for the default.
+    /// @param characteriseMaxItems     The most events of a source whose Events XML a characterisation reads for
+    ///                                 their content, or null for the default.
     /// @param timelineMaxXmlEvents     The most events whose Events XML an activity timeline reads, or null for the
     ///                                 default.
     /// @param characteriseWorkers      The calls a characterisation makes to the model at once, or null for the
@@ -456,6 +459,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     /// @param screenTimeLimit          The longest a population screen may run, or null for the default.
     /// @param maxKeptPagesBytes        The most the pages a chat keeps for a re-screen may hold, or null for the
     ///                                 default.
+    /// @param characteriseMaxCalls     The most model calls an activity timeline makes at Standard for
+    ///                                 characterising and its themes together, or null for the default.
     @JsonCreator
     public AiWorkspaceConfig(@JsonProperty("maxFileBytes") final Long maxFileBytes,
                              @JsonProperty("maxChatBytes") final Long maxChatBytes,
@@ -485,7 +490,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                              @JsonProperty("characteriseWorkers") final Integer characteriseWorkers,
                              @JsonProperty("screenAskPeople") final Integer screenAskPeople,
                              @JsonProperty("screenTimeLimit") final StroomDuration screenTimeLimit,
-                             @JsonProperty("maxKeptPagesBytes") final Long maxKeptPagesBytes) {
+                             @JsonProperty("maxKeptPagesBytes") final Long maxKeptPagesBytes,
+                             @JsonProperty("characteriseMaxCalls") final Integer characteriseMaxCalls) {
         this.maxFileBytes = Objects.requireNonNullElse(maxFileBytes, DEFAULT_MAX_FILE_BYTES);
         this.maxChatBytes = Objects.requireNonNullElse(maxChatBytes, DEFAULT_MAX_CHAT_BYTES);
         this.maxUserBytes = Objects.requireNonNullElse(maxUserBytes, DEFAULT_MAX_USER_BYTES);
@@ -518,6 +524,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
         this.screenAskPeople = Objects.requireNonNullElse(screenAskPeople, DEFAULT_SCREEN_ASK_PEOPLE);
         this.screenTimeLimit = Objects.requireNonNullElse(screenTimeLimit, DEFAULT_SCREEN_TIME_LIMIT);
         this.maxKeptPagesBytes = Objects.requireNonNullElse(maxKeptPagesBytes, DEFAULT_MAX_KEPT_PAGES_BYTES);
+        this.characteriseMaxCalls = Objects.requireNonNullElse(characteriseMaxCalls,
+                DEFAULT_CHARACTERISE_MAX_CALLS);
     }
 
     /// The limits, with a population screen's defaults.
@@ -551,8 +559,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     ///                                 model, or null for the default.
     /// @param characteriseBatchItems   The items a characterisation sends the model in one call, or null for the
     ///                                 default.
-    /// @param characteriseMaxItems     The most items a characterisation sends the model in one run without the
-    ///                                 user agreeing, or null for the default.
+    /// @param characteriseMaxItems     The most events of a source whose Events XML a characterisation reads for
+    ///                                 their content, or null for the default.
     /// @param timelineMaxXmlEvents     The most events whose Events XML an activity timeline reads, or null for the
     ///                                 default.
     /// @param characteriseWorkers      The calls a characterisation makes to the model at once, or null for the
@@ -743,22 +751,22 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     }
 
     @JsonPropertyDescription("The most characters of an item's text (a message, an AI chat prompt) an activity "
-                             + "timeline's characterisation sends to the model, from its start.")
+                             + "timeline's characterisation sends to the model, from its start, cut at a word.")
     @JsonProperty("characteriseExcerptChars")
     public int getCharacteriseExcerptChars() {
         return characteriseExcerptChars;
     }
 
-    @JsonPropertyDescription("The items an activity timeline's characterisation sends to the model in one call, "
-                             + "outside the chat's conversation.")
+    @JsonPropertyDescription("The questions (distinct texts) an activity timeline's characterisation sends to the "
+                             + "model in one call, outside the chat's conversation.")
     @JsonProperty("characteriseBatchItems")
     public int getCharacteriseBatchItems() {
         return characteriseBatchItems;
     }
 
-    @JsonPropertyDescription("The most items an activity timeline's characterisation sends to the model in one run "
-                             + "before the user is asked (runAnyway over MCP); past it, the rest are left "
-                             + "unclassified.")
+    @JsonPropertyDescription("The most events of a source whose Events XML an activity timeline's "
+                             + "characterisation reads for their content (text, title, object) where the index "
+                             + "holds none, spread over the period.")
     @JsonProperty("characteriseMaxItems")
     public int getCharacteriseMaxItems() {
         return characteriseMaxItems;
@@ -778,6 +786,15 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     @JsonProperty("characteriseWorkers")
     public int getCharacteriseWorkers() {
         return characteriseWorkers;
+    }
+
+    @JsonPropertyDescription("The most model calls an activity timeline makes at its Standard thoroughness, for "
+                             + "characterising and its thematic spans together, outside the chat's conversation: "
+                             + "past it, the rest is left to code (flagged days and the most recent weeks are asked "
+                             + "about first). Thorough, which the user may choose, has no cap.")
+    @JsonProperty("characteriseMaxCalls")
+    public int getCharacteriseMaxCalls() {
+        return characteriseMaxCalls;
     }
 
     @JsonPropertyDescription("The most people a population screen (compare_activity scope population) reads "
@@ -834,6 +851,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                ", characteriseExcerptChars=" + characteriseExcerptChars +
                ", characteriseBatchItems=" + characteriseBatchItems +
                ", characteriseMaxItems=" + characteriseMaxItems +
+               ", characteriseMaxCalls=" + characteriseMaxCalls +
                ", timelineMaxXmlEvents=" + timelineMaxXmlEvents +
                ", characteriseWorkers=" + characteriseWorkers +
                ", screenAskPeople=" + screenAskPeople +
