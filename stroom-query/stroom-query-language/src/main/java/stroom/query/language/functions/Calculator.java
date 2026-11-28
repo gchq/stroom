@@ -180,6 +180,7 @@ abstract class Calculator {
 
     private static String notANumber(final Val val) {
         return switch (val.type()) {
+            case DATE -> "A date is not a number";
             case DATETIME -> "A datetime is not a number";
             case DURATION -> "A duration is not a number";
             default -> "A period is not a number";
@@ -188,6 +189,9 @@ abstract class Calculator {
 
     // Not a number, but has arithmetic of its own.
     private static boolean isTime(final Val val) {
-        return Type.PERIOD.equals(val.type()) || Type.DURATION.equals(val.type()) || Type.DATETIME.equals(val.type());
+        return Type.PERIOD.equals(val.type())
+               || Type.DURATION.equals(val.type())
+               || Type.DATETIME.equals(val.type())
+               || Type.DATE.equals(val.type());
     }
 }

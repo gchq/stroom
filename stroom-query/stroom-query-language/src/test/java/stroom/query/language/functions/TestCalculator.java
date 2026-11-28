@@ -22,6 +22,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.math.BigDecimal;
 import java.text.ParseException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.Period;
 import java.util.Map;
 
@@ -117,7 +119,8 @@ class TestCalculator {
         assertThat(evalTyped(expression, a)).isEqualTo(expected);
     }
 
-    // Evaluates an expression whose fields a, b and c are of the types given, as `type:value`.
+    // Evaluates an expression whose fields a, b and c are of the types given, as `type:value`, in a query whose
+    // time zone is Europe/London.
     static String evalTyped(final String expression, final String... fields) throws ParseException {
         final FieldIndex fieldIndex = new FieldIndex();
         final Val[] values = new Val[fields.length];
@@ -149,6 +152,8 @@ class TestCalculator {
             case "decimal" -> ValDecimal.create(new BigDecimal(value));
             case "duration" -> ValDuration.create(Duration.parse(value));
             case "period" -> ValPeriod.create(Period.parse(value));
+            case "date" -> ValDate.create(LocalDate.parse(value));
+            case "datetime" -> ValDateTime.create(Instant.parse(value));
             default -> throw new IllegalArgumentException(type);
         };
     }

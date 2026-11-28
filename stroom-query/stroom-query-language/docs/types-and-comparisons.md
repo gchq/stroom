@@ -225,6 +225,9 @@ Anything else is refused, such as a datetime or a duration with a number.
   `toEpoch(Time, 'ms')`. They become durations and back by multiplying and dividing: `Seconds * 1s` and
   `Elapsed / 1s`.
 - `makeDate()`, `makeDateTime()` and `makePeriod()` make values from parts, and give null for parts that can't be.
+  `makeDate(year, month, day)` gives a date, and is refused with time parts or a time zone, with `makeDateTime()`
+  suggested. `makeDateTime()` takes a year, month and day, then an hour, minute, second and millisecond if they are
+  given, then a time zone if it is given. Decided 2026-11-27.
 
 
 ## Showing values
@@ -304,7 +307,11 @@ which keep the narrower type, are deprecated. Decided 2026-11-27.
 - `datetimeDiff('day', a, b)` is the long number of days that `a` is after `b`, counted as the days that begin between
   them in the time zone of the query, as Kusto's `datetime_diff` is, which is accepted too. The parts are `year`,
   `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, `millisecond`, `microsecond` and `nanosecond`, and
-  `a` and `b` are dates or datetimes.
+  `a` and `b` are dates or datetimes. A time zone can be given after them, as for the other calendar functions, and
+  hours and shorter parts are counted on its clock too, so an hour in India begins at half past in UTC.
+  `dateDiff(unit, start, end)` is kept, and counts whole units instead: there is no whole month from 31 January to
+  1 February. The part can be in any case, and a week begins on a Monday for `datetime_diff` too, unlike Kusto's.
+  Decided 2026-11-27.
 - Adding months to a day that the month doesn't have gives its last day: `2024-01-31 + 1M` is `2024-02-29`.
 - A period and a duration don't add or compare: `toDuration(1d) + 2h` says that a day is 24 hours. `Time + 1d + 2h` is
   allowed, as each is added to a datetime.
@@ -791,7 +798,7 @@ Each rule with what it follows. Facts with no source are general knowledge that 
 | `abs()` and `sign()` | Kusto and SQL, and Splunk for `abs()` | |
 | `datetimeDiff()` counts the boundaries between | Kusto's `datetime_diff` | |
 | A double has an exponent outside 0.000001 to 1e21 | JavaScript and JSON | Java, from 0.001 to 10,000,000 |
-| A week starts on a Monday | ISO 8601 | Kusto's `startofweek` and Splunk's `@w0`, which start on a Sunday |
+| A week starts on a Monday | ISO 8601 | Kusto's `startofweek` and `datetime_diff`, and Splunk's `@w0`, which start on a Sunday |
 | A clock is read as a duration | Kusto's `totimespan()` | |
 | `has` with words needs all of them, anywhere | Splunk's words, and Kusto's `has_all` | Elasticsearch's `match_phrase` |
 | Grammars in ANTLR 4 | Trino, Spark SQL and ES\|QL | Stroom today, whose parser is written by hand. PostgreSQL uses Bison. |

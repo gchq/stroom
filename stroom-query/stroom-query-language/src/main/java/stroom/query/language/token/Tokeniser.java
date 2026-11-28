@@ -104,7 +104,8 @@ public class Tokeniser {
         tokens = tagKeyword("dictionary", TokenType.DICTIONARY, tokens);
 
         // Tag functions.
-        tokens = split("([a-z][a-zA-Z]*)(\\()", 1, TokenType.FUNCTION_NAME, tokens);
+        // A name can hold `_`, as Kusto's names such as `datetime_diff` do.
+        tokens = split("([a-z][a-zA-Z_]*)(\\()", 1, TokenType.FUNCTION_NAME, tokens);
 
         // Tag brackets.
         tokens = split("\\(", 0, TokenType.OPEN_BRACKET, tokens);

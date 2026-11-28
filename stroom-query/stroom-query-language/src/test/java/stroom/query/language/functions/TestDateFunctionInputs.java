@@ -173,13 +173,15 @@ class TestDateFunctionInputs {
                     "formatPeriod({})",
                     "makeDate({}, 7, 1)",
                     "makeDate(2024, {}, 1)",
-                    "makeDate(2024, 7, 1, {}, 0)",
+                    "makeDateTime({}, 7, 1)",
+                    "makeDateTime(2024, 7, 1, {}, 0)",
                     "makePeriod({}, 0, 0)",
                     "makePeriod(0, 0, {})",
                     "fromEpoch({}, 'ms')",
                     // Units.
                     "datePart(" + DATE + ", {})",
                     "dateDiff({}, " + DATE + ", " + LATER_DATE + ")",
+                    "datetimeDiff({}, " + DATE + ", " + LATER_DATE + ")",
                     "fromEpoch(1, {})",
                     "toEpoch(" + DATE + ", {})",
                     // Time zones.
@@ -188,7 +190,8 @@ class TestDateFunctionInputs {
                     "datePart(" + DATE + ", 'hour', {})",
                     "dateDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "periodBetween(" + DATE + ", " + LATER_DATE + ", {})",
-                    "makeDate(2024, 7, 1, 0, 0, 0, 0, {})",
+                    "makeDateTime(2024, 7, 1, 0, 0, 0, 0, {})",
+                    "datetimeDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "floor(" + DATE + ", 1d, null(), {})",
                     "formatDate(" + DATE + ", 'HH', {})",
                     "parseDate('2024-07-03 09', 'yyyy-MM-dd HH', {})")

@@ -88,10 +88,12 @@ public abstract class NumericFunction extends AbstractManyChildFunction {
         return value;
     }
 
-    // Datetimes, durations and periods are not numbers, but have arithmetic of their own, which DateArithmetic does.
+    // Dates, datetimes, durations and periods are not numbers, but have arithmetic of their own, which
+    // DateArithmetic does.
     private static boolean isOperand(final Val val) {
         return val.type().isNumber()
                || Type.PERIOD.equals(val.type())
+               || Type.DATE.equals(val.type())
                || Type.DATETIME.equals(val.type())
                || Type.DURATION.equals(val.type());
     }

@@ -32,7 +32,8 @@ import java.util.function.Supplier;
                 description = "Counts the whole units from one date to another. Days and longer units are counted on " +
                         "the calendar in a time zone, and shorter units are exact. 31 January to 1 February is 0 " +
                         "whole months. To count the months that start between two dates use dateDiff('month', " +
-                        "floorMonth(start), floorMonth(end)).",
+                        "floorMonth(start), floorMonth(end)), or datetimeDiff('month', end, start), which counts the " +
+                        "boundaries between them.",
                 args = {
                         @FunctionArg(
                                 name = "unit",

@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -56,7 +57,9 @@ final class DateArithmetic {
     /// @param zone  Gets the time zone that periods are added in.
     /// @return The sum, or `null` if there is no rule for the two types.
     static Val add(final Val left, final Val right, final Supplier<ZoneId> zone) {
-        if (isNotNumeric(left) || isNotNumeric(right)) {
+        if (isDay(left) || isDay(right)) {
+            return addToDay(left, right, zone);
+        } else if (isNotNumeric(left) || isNotNumeric(right)) {
             return null;
         }
         refuseNumber(left, right, "add");
@@ -118,7 +121,9 @@ final class DateArithmetic {
     /// @param zone  Gets the time zone that periods are subtracted in.
     /// @return The difference, or `null` if there is no rule for the two types.
     static Val subtract(final Val left, final Val right, final Supplier<ZoneId> zone) {
-        if (isNotNumeric(left) || isNotNumeric(right)) {
+        if (isDay(left) || isDay(right)) {
+            return subtractWithDay(left, right, zone);
+        } else if (isNotNumeric(left) || isNotNumeric(right)) {
             return null;
         }
         refuseNumber(left, right, "subtract");
@@ -151,8 +156,11 @@ final class DateArithmetic {
     /// @param right The value to multiply it by.
     /// @return The product, or `null` if there is no rule for the two types.
     static Val multiply(final Val left, final Val right) {
-        if (isDate(left) || isDate(right)) {
-            throw new DateTimeException("Can't multiply a date");
+        if (isDate(left) || isDate(right) || isDay(left) || isDay(right)) {
+            throw new DateTimeException("Can't multiply "
+                                        + Casts.lowerArticle((isDate(left) || isDay(left)
+                                                ? left
+                                                : right).type()));
         } else if (isAmount(left) && isAmount(right)) {
             throw new DateTimeException("Can't multiply " + Casts.lowerArticle(left.type()) + " by "
                                         + Casts.lowerArticle(right.type()));
@@ -186,10 +194,11 @@ final class DateArithmetic {
     /// @param right The value to divide it by.
     /// @return The result, or `null` if there is no rule for the two types.
     static Val divide(final Val left, final Val right) {
-        if (isDate(right)) {
-            throw new DateTimeException("Can't divide by a date");
-        } else if (isDate(left)) {
-            throw new DateTimeException("Can't divide a date. Use toEpoch() for its time since 1970 as a number");
+        if (isDate(right) || isDay(right)) {
+            throw new DateTimeException("Can't divide by " + Casts.lowerArticle(right.type()));
+        } else if (isDate(left) || isDay(left)) {
+            throw new DateTimeException("Can't divide " + Casts.lowerArticle(left.type())
+                                        + ". Use toEpoch() for its time since 1970 as a number");
         } else if (isPeriod(left) && !isAmount(right)) {
             throw new DateTimeException("Can't divide a period by a number");
         } else if (isPeriod(left) || isPeriod(right)) {
@@ -220,7 +229,11 @@ final class DateArithmetic {
     /// @param right The value to divide it by.
     /// @return The remainder, or `null` if there is no rule for the two types.
     static Val modulo(final Val left, final Val right) {
-        if (isNotNumeric(left) || isNotNumeric(right) || (!isTime(left) && !isTime(right))) {
+        if ((isDay(left) && right.type().isValue()) || (isDay(right) && left.type().isValue())) {
+            throw new DateTimeException("Can't take the remainder of " + Casts.lowerArticle(left.type())
+                                        + " divided by "
+                                        + Casts.lowerArticle(right.type()) + ". Both must be durations");
+        } else if (isNotNumeric(left) || isNotNumeric(right) || (!isTime(left) && !isTime(right))) {
             return null;
         } else if (!isDuration(left) || !isDuration(right)) {
             throw new DateTimeException("Can't take the remainder of " + Casts.lowerArticle(left.type())
@@ -488,6 +501,61 @@ final class DateArithmetic {
             return ValDuration.create(Duration.ofDays(period.getDays()));
         }
         return val;
+    }
+
+    // A day and a period give a day, and a day and a duration a datetime, from midnight in the time zone of the
+    // query. Text, which isn't a day or a length of time, is left to the calculator.
+    private static Val addToDay(final Val left, final Val right, final Supplier<ZoneId> zone) {
+        final Val day = isDay(left)
+                ? left
+                : right;
+        final Val other = day == left
+                ? right
+                : left;
+        if (other instanceof final ValPeriod period) {
+            return ValDate.create(((ValDate) day).getDate().plus(period.toPeriod()));
+        } else if (isDuration(other)) {
+            return ValDateTime.create(midnight(day, zone).plus(toDuration(other)));
+        } else if (isDay(other) || isDate(other)) {
+            throw new DateTimeException("Can't add " + Casts.lowerArticle(other.type()) + " to a date");
+        } else if (other.toDouble() != null) {
+            throw refuseNumberWithDay("Can't add a date and " + Casts.lowerArticle(other.type()));
+        }
+        return null;
+    }
+
+    // A day less a period is a day, less a duration a datetime, and less a day a period of days. A day and a datetime
+    // are a duration apart, from midnight in the time zone of the query.
+    private static Val subtractWithDay(final Val left, final Val right, final Supplier<ZoneId> zone) {
+        if (isDay(left) && right instanceof final ValPeriod period) {
+            return ValDate.create(((ValDate) left).getDate().minus(period.toPeriod()));
+        } else if (isDay(left) && isDuration(right)) {
+            return ValDateTime.create(midnight(left, zone).minus(toDuration(right)));
+        } else if (isDay(left) && isDay(right)) {
+            return ValPeriod.create(Period.ofDays(Math.toIntExact(
+                    ChronoUnit.DAYS.between(((ValDate) right).getDate(), ((ValDate) left).getDate()))));
+        } else if (isDay(left) && isDate(right)) {
+            return ValDuration.create(Duration.between(toInstant(right), midnight(left, zone)));
+        } else if (isDate(left) && isDay(right)) {
+            return ValDuration.create(Duration.between(midnight(right, zone), toInstant(left)));
+        } else if (isDay(right) && (isAmount(left) || left.toDouble() != null)) {
+            throw new DateTimeException("Can't subtract a date from " + Casts.lowerArticle(left.type()));
+        } else if (isDay(left) && right.toDouble() != null) {
+            throw refuseNumberWithDay("Can't subtract " + Casts.lowerArticle(right.type()) + " from a date");
+        }
+        return null;
+    }
+
+    private static DateTimeException refuseNumberWithDay(final String refusal) {
+        return new DateTimeException(refusal + ", as a number has no unit. Give it one, as in 5d");
+    }
+
+    private static Instant midnight(final Val day, final Supplier<ZoneId> zone) {
+        return ((ValDate) day).getDate().atStartOfDay(zone.get()).toInstant();
+    }
+
+    private static boolean isDay(final Val val) {
+        return val instanceof ValDate;
     }
 
     private static Val shift(final Val date, final Period period, final Supplier<ZoneId> zone) {

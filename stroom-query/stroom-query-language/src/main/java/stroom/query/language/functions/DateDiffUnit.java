@@ -52,7 +52,7 @@ enum DateDiffUnit {
     /// @throws DateTimeException If there is no unit with that name.
     static DateDiffUnit fromName(final String name) {
         for (final DateDiffUnit unit : values()) {
-            if (unit.name.equals(name)) {
+            if (unit.name.equalsIgnoreCase(name)) {
                 return unit;
             }
         }
