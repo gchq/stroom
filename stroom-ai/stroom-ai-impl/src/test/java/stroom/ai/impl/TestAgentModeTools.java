@@ -341,7 +341,7 @@ class TestAgentModeTools {
                 .doesNotContain(AiMemoryService.GUIDANCE)
                 .doesNotContain("plan.md");
         assertThat(toolResult(requests.get(1), "a")).isEqualTo("the fact");
-        assertThat(toolResult(requests.get(1), "b")).startsWith("Not run: in " + mode.getDisplayValue() + " mode");
+        assertThat(toolResult(requests.get(1), "b")).isEqualTo(ReadOnlyCalls.CALL_REFUSAL);
         Mockito.verify(memoryService, Mockito.never()).append(Mockito.anyInt(), Mockito.any(), Mockito.any());
     }
 
