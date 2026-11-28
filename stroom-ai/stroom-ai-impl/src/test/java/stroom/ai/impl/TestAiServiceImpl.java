@@ -17,6 +17,7 @@
 package stroom.ai.impl;
 
 import stroom.cache.api.CacheManager;
+import stroom.openai.shared.OpenAIModelDoc;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.http.HttpClientConfig;
 import stroom.util.shared.time.SimpleDuration;
@@ -76,6 +77,17 @@ class TestAiServiceImpl {
         assertThat(AiServiceImpl.modelDescription("{\"id\": \"router/any\", \"owned_by\": \"gateway\"}",
                 "router/any")).contains("\"owned_by\" : \"gateway\"");
         assertThat(AiServiceImpl.modelDescription("OK", "router/any")).isEqualTo("Model 'router/any' was found.");
+    }
+
+    @Test
+    void anEmptyBaseUrlMeansOpenAisOwn() {
+        // As it does for the model clients; the settings screen gives an empty base URL when none is entered.
+        assertThat(AiServiceImpl.getUrl(OpenAIModelDoc.builder().uuid("u").baseUrl("").build(), "models"))
+                .isEqualTo("https://api.openai.com/v1/models");
+        assertThat(AiServiceImpl.getUrl(OpenAIModelDoc.builder().uuid("u").build(), "models"))
+                .isEqualTo("https://api.openai.com/v1/models");
+        assertThat(AiServiceImpl.getUrl(OpenAIModelDoc.builder().uuid("u").baseUrl("http://h/v1/").build(),
+                "models")).isEqualTo("http://h/v1/models");
     }
 
     @Test

@@ -23,6 +23,8 @@ import stroom.docstore.api.DocumentResourceHelper;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
 import stroom.openai.shared.ListMcpToolsResponse;
+import stroom.openai.shared.ListModelIdsRequest;
+import stroom.openai.shared.ListModelIdsResponse;
 import stroom.openai.shared.McpToolDescription;
 import stroom.openai.shared.McpToolPolicy;
 import stroom.openai.shared.McpToolServerConfig;
@@ -61,6 +63,7 @@ public class OpenAIModelResourceImpl implements OpenAIModelResource, FetchWithUu
     private final Provider<DocumentResourceHelper> documentResourceHelperProvider;
     private final Provider<SecurityContext> securityContextProvider;
     private final Provider<McpToolServerFactory> mcpToolServerFactoryProvider;
+    private final Provider<ModelIdListService> modelIdListServiceProvider;
 
     @Inject
     OpenAIModelResourceImpl(
@@ -68,8 +71,10 @@ public class OpenAIModelResourceImpl implements OpenAIModelResource, FetchWithUu
             final Provider<AiService> aiServiceProvider,
             final Provider<DocumentResourceHelper> documentResourceHelperProvider,
             final Provider<SecurityContext> securityContextProvider,
-            final Provider<McpToolServerFactory> mcpToolServerFactoryProvider) {
+            final Provider<McpToolServerFactory> mcpToolServerFactoryProvider,
+            final Provider<ModelIdListService> modelIdListServiceProvider) {
         this.openAIModelStoreProvider = openAIModelStoreProvider;
+        this.modelIdListServiceProvider = modelIdListServiceProvider;
         this.mcpToolServerFactoryProvider = mcpToolServerFactoryProvider;
         this.aiServiceProvider = aiServiceProvider;
         this.documentResourceHelperProvider = documentResourceHelperProvider;
@@ -127,6 +132,14 @@ public class OpenAIModelResourceImpl implements OpenAIModelResource, FetchWithUu
             LOGGER.debug(e::getMessage, e);
             return new OpenAIModelTestResponse(false, NullSafe.nonBlankStringElse(e.getMessage(), e.toString()));
         }
+    }
+
+    @Override
+    @AutoLogged(value = OperationType.PROCESS, verb = "List OpenAI model IDs")
+    public ListModelIdsResponse listModelIds(final ListModelIdsRequest request) {
+        // Logged as testing the model is: Stroom connects to the endpoint with the model's API key. The service
+        // checks the user can edit the model first.
+        return modelIdListServiceProvider.get().listModelIds(request);
     }
 
     @Override

@@ -399,11 +399,25 @@ public class AiServiceImpl implements AiService {
     }
 
     private Optional<String> getApiKey(final OpenAIModelDoc doc) {
-        final String apiKeyName = doc.getApiKeyName();
+        if (NullSafe.isBlankString(doc.getApiKeyName())) {
+            return Optional.empty();
+        }
+        return apiKey(securityContext, storedSecretsProvider.get(), doc.getApiKeyName());
+    }
+
+    /// The API key held by a stored access token credential, as the current user may use it.
+    ///
+    /// @param securityContext The current user's security context.
+    /// @param storedSecrets   The stored credentials.
+    /// @param apiKeyName      The credential's name, or null for none.
+    /// @return The key; empty when no credential is named, or it holds no access token.
+    static Optional<String> apiKey(final SecurityContext securityContext,
+                                   final StoredSecrets storedSecrets,
+                                   final String apiKeyName) {
         if (NullSafe.isNonBlankString(apiKeyName)) {
             // Users only need USE on the cred to use it.
             final StoredSecret storedSecret = securityContext.useAsReadResult(() ->
-                    storedSecretsProvider.get().get(apiKeyName));
+                    storedSecrets.get(apiKeyName));
 
             if (storedSecret != null) {
                 if (storedSecret.secret() instanceof final AccessTokenSecret accessTokenSecret) {
@@ -416,8 +430,14 @@ public class AiServiceImpl implements AiService {
         return Optional.empty();
     }
 
-    private String getUrl(final OpenAIModelDoc modelDoc, final String path) {
-        String url = Objects.requireNonNullElse(modelDoc.getBaseUrl(), "https://api.openai.com/v1");
+    /// A URL under a model's base URL (OpenAI's own when it has none).
+    ///
+    /// @param modelDoc The model.
+    /// @param path     The path under the base URL, e.g. `models`, or null for the base URL itself.
+    /// @return The URL.
+    static String getUrl(final OpenAIModelDoc modelDoc, final String path) {
+        // An empty base URL means OpenAI's own, as it does for the model clients.
+        String url = NullSafe.nonBlankStringElse(modelDoc.getBaseUrl(), "https://api.openai.com/v1");
         if (!url.endsWith("/")) {
             url = url + "/";
         }

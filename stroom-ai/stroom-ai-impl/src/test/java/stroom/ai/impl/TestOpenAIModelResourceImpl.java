@@ -18,6 +18,8 @@ package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
 import stroom.credentials.api.StoredSecrets;
+import stroom.openai.shared.ListModelIdsRequest;
+import stroom.openai.shared.ListModelIdsResponse;
 import stroom.openai.shared.McpAuthMode;
 import stroom.openai.shared.McpToolPolicy;
 import stroom.openai.shared.McpToolPolicyRule;
@@ -51,7 +53,7 @@ class TestOpenAIModelResourceImpl {
             () -> Mockito.mock(UserIdentityFactory.class), new McpClientCache(), () -> null, AiConfig::new,
             () -> Mockito.mock(OpenIdConfiguration.class), () -> null);
     private final OpenAIModelResourceImpl resource = new OpenAIModelResourceImpl(
-            () -> null, () -> null, () -> null, () -> securityContext, () -> factory);
+            () -> null, () -> null, () -> null, () -> securityContext, () -> factory, () -> null);
 
     @Test
     void validateModel_saysWhichModelsTheEndpointServesWhenItsIsNotOne() {
@@ -60,7 +62,7 @@ class TestOpenAIModelResourceImpl {
                 "https://api.example/v1/models", List.of("gpt-4o", "o3")));
         allowEdit(true);
         final OpenAIModelResourceImpl withService = new OpenAIModelResourceImpl(
-                () -> null, () -> aiService, () -> null, () -> securityContext, () -> factory);
+                () -> null, () -> aiService, () -> null, () -> securityContext, () -> factory, () -> null);
 
         final OpenAIModelTestResponse response = withService.validateModel(OpenAIModelDoc.builder()
                 .uuid("model-uuid")
@@ -80,7 +82,7 @@ class TestOpenAIModelResourceImpl {
         final AiService aiService = Mockito.mock(AiService.class);
         Mockito.when(aiService.getModel(Mockito.any())).thenReturn("{\"id\": \"gpt-4o\"}");
         final OpenAIModelResourceImpl withService = new OpenAIModelResourceImpl(
-                () -> null, () -> aiService, () -> null, () -> securityContext, () -> factory);
+                () -> null, () -> aiService, () -> null, () -> securityContext, () -> factory, () -> null);
         final OpenAIModelDoc model = OpenAIModelDoc.builder().uuid("model-uuid").modelId("gpt-4o").build();
         Mockito.when(securityContext.hasDocumentPermission(Mockito.any(), Mockito.eq(DocumentPermission.USE)))
                 .thenReturn(true);
@@ -150,6 +152,32 @@ class TestOpenAIModelResourceImpl {
 
         assertThat(response.isOk()).isFalse();
         assertThat(response.getMessage()).contains("endpoint");
+    }
+
+    @Test
+    void listModelIds_isTheServicesAnswer() {
+        final ModelIdListService service = Mockito.mock(ModelIdListService.class);
+        final ListModelIdsRequest request = new ListModelIdsRequest(
+                OpenAIModelDoc.builder().uuid("model-uuid").build(), false);
+        final ListModelIdsResponse answer = new ListModelIdsResponse(List.of("gpt-4o", "o3"), null);
+        Mockito.when(service.listModelIds(request)).thenReturn(answer);
+        final OpenAIModelResourceImpl withService = new OpenAIModelResourceImpl(
+                () -> null, () -> null, () -> null, () -> securityContext, () -> factory, () -> service);
+
+        assertThat(withService.listModelIds(request)).isSameAs(answer);
+    }
+
+    @Test
+    void listModelIds_letsTheServicesPermissionRefusalThrough() {
+        // A refusal isn't a listing failure to show under the field: it is the user's lack of permission.
+        final ModelIdListService service = Mockito.mock(ModelIdListService.class);
+        Mockito.when(service.listModelIds(Mockito.any())).thenThrow(new PermissionException(null, "no"));
+        final OpenAIModelResourceImpl withService = new OpenAIModelResourceImpl(
+                () -> null, () -> null, () -> null, () -> securityContext, () -> factory, () -> service);
+
+        assertThatThrownBy(() -> withService.listModelIds(new ListModelIdsRequest(
+                OpenAIModelDoc.builder().uuid("model-uuid").build(), true)))
+                .isInstanceOf(PermissionException.class);
     }
 
     private void allowEdit(final boolean allowed) {
