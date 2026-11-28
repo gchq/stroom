@@ -3622,6 +3622,15 @@ opens it in a resizable Stroom dialog drawn at the dialog's width, with the same
   by the parser and, line by line, by a port of Mermaid's gantt lexer rules (`TestGanttChartExamples`), as there is
   no Mermaid offline; paste one into the Mermaid Live Editor to check it against Mermaid itself.
 
+* **What a bar holds** (2026-11-28): a table's `description` (else `reason`, else `how`), `events` (a count),
+  `start_detail` and `end_detail` columns are written after each task as
+  `%% about <text> | <events> | <start detail> | <end detail>` (stripped like the events, `:` and `,` kept, the text
+  cut to 160 and each detail to 60 characters, at most 300 in all; read by the parser after the task, its events and
+  level, once, the events digits); a bar merged from several has none. The chat shows them in the bar's HTML tooltip,
+  and in a chart with levels a bar in focus (hovered, or pinned by a click) has its parent and children outlined and
+  connected; "Show links" draws every connector. The timeline's levels table has `start_detail` and `end_detail`:
+  what a finest span's first and last events were of (object, else title).
+
 ### `propose_dashboard`
 
 Content · read-only · checks Use on the data source · chat only · Classes: `ProposeDashboardTool`,

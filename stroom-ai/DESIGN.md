@@ -1603,7 +1603,7 @@ is the user's choice.
   so no shared code changes. Not in Documentation docs (their tab's `MarkdownPreviewPresenter` is shared by every
   document type): a ```` ```mermaid ```` block there stays a code block. The GWT work is in `stroom.ai.client`, the
   parser in `stroom-core-shared`'s `stroom.ai.shared`.
-* **Not at first**: hover and pan (an SVG `title` a bar's tooltip, cheap later); zoom was built after, below.
+* **Not built**: pan; hover was built after (tooltips and the hierarchy, below), as was zoom.
 * **Zoom and maximise, as built (2026-11-23)**: in the chat only, no change to the tool, its block or the parser. A
   drag across the plot or axis (a band while dragging, Escape cancels, under 5 px a click) redraws the chart at the
   span (bars cut to it, tasks outside left out, lanes and legend kept, ticks for the span with a finer format when
@@ -1614,6 +1614,18 @@ is the user's choice.
   answer is re-rendered; the handlers are delegated from the conversation (and the dialog's panel), never bound to a
   chart, and a drag's page-wide preview handler lives only from mouse down to mouse up (`AiGanttInteraction`). A
   wider-than-the-chat zoomed chart with pinned lane labels was left out: Maximise gives the room instead.
+* **Tooltips and the hierarchy, as built (2026-11-28, chat 197)**: a bar's, marker's or bar end's tooltip is
+  Stroom's own HTML tooltip (`TooltipPresenter`, shown without taking the focus; `AiGanttTooltip`,
+  `AiGanttTooltips`), not an SVG `title`: the name in bold by a swatch of its colour, then at most five short lines
+  (When, Lasted; for a span with children About, Events and Contains, its first three children's names; for any
+  other the events it starts and ends at and what they were of, then About). `gantt_chart` carries this as
+  `%% about <text> | <events> | <start detail> | <end detail>` (from a table's description/reason/how, events,
+  start_detail and end_detail columns, at most 300 characters), and the timeline's levels table gained
+  `start_detail` and `end_detail`. In a chart with levels, pointing at a span puts it in focus (its parent and
+  children outlined dotted and joined to it by dotted connectors, the rest faded); a click pins that until clicked
+  again or Escape (the legend still picks a name out); "Show links" draws every child-to-parent connector of the
+  levels shown. A legend item cut short shows its whole name in the same tooltip, also when reached with Tab. Not
+  yet: cut-short lane labels keep their SVG `title`.
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),
