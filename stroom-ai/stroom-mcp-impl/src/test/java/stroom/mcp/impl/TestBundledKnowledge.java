@@ -148,6 +148,18 @@ class TestBundledKnowledge {
     }
 
     @Test
+    void theJoinsGuideSaysActivityTimelineAsksForItsOwnSourcesAndFindsItsPeriod() {
+        // Chat 197: the agent called list_data_sources and asked the user for sources and a guessed period
+        // ("Last 7 days / Last 30 days") before activity_timeline, whose own form asks for the sources.
+        final String guide = String.join(" ", new BundledKnowledge().guide("joins").orElseThrow().split("\\s+"));
+
+        assertThat(guide).contains("activity_timeline asks for its sources itself (in a chat's form, the attached "
+                                   + "table or dashboard first) and finds the period from the data (none given: "
+                                   + "the last 7 days, else the 7 days to the person's latest events), so there is "
+                                   + "no need to list data sources or ask for sources or a period first.");
+    }
+
+    @Test
     void theInstructionsFitWhatStroomAiGivesAServer() {
         // Seen: the instructions grew to 20,675 characters, past the 20,000 Stroom AI gives one server's
         // instructions, and its agent never saw the last rules: they were cut without a word. Stroom's own must fit

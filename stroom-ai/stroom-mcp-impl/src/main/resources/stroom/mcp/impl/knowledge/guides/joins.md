@@ -105,6 +105,9 @@ sequence_query finds ordered events by the same entity within a time span, in on
 activity_timeline builds one user's (or entity's) timeline for a period from any Elastic Index sources, each read
 for that user alone as the streaming join reads a side, and worked out in code.
 
+- activity_timeline asks for its sources itself (in a chat's form, the attached table or dashboard first) and finds
+  the period from the data (none given: the last 7 days, else the 7 days to the person's latest events), so there is
+  no need to list data sources or ask for sources or a period first.
 - Sources: given (index names will do), `all`, or omitted: the user is asked in a form (with a dashboard attached,
   its data source, all supported, or their own words matched to indexes and confirmed); over MCP with no form, every
   Elastic Index the user can use, those without the user's events listed and left out.
