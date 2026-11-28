@@ -72,10 +72,11 @@ final class TimelineTables {
     /// A period's kind in `spans.csv`.
     static final String PERIOD_KIND = "period";
     /// The columns of `activity-levels.csv`: every level of the activities view, each row with its id, level and
-    /// parent, how its members were chosen and how many events it holds.
+    /// parent, how its members were chosen and how many events it holds; a finest span's also what the events it
+    /// starts and ends at were of (their object, else their title), shown when its bar in the chat is pointed at.
     static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "activity", "activity_label", "day",
             "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
-            "reason");
+            "reason", "start_detail", "end_detail");
     /// The most ids a level's row lists of what it was made from; the rest are counted.
     static final int MADE_OF_LISTED = 50;
     /// The membership columns of `events.csv`: each event's detail spans, its thematic span or run, its activity,
@@ -590,7 +591,7 @@ final class TimelineTables {
                             ? "period"
                             : "characterisation", String.valueOf(events), String.join("; ", row.evidence()),
                     NullSafe.string(row.startEvent()), NullSafe.string(row.endEvent()), madeOf(row.spans()),
-                    NullSafe.string(reasons.get(row.activity()))));
+                    NullSafe.string(reasons.get(row.activity())), "", ""));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             final String activity = NullSafe.string(unit.activity());
@@ -609,7 +610,7 @@ final class TimelineTables {
                     "", madeOf(ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? unit.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
                             .map(Event::ref).toList()
-                            : unit.spans()), unit.reason()));
+                            : unit.spans()), unit.reason(), "", ""));
         }
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
@@ -618,6 +619,8 @@ final class TimelineTables {
             }
             final String activity = membership.activityOf(span);
             final String unit = membership.unitOf(span);
+            final List<Event> events = span.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
+                    .sorted(Comparator.comparingLong(Event::time)).toList();
             rows.add(List.of(span.id(), String.valueOf(ThematicSpans.FINEST), unit.isEmpty()
                             ? activity
                             : unit, activity, activity.isEmpty()
@@ -626,7 +629,11 @@ final class TimelineTables {
                     iso(span.end()), span.shownLabel(), span.lane(), span.how(),
                     String.valueOf(span.eventIds().size()), "", NullSafe.string(span.startEvent()),
                     NullSafe.string(span.endEvent()), madeOf(span.eventIds().stream().map(id -> run.byId().get(id))
-                            .filter(Objects::nonNull).map(Event::ref).toList()), ""));
+                            .filter(Objects::nonNull).map(Event::ref).toList()), "", events.isEmpty()
+                            ? ""
+                            : detail(events.getFirst()), events.isEmpty()
+                            ? ""
+                            : detail(events.getLast())));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             if (!ThematicSpans.Unit.RUN.equals(unit.kind())) {
@@ -644,7 +651,7 @@ final class TimelineTables {
                                 : labels.getOrDefault(activity, activity), day(event.time(), zone),
                         iso(event.time()), iso(event.time()), eventLabel(event), NullSafe.nonBlankStringElse(
                                 event.host(), run.sourceName(event.source())), "event of the run", "1", event.ref(),
-                        "", "", "", ""));
+                        "", "", "", "", "", ""));
             }
         }
         rows.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
@@ -661,6 +668,13 @@ final class TimelineTables {
                 .map(item -> characterised.items().get(item.id()))
                 .filter(placement -> placement != null && row.activity().equals(placement.activity()))
                 .count();
+    }
+
+    // What an event a span starts or ends at was of, for its bar's tooltip: its object, else its title, cut short;
+    // empty for neither.
+    private static String detail(final Event event) {
+        return ActivityCharacterisation.excerpt(NullSafe.nonBlankStringElse(event.object(),
+                NullSafe.string(event.title())), 60);
     }
 
     // A run's event as its marker is labelled: its text, else what it touched, else its kind, cut short.

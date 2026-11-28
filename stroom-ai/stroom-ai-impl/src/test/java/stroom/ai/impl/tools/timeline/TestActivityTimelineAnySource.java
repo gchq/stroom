@@ -955,10 +955,42 @@ class TestActivityTimelineAnySource {
                 .forEach(row -> assertThat(row.get("made_of").split("; "))
                         .hasSize(Integer.parseInt(row.get("events")))
                         .allSatisfy(ref -> assertThat(ref).startsWith(STREAM + ":")));
+        // A finest span's start and end details: what its first and last events were of (their object, else their
+        // title), for its bar's tooltip in the chat; the broader rows have none.
+        final List<Map<String, String>> finest = levels.stream()
+                .filter(row -> "3".equals(row.get("level")) && row.get("id").startsWith("s"))
+                .toList();
+        assertThat(finest).isNotEmpty();
+        for (final Map<String, String> row : finest) {
+            final List<Map<String, String>> members = events.stream()
+                    .filter(event -> List.of(event.get("span").split(" ")).contains(row.get("id")))
+                    .toList();
+            final String first = members.stream().map(event -> event.get("time")).min(String::compareTo)
+                    .orElseThrow();
+            final String last = members.stream().map(event -> event.get("time")).max(String::compareTo)
+                    .orElseThrow();
+            assertThat(row.get("start_detail")).isIn(members.stream()
+                    .filter(event -> first.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
+                    .toList());
+            assertThat(row.get("end_detail")).isIn(members.stream()
+                    .filter(event -> last.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
+                    .toList());
+        }
+        // The site visits' are their addresses.
+        assertThat(finest).extracting(row -> row.get("start_detail")).anySatisfy(detail -> assertThat(detail)
+                .contains("example."));
+        assertThat(merged).allSatisfy(row -> assertThat(row.get("start_detail") + row.get("end_detail")).isEmpty());
         assertThat(((Map<String, Object>) result.get("levels")).get("made_of"))
                 .isEqualTo(TimelineResult.WORKINGS_SAID);
         assertThat(((Map<String, Object>) result.get("files")).get("membership"))
                 .isEqualTo(TimelineResult.MEMBERSHIP);
+    }
+
+    // What an event of events.csv was of: its object, else its title.
+    private static String detail(final Map<String, String> event) {
+        return event.get("object").isBlank()
+                ? event.get("title")
+                : event.get("object");
     }
 
     @Test
