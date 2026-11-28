@@ -1228,6 +1228,35 @@ class TestCompareActivityScreen {
                                                                 + "table's conditions.");
     }
 
+    @Test
+    void aScreensWhereTakesTheUsualWindowNotAnAttachedTablesTimeRange() {
+        final ExpressionOperator intranet = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field(DOMAIN).condition(Condition.EQUALS)
+                        .value("intranet.corp.example").build())
+                .build();
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess)
+                .table(CompareFixtures.PROXY, intranet, WINDOW_FROM.toString(), WINDOW_TO.minusDays(1).toString())
+                .sources());
+        final Map<String, Object> arguments = arguments();
+        arguments.remove(CompareActivityTool.WINDOW_FROM_ARG);
+        arguments.remove(CompareActivityTool.WINDOW_TO_ARG);
+        arguments.remove(CompareActivityTool.BASELINE_FROM_ARG);
+        final Map<String, Object> tableWindow = Map.of("from", WINDOW_FROM.toString(), "to",
+                WINDOW_TO.minusDays(1).toString());
+
+        final Map<String, Object> read = tool.execute(call(arguments), chat()).structuredContent();
+
+        assertThat(read.get("window")).isEqualTo(tableWindow);
+
+        arguments.put(CompareActivityTool.WHERE_ARG, List.of(Map.of("field", "host.name", "value", "h")));
+        final Map<String, Object> where = tool.execute(call(arguments), chat()).structuredContent();
+
+        assertThat(where.get("window")).isNotNull().isNotEqualTo(tableWindow);
+        assertThat(String.valueOf(where.get("notes"))).contains("The call's where was used in place of the "
+                                                                + "table's conditions, and the usual window in "
+                                                                + "place of its time range.");
+    }
+
     private Map<String, Object> arguments() {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put(CompareActivityTool.SCOPE_ARG, CompareActivityTool.POPULATION);

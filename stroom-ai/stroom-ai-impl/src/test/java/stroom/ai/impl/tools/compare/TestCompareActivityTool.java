@@ -1131,6 +1131,32 @@ class TestCompareActivityTool {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anAttachedTableHoldingNothingInItsTimeRangeIsPassedOverForTheUsualSourcesAndWindow() {
+        final DocRef tabled = new DocRef(ElasticIndexDoc.TYPE, "tabled-uuid", "Tabled");
+        emptyIndexes.put(tabled, IndexDataCheck.NO_DOCUMENTS_IN_PERIOD);
+        Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(CompareFixtures.PROXY));
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess)
+                .table(tabled, null, "2026-02-01", "2026-02-28").sources());
+        final Map<String, Object> arguments = arguments();
+        arguments.remove(CompareActivityTool.WINDOW_FROM_ARG);
+        arguments.remove(CompareActivityTool.WINDOW_TO_ARG);
+        arguments.remove(CompareActivityTool.BASELINE_FROM_ARG);
+        arguments.remove(CompareActivityTool.BASELINE_TO_ARG);
+
+        final ToolResult result = tool.execute(call(arguments), chat());
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        final Map<String, Object> json = result.structuredContent();
+        assertThat(((Map<String, Object>) json.get("window")).get("to")).isNotEqualTo("2026-02-28");
+        assertThat(sources(json)).extracting(source -> source.get("index")).containsExactly("Proxy");
+        assertThat(String.valueOf(json.get("notes"))).contains("The attached table's query (Tabled) hold no "
+                                                               + "documents in the period its time range gives, so "
+                                                               + "every index you can use was read, over the usual "
+                                                               + "window.");
+    }
+
+    @Test
     void anAttachedDashboardsSourcesAreTheDefault() {
         final DocRef other = new DocRef(ElasticIndexDoc.TYPE, "other-uuid", "Other");
         Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(CompareFixtures.PROXY, other));

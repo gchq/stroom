@@ -734,20 +734,24 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     @Override
-    protected ToolResult run(final ToolCall call, final ToolCallContext context) {
+    protected ToolResult run(final ToolCall request, final ToolCallContext context) {
         // Where the call names no sources, the table or dashboard attached to the chat gives them: a table its
-        // time range too, as the period where the call gives none (decided by the user 2026-11-28).
-        final AttachedSources.Attached attached = asksSources(call)
+        // time range too, as the period where the call gives none, only where its query is what is read (decided by
+        // the user 2026-11-28), which the sources' choice says.
+        final AttachedSources.Attached attached = asksSources(request)
                 ? sourceChoice.attached(context)
                 : AttachedSources.Attached.NONE;
-        final ToolCall request = attached.withPeriod(call, TIME_FROM_ARG, TIME_TO_ARG);
         final SessionWorkspace workspace = sessionWorkspace(context);
         final AiWorkspaceConfig config = limits(context);
         final Who who = who(request);
         final String entity = who.label();
         final ToolTimeZone zone = timeZone(request, context);
         final long now = System.currentTimeMillis();
-        final Period period = period(request, zone, now);
+        final Period callPeriod = period(request, zone, now);
+        final ToolCall tableRequest = attached.withPeriod(request, TIME_FROM_ARG, TIME_TO_ARG);
+        final Period tablePeriod = tableRequest == request
+                ? callPeriod
+                : period(tableRequest, zone, now);
         final long capMs = idleCap(request, config);
         final View view = view(request);
         final TimelineLanes.Choice asked = lanes(request);
@@ -759,7 +763,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final EventsXml eventsXml = eventsXml(request);
         final Instant deadline = Instant.now().plus(timeLimit(context));
         final SkillInUse skill = skillInUse(request, context);
-        final Plan plan = plan(request, context, who, period, deadline, skill, attached);
+        final Plan plan = plan(request, context, who, new Periods(callPeriod, tablePeriod), deadline, skill,
+                attached);
+        final Period period = plan.period();
         // Lanes by an Events XML value: said first to mean reading each event's XML, and read only once the user
         // agrees (a form in the chat, runAnyway where none can be shown).
         final List<String> laneNotes = new ArrayList<>();
@@ -1315,7 +1321,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     private Plan plan(final ToolCall request,
                       final ToolCallContext context,
                       final Who who,
-                      final Period period,
+                      final Periods periods,
                       final Instant deadline,
                       final SkillInUse skill,
                       final AttachedSources.Attached attached) {
@@ -1324,6 +1330,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final String chosen;
         boolean all = false;
         SourceFilters chosenFilters = SourceFilters.NONE;
+        boolean readsTable = false;
         final boolean ask = asksSources(request);
         // An attachment's sources come before an AGENTS doc's default: the user attached them to this chat.
         final TimelineSourceChoice.Chosen ruled = ask && !attached.present() && !(context.session().isChat()
@@ -1339,14 +1346,20 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final boolean periodGiven = stringArg(request, TIME_FROM_ARG) != null
                                         || stringArg(request, TIME_TO_ARG) != null;
             final Instant from = periodGiven
-                    ? Instant.ofEpochMilli(period.fromMs())
+                    ? Instant.ofEpochMilli(periods.call().fromMs())
                     : null;
             final Instant to = periodGiven
-                    ? Instant.ofEpochMilli(period.toMs())
+                    ? Instant.ofEpochMilli(periods.call().toMs())
                     : null;
+            // The table's time range, where the call gives no period, is checked only where its query is read.
+            final boolean tableGiven = periods.table() != periods.call();
             final TimelineSourceChoice.Chosen choice;
             if (ask) {
-                choice = sourceChoice.choose(request, context, NAME, from, to, attached);
+                choice = sourceChoice.choose(request, context, NAME, from, to, attached, tableGiven
+                        ? Instant.ofEpochMilli(periods.table().fromMs())
+                        : from, tableGiven
+                        ? Instant.ofEpochMilli(periods.table().toMs())
+                        : to);
             } else {
                 final IndexDataCheck.Checked checked = sourceChoice.supported(from, to, context);
                 choice = new TimelineSourceChoice.Chosen(checked.kept(), true, "all supported data sources, as the "
@@ -1360,6 +1373,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             chosen = choice.how();
             all = choice.all();
             chosenFilters = choice.filters();
+            readsTable = choice.readsTable();
         } else {
             final List<?> list = given instanceof final List<?> items
                     ? items
@@ -1388,6 +1402,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     : "the call's";
         }
         final SourceFilters filters = chosenFilters;
+        final Period period = readsTable
+                ? periods.table()
+                : periods.call();
         final List<String> userFields = stringListArg(request, USER_FIELD_ARG);
         final List<String> personFields = stringListArg(request, PERSON_FIELD_ARG);
         final List<Transform> logonForms = logonForms(request);
@@ -1540,7 +1557,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             }
         });
         return new Plan(sources, notes, chosen, fields, pairsOf(kept, sources, skill), overridesOf(kept, sources,
-                skill), keys, noneOfTheirs, filters);
+                skill), keys, noneOfTheirs, filters, period);
     }
 
     // Of the sources given by their index alone, a doc whose indices are all within another's on the same cluster, or
@@ -4109,6 +4126,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     /// @param keys      The keys the call gives spans to be bounded by, by source.
     /// @param noneOfTheirs The automatic sources left out for holding none of the person's events in the period
     ///                  (things may still have been done to them there).
+    /// @param filters   The filter each source is read under.
+    /// @param period    The period read: an attached table's time range where its query is read and the call gives
+    ///                  none, else the call's (or the default).
     private record Plan(List<Source> sources,
                         List<SourceNote> notes,
                         String chosen,
@@ -4117,7 +4137,18 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         Map<Integer, Map<String, RoleOverride>> overrides,
                         List<KeyRule> keys,
                         List<Automatic> noneOfTheirs,
-                        SourceFilters filters) {
+                        SourceFilters filters,
+                        Period period) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The period the call gives (or the default), and the one an attached table's query gives where it is read (the
+    // call's, where the call gives one or no table is attached).
+    private record Periods(Period call, Period table) {
 
     }
 

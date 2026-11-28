@@ -64,7 +64,8 @@ import java.util.Set;
 ///   [#withLatestQuestion(List)]; one attached with an earlier question isn't used): its query only: its data
 ///   source, read under its query's conditions (the tool's filter on it) and in its time range (the period, where
 ///   the call gives none and the table's query is what is read); never row by row, and not its column filters or
-///   formatting. Where its data source isn't one the tool can read under a filter, or the user can't use it, that is said and the usual choice made.
+///   formatting. Where its data source isn't one the tool can read under a filter, or the user can't use it, that
+///   is said and the usual choice made.
 /// - **An attached dashboard** (the tab attached to the latest question, a Dashboard): the data sources its
 ///   searches read.
 /// - **Both**: the table, the narrower.

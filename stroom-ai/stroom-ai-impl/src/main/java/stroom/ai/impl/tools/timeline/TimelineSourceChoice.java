@@ -50,10 +50,10 @@ import java.util.regex.Pattern;
 /// Which data sources an activity timeline reads when neither the call nor a skill names them: asked in a chat's
 /// form (with a table or dashboard attached, first its query or its sources ([AttachedSources]), then all supported
 /// data sources, or the user's own words, matched to the indexes and shown to confirm); with no form, the attached
-/// table's query or dashboard's sources, else all supported, said in the result. Supported: every Elastic Index the
-/// user can use that holds documents in the period (where the call gives none, at any time); those holding none are
-/// left out, said in the result but not the form, and those that couldn't be checked (a cluster that can't be
-/// reached or refuses) are left out unnamed.
+/// table's query or dashboard's sources, else all supported, said in the result. A table's time range is the period
+/// only where its query is what is read. Supported: every Elastic Index the user can use that holds documents in the
+/// period (where the call gives none, at any time); those holding none are left out, said in the result but not the
+/// form, and those that couldn't be checked (a cluster that can't be reached or refuses) are left out unnamed.
 class TimelineSourceChoice {
 
     /// The form's key.
@@ -185,31 +185,40 @@ class TimelineSourceChoice {
                   final String toolName,
                   final Instant from,
                   final Instant to) {
-        return choose(request, context, toolName, from, to, attached(context));
+        return choose(request, context, toolName, from, to, attached(context), from, to);
     }
 
     /// Asks the user which sources to read, the attached table's query or dashboard's sources first; where they
-    /// can't be asked, takes those attached, else all supported.
+    /// can't be asked, takes those attached, else all supported. A table's time range is the period only where its
+    /// query is what is read (decided by the user 2026-11-28): the other choices, and the check of every supported
+    /// index, are over the call's period (at any time where it gives none).
     ///
-    /// @param request  The call.
-    /// @param context  The call's context.
-    /// @param toolName The tool asking.
-    /// @param from     The period's start, or null where the call gives no period.
-    /// @param to       The period's end, or null where the call gives no period.
-    /// @param attached The table or dashboard attached to the chat.
-    /// @return The indexes chosen and how.
+    /// @param request   The call.
+    /// @param context   The call's context.
+    /// @param toolName  The tool asking.
+    /// @param from      The period's start, or null where the call gives no period.
+    /// @param to        The period's end, or null where the call gives no period.
+    /// @param attached  The table or dashboard attached to the chat.
+    /// @param tableFrom The period's start where the attached table's query is read: its time range's where the call
+    ///                  gives no period, else `from`.
+    /// @param tableTo   The period's end where the attached table's query is read, likewise.
+    /// @return The indexes chosen and how, and whether the table's query is what is read.
     Chosen choose(final ToolCall request,
                   final ToolCallContext context,
                   final String toolName,
                   final Instant from,
                   final Instant to,
-                  final AttachedSources.Attached attached) {
+                  final AttachedSources.Attached attached,
+                  final Instant tableFrom,
+                  final Instant tableTo) {
         final String passedOver = NullSafe.isBlankString(attached.problem())
                 ? ""
                 : " " + attached.problem();
         final boolean canAsk = context.session().isChat() && context.userQuestions().canAsk();
         if (!canAsk && attached.present()) {
-            final Chosen taken = attachedOnly(attached, from, to, context);
+            final Chosen taken = attached.table()
+                    ? attachedOnly(attached, tableFrom, tableTo, context)
+                    : attachedOnly(attached, from, to, context);
             if (taken != null) {
                 return taken;
             }
@@ -222,7 +231,9 @@ class TimelineSourceChoice {
                                                + "Index(es) you can use holding documents" + inPeriod(from, to)
                                                + "): no form could ask which" + notes
                                                + (attached.present()
-                    ? " (" + attached.how() + " hold none" + inPeriod(from, to) + ")"
+                    ? " (" + attached.how() + " hold none" + (attached.table()
+                    ? inPeriod(tableFrom, tableTo)
+                    : inPeriod(from, to)) + ")"
                     : ""));
         }
         final List<DocRef> offered = attached.sources().stream()
@@ -265,7 +276,7 @@ class TimelineSourceChoice {
         final String choice = String.valueOf(content.get(CHOICE));
         if (first != null && choice.equals(first)) {
             return new Chosen(offered, false, attached.how() + ", as the user chose" + tableNote(attached),
-                    attached.filters());
+                    attached.filters(), attached.table());
         }
         if (ALL.equals(choice)) {
             return new Chosen(supported, true, "all supported data sources, as the user chose" + notes);
@@ -290,7 +301,7 @@ class TimelineSourceChoice {
         }
         final String notes = new IndexDataCheck.Checked(kept, checked.empty(), List.of()).notes();
         return new Chosen(kept, false, attached.how() + ": no form could ask which" + notes + tableNote(attached),
-                attached.filters());
+                attached.filters(), attached.table());
     }
 
     // What the result says of a table's query used, after the how; nothing for a dashboard's sources.
@@ -419,11 +430,13 @@ class TimelineSourceChoice {
 
     /// The sources chosen.
     ///
-    /// @param indexes The indexes.
-    /// @param all     True if they are all supported: those without the user's events are left out, listed.
-    /// @param how     How they were chosen, for the result.
-    /// @param filters The filter each is read under (an attached table's query on its data source); none for none.
-    record Chosen(List<DocRef> indexes, boolean all, String how, SourceFilters filters) {
+    /// @param indexes    The indexes.
+    /// @param all        True if they are all supported: those without the user's events are left out, listed.
+    /// @param how        How they were chosen, for the result.
+    /// @param filters    The filter each is read under (an attached table's query on its data source); none for none.
+    /// @param readsTable True if the attached table's query is what is read: its time range is then the period,
+    ///                   where the call gives none.
+    record Chosen(List<DocRef> indexes, boolean all, String how, SourceFilters filters, boolean readsTable) {
 
         /// Copies the list; no filters for null.
         Chosen {
@@ -437,7 +450,7 @@ class TimelineSourceChoice {
         /// @param all     True if they are all supported.
         /// @param how     How they were chosen, for the result.
         Chosen(final List<DocRef> indexes, final boolean all, final String how) {
-            this(indexes, all, how, SourceFilters.NONE);
+            this(indexes, all, how, SourceFilters.NONE, false);
         }
     }
 

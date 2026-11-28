@@ -468,6 +468,67 @@ class TestTimelineSourceChoice {
                                           + "tool can read under the table's query");
     }
 
+    @Test
+    void theFormsOtherChoicesDontTakeTheTablesPeriodAndAreCheckedOverTheCalls() {
+        supported();
+        final Answers answers = new Answers(Map.of("sources", TimelineSourceChoice.ALL));
+        final TimelineSourceChoice withTable = withTable(WINDOWS);
+
+        final Chosen chosen = withTable.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", null,
+                null, withTable.attached(chat(answers)), FROM, TO);
+
+        assertThat(chosen.all()).isTrue();
+        assertThat(chosen.readsTable()).isFalse();
+        assertThat(chosen.filters().isEmpty()).isTrue();
+        // The supported indexes checked at any time, as the call gives no period: not over the table's.
+        assertThat(periods).isNotEmpty().allSatisfy(period -> assertThat(period).containsOnlyNulls());
+    }
+
+    @Test
+    void theFormsTableChoiceReadsTheTablesQueryInItsPeriod() {
+        supported();
+        final Answers answers = new Answers(Map.of("sources", TimelineSourceChoice.TABLE + " (Windows events)"));
+        final TimelineSourceChoice withTable = withTable(WINDOWS);
+
+        final Chosen chosen = withTable.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", null,
+                null, withTable.attached(chat(answers)), FROM, TO);
+
+        assertThat(chosen.indexes()).containsExactly(WINDOWS);
+        assertThat(chosen.readsTable()).isTrue();
+    }
+
+    @Test
+    void whereNoFormCanAskTheTableIsCheckedOverItsPeriodAndItsQueryRead() {
+        supported();
+        final TimelineSourceChoice withTable = withTable(WINDOWS);
+
+        final Chosen chosen = withTable.choose(ToolCalls.call("activity_timeline", "{}"), chat(UserQuestions.NONE),
+                "t", null, null, withTable.attached(chat(UserQuestions.NONE)), FROM, TO);
+
+        assertThat(chosen.indexes()).containsExactly(WINDOWS);
+        assertThat(chosen.readsTable()).isTrue();
+        assertThat(periods).containsExactly(List.of(FROM, TO));
+    }
+
+    @Test
+    void whereNoFormCanAskATableHoldingNothingInItsPeriodFallsBackOverTheCallsPeriod() {
+        supported();
+        empty.put(WINDOWS, "no documents in the period");
+        final TimelineSourceChoice withTable = withTable(WINDOWS);
+
+        final Chosen chosen = withTable.choose(ToolCalls.call("activity_timeline", "{}"), chat(UserQuestions.NONE),
+                "t", null, null, withTable.attached(chat(UserQuestions.NONE)), FROM, TO);
+
+        assertThat(chosen.all()).isTrue();
+        assertThat(chosen.readsTable()).isFalse();
+        assertThat(chosen.indexes()).containsExactly(PROXY, ENDPOINT);
+        assertThat(chosen.how()).contains("(the attached table's query (Windows events) hold none in the period)");
+        // The table over its period, then every supported index at any time.
+        assertThat(periods.getFirst()).containsExactly(FROM, TO);
+        assertThat(periods.subList(1, periods.size())).isNotEmpty()
+                .allSatisfy(period -> assertThat(period).containsOnlyNulls());
+    }
+
     // A choice with a table of the source attached to the chat, read under LOGONS.
     private TimelineSourceChoice withTable(final DocRef source) {
         Mockito.when(dataSourceAccess.canUse(source)).thenReturn(true);

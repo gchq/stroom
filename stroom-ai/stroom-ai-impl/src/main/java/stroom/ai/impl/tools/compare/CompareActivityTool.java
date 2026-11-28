@@ -628,13 +628,28 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     @Override
     protected ToolResult run(final ToolCall call, final ToolCallContext context) {
         // Where the call names no sources, the table or dashboard attached to the chat gives them: a table its time
-        // range too, as the window where the call gives none (decided by the user 2026-11-28).
+        // range too, as the window where the call gives none, only where its query is what is read (decided by the
+        // user 2026-11-28). A table's data source holding no documents in its time range is passed over, and the
+        // comparison made again with the usual sources and window.
         final Attached attached = attached(call, context);
-        final ToolCall request = attached.withPeriod(call, WINDOW_FROM_ARG, WINDOW_TO_ARG);
+        try {
+            return compare(call, context, attached);
+        } catch (final TablePassedOver e) {
+            return compare(call, context, e.instead());
+        }
+    }
+
+    // The comparison or screen, with what is attached.
+    private ToolResult compare(final ToolCall call, final ToolCallContext context, final Attached attached) {
+        final ToolCall request = readsTablePeriod(call, attached)
+                ? attached.withPeriod(call, WINDOW_FROM_ARG, WINDOW_TO_ARG)
+                : call;
+        // True where the table's time range is the window (the call giving none).
+        final boolean tablePeriod = request != call;
         if (population(request)) {
             final ScreenStop stop = new ScreenStop();
             try {
-                return screen(request, context, stop, attached);
+                return screen(request, context, stop, attached, tablePeriod);
             } catch (final TaskTerminatedException e) {
                 // Stopped part way: said as how far it got, never a ranking of some of the people as the screen's.
                 throw stop.stopped(e);
@@ -702,7 +717,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
         final List<Planned> asPlanned = plan(request, context, person, logonIds, targets, categoriesAsked,
                 locationAsked, new Sources(periods.baselineFrom().atStartOfDay(zone.zone()).toInstant(),
-                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes, attached));
+                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes, attached, tablePeriod));
         asPlanned.stream().filter(Planned::usable).forEach(source -> notes.addAll(source.defaults()));
         final AggregateRunner runner = new CachedAggregates(runnerProvider.get(), workspace,
                 WorkspacePath.parse(folder + CACHE_FILE));
@@ -1119,7 +1134,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private ToolResult screen(final ToolCall request,
                               final ToolCallContext context,
                               final ScreenStop stop,
-                              final Attached attached) {
+                              final Attached attached,
+                              final boolean tablePeriod) {
         final SessionWorkspace workspace = sessionWorkspace(context);
         final AiWorkspaceConfig config = limits(context);
         final ToolTimeZone zone = timeZone(request, context);
@@ -1161,7 +1177,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final List<Planned> planned = planScreen(request, context, where.keySet(), rare,
                 optionalBooleanArg(request, CATEGORIES_ARG), optionalBooleanArg(request, LOCATION_ARG), notes,
                 new Sources(periods.baselineFrom().atStartOfDay(zone.zone()).toInstant(),
-                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes, attached));
+                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes, attached, tablePeriod));
         final List<Planned> usable = planned.stream().filter(Planned::usable).toList();
         usable.forEach(source -> notes.addAll(source.defaults()));
         final String folder = FOLDER + POPULATION + "/" + (conditions.isEmpty()
@@ -2093,6 +2109,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         ? attached.filters()
                         : SourceFilters.NONE;
             } else {
+                if (period.tablePeriod()) {
+                    // Its time range was the window as its query was to be read: with it passed over, the window is
+                    // the usual one, so the comparison is made again.
+                    throw new TablePassedOver(new Attached(AttachedSources.Kind.NONE, List.of(), null, null, null,
+                            capitalised(attached.how()) + " hold no documents in the period its time range gives, "
+                            + "so every index you can use was read, over the usual window."));
+                }
                 if (attached.present()) {
                     period.notes().add(capitalised(attached.how()) + " hold no documents in the period, so every "
                                        + "index you can use was read.");
@@ -2168,7 +2191,17 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
         return argsMap(request).get(WHERE_ARG) == null
                 ? read + " " + attached.tableNote()
-                : read + " The call's " + WHERE_ARG + " was used in place of the table's conditions.";
+                : read + " The call's " + WHERE_ARG + " was used in place of the table's conditions" + (
+                        attached.timeFrom() != null || attached.timeTo() != null
+                                ? ", and the usual window in place of its time range."
+                                : ".");
+    }
+
+    // Whether an attached table's time range is the window, where the call gives none: only where its query is what
+    // is read, i.e. a table is attached and a screen's where doesn't replace its conditions (decided by the user
+    // 2026-11-28).
+    private boolean readsTablePeriod(final ToolCall call, final Attached attached) {
+        return attached.table() && !(population(call) && argsMap(call).get(WHERE_ARG) != null);
     }
 
     private static String capitalised(final String text) {
@@ -3438,11 +3471,12 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
 
     /// The period the default sources are checked for documents in, and the notes to say any that couldn't be.
     ///
-    /// @param from  The period's start.
-    /// @param to    The period's end.
-    /// @param notes    The result's notes, added to.
-    /// @param attached The table or dashboard attached to the chat, where the call names no sources.
-    record Sources(Instant from, Instant to, List<String> notes, Attached attached) {
+    /// @param from        The period's start.
+    /// @param to          The period's end.
+    /// @param notes       The result's notes, added to.
+    /// @param attached    The table or dashboard attached to the chat, where the call names no sources.
+    /// @param tablePeriod True if the attached table's time range is the window, as its query is to be read.
+    record Sources(Instant from, Instant to, List<String> notes, Attached attached, boolean tablePeriod) {
 
     }
 
@@ -3565,6 +3599,26 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             READING,
             SCORING,
             RANKING
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // An attached table passed over once its time range had been taken as the window: the comparison is made again
+    // with what is attached instead (nothing, saying why) and the usual window.
+    private static final class TablePassedOver extends RuntimeException {
+
+        private final transient Attached instead;
+
+        private TablePassedOver(final Attached instead) {
+            super(instead.problem(), null, false, false);
+            this.instead = instead;
+        }
+
+        private Attached instead() {
+            return instead;
         }
     }
 }
