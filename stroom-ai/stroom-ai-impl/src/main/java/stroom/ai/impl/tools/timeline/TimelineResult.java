@@ -120,6 +120,7 @@ final class TimelineResult {
         map.put("idle_cap_minutes", run.capMs() / 60_000);
         map.put("sources_chosen", run.chosen());
         final List<Map<String, Object>> sources = new ArrayList<>();
+        final Map<Integer, String> noApplication = FocusApplications.notes(run);
         for (int i = 0; i < run.sources().size(); i++) {
             final Map<String, Object> source = new LinkedHashMap<>();
             source.put("name", run.sources().get(i).name());
@@ -163,6 +164,7 @@ final class TimelineResult {
                         .toList()));
                 source.put("roles_from", from);
             }
+            NullSafe.consume(noApplication.get(i), said -> source.put("no_application", said));
             sources.add(source);
         }
         map.put("sources", sources);
@@ -935,6 +937,8 @@ final class TimelineResult {
                 sb.append("- ").append(note.name()).append(": ").append(unmapped).append(".\n");
             }
         }
+        FocusApplications.notes(run).forEach((i, said) -> sb.append("- ").append(run.sources().get(i).name())
+                .append(": ").append(said).append(".\n"));
         final List<String> suggested = suggestions(run.notes());
         if (!suggested.isEmpty()) {
             sb.append("Fields found by a convention or the documentation (offer to make them the site's): ")

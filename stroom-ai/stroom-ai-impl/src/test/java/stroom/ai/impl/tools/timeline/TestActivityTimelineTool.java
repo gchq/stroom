@@ -356,6 +356,45 @@ class TestActivityTimelineTool {
     }
 
     @Test
+    void focusEventsWithNoApplicationAreSaidOnceForTheirSourceWithHowToAddIt() {
+        // Chat 197: window focus events whose application nothing placed; the Windows and Proxy sources have none.
+        endpoint.clear();
+        endpoint("jsmith", "09:00", "focus", null, "Q3 Proposal.docx - Word", null, null);
+        endpoint("jsmith", "09:20", "focus", null, "Pricing - Google Chrome", null, null);
+        endpoint("jsmith", "09:40", "focus", null, "Q3 Proposal.docx - Word", null, null);
+        endpoint("jsmith", "09:45", "clipboard", null, null, null, null);
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+
+        final List<Map<String, Object>> sources = (List<Map<String, Object>>) result.get("sources");
+        assertThat(sources.getFirst()).containsEntry("name", "Endpoint");
+        assertThat((String) sources.getFirst().get("no_application"))
+                .startsWith("3 of its 3 window focus, open or close event(s) have no application (its application "
+                            + "field Process empty), so its focus sessions are keyed on window titles meanwhile")
+                .contains("place the application in the source's catalogue, or map it to a field in the index "
+                          + "plan, and name that field as the application (`- application: <field>` under "
+                          + "`## Fields`)");
+        assertThat(sources.subList(1, 3)).allSatisfy(source -> assertThat(source).doesNotContainKey(
+                "no_application"));
+
+        final String text = text(chat(ModelSideCalls.NONE), arguments(Map.of("timeZone", "UTC")));
+        assertThat(text).contains("\n- Endpoint: 3 of its 3 window focus, open or close event(s) have no "
+                                  + "application (its application field Process empty), so its focus sessions are "
+                                  + "keyed on window titles meanwhile");
+        assertThat(text.split("have no application", -1)).hasSize(2);
+    }
+
+    @Test
+    void focusEventsWithTheirApplicationOrASourceWithNoneSayNothingOfIt() {
+        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+
+        assertThat((List<Map<String, Object>>) result.get("sources")).hasSize(3).allSatisfy(source ->
+                assertThat(source).doesNotContainKey("no_application"));
+        assertThat(text(chat(ModelSideCalls.NONE), arguments(Map.of("timeZone", "UTC"))))
+                .doesNotContain("have no application");
+    }
+
+    @Test
     void overMcpNoChartIsDrawnAndBothViewsDrawTheActivitiesReadyAndSayHowToDrawTheSpans() {
         final Map<String, Object> result = json(mcp(), arguments(Map.of()));
         assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("```mermaid");
