@@ -68,9 +68,9 @@ final class TimelineXmlCache {
     /// The file, in the timeline's folder.
     static final String FILE = "events-xml-cache.jsonl";
     /// The most events kept.
-    static final int MAX_ENTRIES = 100_000;
+    static final int MAX_ENTRIES = 25_000;
     /// The most bytes the file holds, whatever the workspace allows.
-    static final long MAX_BYTES = 16L * 1024 * 1024;
+    static final long MAX_BYTES = 4L * 1024 * 1024;
     /// The code working out the facts: a digest of the classes that do (any change to them changes it), so facts
     /// worked out by other code are never reused.
     static final String VERSION = digest(List.of(EventXmlFacts.class, Fact.class, EventXmlClassifier.class,

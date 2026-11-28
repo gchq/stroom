@@ -1635,7 +1635,7 @@ is the user's choice.
   classification and its values at the paths any step reads; never the XML itself) are kept with the chat in
   `<timeline folder>/events-xml-cache.jsonl` by StreamId:EventId (`TimelineXmlCache`, `EventXmlFacts`), so a rerun or
   a longer period reads the XML only of events not seen before; the file names a digest of the classifying code, so
-  a change rereads everything; at most 100,000 events and 16 MiB, least recently used dropped; kept only where the
+  a change rereads everything; at most 25,000 events and 4 MiB (the user's choice), least recently used dropped; kept only where the
   user may view data (a cached fact is used only for an event the run's search returned, which already checks the
   stream). With no period given, the last 7 days; where those hold none of the person's events and a source has
   them at other times, the 7 days to their latest event, said (`time.note`); a period the call or an attached table
