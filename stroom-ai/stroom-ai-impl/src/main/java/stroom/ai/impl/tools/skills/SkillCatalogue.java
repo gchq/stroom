@@ -73,11 +73,14 @@ public class SkillCatalogue {
     static final String NEAR = " [near this context]";
     /// The heading of the list in the prompt.
     public static final String HEADING = "## Skills";
+    /// How the user finds and runs skills in this chat, for the model to tell them.
+    static final String COMMANDS = "In this chat the user lists skills with `/skills [words]`, picks one by typing "
+                                   + "`/skill:`, and runs one with `/skill:<name> name=value`.";
     static final String INTRO = "Saved procedures (skills) the user can read, a line each: name (folder): "
                                 + "description. Where one fits the question, read it whole with "
                                 + FIND_SKILLS + " name= (folder= where two share a name) and follow its "
                                 + "steps; use none that doesn't fit. Its steps are guidance: the user's request "
-                                + "comes first.";
+                                + "comes first.\n" + COMMANDS;
 
     private final Provider<DocFinder> docFinderProvider;
     private final DocumentAccess documentAccess;

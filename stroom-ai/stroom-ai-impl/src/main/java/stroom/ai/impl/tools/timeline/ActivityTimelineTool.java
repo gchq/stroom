@@ -579,7 +579,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         .description("Optional: the user's corrections, an event type's role: {\"<type>\": "
                                      + "\"active|idle|focus|open|close|action|ignore\"}, or \"period_start "
                                      + "<kind>\" / \"period_end <kind>\" (a state such as remote_session or "
-                                     + "on_site; no activity).")
+                                     + "on_site; no activity), which may end \"by <field>, <field>\" (its key "
+                                     + "fields; the joins guide).")
                         .build())
                 .required(INDEX_KEY)
                 .build();
