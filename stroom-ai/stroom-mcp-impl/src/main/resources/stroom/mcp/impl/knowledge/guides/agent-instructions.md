@@ -155,4 +155,6 @@ again and again (repeated), those they gave different ways (mixed, which is no r
 rules only from repeated choices or from what the user said they always want, check the folder's `AGENTS` doc
 (`get_instructions`) so nothing is said twice, and offer them with `propose_instructions`: the user reviews the
 diff and applies it, to the doc's editor, or by creating the doc if the folder has none. A preference of the user's
-own belongs in their memory, not a folder's doc.
+own belongs in their memory, not a folder's doc. Memory reaches only the chat's main model, never the tools' side calls
+or `run_skill`'s judgements, so facts the tools act on (accounts, labels, fields) belong in an `AGENTS` doc's
+`## Accounts` or `## Characterise` section, or in the skill.
