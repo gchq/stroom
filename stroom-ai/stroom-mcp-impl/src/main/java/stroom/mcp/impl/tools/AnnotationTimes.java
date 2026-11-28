@@ -28,6 +28,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.LongSummaryStatistics;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,7 +43,9 @@ import java.util.regex.Pattern;
 /// @param pattern   The pattern, e.g. `yyyy-MM-dd'T'HH:mm:ss.SSSXX`.
 /// @param zone      The zone.
 /// @param note      Why the zone isn't the one the preference names (the device's zone not known here), or null.
-record AnnotationTimes(DateTimeFormatter formatter, String pattern, ZoneId zone, String note) {
+/// @param shown     The times shown so far, so the zone is said with their offsets ([#said()]), not today's.
+record AnnotationTimes(DateTimeFormatter formatter, String pattern, ZoneId zone, String note,
+                       LongSummaryStatistics shown) {
 
     // A time with its zone or offset, as ISO 8601 writes it (a 'T' or a space between the date and the time), e.g.
     // 2026-11-20T14:00:00.000Z or 2026-11-21 01:00:00+11:00. A time with no zone is left as it is: what zone it is
@@ -70,7 +73,7 @@ record AnnotationTimes(DateTimeFormatter formatter, String pattern, ZoneId zone,
         } catch (final IllegalArgumentException e) {
             formatter = DateTimeFormatter.ofPattern(UserPreferences.DEFAULT_DATE_TIME_PATTERN, Locale.ENGLISH);
         }
-        return new AnnotationTimes(formatter, pattern, preferred.zone(), note);
+        return new AnnotationTimes(formatter, pattern, preferred.zone(), note, new LongSummaryStatistics());
     }
 
     /// @param epochMs A time in epoch milliseconds, or null.
@@ -84,6 +87,7 @@ record AnnotationTimes(DateTimeFormatter formatter, String pattern, ZoneId zone,
     /// @param instant A time.
     /// @return It as the user sees times.
     String format(final Instant instant) {
+        shown.accept(instant.toEpochMilli());
         return formatter.format(instant.atZone(zone));
     }
 
@@ -116,9 +120,13 @@ record AnnotationTimes(DateTimeFormatter formatter, String pattern, ZoneId zone,
         return sb.toString();
     }
 
-    /// @return The zone as said once, e.g. `Australia/Canberra (+11:00)`.
+    /// @return The zone as said once: with the offsets of the times shown so far, e.g. `Australia/Canberra
+    /// (+11:00)`, or with its offset now where none has been (`Australia/Canberra (+11:00 now)`).
     String zoneLabel() {
-        return new ToolTimeZone(zone, ToolTimeZone.Source.GIVEN, null).label();
+        final ToolTimeZone toolZone = new ToolTimeZone(zone, ToolTimeZone.Source.GIVEN, null);
+        return shown.getCount() > 0
+                ? toolZone.label(shown.getMin(), shown.getMax())
+                : toolZone.label();
     }
 
     /// @return What a result says of its times, e.g. "Times are in the user's preferences: yyyy-MM-dd HH:mm, in

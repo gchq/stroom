@@ -40,8 +40,24 @@ class TestAnnotationTimes {
         assertThat(times.format(Instant.parse("2026-11-20T22:00:00Z"))).isEqualTo("21/11/2026 09:00:00");
         assertThat(times.format(1_763_676_000_000L)).isEqualTo("21/11/2025 09:00:00");
         assertThat(times.format((Long) null)).isEmpty();
+        // The times shown span a year, so both of the zone's offsets.
         assertThat(times.said()).isEqualTo("Times are in the user's preferences: dd/MM/yyyy HH:mm:ss, in "
-                                           + "Australia/Canberra (+11:00).");
+                                           + "Australia/Canberra (+11:00 and +10:00).");
+    }
+
+    /// The zone is said with the offsets of the times shown, not today's (seen: September's said as +11:00).
+    @Test
+    void theZoneIsSaidWithTheShownTimesOffsets() {
+        final AnnotationTimes none = AnnotationTimes.of(CANBERRA, Optional.empty());
+        assertThat(none.zoneLabel()).startsWith("Australia/Canberra (+1").endsWith(" now)");
+
+        final AnnotationTimes september = AnnotationTimes.of(CANBERRA, Optional.empty());
+        september.format(Instant.parse("2026-09-14T00:00:00Z"));
+        september.cell("2026-09-15T10:00:00.000+10:00");
+        assertThat(september.zoneLabel()).isEqualTo("Australia/Canberra (+10:00)");
+
+        september.format(Instant.parse("2026-10-20T00:00:00Z"));
+        assertThat(september.zoneLabel()).isEqualTo("Australia/Canberra (+10:00 to +11:00)");
     }
 
     @Test
