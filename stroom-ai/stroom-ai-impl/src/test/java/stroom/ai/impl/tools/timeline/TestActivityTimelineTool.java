@@ -221,10 +221,13 @@ class TestActivityTimelineTool {
         assertThat(sessions.get(1)).startsWith("s1,ws-01,WINWORD.EXE,2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,"
                                                + "20.0,Q3 Proposal.docx - Word,clipboard copy: 1");
         final String actions = files.content(FOLDER + ActivityTimelineTool.ACTIONS_FILE).orElseThrow();
-        assertThat(actions).contains("2026-11-10T09:05:00Z,ws-01,WINWORD.EXE,clipboard copy,,s1,process,Endpoint")
-                .contains("2026-11-10T09:27:00Z,,,web access,https://research.example.org/pricing/saas,s2,time,"
-                          + "Proxy")
-                .contains("2026-11-10T09:50:00Z,ws-01,explorer.exe,file copy,E:\\Q3 Proposal.docx,s3,time");
+        // Each action labelled in the imperative: its kind and what it acted on (its application where nothing else).
+        assertThat(actions).contains("2026-11-10T09:05:00Z,ws-01,WINWORD.EXE,clipboard copy,,Clipboard copy "
+                                     + "WINWORD.EXE,s1,process,Endpoint")
+                .contains("2026-11-10T09:27:00Z,,,web access,https://research.example.org/pricing/saas,Web access "
+                          + "https://research.example.org/pricing/saas,s2,time,Proxy")
+                .contains("2026-11-10T09:50:00Z,ws-01,explorer.exe,file copy,E:\\Q3 Proposal.docx,File copy E:\\Q3 "
+                          + "Proposal.docx,s3,time");
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow()).contains(",7,");
         assertThat(files.content(FOLDER + ActivityTimelineTool.WINDOWS_FILE).orElseThrow())
                 .contains("ws-01,WINWORD.EXE,w1,2026-11-10T08:59:00Z,2026-11-10T10:00:00Z");
@@ -379,13 +382,14 @@ class TestActivityTimelineTool {
                 .contains(ActivityTimelineTool.CAVEAT)
                 .contains("The chart of " + FOLDER + "spans.csv:\nPut " + AiChartMarkers.marker(
                         result.charts().keySet().iterator().next()) + GanttChartTool.PLACE_MARKER)
-                .doesNotContain("```", "WINWORD.EXE :2026-11-10")
+                .doesNotContain("```", "Q3 Proposal.docx -… :2026-11-10")
                 .endsWith(GanttChartTool.CHAT_DRAWS);
         assertThat(block).startsWith("""
                         gantt
                             title jsmith spans by host (times in UTC)
                         """)
-                .contains("    WINWORD.EXE :2026-11-10 09:00:00, 2026-11-10 09:20:00\n");
+                // A span labelled by its events (its commonest actions and thing) and their count, cut by the chart.
+                .contains("    Focus/Clipboard copy Q3 Proposal.docx -… :2026-11-10 09:00:00, 2026-11-10 09:20:00\n");
         // Chat 197: the chart's title names what its lanes are in a word, not by the host field's description
         // (cut short, with the zone given twice).
         assertThat(block).doesNotContain("spans by Computer");
@@ -475,12 +479,13 @@ class TestActivityTimelineTool {
         assertThat(result).containsEntry("session_count", 0L).containsEntry("actions", 5L);
         assertThat((Map<String, Object>) result.get("spans")).containsEntry("activity", 3L);
         final String spans = files.content("/outputs/timelines/pat/spans.csv").orElseThrow();
-        assertThat(spans).contains("2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,web access · research.example.org,"
-                                   + "web access ×3,ws-09,activity")
-                .contains("2026-11-10T09:20:00Z,2026-11-10T09:20:00Z,web access · news.example.com,web access ×1,"
-                          + "ws-09,activity")
-                .contains("2026-11-10T11:00:00Z,2026-11-10T11:00:00Z,web access · research.example.org,"
-                          + "web access ×1,ws-09,activity");
+        // Each labelled by its events: their action, their commonest thing and their count.
+        assertThat(spans).contains("2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,Web access "
+                                   + "https://research.example.org/pricing (3 events),web access ×3,ws-09,activity")
+                .contains("2026-11-10T09:20:00Z,2026-11-10T09:20:00Z,Web access https://news.example.com/local (1 "
+                          + "event),web access ×1,ws-09,activity")
+                .contains("2026-11-10T11:00:00Z,2026-11-10T11:00:00Z,Web access https://research.example.org/pricing "
+                          + "(1 event),web access ×1,ws-09,activity");
     }
 
     @Test

@@ -58,7 +58,8 @@ Fields read with each event and written as columns of events.csv, so a measure p
 How this site's fields are used when the timeline characterises what the user worked on, a line each, applied to
 what the model is given, never to the tables: use: fields (the only ones given), ignore: fields (never given, e.g. a
 query string), transform field: operations (query names only; mask tokens; cut middle n; lowercase; replace /regex/
-with text) or by event type type: role field (application, title, object or text). None: every field as read.
+with text) or by event type type: role field (application, title, object, text, or action: the verb its events'
+labels lead with). None: every field as read.
 
 ## Output
 

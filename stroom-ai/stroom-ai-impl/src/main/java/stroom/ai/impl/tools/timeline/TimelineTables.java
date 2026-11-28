@@ -76,8 +76,9 @@ final class TimelineTables {
     /// A period's kind in `spans.csv`.
     static final String PERIOD_KIND = "period";
     /// The columns of `activity-levels.csv`: every level of the activities view, each row with its id, level and
-    /// parent, how its members were chosen and how many events it holds; a finest span's also what the events it
-    /// starts and ends at were of (their object, else their title), shown when its bar in the chat is pointed at;
+    /// parent, how its members were chosen and how many events it holds; a finest span's also the events it starts
+    /// and ends at, each labelled in the imperative ([EventLabels], e.g. `View Q3 board report`), shown when its bar
+    /// in the chat is pointed at (a run's event's marker labelled so too);
     /// then its kind (an activity, a period, a theme, a run, a focus session...), what it is in plain words (the
     /// model's reason, else how it was made) and the minutes of it that were active (an activity's or a theme's
     /// spans' time), for the chat's chart.
@@ -92,7 +93,7 @@ final class TimelineTables {
     /// The columns of `events.csv` of its own, its membership columns last; the fields kept with the events
     /// ([TimelineKeptFields]) follow them.
     static final List<String> EVENT_COLUMNS = Stream.concat(Stream.of("time", "source", "role", "kind", "host",
-            "process", "title", "object", "StreamId", "EventId", "type", "classified_by"),
+            "process", "title", "object", "label", "StreamId", "EventId", "type", "classified_by"),
             MEMBERSHIP_COLUMNS.stream()).toList();
     /// The lane of a level's row in no activity.
     static final String NO_ACTIVITY = "(no activity)";
@@ -149,7 +150,8 @@ final class TimelineTables {
             ToolDeadline.checkStop();
             final Event event = action.event();
             actionRows.add(List.of(iso(event.time()), NullSafe.string(event.host()), NullSafe.string(event.process()),
-                    NullSafe.string(event.kind()), NullSafe.string(event.object()), action.session() == 0
+                    NullSafe.string(event.kind()), NullSafe.string(event.object()), run.eventLabels().label(event),
+                    action.session() == 0
                             ? ""
                             : "s" + action.session(), action.by() == null
                             ? ""
@@ -161,12 +163,12 @@ final class TimelineTables {
                 : run.targets().read().events();
         for (final TimelineTargets.Done event : done) {
             actionRows.add(List.of(iso(event.time()), NullSafe.string(event.host()), "", event.label(),
-                    NullSafe.string(event.object()), "", "", event.name(), NullSafe.string(event.streamId()),
-                    NullSafe.string(event.eventId()), TimelineTargets.TARGET));
+                    NullSafe.string(event.object()), event.label(), "", "", event.name(),
+                    NullSafe.string(event.streamId()), NullSafe.string(event.eventId()), TimelineTargets.TARGET));
         }
         final WorkspacePath actionsPath = path(folder, ActivityTimelineTool.ACTIONS_FILE);
         writes.add(() -> ToolTables.write(workspace, actionsPath,
-                List.of("time", "host", "process", "kind", "object", "session", "by",
+                List.of("time", "host", "process", "kind", "object", "label", "session", "by",
                 "source", "StreamId", "EventId", "role"), actionRows, sourceDoc));
 
         final Membership membership = Membership.of(run, characterised);
@@ -185,7 +187,7 @@ final class TimelineTables {
             final List<String> eventRow = new ArrayList<>(List.of(iso(event.time()), run.sourceName(event.source()),
                     event.role().argName(),
                     NullSafe.string(event.kind()), NullSafe.string(event.host()), NullSafe.string(event.process()),
-                    NullSafe.string(event.title()), NullSafe.string(event.object()),
+                    NullSafe.string(event.title()), NullSafe.string(event.object()), run.eventLabels().label(event),
                     NullSafe.string(event.streamId()), NullSafe.string(event.eventId()), c == null
                             ? ""
                             : NullSafe.string(c.type()), c == null
@@ -669,10 +671,10 @@ final class TimelineTables {
                     NullSafe.string(span.endEvent()), madeOf(span.eventIds().stream().map(id -> run.byId().get(id))
                             .filter(Objects::nonNull).map(Event::ref).toList()), "", events.isEmpty()
                             ? ""
-                            : detail(events.getFirst()), events.isEmpty()
+                            : run.eventLabels().label(events.getFirst()), events.isEmpty()
                             ? ""
-                            : detail(events.getLast()), kindWords(span.kind()), described(null, span.how()), "",
-                    ref(span.startRef()), ref(span.endRef())));
+                            : run.eventLabels().label(events.getLast()), kindWords(span.kind()),
+                    described(null, span.how()), "", ref(span.startRef()), ref(span.endRef())));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             if (!ThematicSpans.Unit.RUN.equals(unit.kind())) {
@@ -688,8 +690,9 @@ final class TimelineTables {
                         activity.isEmpty()
                                 ? NO_ACTIVITY
                                 : labels.getOrDefault(activity, activity), day(event.time(), zone),
-                        iso(event.time()), iso(event.time()), eventLabel(event), NullSafe.nonBlankStringElse(
-                                event.host(), run.sourceName(event.source())), "event of the run", "1", event.ref(),
+                        iso(event.time()), iso(event.time()), run.eventLabels().label(event),
+                        NullSafe.nonBlankStringElse(event.host(), run.sourceName(event.source())),
+                        "event of the run", "1", event.ref(),
                         "", "", "", "", "", "", "event", described(null, "event of the run"), "",
                         ref(event.streamRef()), ""));
             }
@@ -805,19 +808,6 @@ final class TimelineTables {
                 .map(item -> characterised.items().get(item.id()))
                 .filter(placement -> placement != null && row.activity().equals(placement.activity()))
                 .count();
-    }
-
-    // What an event a span starts or ends at was of, for its bar's tooltip: its object, else its title, cut short;
-    // empty for neither.
-    private static String detail(final Event event) {
-        return ActivityCharacterisation.excerpt(NullSafe.nonBlankStringElse(event.object(),
-                NullSafe.string(event.title())), 60);
-    }
-
-    // A run's event as its marker is labelled: its text, else what it touched, else its kind, cut short.
-    private static String eventLabel(final Event event) {
-        return ActivityCharacterisation.excerpt(NullSafe.nonBlankStringElse(event.text(),
-                NullSafe.nonBlankStringElse(event.object(), NullSafe.string(event.kind()))), 60);
     }
 
     private static String day(final long ms, final ZoneId zone) {

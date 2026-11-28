@@ -70,6 +70,7 @@ import java.util.Set;
 /// @param accounts       The person's other accounts, each decided ([TimelineAccounts]).
 /// @param laneChoice     The detail view's lanes as chosen, each event's values of them and the choices a
 ///                       recommendation is made from ([TimelineLanes]).
+/// @param eventLabels    Each event's label in the imperative, and the spans' ([EventLabels]).
 record TimelineRun(String entity,
                    Period period,
                    long capMs,
@@ -99,11 +100,13 @@ record TimelineRun(String entity,
                    List<TimelineSilences.Checked> silences,
                    String skill,
                    TimelineAccounts.Outcome accounts,
-                   TimelineLanes.Applied laneChoice) {
+                   TimelineLanes.Applied laneChoice,
+                   EventLabels eventLabels) {
 
-    /// Without a lane choice: none.
+    /// Without a lane choice: none; without labels: the events' own.
     TimelineRun {
         laneChoice = Objects.requireNonNullElse(laneChoice, TimelineLanes.Applied.NONE);
+        eventLabels = Objects.requireNonNullElse(eventLabels, EventLabels.PLAIN);
     }
 
     /// @param source A source, by its place.

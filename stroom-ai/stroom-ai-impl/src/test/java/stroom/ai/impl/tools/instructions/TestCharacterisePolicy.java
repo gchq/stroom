@@ -162,7 +162,7 @@ class TestCharacterisePolicy {
                 "'- transform : lowercase' names no key the tools know (use, ignore, transform <field>, by event "
                 + "type <type>)",
                 "'- by event type Search: colour search.query': 'colour search.query' isn't '<role> <field>' (the "
-                + "role one of application, title, object, text)",
+                + "role one of application, title, object, text, action)",
                 "'- by event type Search:' isn't '- <key>: <value>'");
     }
 

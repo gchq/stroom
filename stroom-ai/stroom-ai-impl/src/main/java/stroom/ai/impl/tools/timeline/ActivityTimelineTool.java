@@ -801,11 +801,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // fetched in the one scan of each source, with a field the lanes are by.
         final TimelineKeptFields.Kept keptFields = keptFields(request, context, plan.sources(), skill);
         // How characterising uses each source's fields (the skill's ## Characterise over the AGENTS docs'), a by
-        // event type line's fields fetched in the same scan.
+        // event type line's fields fetched in the same scan; read whether or not it characterises, as the events'
+        // labels read a by event type line's fields too.
         final boolean characterising = booleanArg(request, CHARACTERISE_ARG, false) || view != View.DETAIL;
-        final Map<String, CharacterisePolicy> characterisePolicies = characterising
-                ? characterisePolicies(context, plan.sources(), skill)
-                : Map.of();
+        final Map<String, CharacterisePolicy> characterisePolicies = characterisePolicies(context, plan.sources(),
+                skill);
         final List<Source> withKept = withTypeFields(laneFields(lanes, TimelineKeptFields.applied(plan.sources(),
                 keptFields)), characterisePolicies);
         // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
@@ -932,7 +932,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 keys.add(found);
             }
         }
-        final Built built = TimelineSpans.build(timeline, kept, classification.byId(), pairs, keys, options);
+        // Each event labelled in the imperative and each span by its events, in code (decided by the user
+        // 2026-11-28): only the text shown changes.
+        final EventLabels eventLabels = EventLabels.of(classification.byId(), keyed.extras(), sources.stream()
+                .map(source -> characterisePolicies.get(source.doc().getUuid()))
+                .toList());
+        final Built built = eventLabels.labelled(TimelineSpans.build(timeline, kept, classification.byId(), pairs,
+                keys, options), byId);
         // The periods, beside the sessions: a state the person was in, implying no activity.
         final List<TimelinePeriods.Period> periods = TimelinePeriods.build(kept, classification.byId(),
                 period.fromMs(), period.toMs(), options);
@@ -1034,7 +1040,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         : drawn.text(), learned, zone, ranges, targets, hostLanes, reading, described, noise,
                 levels, keptWithWhole, silences, skill == null
                         ? null
-                        : skill.name(), accountsDecided, laneChoice);
+                        : skill.name(), accountsDecided, laneChoice, eventLabels);
         context.progress().report("Writing the timeline's tables");
         final Files files = TimelineTables.write(workspace, folder, run);
         writeWhole(workspace, folder, whole, accountsDecided.sources());

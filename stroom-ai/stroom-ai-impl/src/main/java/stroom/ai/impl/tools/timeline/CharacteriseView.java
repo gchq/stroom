@@ -191,13 +191,20 @@ final class CharacteriseView {
         return rules.apply(role, original);
     }
 
-    // The roles a by event type line gives the event's type: its TypeId's, else its element and Action's, else its
-    // kind's.
+    // The roles a by event type line gives the event's type.
     private Map<String, String> typeRoles(final CharacterisePolicy policy, final Event event) {
-        if (policy.byType().isEmpty()) {
+        return typeRoles(policy, event, classified.get(event.id()));
+    }
+
+    /// @param policy A source's lines.
+    /// @param event  An event of the source.
+    /// @param c      It as classified, or null.
+    /// @return The roles a `by event type` line gives the event's type, each role's field: its TypeId's, else its
+    /// element and Action's, else its kind's; empty for none.
+    static Map<String, String> typeRoles(final CharacterisePolicy policy, final Event event, final Classified c) {
+        if (policy == null || policy.byType().isEmpty()) {
             return Map.of();
         }
-        final Classified c = classified.get(event.id());
         if (c != null) {
             final Map<String, String> byTypeId = policy.rolesOf(c.typeId());
             if (!byTypeId.isEmpty()) {

@@ -192,8 +192,8 @@ class TestActivityTimelineTargets {
                 .doesNotContain("ResetPassword").doesNotContain("ChangePassword by");
         assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIONS_FILE).orElseThrow().lines()
                 .filter(line -> line.endsWith("," + TimelineTargets.TARGET)))
-                .containsExactly("2026-11-10T10:00:00Z,,,AddGroup by admin1,,,,Cloud,,,target",
-                        "2026-11-10T11:00:00Z,,,Logon by no account,,,,Cloud,,,target");
+                .containsExactly("2026-11-10T10:00:00Z,,,AddGroup by admin1,,AddGroup by admin1,,,Cloud,,,target",
+                        "2026-11-10T11:00:00Z,,,Logon by no account,,Logon by no account,,,Cloud,,,target");
         assertThat(actionsWithout.lines().findFirst().orElseThrow()).endsWith(",role");
     }
 

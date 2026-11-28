@@ -48,7 +48,8 @@ import java.util.regex.PatternSyntaxException;
 ///   kept, an ellipsis between), `lowercase`, and `replace /<regex>/ with <text>` (the text literal, empty for none);
 /// - `- by event type <type>: <role> <field>, <role> <field>`: for events of the type (its TypeId, or its element
 ///   and Action, e.g. `Process/Execute`), the fields the characterisation reads for a role ([#ROLES]) in place of
-///   the source's.
+///   the source's; `action` names the field holding the event's action, the verb its label leads with
+///   (the timeline's event and span labels), read as it is (no transform applies to a label).
 ///
 /// Without any such line characterising is exactly as it is with no section. An AGENTS doc's lines apply to the
 /// indexes where it is, the most specific doc's line of each kind winning; a running skill's line of a kind
@@ -63,8 +64,10 @@ public final class CharacterisePolicy {
     public static final String TITLE = "title";
     public static final String OBJECT = "object";
     public static final String TEXT = "text";
+    /// The role of the field holding an event's action, for its label only.
+    public static final String ACTION = "action";
     /// The roles, in order.
-    public static final List<String> ROLES = List.of(APPLICATION, TITLE, OBJECT, TEXT);
+    public static final List<String> ROLES = List.of(APPLICATION, TITLE, OBJECT, TEXT, ACTION);
 
     /// The operations a `transform` line may name.
     public static final String QUERY_NAMES_ONLY = "query names only";
@@ -106,7 +109,8 @@ public final class CharacterisePolicy {
             "window title", TITLE,
             OBJECT, OBJECT,
             TEXT, TEXT,
-            "message", TEXT);
+            "message", TEXT,
+            ACTION, ACTION);
     private static final Pattern TRANSFORM = Pattern.compile("^transform\\s+(.+)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern BY_TYPE = Pattern.compile("^by\\s+event\\s+type\\s+(.+)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern MASK = Pattern.compile("^mask\\s+tokens(?:\\s+(\\d+))?$", Pattern.CASE_INSENSITIVE);

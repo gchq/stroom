@@ -253,17 +253,18 @@ class TestActivityTimelineAnySource {
         assertThat(result).containsEntry("span_count", spans.lines().count() - 1)
                 .containsEntry("span_hosts", List.of("ws-09"));
         assertThat(spans).doesNotContain("2001")
-                // The web views by their domain, then the mail sent: an activity period each.
-                .contains("2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,View · research.example.org,View ×3,ws-09,"
-                          + "activity")
+                // The web views (labelled by their main event and count), then the mail sent: an activity period each.
+                .contains("2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,View https://research.example.org/pricing (3 "
+                          + "events),View ×3,ws-09,activity")
                 // Active until the lock.
-                .contains("2026-11-10T09:20:00Z,2026-11-10T09:40:00Z,Send · Q3 proposal,Send ×1,ws-09,activity")
+                .contains("2026-11-10T09:20:00Z,2026-11-10T09:40:00Z,Send Q3 proposal (1 event),Send ×1,ws-09,"
+                          + "activity")
                 // The schema's pairs: the lock to the unlock, the process from its start to its end.
                 .contains("2026-11-10T09:40:00Z,2026-11-10T10:00:00Z,locked,Authenticate ScreenLock to ScreenUnlock,"
                           + "ws-09,pair")
-                // What happened leads the label (chat 195: a span's label was only its object).
-                .contains("2026-11-10T10:10:00Z,2026-11-10T10:30:00Z,Process Execute · notepad.exe,Process Execute to "
-                          + "Terminate,ws-09,pair");
+                // What happened leads the label (chat 195: a span's label was only its object): its events' actions.
+                .contains("2026-11-10T10:10:00Z,2026-11-10T10:30:00Z,Execute/Terminate notepad.exe (2 events),"
+                          + "Process Execute to Terminate,ws-09,pair");
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
                 .contains(",Authenticate/ScreenLock,Events XML").doesNotContain("CORP");
         assertThat((List<Map<String, Object>>) result.get("pairs")).extracting(pair -> pair.get("start"),
@@ -333,8 +334,8 @@ class TestActivityTimelineAnySource {
         final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
         assertThat(spans).contains("2026-11-10T09:40:00Z,2026-11-10T10:00:00Z,locked,Authenticate ScreenLock to "
                                    + "ScreenUnlock,ws-09,pair")
-                .contains("2026-11-10T10:10:00Z,2026-11-10T10:30:00Z,Process Execute · notepad.exe,Process Execute "
-                          + "to Terminate,ws-09,pair");
+                .contains("2026-11-10T10:10:00Z,2026-11-10T10:30:00Z,Execute/Terminate notepad.exe (2 events),"
+                          + "Process Execute to Terminate,ws-09,pair");
         final String events = files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow();
 
         // Run again: nothing read, the same timeline.
@@ -739,8 +740,11 @@ class TestActivityTimelineAnySource {
         assertThat(run.get("events")).isEqualTo("4");
         assertThat(levels).filteredOn(row -> run.get("id").equals(row.get("parent")))
                 .extracting(row -> row.get("bar_label"))
-                .containsExactly("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",
-                        "Compress-Archive -Path C:\\Temp\\users.csv", "Copy-Item C:\\Temp\\users.zip");
+                // Each event in the imperative: its kind and its command.
+                .containsExactly("Process.start Get-ADUser -Filter *",
+                        "Process.start Export-Csv C:\\Temp\\users.csv",
+                        "Process.start Compress-Archive -Path C:\\Temp\\users.csv",
+                        "Process.start Copy-Item C:\\Temp\\users.zip");
     }
 
     @Test
@@ -1232,10 +1236,9 @@ class TestActivityTimelineAnySource {
     }
 
     // What an event of events.csv was of: its object, else its title.
+    // An event's label in the imperative, as events.csv gives it.
     private static String detail(final Map<String, String> event) {
-        return event.get("object").isBlank()
-                ? event.get("title")
-                : event.get("object");
+        return event.get("label");
     }
 
     @Test
@@ -1662,8 +1665,8 @@ class TestActivityTimelineAnySource {
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow())
                 .contains("2026-11-10T09:40:00Z,2026-11-10T10:00:00Z,locked,Authenticate ScreenLock to ScreenUnlock,"
                           + "ws-09,pair")
-                // An activity period labelled by its events' kind isn't led by it again.
-                .contains(",view,View ×3,ws-09,activity");
+                // An activity period whose events name nothing they acted on: their action and count.
+                .contains(",View (3 events),View ×3,ws-09,activity");
     }
 
     @Test
@@ -1721,7 +1724,7 @@ class TestActivityTimelineAnySource {
         assertThat(text).contains("events classified 4 by event code");
         // The ignored code's event is left out; the idle code ends the period.
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow())
-                .contains("2026-11-10T09:00:00Z,2026-11-10T09:05:00Z,A-101 · file read,A-101 ×2,Codes,activity");
+                .contains("2026-11-10T09:00:00Z,2026-11-10T09:05:00Z,File read (2 events),A-101 ×2,Codes,activity");
         // Kept for the index, so a re-run asks nothing.
         assertThat(files.content(EventCodes.FOLDER + "codes-uuid.json")).isPresent();
         asked.clear();
@@ -1780,7 +1783,7 @@ class TestActivityTimelineAnySource {
         assertThat((List<List<Object>>) result.get("rows")).extracting(row -> row.get(1))
                 .contains("WINWORD.EXE", "chrome.exe", "EXCEL.EXE");
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow())
-                .contains(",WINWORD.EXE,focus: focus lost ×1,");
+                .contains(",Win-focus WINWORD.EXE (1 event),focus: focus lost ×1,");
     }
 
     @Test
@@ -2432,7 +2435,8 @@ class TestActivityTimelineAnySource {
         assertThat(result).containsEntry("events_ignored", 1L).doesNotContainKey("event_types_lines_to_offer");
         // The object mapped for the index labels the period, which the catalogue's idle type ends.
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow())
-                .contains("2026-11-10T09:10:00Z,2026-11-10T09:40:00Z,doc-read · intranet.example.org,doc-read ×2,");
+                .contains("2026-11-10T09:10:00Z,2026-11-10T09:40:00Z,View https://intranet.example.org/a (2 events),"
+                          + "doc-read ×2,");
         // Its kind the catalogue's.
         assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIONS_FILE).orElseThrow()).contains(",view,");
         // One batched lookup of the streams read; their roles read once for the translation; no XML.
@@ -2465,7 +2469,7 @@ class TestActivityTimelineAnySource {
                         // Not TypeId: the AGENTS doc's TypeId field holds it (chat 197: named though indexed).
                         List.of("EventDetail/* (the element)", "EventDetail/*/Action")).containsEntry("events", 2L));
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow())
-                .contains(",proc-start · notepad.exe,proc-start to proc-end,");
+                .contains(",Execute/Terminate notepad.exe (2 events),proc-start to proc-end,");
     }
 
     @Test
@@ -2557,8 +2561,8 @@ class TestActivityTimelineAnySource {
                 .containsEntry("past_the_cap", 0L).doesNotContainKey("narrow_the_period");
         // Each event its own type, from its own XML: the code's two event types both seen.
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
-                .contains(",action,process execute,ws-09,notepad.exe,,,9,1,audit,Events XML")
-                .contains(",action,view,ws-09,,,doc1.txt,9,2,audit,Events XML");
+                .contains(",action,process execute,ws-09,notepad.exe,,,Execute notepad.exe,9,1,audit,Events XML")
+                .contains(",action,view,ws-09,,,doc1.txt,View doc1.txt,9,2,audit,Events XML");
     }
 
     @Test

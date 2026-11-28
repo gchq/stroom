@@ -502,7 +502,7 @@ class TestSkillChecks {
                 + "group that repeats itself (e.g. (a+)+), which can take very long, so activity_timeline leaves it "
                 + "out.",
                 "Characterise line '- by event type Search: colour url': 'colour url' isn't '<role> <field>' (the "
-                + "role one of application, title, object, text), so activity_timeline leaves it out.",
+                + "role one of application, title, object, text, action), so activity_timeline leaves it out.",
                 "An activity_timeline step doesn't name the skill, so it characterises without this Characterise "
                 + "section.",
                 "Characterise names url_typo, which none of the data sources its timeline steps read has, so "

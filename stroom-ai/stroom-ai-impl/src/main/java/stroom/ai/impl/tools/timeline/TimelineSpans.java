@@ -62,7 +62,8 @@ import java.util.TreeMap;
 ///   path's last part), else the action's kind, split where the label changes. They show when the user was active
 ///   in a source, not what had focus. An action is in a pair when it falls in its span on its lane and has its label.
 ///
-/// Focus sessions are unchanged, and win: only what they leave becomes a pair's or an activity period.
+/// Focus sessions are unchanged, and win: only what they leave becomes a pair's or an activity period. A span's label
+/// is its grouping key; the label shown is made from its events afterwards ([EventLabels#labelled]).
 final class TimelineSpans {
 
     /// What an activity period is said to show.
@@ -818,6 +819,8 @@ final class TimelineSpans {
     /// @param endEvent The type of the event it ends at, or null if none is (no end seen, or the idle cap).
     /// @param startRef The event it starts at in Stroom (`StreamId:EventId`), or null where it has none.
     /// @param endRef   The event it ends at in Stroom, or null where it has none.
+    /// @param shown    Its label as shown, made from its events ([EventLabels#span(List)]), or null for its label
+    ///                 led by its types ([#shownLabel()]).
     record Span(int number,
                 Kind kind,
                 long start,
@@ -836,7 +839,8 @@ final class TimelineSpans {
                 String startEvent,
                 String endEvent,
                 String startRef,
-                String endRef) {
+                String endRef,
+                String shown) {
 
         /// Copies the list and the map.
         Span {
@@ -884,13 +888,68 @@ final class TimelineSpans {
              final String startEvent,
              final String endEvent) {
             this(number, kind, start, end, label, lane, host, sources, eventIds, how, mark, sessionLevel, types,
-                    action, lead, startEvent, endEvent, null, null);
+                    action, lead, startEvent, endEvent, null, null, null);
         }
 
-        /// @return Its label as shown, leading with what happened, e.g. `Focus-Window · Forecast FY27.xlsx`; its
-        /// label alone where there is nothing to lead with, or the label says it already (an activity period
-        /// labelled by its events' kind).
+        /// A span with its label as shown led by its types.
+        ///
+        /// @param number       Its number.
+        /// @param kind         Its kind.
+        /// @param start        Its start.
+        /// @param end          Its end.
+        /// @param label        Its label.
+        /// @param lane         Its lane.
+        /// @param host         Its host, or null.
+        /// @param sources      The sources of its events, by name.
+        /// @param eventIds     Its events' ids.
+        /// @param how          How it was made.
+        /// @param mark         Why its start or end is uncertain, or empty.
+        /// @param sessionLevel True for a pair bounding a session.
+        /// @param types        Its events' types, and how many of each.
+        /// @param action       What happened in it.
+        /// @param lead         What its label leads with, or null.
+        /// @param startEvent   The type of the event it starts at, or null.
+        /// @param endEvent     The type of the event it ends at, or null.
+        /// @param startRef     The event it starts at in Stroom, or null.
+        /// @param endRef       The event it ends at in Stroom, or null.
+        Span(final int number,
+             final Kind kind,
+             final long start,
+             final long end,
+             final String label,
+             final String lane,
+             final String host,
+             final String sources,
+             final List<String> eventIds,
+             final String how,
+             final String mark,
+             final boolean sessionLevel,
+             final Map<String, Integer> types,
+             final String action,
+             final String lead,
+             final String startEvent,
+             final String endEvent,
+             final String startRef,
+             final String endRef) {
+            this(number, kind, start, end, label, lane, host, sources, eventIds, how, mark, sessionLevel, types,
+                    action, lead, startEvent, endEvent, startRef, endRef, null);
+        }
+
+        /// @param newShown Its label as shown, made from its events.
+        /// @return It with that label shown; its label, lane and everything else as they are.
+        Span withShown(final String newShown) {
+            return new Span(number, kind, start, end, label, lane, host, sources, eventIds, how, mark, sessionLevel,
+                    types, action, lead, startEvent, endEvent, startRef, endRef, newShown);
+        }
+
+        /// @return Its label as shown: made from its events where it was ([EventLabels]), e.g. `View Q3 board report
+        /// (12 events)`; else leading with what happened, e.g. `Focus-Window · Forecast FY27.xlsx`, its label alone
+        /// where there is nothing to lead with, or the label says it already (an activity period labelled by its
+        /// events' kind).
         String shownLabel() {
+            if (NullSafe.isNonBlankString(shown)) {
+                return shown;
+            }
             return NullSafe.isBlankString(lead) || lead.equalsIgnoreCase(label)
                     ? label
                     : cut(lead + LEAD_SEPARATOR + label);
@@ -952,6 +1011,12 @@ final class TimelineSpans {
         /// @return How many spans are of it.
         long count(final Kind kind) {
             return spans.stream().filter(span -> span.kind() == kind).count();
+        }
+
+        /// @param newSpans Its spans in their place, in the same order.
+        /// @return It with them.
+        Built withSpans(final List<Span> newSpans) {
+            return new Built(newSpans, combined, actions, pairs);
         }
 
         /// @return The actions in no session, period or pair.

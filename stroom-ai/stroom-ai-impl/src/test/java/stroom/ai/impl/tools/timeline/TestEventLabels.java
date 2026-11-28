@@ -1,0 +1,200 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.impl.tools.timeline;
+
+import stroom.ai.impl.tools.instructions.CharacterisePolicy;
+import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
+import stroom.ai.impl.tools.timeline.EventXmlClassifier.Route;
+import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
+import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
+import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
+import stroom.ai.impl.tools.timeline.TimelineSpans.Built;
+import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
+import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// Events labelled in the imperative and spans by their events, in code (decided by the user 2026-11-28).
+class TestEventLabels {
+
+    private final Map<String, Event> events = new LinkedHashMap<>();
+    private final Map<String, Classified> classified = new LinkedHashMap<>();
+    private final Map<String, Map<String, String>> extras = new LinkedHashMap<>();
+
+    @Test
+    void anEventsActionIsItsElementElseItsActionLedByACapital() {
+        final Event view = event("e1", "view", null, "Q3 board report", "https://intranet/board/q3", null);
+        classify(view, "View", null, null);
+        final Event execute = event("e2", "process execute", "OUTLOOK.EXE", null, null, null);
+        classify(execute, "Process", "Execute", null);
+
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.label(view)).isEqualTo("View Q3 board report");
+        // The Action where it has one; what it acted on its application where it has no title, object or text.
+        assertThat(labels.label(execute)).isEqualTo("Execute OUTLOOK.EXE");
+    }
+
+    @Test
+    void anEventWithNoSchemaActionIsLedByItsKindElseItsTypeElseItsRole() {
+        // The kind as the timeline knows it, its first letter a capital, the rest as it is.
+        final Event copy = event("e1", "clipboard copy", "notepad.exe", null, "notes.txt", null);
+        assertThat(labels(List.of()).label(copy)).isEqualTo("Clipboard copy notes.txt");
+        // A source's own type where it has no kind.
+        final Event typed = event("e2", null, null, "Forecast FY27.xlsx", null, null);
+        classify(typed, null, null, "Focus-Window");
+        assertThat(labels(List.of()).label(typed)).isEqualTo("Focus-Window Forecast FY27.xlsx");
+        // Nothing but its role.
+        final Event bare = new Event(0L, 0, "e3", Role.FOCUS, null, "ws-01", null, "Inbox", null, null, null, null,
+                null);
+        assertThat(labels(List.of()).label(bare)).isEqualTo("Focus Inbox");
+    }
+
+    @Test
+    void aByEventTypeLinesActionFieldLeadsAndItsRolesNameTheThingAsRead() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - by event type Mail-Out: action mail.verb, object mail.to
+                - transform mail.to: lowercase
+                """, "the skill 'Leaver review'");
+        assertThat(policy.rolesOf("Mail-Out")).containsEntry(CharacterisePolicy.ACTION, "mail.verb");
+        assertThat(policy.typeFields()).contains("mail.verb");
+        final Event sent = event("e1", "message", "OUTLOOK.EXE", null, "Outbox", null);
+        classify(sent, "Unknown", null, "Mail-Out");
+        extras.put("e1", Map.of("mail.verb", "send", "mail.to", "J.Smith@External.com"));
+        final Event other = event("e2", "message", "OUTLOOK.EXE", null, "Outbox", null);
+        classify(other, "Unknown", null, "Mail-In");
+        extras.put("e2", Map.of("mail.verb", "send", "mail.to", "J.Smith@External.com"));
+
+        final EventLabels labels = labels(List.of(policy));
+
+        // The line's action field over the schema's element; its object field over the source's; a transform is for
+        // the model only, so the value is as read.
+        assertThat(labels.label(sent)).isEqualTo("Send J.Smith@External.com");
+        // Another type's event is as without the line.
+        assertThat(labels.label(other)).isEqualTo("Unknown Outbox");
+        // Without the field's value, the event's own.
+        extras.put("e1", Map.of());
+        assertThat(labels.label(sent)).isEqualTo("Unknown Outbox");
+    }
+
+    @Test
+    void whatAnEventActedOnIsItsTitleElseItsObjectCutFromTheMiddleWhenLong() {
+        final String url = "https://sharepoint.example.com/sites/finance/" + "x".repeat(120) + "/budget-final.xlsx";
+        final Event titled = event("e1", "view", null, "Budget", url, null);
+        final Event untitled = event("e2", "view", null, null, url, null);
+        final Event spoken = event("e3", "message", null, null, null, "can you   send me\nthe Q3 figures");
+
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.label(titled)).isEqualTo("View Budget");
+        final String thing = labels.thing(untitled);
+        assertThat(thing).hasSize(EventLabels.THING_CHARS).startsWith("https://sharepoint.example.com")
+                .endsWith("/budget-final.xlsx").contains("…");
+        assertThat(labels.label(untitled)).isEqualTo("View " + thing);
+        // A text on one line, where there is no title or object.
+        assertThat(labels.label(spoken)).isEqualTo("Message can you send me the Q3 figures");
+        assertThat(labels.label(null)).isEmpty();
+    }
+
+    @Test
+    void aSpansLabelIsItsMainEventsWithItsCountAndAMixedOnesMainActions() {
+        final List<Event> views = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            final Event event = event("v" + i, "view", "chrome.exe", "Q3 board report", null, null);
+            classify(event, "View", null, null);
+            views.add(event);
+        }
+        final List<Event> mixed = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            final Event event = event("m" + i, "view", "chrome.exe", i == 4
+                    ? "Finance portal home"
+                    : "Finance portal", null, null);
+            classify(event, i < 3
+                    ? "View"
+                    : "Download", null, null);
+            mixed.add(event);
+        }
+
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.span(views)).isEqualTo("View Q3 board report (12 events)");
+        assertThat(labels.span(mixed)).isEqualTo("View/Download Finance portal (5 events)");
+        assertThat(labels.span(views.subList(0, 1))).isEqualTo("View Q3 board report (1 event)");
+        assertThat(labels.span(List.of())).isNull();
+        // More actions than are led with: the commonest, then '/…'.
+        final Event sent = event("s1", "send", null, "Finance portal", null, null);
+        final List<Event> three = new ArrayList<>(mixed);
+        three.add(sent);
+        assertThat(labels.span(three)).isEqualTo("View/Download/… Finance portal (6 events)");
+        // A long thing cut to fit, the count kept.
+        final Event longOne = event("l1", "view", null, "y".repeat(200), null, null);
+        assertThat(labels.span(List.of(longOne))).hasSizeLessThanOrEqualTo(TimelineSpans.MAX_LABEL_CHARS)
+                .startsWith("View y").endsWith("y (1 event)");
+    }
+
+    @Test
+    void theSpansShownLabelsChangeButNotTheirLabelsLanesOrAPairsGivenText() {
+        final Event view = event("v1", "view", "chrome.exe", "Q3 board report", null, null);
+        classify(view, "View", null, null);
+        final Event logon = event("p1", "authenticate logon", null, null, null, null);
+        final Span period = new Span(1, Kind.ACTIVITY, 0L, 1L, "chrome.exe", "ws-01", "ws-01", "Proxy",
+                List.of("v1"), "by: activity", "", false, Map.of("View", 1), "View ×1", "View", "View", "View");
+        final Span given = new Span(2, Kind.PAIR, 0L, 1L, "logged on", "ws-01", "ws-01", "Proxy", List.of("p1"),
+                "pair a to b (call)", "", true, Map.of(), "Logon", null, null, null);
+        final Span unknown = new Span(3, Kind.KEY, 0L, 1L, "session 7", "ws-01", "ws-01", "Proxy",
+                List.of("gone"), "key x", "", false, Map.of(), "", "Logon", null, null);
+        assertThat(period.shownLabel()).isEqualTo("View · chrome.exe");
+        final Built built = new Built(List.of(period, given, unknown), new Timeline(List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of()), List.of(), List.of());
+
+        final Built labelled = labels(List.of()).labelled(built, Map.of("v1", view, "p1", logon));
+
+        assertThat(labelled.spans()).extracting(Span::shownLabel).containsExactly("View Q3 board report (1 event)",
+                "logged on", "Logon · session 7");
+        assertThat(labelled.spans()).extracting(Span::label).containsExactly("chrome.exe", "logged on",
+                "session 7");
+        assertThat(labelled.spans()).extracting(Span::lane).containsOnly("ws-01");
+    }
+
+    private EventLabels labels(final List<CharacterisePolicy> policies) {
+        return EventLabels.of(classified, extras, policies);
+    }
+
+    private Event event(final String id,
+                        final String kind,
+                        final String process,
+                        final String title,
+                        final String object,
+                        final String text) {
+        final Event event = new Event(0L, 0, id, Role.ACTION, kind, "ws-01", process, title, null, object, text,
+                null, null);
+        events.put(id, event);
+        return event;
+    }
+
+    private void classify(final Event event, final String element, final String action, final String typeId) {
+        classified.put(event.id(), new Classified(element, action, typeId, Role.ACTION, event.kind(),
+                event.process(), event.object(), event.host(), Map.of(), Route.XML));
+    }
+}
