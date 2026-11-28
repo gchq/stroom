@@ -2323,8 +2323,10 @@ unnamed, as the timeline's do.
   and `activity`. The spans are worked out by host as before; the lane is what a span is drawn in, from its own
   events: their value, or their values joined by ` + ` (the most frequent first), so no span is split or moved.
   `lane_candidates` gives each choice's count of values in the period and share of events with one (the three that
-  fit best shown; kept fields among them), for the agent to recommend one and the user to decide. The lanes are
-  kept in `timeline.json`, so the dashboard draws the same.
+  fit best shown; kept fields among them). The result names the recommended lanes (`view.lanes`: `lanes_drawn`,
+  `recommended`, `said`, `chosen_in_form`); in a chat where by host is one lane (or nearly) and something fits
+  better, the form asks the user (2026-11-28, `TimelineLaneAdvice`). The lanes are kept in `timeline.json`, so the
+  dashboard draws the same.
 * **Other accounts** (`TimelineAccounts`, `AccountLinking`, `AccountEvidence`, `AccountLinksKept`, item 11): only in
   sources read by logon id. Before the read, one aggregate a source finds the accounts holding the person's (at
   least 3 characters: `jsmith` in `jsmith_a`; at most 50) and those the person ran as (the `## Fields` `run as:`

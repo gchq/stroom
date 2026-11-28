@@ -1655,6 +1655,15 @@ is the user's choice.
   (Activities / Themes / Full detail) and a Colours drop-down in the toolbar, and a "?" button showing the help that
   was inline; "Lasted" with active time ("7 h 9 min, 42 min active"). Known gap: a theme whose activity has no
   piece on its day still links across lanes.
+* **Lanes asked where the default collapses (decided by the user 2026-11-28, chat 197)**: where the detail view's
+  default lanes (by host) are one lane, or one holding at least 90% of the spans, and the call names no lanes, the
+  chat's form asks how to lay them out (with the model effort in one form where both are asked, else a form of its
+  own; `TimelineLaneAdvice`): the recommendation first and the default (account where the person has linked
+  accounts, else the candidate covering the most events, at least half), then the other fitting candidates,
+  combined, and keep host, each with its counts; declined, host stays. Host stays the default even with linked
+  accounts. Every result names the recommended lanes (`view.lanes.said`, `recommended`), e.g. "Lanes by host (1
+  lane). Recommended: application (4 values, 98% of events)". Nothing is asked where nothing fits better than host
+  (the user confirmed both rules).
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),
