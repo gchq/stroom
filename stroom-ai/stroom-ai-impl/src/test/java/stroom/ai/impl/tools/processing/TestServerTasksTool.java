@@ -17,7 +17,9 @@
 package stroom.ai.impl.tools.processing;
 
 import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.node.api.FindNodeCriteria;
@@ -293,6 +295,20 @@ class TestServerTasksTool {
     }
 
     @Test
+    void theSnapshotTimeIsInTheUsersStroomTimeZonePreferenceAndTheTableStaysUtc() {
+        task("node1", "t1", null, "Task 1", "alice", MINUTE, "info 1");
+        final ToolCallContext sydney = ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney");
+
+        assertThat(run("{}", sydney))
+                .containsPattern("a snapshot as of \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\+1[01]:00\\.")
+                .contains("Times are in Australia/Sydney (");
+        assertThat(run("{\"mode\":\"list\",\"out\":\"/outputs/tasks.csv\"}", sydney))
+                .contains("The first rows (" + ToolTables.TIMES_IN_UTC + "):");
+        assertThat(fixture.written.get("/outputs/tasks.csv"))
+                .containsPattern("thread-t1,\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z,");
+    }
+
+    @Test
     void listIsCappedAndCanBeWrittenToAFile() {
         for (int i = 1; i <= 60; i++) {
             task(i % 2 == 0
@@ -435,9 +451,12 @@ class TestServerTasksTool {
     }
 
     private String run(final String arguments) {
+        return run(arguments, ToolCalls.inChat(1, fixture.workspace));
+    }
+
+    private String run(final String arguments, final ToolCallContext context) {
         try {
-            return tool().run(ToolTestFixture.request(ServerTasksTool.NAME, arguments), ToolCalls.inChat(1,
-                    fixture.workspace)).text();
+            return tool().run(ToolTestFixture.request(ServerTasksTool.NAME, arguments), context).text();
         } catch (final WorkspaceException e) {
             // As the tool's call returns it.
             return "Error: " + e.getMessage();

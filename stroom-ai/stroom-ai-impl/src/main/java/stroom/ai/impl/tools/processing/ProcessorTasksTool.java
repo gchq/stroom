@@ -32,6 +32,8 @@ import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.streams.FeedAccess;
 import stroom.ai.impl.tools.streams.StreamMetaTool;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -326,7 +328,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
             return ToolResult.text(NEEDS_MANAGE_PROCESSORS);
         }
         final String mode = mode(request);
-        final Scope scope = scope(request, mode, context.links());
+        final Scope scope = scope(request, mode, context.links(), UserTimeZones.preference(context));
         final Visibility visibility = new Visibility();
         final String result = switch (mode) {
             case LIST -> list(request, context, scope, visibility);
@@ -334,7 +336,11 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
             default -> failures(request, context, scope, visibility);
         };
         logSearch(context, mode, scope, visibility);
-        return ToolResult.text(result);
+        // A summary has times only in its window; a list or a failures report has the tasks' times too.
+        final boolean times = !SUMMARY.equals(mode) || scope.sinceMs() != null || scope.untilMs() != null;
+        return ToolResult.text(times
+                ? result + "\n" + scope.zone().stated()
+                : result);
     }
 
     private static String mode(final ToolCall request) {
@@ -356,7 +362,10 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
     /// @param links How to link to Stroom objects for the caller.
     /// @return The tasks asked about, from the arguments.
     /// @throws WorkspaceException for an argument that can't be used.
-    private Scope scope(final ToolCall request, final String mode, final StroomLinks links) {
+    private Scope scope(final ToolCall request,
+                        final String mode,
+                        final StroomLinks links,
+                        final ToolTimeZone zone) {
         final List<String> description = new ArrayList<>();
         final List<DocRef> pipelines = new ArrayList<>();
         for (final String uuid : stringListArg(request, PIPELINES_ARG)) {
@@ -431,13 +440,13 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                                          + UNTIL_ARG + ".");
         }
         if (sinceMs != null) {
-            description.add("status changed from " + DateUtil.createNormalDateTimeString(sinceMs));
+            description.add("status changed from " + zone.dateTime(sinceMs));
         }
         if (untilMs != null) {
-            description.add("status changed before " + DateUtil.createNormalDateTimeString(untilMs));
+            description.add("status changed before " + zone.dateTime(untilMs));
         }
         return new Scope(pipelines, feeds, nodes, filters, streams, statuses, sinceMs, untilMs, nowMs,
-                String.join(", ", description), links);
+                String.join(", ", description), links, zone);
     }
 
     /// @return The name of a feed given by name or UUID, if the user can view it.
@@ -864,13 +873,14 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                     ? scope.pipelines().getFirst().getUuid()
                     : null);
             sb.append("Wrote ").append(rows.size()).append(" row(s) to ").append(out)
-                    .append("; use the table tool on it to filter, group or sort. The first rows:\n\n")
+                    .append("; use the table tool on it to filter, group or sort. The first rows (")
+                    .append(ToolTables.TIMES_IN_UTC).append("):\n\n")
                     .append(ToolTables.preview(TASK_COLUMNS, rows, PREVIEW_ROWS));
             return sb.toString();
         }
         final List<ProcessorTask> shown = tasks.visible().subList(0, Math.min(tasks.visible().size(),
                 MAX_INLINE_TASKS));
-        shown.forEach(task -> sb.append("- ").append(describe(task, scope.links())).append("; ")
+        shown.forEach(task -> sb.append("- ").append(describe(task, scope.links(), scope.zone())).append("; ")
                 .append(errorStreams.describe(task, scope.links()))
                 .append('\n'));
         if (tasks.visible().size() > shown.size()) {
@@ -882,7 +892,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
 
     /// @return A task in words, e.g. `Task 12: Failed on node node1, stream 34 of feed F, Pipeline P, filter 5;
     /// created …, started …, ended … (took 2.5s)`.
-    private static String describe(final ProcessorTask task, final StroomLinks links) {
+    private static String describe(final ProcessorTask task, final StroomLinks links, final ToolTimeZone zone) {
         final ProcessorFilter filter = task.getProcessorFilter();
         final StringBuilder sb = new StringBuilder("Task ").append(task.getId()).append(": ")
                 .append(NullSafe.getOrElse(task.getStatus(), TaskStatus::getDisplayValue, "Unknown"));
@@ -894,12 +904,12 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
         final DocRef pipeline = ProcessorFilterAccess.pipelineOf(filter);
         sb.append(", ").append(pipeline.getType()).append(' ').append(links.document(pipeline))
                 .append(", filter ").append(filter.getId());
-        sb.append("; created ").append(time(task.getCreateTimeMs()));
+        sb.append("; created ").append(time(task.getCreateTimeMs(), zone));
         if (task.getStartTimeMs() != null) {
-            sb.append(", started ").append(time(task.getStartTimeMs()));
+            sb.append(", started ").append(time(task.getStartTimeMs(), zone));
         }
         if (task.getEndTimeMs() != null) {
-            sb.append(", ended ").append(time(task.getEndTimeMs()));
+            sb.append(", ended ").append(time(task.getEndTimeMs(), zone));
         }
         final Long duration = duration(task);
         if (duration != null) {
@@ -907,9 +917,9 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                     .append(')');
         }
         if (task.getStatusTimeMs() != null && !RUNNING.contains(task.getStatus())) {
-            sb.append(", status set ").append(time(task.getStatusTimeMs()));
+            sb.append(", status set ").append(time(task.getStatusTimeMs(), zone));
         } else if (task.getStatusTimeMs() != null) {
-            sb.append(", status renewed ").append(time(task.getStatusTimeMs()));
+            sb.append(", status renewed ").append(time(task.getStatusTimeMs(), zone));
         }
         return sb.toString();
     }
@@ -1098,15 +1108,16 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
             final long first = group.stream().mapToLong(ProcessorTasksTool::when).min().orElse(0);
             final long last = group.stream().mapToLong(ProcessorTasksTool::when).max().orElse(0);
             sb.append("- ").append(entry.getKey()).append(": ").append(group.size()).append(" failed, first ")
-                    .append(time(first)).append(", last ").append(time(last)).append(". E.g. ");
+                    .append(time(first, scope.zone())).append(", last ").append(time(last, scope.zone()))
+                    .append(". E.g. ");
             final List<String> examples = new ArrayList<>();
             for (final ProcessorTask task : group.subList(0, Math.min(group.size(), MAX_EXAMPLE_TASKS))) {
                 final StringBuilder example = new StringBuilder("task ").append(task.getId()).append(" (")
                         .append(scope.links().stream(task.getMetaId()));
                 if (task.getStartTimeMs() != null) {
-                    example.append(", started ").append(time(task.getStartTimeMs()));
+                    example.append(", started ").append(time(task.getStartTimeMs(), scope.zone()));
                 }
-                example.append(", ended ").append(time(when(task))).append("; ")
+                example.append(", ended ").append(time(when(task), scope.zone())).append("; ")
                         .append(errorStreams.describe(task, scope.links())).append(')');
                 examples.add(example.toString());
             }
@@ -1164,7 +1175,8 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                             .min()
                             .orElse(0);
                     sb.append("- node ").append(entry.getKey()).append(": ").append(group.size())
-                            .append(" task(s), oldest status time ").append(time(oldest)).append(". E.g. ");
+                            .append(" task(s), oldest status time ").append(time(oldest, scope.zone()))
+                            .append(". E.g. ");
                     sb.append(String.join("; ", group.stream()
                             .limit(MAX_EXAMPLE_TASKS)
                             .map(task -> {
@@ -1474,7 +1486,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
         int number = 0;
         for (final FailureModes.Mode mode : ranked.subList(0, Math.min(ranked.size(), MAX_MODES))) {
             number++;
-            appendMode(sb, number, mode, context.links());
+            appendMode(sb, number, mode, context.links(), UserTimeZones.preference(context));
         }
         if (ranked.size() > MAX_MODES) {
             sb.append("(").append(ranked.size() - MAX_MODES).append(" more mode(s), less severe or met less often.)\n");
@@ -1505,7 +1517,8 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
     private static void appendMode(final StringBuilder sb,
                                    final int number,
                                    final FailureModes.Mode mode,
-                                   final StroomLinks links) {
+                                   final StroomLinks links,
+                                   final ToolTimeZone zone) {
         sb.append(number).append(". ").append(mode.key().severity().getDisplayValue());
         if (!mode.key().element().isEmpty()) {
             sb.append(" in element '").append(mode.key().element()).append('\'');
@@ -1519,7 +1532,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
         if (!mode.nodes().isEmpty()) {
             sb.append("; node(s) ").append(String.join(", ", mode.nodes()));
         }
-        sb.append("; first ").append(time(mode.firstMs())).append(", last ").append(time(mode.lastMs()))
+        sb.append("; first ").append(time(mode.firstMs(), zone)).append(", last ").append(time(mode.lastMs(), zone))
                 .append('\n');
         for (final FailureModes.Example example : mode.examples()) {
             sb.append("   e.g. \"").append(shortenLine(example.message(), 500)).append("\" (")
@@ -1650,10 +1663,10 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                 : String.format(Locale.ROOT, "%.1f%%", 100.0 * part / whole);
     }
 
-    private static String time(final Long ms) {
+    private static String time(final Long ms, final ToolTimeZone zone) {
         return ms == null || ms <= 0
                 ? "?"
-                : DateUtil.createNormalDateTimeString(ms);
+                : zone.dateTime(ms);
     }
 
     private static String timeOrEmpty(final Long ms) {
@@ -1689,7 +1702,8 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                          Long untilMs,
                          long nowMs,
                          String description,
-                         StroomLinks links) {
+                         StroomLinks links,
+                         ToolTimeZone zone) {
 
     }
 

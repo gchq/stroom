@@ -13,7 +13,7 @@ Needs: Manage Properties
 
 ## server_tasks {}
 Needs: Manage Tasks
-- everything: runs: Server tasks (Monitoring > Server Tasks), a snapshot as of <time>. Tasks start and finish all the time, so call again for a fresh one.
+- everything: runs: Server tasks (Monitoring > Server Tasks), a snapshot as of <time>. Tasks start and finish all the time, so call again for a fresh one. Times are in UTC. The user's Stroom time zone preference isn't kn…
 - without Manage Tasks: REFUSED or limited: Monitoring > Server Tasks needs the Manage Tasks permission, which you don't have, so this tool can't show the tasks running on the cluster. Without it Stroom shows you only the tasks of your own browser session (User Tasks), which the agent can't see.
 - nothing: REFUSED or limited: Monitoring > Server Tasks needs the Manage Tasks permission, which you don't have, so this tool can't show the tasks running on the cluster. Without it Stroom shows you only the tasks of your own browser session (User Tasks), which the agent can't see.
 - admin: runs (the same as with everything)
@@ -59,15 +59,20 @@ Needs: Manage Processors
 Needs: Manage Policies, Manage Jobs
 - everything: runs: {
 - without Manage Policies: REFUSED or limited: {
+      "time_zone" : "UTC",
+      "utc_offset" : "+00:00",
+      "time_zone_source" : "fallback",
+      "time_zone_note" : "The user's Stroom time zone preference isn't known here, so times are in UTC.",
       "view" : "Reduced view: you don't have the Manage Policies permission, so the rules themselves, and what they would delete, aren't shown; the rule that keeps each of your streams is, as the Data screen shows it. Someone with Manage Policies (the Data Retention screen) can see them all.",
       "streams_note" : "No streams of feed 'TEST-FEED' that you can view.",
       "streams" : [ ],
       "jobs" : {
-        "Policy Based Data Retention" : "No such job.",
-        "Data Delete" : "No such job."
-      },
-      "behaviour" : [ "Retention is by age alone: a stream is deleted once it is older (by its create time) than th…
+        "Policy Base…
 - without Manage Jobs: REFUSED or limited: {
+      "time_zone" : "UTC",
+      "utc_offset" : "+00:00",
+      "time_zone_source" : "fallback",
+      "time_zone_note" : "The user's Stroom time zone preference isn't known here, so times are in UTC.",
       "rules" : [ {
         "number" : 1,
         "name" : "Test feed",
@@ -79,18 +84,17 @@ Needs: Manage Policies, Manage Jobs
       "streams" : [ ],
       "jobs" : {
         "Policy Based Data Retention" : "Not checked: it needs the Manage Jobs permission.",
-        "Data Delete" : "Not checked: it needs the Manage Jobs permission."
-      },
-      "behaviour" : [ "Retention is by age alone: a stream is deleted once it is older (by its create time) than the period of the rule that applies to it. Disk space plays no pa…
+        "Data Delete" : "Not checked: it needs the Manage Jobs permi…
 - nothing: REFUSED or limited: {
+      "time_zone" : "UTC",
+      "utc_offset" : "+00:00",
+      "time_zone_source" : "fallback",
+      "time_zone_note" : "The user's Stroom time zone preference isn't known here, so times are in UTC.",
       "view" : "Reduced view: you don't have the Manage Policies permission, so the rules themselves, and what they would delete, aren't shown; the rule that keeps each of your streams is, as the Data screen shows it. Someone with Manage Policies (the Data Retention screen) can see them all.",
       "streams_note" : "No streams of feed 'TEST-FEED' that you can view.",
       "streams" : [ ],
       "jobs" : {
-        "Policy Based Data Retention" : "Not checked: it needs the Manage Jobs permission.",
-        "Data Delete" : "Not checked: it needs the Manage Jobs permission."
-      },
-      "behaviour" : [ "Retention is by ag…
+        "Policy Base…
 - admin: runs (the same as with everything)
 
 ## volumes {}

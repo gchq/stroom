@@ -127,6 +127,21 @@ class TestDocumentInfoTool {
     }
 
     @Test
+    void itsTimesAreInTheUsersStroomTimeZonePreference() {
+        viewable.add(DICTIONARY);
+
+        final String result = tool.execute(request("{\"uuid\":\"dict-uuid\"}"),
+                ToolCalls.inChatInZone(1, "Australia/Sydney")).text();
+
+        // Sydney was +10:00 in 1970 (no daylight saving then).
+        assertThat(result)
+                .contains("Created: 1970-01-01T10:00:00.000+10:00 by admin")
+                .contains("Updated: 1970-01-02T10:00:00.000+10:00 by jbloggs")
+                .contains("Times are in Australia/Sydney (")
+                .contains("the user's Stroom time zone preference.");
+    }
+
+    @Test
     void aDocumentIsFoundByItsPath() {
         // Paths are taken from the System root, or without it.
         viewable.add(DICTIONARY);

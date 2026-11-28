@@ -131,6 +131,20 @@ class TestProposeTimelineDashboardTool {
     }
 
     @Test
+    void whenItWasBuiltIsShownInTheTimelinesZoneAndTheDataConnectionSaysItInUtc() {
+        final TimelineSnapshot snapshot = new TimelineSnapshot("jsmith",
+                Instant.parse("2026-11-09T00:00:00Z").toEpochMilli(),
+                Instant.parse("2026-11-14T00:00:00Z").toEpochMilli(), "Australia/Sydney", "detail", null,
+                List.of("Endpoint"), false,
+                Instant.parse("2026-11-24T10:00:00Z").toEpochMilli(), Map.of());
+
+        assertThat(snapshot.builtShown()).isEqualTo("2026-11-24T21:00:00+11:00");
+        // The Data Connection is a shared document, read in other zones.
+        assertThat(TimelineDataConnection.description(snapshot, TimelineDataConnection.SPANS))
+                .contains("built by Stroom AI's activity_timeline at 2026-11-24T10:00:00Z");
+    }
+
+    @Test
     void withNoFolderGivenTheUserIsAskedTheAttachedDashboardsFolderSuggested() {
         timeline(CSV);
         final DocRef dashboard = new DocRef(DashboardDoc.TYPE, "dash-uuid", "Case 12 dashboard");

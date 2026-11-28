@@ -20,3 +20,4 @@ Processor filters: 2
 
 Processing tasks: counts by status
 - Pipeline [Firewall pipeline](?action=open-doc&docType=Pipeline&docUuid=pipe-uuid), feed FIREWALL-EVENTS: 30 Complete, 4 Queued
+Times are in UTC. The user's Stroom time zone preference isn't known here, so times are in UTC.

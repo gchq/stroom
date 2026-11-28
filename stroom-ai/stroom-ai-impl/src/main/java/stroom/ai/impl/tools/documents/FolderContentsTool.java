@@ -32,6 +32,8 @@ import stroom.ai.impl.tools.instructions.AgentInstructions.Ignored;
 import stroom.ai.impl.tools.instructions.AgentInstructions.Standing;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.FeedAccess;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
@@ -62,7 +64,6 @@ import stroom.processor.shared.ProcessorTaskSummary;
 import stroom.query.api.ExpressionOperator;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
-import stroom.util.date.DateUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -262,7 +263,7 @@ public class FolderContentsTool extends AbstractBuiltInTool {
         final String path = root
                 ? "/"
                 : joinPath(documentAccess.path(folder), folder.getName());
-        final Listing listing = new Listing();
+        final Listing listing = new Listing(UserTimeZones.preference(context));
         final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the " + NAME
                                                                  + " tool");
         final String name = stringArg(request, NAME_ARG);
@@ -305,6 +306,9 @@ public class FolderContentsTool extends AbstractBuiltInTool {
                         ? ", depth " + depth
                         : ""),
                 listing.documents, data, "Folder contents listed by the " + NAME + " tool");
+        if (listing.times) {
+            sb.append(listing.zone.stated()).append('\n');
+        }
         sb.append(standing.note(links, List.of(path)));
         if (!listing.streams.isEmpty()) {
             auditLog.streamsSearched(context.session(), "streams of the feeds and pipelines in " + path,
@@ -558,8 +562,9 @@ public class FolderContentsTool extends AbstractBuiltInTool {
             }
             if (summary.getAgeRange() != null && summary.getAgeRange().getFrom() != null
                 && summary.getAgeRange().getTo() != null) {
-                sb.append(", created ").append(DateUtil.createNormalDateTimeString(summary.getAgeRange().getFrom()))
-                        .append(" to ").append(DateUtil.createNormalDateTimeString(summary.getAgeRange().getTo()));
+                sb.append(", created ").append(listing.zone.dateTime(summary.getAgeRange().getFrom()))
+                        .append(" to ").append(listing.zone.dateTime(summary.getAgeRange().getTo()));
+                listing.times = true;
             }
             sb.append(".\n");
 
@@ -574,7 +579,8 @@ public class FolderContentsTool extends AbstractBuiltInTool {
                     final Meta meta = row.getMeta();
                     sb.append("- ").append(links.stream(meta.getId())).append(' ').append(meta.getFeedName())
                             .append(", ").append(meta.getTypeName()).append(", created ")
-                            .append(DateUtil.createNormalDateTimeString(meta.getCreateMs()));
+                            .append(listing.zone.dateTime(meta.getCreateMs()));
+                    listing.times = true;
                     final String pipeline = NullSafe.get(row.getPipeline(), DocRef::getName);
                     if (NullSafe.isNonBlankString(pipeline)) {
                         sb.append(", produced by pipeline '").append(pipeline).append('\'');
@@ -633,8 +639,9 @@ public class FolderContentsTool extends AbstractBuiltInTool {
             final DocRef pipeline = ProcessorFilterAccess.pipelineOf(filter);
             sb.append("- Filter ").append(filter.getId()).append(" (uuid ").append(filter.getUuid()).append(") of ")
                     .append(pipeline.getType()).append(' ').append(links.document(pipeline))
-                    .append(": selects ").append(ProcessorFilterAccess.selection(filter))
-                    .append("; ").append(ProcessorFilterAccess.status(filter)).append('\n');
+                    .append(": selects ").append(ProcessorFilterAccess.selection(filter, listing.zone))
+                    .append("; ").append(ProcessorFilterAccess.status(filter, listing.zone)).append('\n');
+            listing.times |= ProcessorFilterAccess.hasTimes(filter);
             listing.documents.add(new DocRef(ProcessorFilter.ENTITY_TYPE, filter.getUuid()));
             listing.filters++;
         }
@@ -758,6 +765,13 @@ public class FolderContentsTool extends AbstractBuiltInTool {
 
         private final List<DocRef> documents = new ArrayList<>();
         private final List<Long> streams = new ArrayList<>();
+        // The zone times are shown in, and whether any were.
+        private final ToolTimeZone zone;
         private int filters;
+        private boolean times;
+
+        private Listing(final ToolTimeZone zone) {
+            this.zone = zone;
+        }
     }
 }

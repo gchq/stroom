@@ -1,7 +1,7 @@
 Arguments: {"mode":"list"}
 
 === Output ===
-Server tasks (Monitoring > Server Tasks), a snapshot as of <time of the call>. Tasks start and finish all the time, so call again for a fresh one.
+Server tasks (Monitoring > Server Tasks), a snapshot as of <time of the call>. Tasks start and finish all the time, so call again for a fresh one. Times are in UTC. The user's Stroom time zone preference isn't known here, so times are in UTC.
 Nodes that answered: node1, node2. Didn't answer: node3 (node3 is not responding), so their tasks are missing.
 
 Tasks, oldest first: 12

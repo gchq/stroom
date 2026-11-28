@@ -16,9 +16,11 @@
 
 package stroom.ai.impl.tools.processing;
 
+import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolTestFixture;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.data.retention.shared.DataRetentionDeleteSummary;
 import stroom.data.retention.shared.DataRetentionRule;
 import stroom.data.retention.shared.DataRetentionRules;
@@ -44,6 +46,7 @@ import org.mockito.Mockito;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -224,6 +227,27 @@ class TestExplainRetentionTool {
     }
 
     @Test
+    void theStreamsAndJobsTimesAreInTheUsersStroomTimeZonePreference() {
+        managePolicies(true);
+        streams.add(stream(42, "NOISY", "Raw Events", NOW.minusSeconds(86_400), Status.UNLOCKED,
+                "1 Short-lived", "30 Days", "2026-11-28T12:00:00.000Z"));
+
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> result = JsonUtil.readValue(execute("{\"stream_id\":42}", ToolCalls.inChatInZone(1,
+                fixture.workspace, "Australia/Sydney")).text(), Map.class);
+
+        assertThat(streams(result)).singleElement().satisfies(stream -> assertThat(stream)
+                .containsEntry("created", "2026-10-29T23:00:00.000+11:00")
+                .containsEntry("keep_until", "2026-11-28T23:00:00.000+11:00"));
+
+        assertThat(result).containsEntry("time_zone", "Australia/Sydney")
+                .containsEntry("time_zone_source", "preference");
+        assertThat(jobs(result).get(ExplainRetentionTool.RETENTION_JOB)).containsEntry("last_run",
+                new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.PREFERENCE, null)
+                        .dateTime(NOW.minusSeconds(43_200).toEpochMilli()));
+    }
+
+    @Test
     void theJobsNeedManageJobs() {
         managePolicies(true);
         Mockito.when(facts.job(Mockito.anyString())).thenThrow(new PermissionException(null, "No"));
@@ -266,9 +290,12 @@ class TestExplainRetentionTool {
     }
 
     private ToolResult execute(final String arguments) {
+        return execute(arguments, ToolCalls.inChat(1, fixture.workspace));
+    }
+
+    private ToolResult execute(final String arguments, final ToolCallContext context) {
         return new ExplainRetentionTool(() -> facts, fixture.securityContext, fixture.auditLog())
-                .execute(ToolTestFixture.request(ExplainRetentionTool.NAME, arguments),
-                        ToolCalls.inChat(1, fixture.workspace));
+                .execute(ToolTestFixture.request(ExplainRetentionTool.NAME, arguments), context);
     }
 
     private static ExpressionOperator feed(final String feed) {

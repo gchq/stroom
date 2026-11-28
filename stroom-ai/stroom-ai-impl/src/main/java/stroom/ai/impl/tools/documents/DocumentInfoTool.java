@@ -26,6 +26,8 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocDependencyService;
@@ -34,7 +36,6 @@ import stroom.explorer.shared.ExplorerNode;
 import stroom.importexport.shared.Dependency;
 import stroom.importexport.shared.DependencyCriteria;
 import stroom.security.shared.DocumentPermission;
-import stroom.util.date.DateUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -151,7 +152,7 @@ public class DocumentInfoTool extends AbstractBuiltInTool {
         documentAccess.read(docRef)
                 .filter(AbstractDoc.class::isInstance)
                 .map(AbstractDoc.class::cast)
-                .ifPresent(doc -> appendAudit(sb, doc));
+                .ifPresent(doc -> appendAudit(sb, doc, UserTimeZones.preference(context)));
 
         appendLinks(sb, links, "Dependencies (documents it uses)",
                 DependencyCriteria.FIELD_DEF_FROM_UUID.getFilterQualifier(), docRef,
@@ -162,17 +163,20 @@ public class DocumentInfoTool extends AbstractBuiltInTool {
         return ToolResult.text(sb.toString().stripTrailing());
     }
 
-    private static void appendAudit(final StringBuilder sb, final AbstractDoc doc) {
+    private static void appendAudit(final StringBuilder sb, final AbstractDoc doc, final ToolTimeZone zone) {
         if (doc.getCreateTimeMs() != null || doc.getCreateUser() != null) {
-            sb.append("Created: ").append(when(doc.getCreateTimeMs()))
+            sb.append("Created: ").append(when(doc.getCreateTimeMs(), zone))
                     .append(" by ").append(NullSafe.nonBlankStringElse(doc.getCreateUser(), "unknown")).append('\n');
         }
         if (doc.getUpdateTimeMs() != null || doc.getUpdateUser() != null) {
-            sb.append("Updated: ").append(when(doc.getUpdateTimeMs()))
+            sb.append("Updated: ").append(when(doc.getUpdateTimeMs(), zone))
                     .append(" by ").append(NullSafe.nonBlankStringElse(doc.getUpdateUser(), "unknown")).append('\n');
         }
         if (NullSafe.isNonBlankString(doc.getVersion())) {
             sb.append("Version: ").append(doc.getVersion()).append('\n');
+        }
+        if (doc.getCreateTimeMs() != null || doc.getUpdateTimeMs() != null) {
+            sb.append(zone.stated()).append('\n');
         }
     }
 
@@ -231,9 +235,9 @@ public class DocumentInfoTool extends AbstractBuiltInTool {
         return sorted;
     }
 
-    private static String when(final Long timeMs) {
+    private static String when(final Long timeMs, final ToolTimeZone zone) {
         return timeMs == null
                 ? "unknown"
-                : DateUtil.createNormalDateTimeString(timeMs);
+                : zone.dateTime(timeMs);
     }
 }

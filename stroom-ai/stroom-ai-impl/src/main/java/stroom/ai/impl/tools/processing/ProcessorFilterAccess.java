@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.processing;
 
 import stroom.ai.impl.ExpressionDescriber;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.processor.api.ProcessorFilterService;
 import stroom.processor.shared.ProcessorFilter;
@@ -25,7 +26,6 @@ import stroom.processor.shared.ProcessorFilterTracker;
 import stroom.processor.shared.QueryData;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
-import stroom.util.date.DateUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -135,25 +135,37 @@ public class ProcessorFilterAccess {
     /// its pipeline.
     ///
     /// @param filter A processor filter.
+    /// @param zone   The zone its times are shown in (the result says it, [ToolTimeZone#stated()], if
+    ///               [#hasTimes] is true).
     /// @return What it selects in words, e.g. `streams where Feed is 'ACME' and Type is 'Raw Events', created on or
-    /// after 2026-01-01T00:00:00.000Z`, or `all streams` if its expression selects everything.
-    public static String selection(final ProcessorFilter filter) {
+    /// after 2026-01-01T00:00:00.000Z`, or `all streams` if its expression selects everything. Its expression is
+    /// as Stroom has it (a time in it is UTC, as Stroom writes one).
+    public static String selection(final ProcessorFilter filter, final ToolTimeZone zone) {
         final String expression = ExpressionDescriber.describe(
                 NullSafe.get(filter.getQueryData(), QueryData::getExpression));
         final StringBuilder sb = new StringBuilder(expression == null
                 ? "all streams"
                 : "streams where " + expression);
         NullSafe.consume(filter.getMinMetaCreateTimeMs(), ms -> sb.append(", created on or after ")
-                .append(DateUtil.createNormalDateTimeString(ms)));
+                .append(zone.dateTime(ms)));
         NullSafe.consume(filter.getMaxMetaCreateTimeMs(), ms -> sb.append(", created on or before ")
-                .append(DateUtil.createNormalDateTimeString(ms)));
+                .append(zone.dateTime(ms)));
         return sb.toString();
     }
 
     /// @param filter A processor filter.
+    /// @return True if [#selection] or [#status] shows a time of it, so the result says the zone they are in.
+    public static boolean hasTimes(final ProcessorFilter filter) {
+        return filter.getMinMetaCreateTimeMs() != null
+               || filter.getMaxMetaCreateTimeMs() != null
+               || NullSafe.get(filter.getProcessorFilterTracker(), ProcessorFilterTracker::getLastPollMs) != null;
+    }
+
+    /// @param filter A processor filter.
+    /// @param zone   The zone its times are shown in.
     /// @return Its state as the Processors tab shows it, e.g. `enabled, priority 10, Complete, 3 stream(s), 120
     /// event(s), last polled 2026-01-01T00:00:00.000Z`.
-    public static String status(final ProcessorFilter filter) {
+    public static String status(final ProcessorFilter filter, final ToolTimeZone zone) {
         final StringBuilder sb = new StringBuilder(filter.isEnabled()
                 ? "enabled"
                 : "disabled");
@@ -173,7 +185,7 @@ public class ProcessorFilterAccess {
                 sb.append(", ").append(tracker.getEventCount()).append(" event(s)");
             }
             if (tracker.getLastPollMs() != null) {
-                sb.append(", last polled ").append(DateUtil.createNormalDateTimeString(tracker.getLastPollMs()));
+                sb.append(", last polled ").append(zone.dateTime(tracker.getLastPollMs()));
             }
             if (NullSafe.isNonBlankString(tracker.getMessage())) {
                 sb.append(", message: ").append(tracker.getMessage().strip());

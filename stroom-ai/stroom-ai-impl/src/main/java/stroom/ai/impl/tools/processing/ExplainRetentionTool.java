@@ -25,6 +25,8 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
 import stroom.data.retention.shared.DataRetentionDeleteSummary;
 import stroom.data.retention.shared.DataRetentionRule;
@@ -179,7 +181,9 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
         final RetentionFacts facts = factsProvider.get();
         final Optional<DataRetentionRules> rules = facts.rules();
 
+        final ToolTimeZone zone = UserTimeZones.preference(context);
         final Map<String, Object> result = new LinkedHashMap<>();
+        result.putAll(zone.structured());
         if (!canSeeRules) {
             result.put("view", REDUCED);
         } else {
@@ -197,7 +201,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
             if (rows.isEmpty()) {
                 return ToolResult.error("No stream " + streamId + " that you can view.");
             }
-            result.put("streams", List.of(stream(rows.getFirst(), facts.now())));
+            result.put("streams", List.of(stream(rows.getFirst(), facts.now(), zone)));
             streamIds.add(streamId);
         } else if (feed != null) {
             final List<MetaRow> newestOfEachType = newestOfEachType(facts.streams(ExpressionOperator.builder()
@@ -206,7 +210,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
             if (newestOfEachType.isEmpty()) {
                 result.put("streams_note", "No streams of feed '" + feed + "' that you can view.");
             }
-            result.put("streams", newestOfEachType.stream().map(row -> stream(row, facts.now())).toList());
+            result.put("streams", newestOfEachType.stream().map(row -> stream(row, facts.now(), zone)).toList());
             newestOfEachType.forEach(row -> streamIds.add(row.getMeta().getId()));
         }
 
@@ -220,7 +224,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
             }
         }
 
-        result.put("jobs", jobs(facts));
+        result.put("jobs", jobs(facts, zone));
         facts.deletePurgeAge().ifPresent(age -> result.put("delete_purge_age", age));
         result.put("behaviour", BEHAVIOUR);
 
@@ -263,14 +267,14 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
         return List.copyOf(byType.values());
     }
 
-    private static Map<String, Object> stream(final MetaRow row, final Instant now) {
+    private static Map<String, Object> stream(final MetaRow row, final Instant now, final ToolTimeZone zone) {
         final Meta meta = row.getMeta();
         final Map<String, String> attributes = NullSafe.map(row.getAttributes());
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", meta.getId());
         out.put("feed", meta.getFeedName());
         out.put("type", meta.getTypeName());
-        out.put("created", DateUtil.createNormalDateTimeString(meta.getCreateMs()));
+        out.put("created", zone.dateTime(meta.getCreateMs()));
         out.put("status", NullSafe.get(meta.getStatus(), Status::getDisplayValue));
         final String rule = attributes.get(DataRetentionFields.RETENTION_RULE);
         out.put("rule", "None".equals(rule)
@@ -279,10 +283,11 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
         out.put("keep", attributes.get(DataRetentionFields.RETENTION_AGE));
         final String until = attributes.get(DataRetentionFields.RETENTION_UNTIL);
         out.put("keep_until", until);
-        if (until != null && !DataRetentionRule.FOREVER.equals(until)
-            && meta.getStatus() != Status.DELETED) {
+        if (until != null && !DataRetentionRule.FOREVER.equals(until)) {
             try {
-                if (DateUtil.parseNormalDateTimeStringToInstant(until).isBefore(now)) {
+                final Instant untilTime = DateUtil.parseNormalDateTimeStringToInstant(until);
+                out.put("keep_until", zone.dateTime(untilTime));
+                if (meta.getStatus() != Status.DELETED && untilTime.isBefore(now)) {
                     out.put("overdue", "Past its period but not yet deleted: the '" + RETENTION_JOB + "' job "
                                        + "deletes it on its next run, if it is enabled.");
                 }
@@ -326,12 +331,12 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
         return out;
     }
 
-    private static Map<String, Object> jobs(final RetentionFacts facts) {
+    private static Map<String, Object> jobs(final RetentionFacts facts, final ToolTimeZone zone) {
         final Map<String, Object> out = new LinkedHashMap<>();
         for (final String name : List.of(RETENTION_JOB, DELETE_JOB)) {
             try {
                 out.put(name, facts.job(name)
-                        .<Object>map(ExplainRetentionTool::job)
+                        .<Object>map(job -> job(job, zone))
                         .orElse("No such job."));
             } catch (final PermissionException e) {
                 out.put(name, "Not checked: it needs the Manage Jobs permission.");
@@ -340,7 +345,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
         return out;
     }
 
-    private static Map<String, Object> job(final JobState job) {
+    private static Map<String, Object> job(final JobState job, final ToolTimeZone zone) {
         final List<JobNodeState> enabledNodes = NullSafe.list(job.nodes()).stream()
                 .filter(JobNodeState::enabled)
                 .toList();
@@ -354,10 +359,10 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
                 .ifPresent(schedule -> out.put("schedule", schedule));
         enabledNodes.stream().map(JobNodeState::lastExecutedMs).filter(Objects::nonNull)
                 .max(Comparator.naturalOrder())
-                .ifPresent(ms -> out.put("last_run", DateUtil.createNormalDateTimeString(ms)));
+                .ifPresent(ms -> out.put("last_run", zone.dateTime(ms)));
         enabledNodes.stream().map(JobNodeState::nextScheduledMs).filter(Objects::nonNull)
                 .min(Comparator.naturalOrder())
-                .ifPresent(ms -> out.put("next_run", DateUtil.createNormalDateTimeString(ms)));
+                .ifPresent(ms -> out.put("next_run", zone.dateTime(ms)));
         return out;
     }
 

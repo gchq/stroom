@@ -30,6 +30,8 @@ import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventElements;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
@@ -298,7 +300,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
                 ? pipeline(context, docRef)
                 : "";
         final String processing = PipelineDoc.TYPE.equals(docRef.getType())
-                ? processing(docRef)
+                ? processing(docRef, UserTimeZones.preference(context))
                 : "";
         final String translation = XsltDoc.TYPE.equals(docRef.getType()) && part == null
                 ? translation(context, docRef)
@@ -514,7 +516,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
 
     // What a pipeline processes: its processor filters, as its Processors tab lists them. Asked of a pipeline, an
     // agent found its filters unreadable and searched by keyword (seen in testing).
-    private String processing(final DocRef pipeline) {
+    private String processing(final DocRef pipeline, final ToolTimeZone zone) {
         final StringBuilder sb = new StringBuilder("\n\n## Processing\n");
         if (!processorFilterAccess.canManageProcessors()) {
             return sb.append("Its processor filters (what it processes) need the Manage Processors permission, as "
@@ -532,8 +534,11 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
         }
         for (final ProcessorFilter filter : filters) {
             sb.append("- Filter ").append(filter.getId()).append(" (uuid ").append(filter.getUuid())
-                    .append("): selects ").append(ProcessorFilterAccess.selection(filter)).append("; ")
-                    .append(ProcessorFilterAccess.status(filter)).append('\n');
+                    .append("): selects ").append(ProcessorFilterAccess.selection(filter, zone)).append("; ")
+                    .append(ProcessorFilterAccess.status(filter, zone)).append('\n');
+        }
+        if (filters.stream().anyMatch(ProcessorFilterAccess::hasTimes)) {
+            sb.append(zone.stated()).append('\n');
         }
         return sb.append("document_links from the pipeline (dependants) follows them to the feeds they name.")
                 .toString();
@@ -561,11 +566,15 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
         if (filter.isDeleted()) {
             sb.append("It has been deleted, so it no longer processes anything.\n");
         }
-        sb.append("Selects: ").append(ProcessorFilterAccess.selection(filter)).append(".\n");
-        sb.append("State: ").append(ProcessorFilterAccess.status(filter)).append(".\n");
+        final ToolTimeZone zone = UserTimeZones.preference(context);
+        sb.append("Selects: ").append(ProcessorFilterAccess.selection(filter, zone)).append(".\n");
+        sb.append("State: ").append(ProcessorFilterAccess.status(filter, zone)).append(".\n");
         sb.append(filter.getMaxProcessingTasks() > 0
                 ? "At most " + filter.getMaxProcessingTasks() + " task(s) at a time."
                 : "No limit on tasks at a time.");
+        if (ProcessorFilterAccess.hasTimes(filter)) {
+            sb.append('\n').append(zone.stated());
+        }
         return sb.toString();
     }
 

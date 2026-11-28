@@ -27,6 +27,8 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolTables;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspaceException;
@@ -282,7 +284,7 @@ public class ServerTasksTool extends AbstractWorkspaceTool {
                 : null;
         final Snapshot snapshot = snapshot(context);
         final StringBuilder sb = new StringBuilder();
-        appendHeader(sb, snapshot, filters);
+        appendHeader(sb, snapshot, filters, UserTimeZones.preference(context));
         final int shown = switch (mode) {
             case LIST -> list(sb, request, context, out, newest, snapshot, filters);
             case TREE -> tree(sb, snapshot, filters, id);
@@ -464,10 +466,14 @@ public class ServerTasksTool extends AbstractWorkspaceTool {
         return null;
     }
 
-    private static void appendHeader(final StringBuilder sb, final Snapshot snapshot, final Filters filters) {
+    private static void appendHeader(final StringBuilder sb,
+                                     final Snapshot snapshot,
+                                     final Filters filters,
+                                     final ToolTimeZone zone) {
         sb.append("Server tasks (Monitoring > Server Tasks), a snapshot as of ")
-                .append(DateUtil.createNormalDateTimeString(snapshot.timeMs()))
-                .append(". Tasks start and finish all the time, so call again for a fresh one.\n");
+                .append(zone.dateTime(snapshot.timeMs()))
+                .append(". Tasks start and finish all the time, so call again for a fresh one. ")
+                .append(zone.stated()).append('\n');
         sb.append("Nodes that answered: ").append(snapshot.answered().isEmpty()
                 ? "none"
                 : String.join(", ", snapshot.answered())).append('.');
@@ -649,7 +655,8 @@ public class ServerTasksTool extends AbstractWorkspaceTool {
                         .toList();
                 ToolTables.write(workspace, out, TASK_COLUMNS, rows, null);
                 sb.append("Wrote ").append(rows.size()).append(" row(s) to ").append(out)
-                        .append("; use the table tool on it to filter, group or sort. The first rows:\n\n")
+                        .append("; use the table tool on it to filter, group or sort. The first rows (")
+                        .append(ToolTables.TIMES_IN_UTC).append("):\n\n")
                         .append(ToolTables.preview(TASK_COLUMNS, rows, PREVIEW_ROWS));
             } else {
                 final StringBuilder text = new StringBuilder();

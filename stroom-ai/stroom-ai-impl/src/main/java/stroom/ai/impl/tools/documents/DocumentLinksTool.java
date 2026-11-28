@@ -27,6 +27,8 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -202,7 +204,7 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
             throw new WorkspaceException(NOT_FOUND);
         }
 
-        final Walk walk = new Walk(dependants);
+        final Walk walk = new Walk(dependants, UserTimeZones.preference(context));
         final Map<String, Reached> reached = walk.run(starts, depth);
         final List<Reached> results = reached.values().stream()
                 .filter(node -> node.distance() > 0)
@@ -250,6 +252,9 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
                                                                      + "types, or out.)");
             }
         }
+        if (walk.filterTimes) {
+            sb.append('\n').append(walk.zone.stated());
+        }
         return ToolResult.text(sb.toString());
     }
 
@@ -290,7 +295,8 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
             ToolDeadline.check();
             final Optional<ProcessorFilter> filter = processorFilterAccess.find(filterRef.getUuid());
             if (filter.isPresent()) {
-                return "It selects " + ProcessorFilterAccess.selection(filter.get()) + "; "
+                walk.filterTimes |= ProcessorFilterAccess.hasTimes(filter.get());
+                return "It selects " + ProcessorFilterAccess.selection(filter.get(), walk.zone) + "; "
                        + (filter.get().isEnabled()
                         ? "enabled"
                         : "disabled");
@@ -354,12 +360,16 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
     private final class Walk {
 
         private final boolean dependants;
+        // The zone the processor filters' times are shown in, and whether any were.
+        private final ToolTimeZone zone;
         private final Map<String, Boolean> visible = new HashMap<>();
         private final Map<String, List<DocRef>> filterLinks = new HashMap<>();
         private boolean truncated;
+        private boolean filterTimes;
 
-        private Walk(final boolean dependants) {
+        private Walk(final boolean dependants, final ToolTimeZone zone) {
             this.dependants = dependants;
+            this.zone = zone;
         }
 
         private Map<String, Reached> run(final List<DocRef> starts, final int depth) {

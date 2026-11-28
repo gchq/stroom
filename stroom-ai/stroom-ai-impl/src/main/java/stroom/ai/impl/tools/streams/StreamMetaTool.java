@@ -28,6 +28,8 @@ import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -729,7 +731,11 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
                     .append(" stream(s) were read.");
         }
         if (!rows.isEmpty()) {
-            sb.append(" The first rows:\n\n").append(ToolTables.preview(columns, rows, PREVIEW_ROWS));
+            sb.append(" The first rows").append(columns.contains(CREATE_TIME_COLUMN) || columns.contains("day")
+                            || columns.contains("hour")
+                            ? " (" + ToolTables.TIMES_IN_UTC + ")"
+                            : "")
+                    .append(":\n\n").append(ToolTables.preview(columns, rows, PREVIEW_ROWS));
         }
         return sb.toString();
     }
@@ -740,20 +746,22 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
 
     /// Describes one stream: its family, attributes and processing counts.
     private ToolResult describe(final long streamId, final ToolCallContext context) {
-        final Map<String, Object> result = describe(streamId);
+        final Map<String, Object> result = describe(streamId, UserTimeZones.preference(context));
         auditLog.streamsSearched(context.session(), "stream " + streamId + " and the streams produced from it",
                 List.of(streamId), Map.of(), "Stream described by the " + NAME + " tool");
         return ToolResult.text(JsonUtil.writeValueAsString(result, false)).withStructuredContent(result);
     }
 
+    /// @param streamId The stream.
+    /// @param zone     The zone its children's creation times are shown in, as the result says.
     /// @return The stream's children (and a count per type), attributes and processing counts.
-    Map<String, Object> describe(final long streamId) {
+    Map<String, Object> describe(final long streamId, final ToolTimeZone zone) {
         final Optional<MetaRow> found = streamReader.metaRow(streamId);
         if (found.isEmpty()) {
             throw new WorkspaceException("No stream with id " + streamId);
         }
         final List<Map<String, Object>> children = streamReader.children(streamId, MAX_CHILDREN).stream()
-                .map(StreamMetaTool::stream)
+                .map(row -> stream(row, zone))
                 .toList();
         final Map<String, Integer> byType = new LinkedHashMap<>();
         children.forEach(child -> byType.merge(String.valueOf(child.get("type")), 1, Integer::sum));
@@ -761,6 +769,9 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
         result.put("stream_id", streamId);
         result.put("children", children);
         result.put("children_by_type", byType);
+        if (!children.isEmpty()) {
+            result.putAll(zone.structured());
+        }
         if (!documentAccess.canViewData()) {
             result.put("attributes_note", "You don't have permission to view data, so the stream's receipt "
                                           + "headers can't be read.");
@@ -790,7 +801,7 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
     }
 
     /// @return A stream as the tool gives one: id, feed, type, status, created, parent_id and pipeline_uuid.
-    static Map<String, Object> stream(final MetaRow row) {
+    static Map<String, Object> stream(final MetaRow row, final ToolTimeZone zone) {
         final Meta meta = row.getMeta();
         final Map<String, Object> stream = new LinkedHashMap<>();
         stream.put("id", meta.getId());
@@ -799,7 +810,7 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
         stream.put("status", NullSafe.get(meta.getStatus(), Status::name));
         stream.put("created", meta.getCreateMs() == 0
                 ? null
-                : DateUtil.createNormalDateTimeString(meta.getCreateMs()));
+                : zone.dateTime(meta.getCreateMs()));
         stream.put("parent_id", meta.getParentMetaId());
         stream.put("pipeline_uuid", meta.getPipelineUuid());
         return stream;

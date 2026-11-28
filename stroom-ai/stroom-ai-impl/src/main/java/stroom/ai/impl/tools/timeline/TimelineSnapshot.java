@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.json.JsonUtil;
@@ -138,8 +139,14 @@ public record TimelineSnapshot(String entity,
         }
     }
 
-    /// @return When it was built, as an ISO 8601 instant.
+    /// @return When it was built, as an ISO 8601 instant (UTC), as the Data Connection's description says it.
     String built() {
         return Instant.ofEpochMilli(builtMs).toString();
+    }
+
+    /// @return When it was built, as a result shows it: in the timeline's zone, with its offset.
+    String builtShown() {
+        return new ToolTimeZone(TimelineDataConnection.zone(zone), ToolTimeZone.Source.GIVEN, null)
+                .format(Instant.ofEpochMilli(builtMs));
     }
 }

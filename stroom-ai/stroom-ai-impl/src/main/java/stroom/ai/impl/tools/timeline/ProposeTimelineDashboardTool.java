@@ -290,7 +290,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         arguments.put("plan", plan.toJson());
         arguments.put("summary", rows.count() + " " + (TimelineDataConnection.SPANS.equals(table)
                 ? "spans"
-                : "activity rows") + " of " + snapshot.entity() + ", as built at " + snapshot.built() + ".");
+                : "activity rows") + " of " + snapshot.entity() + ", as built at " + snapshot.builtShown() + ".");
         if (replace != null) {
             arguments.put("replace", ProposeCodeChangeTool.docRefMap(replace));
         }
@@ -321,8 +321,9 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                           + snapshot.entity() + "), renamed '" + name + "',")
                 .append(" in ").append(where).append(": the ").append(rows).append(" rows of ")
                 .append(TimelineDataConnection.file(table)).append(" as a CSV, a snapshot as built at ")
-                .append(snapshot.built()).append(" (its description says so, and from which sources), typed (start "
-                                                 + "and end Date), its time field start; and beside it Visualisation '")
+                .append(snapshot.builtShown())
+                .append(" (its description says so, and from which sources), typed (start and end Date), its time "
+                        + "field start; and beside it Visualisation '")
                 .append(name).append("', a timeline of start to end, label ").append(mappings.get("label"))
                 .append(", lane ").append(mappings.get("lane")).append(NullSafe.getOrElse(
                         snapshot.laneTitles().get(table), title -> " (titled '" + title + "')", ""))

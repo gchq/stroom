@@ -212,7 +212,9 @@ class TestReadDocumentTool {
                            + "Selects: streams where Feed is 'FIREWALL-EVENTS', created on or after "
                            + "1970-01-01T00:00:00.000Z.\n"
                            + "State: enabled, priority 10, Complete, 3 stream(s).\n"
-                           + "At most 5 task(s) at a time.");
+                           + "At most 5 task(s) at a time.\n"
+                           + "Times are in UTC. The user's Stroom time zone preference isn't known here, so times "
+                           + "are in UTC.");
         final ArgumentCaptor<DocRef> logged = ArgumentCaptor.forClass(DocRef.class);
         Mockito.verify(auditLog).documentViewed(Mockito.eq(ToolSession.chat(1)), logged.capture(), Mockito.anyString());
         assertThat(logged.getValue().getType()).isEqualTo(ProcessorFilter.ENTITY_TYPE);

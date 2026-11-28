@@ -37,6 +37,10 @@ import java.util.List;
 /// table tool to work on, and shows the model their first rows.
 public final class ToolTables {
 
+    /// What a result says of a table's times where it shows them beside times in the user's zone: tables keep
+    /// times in UTC (decided by the user, 2026-11-28: they feed Data Connections and dashboards).
+    public static final String TIMES_IN_UTC = "times in UTC, as the table keeps them";
+
     /// The longest a cell is shown in a preview.
     static final int MAX_PREVIEW_CELL_CHARS = 200;
 

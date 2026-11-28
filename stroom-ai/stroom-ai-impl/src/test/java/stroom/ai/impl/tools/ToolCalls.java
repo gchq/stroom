@@ -16,7 +16,12 @@
 
 package stroom.ai.impl.tools;
 
+import stroom.ai.impl.tools.time.PreferredTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.query.api.UserTimeZone;
+import stroom.security.api.SecurityContext;
+import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesService;
 
 import org.mockito.Mockito;
 
@@ -55,6 +60,33 @@ public final class ToolCalls {
                 () -> {
                     throw noForms.get();
                 });
+    }
+
+    /// @param chatId    The chat.
+    /// @param workspace The chats' workspaces.
+    /// @param zoneId    The user's Stroom time zone preference, a zone id, e.g. `Australia/Sydney`.
+    /// @return The context of a call in the chat, as [#inChat(int, ChatWorkspace)], for a user whose preference is
+    /// the zone.
+    public static ToolCallContext inChatInZone(final int chatId, final ChatWorkspace workspace, final String zoneId) {
+        final ChatToolCallContexts contexts = chatContexts(workspace);
+        contexts.setPreferredTimeZones(preferring(zoneId));
+        return contexts.forChat(chatId);
+    }
+
+    /// @param chatId The chat.
+    /// @param zoneId The user's Stroom time zone preference, a zone id.
+    /// @return The context of a call in the chat, with a mocked workspace, for a user whose preference is the zone.
+    public static ToolCallContext inChatInZone(final int chatId, final String zoneId) {
+        return inChatInZone(chatId, Mockito.mock(ChatWorkspace.class), zoneId);
+    }
+
+    /// @param zoneId The user's Stroom time zone preference, a zone id.
+    /// @return Reads a preference of the zone, for any user.
+    public static PreferredTimeZones preferring(final String zoneId) {
+        final UserPreferencesService preferences = Mockito.mock(UserPreferencesService.class);
+        Mockito.when(preferences.fetch())
+                .thenReturn(UserPreferences.builder().timeZone(UserTimeZone.fromId(zoneId)).build());
+        return new PreferredTimeZones(() -> preferences, () -> Mockito.mock(SecurityContext.class));
     }
 
     /// @return What makes the contexts of calls in chats, with a mocked workspace.

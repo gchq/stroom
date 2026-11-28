@@ -2,7 +2,7 @@ Arguments: {"mode":"list","statuses":["failed","complete"],"out":"/outputs/tasks
 
 === Output ===
 Processing tasks (status is Failed or Complete), newest first: 7
-Wrote 7 row(s) to /outputs/tasks.csv; use the table tool on it to filter, group or sort. The first rows:
+Wrote 7 row(s) to /outputs/tasks.csv; use the table tool on it to filter, group or sort. The first rows (times in UTC, as the table keeps them):
 
 | Task Id | Status | Node | Stream Id | Feed | Pipeline | Pipeline UUID | Filter Id | Create Time | Start Time | End Time | Status Time | Duration Ms | Error Stream Ids | Fatal Errors | Errors | Warnings |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -13,6 +13,7 @@ Wrote 7 row(s) to /outputs/tasks.csv; use the table tool on it to filter, group 
 | 3 | Failed | node1 | 102 | FIREWALL-EVENTS | Firewall pipeline | pipe-uuid | 3 | 2026-10-01T10:59:00.000Z | 2026-10-01T10:59:30.000Z | 2026-10-01T11:00:00.000Z | 2026-10-01T11:00:00.000Z | 30000 |  |  |  |  |
 | 2 | Failed | node1 | 101 | FIREWALL-EVENTS | Firewall pipeline | pipe-uuid | 2 | 2026-10-01T09:59:00.000Z | 2026-10-01T09:59:30.000Z | 2026-10-01T10:00:00.000Z | 2026-10-01T10:00:00.000Z | 30000 |  |  |  |  |
 | 1 | Failed | node1 | 100 | FIREWALL-EVENTS | Firewall pipeline | pipe-uuid | 1 | 2026-10-01T08:59:00.000Z | 2026-10-01T08:59:30.000Z | 2026-10-01T09:00:00.000Z | 2026-10-01T09:00:00.000Z | 30000 |  |  |  |  |
+Times are in UTC. The user's Stroom time zone preference isn't known here, so times are in UTC.
 
 === Workspace file /outputs/tasks.csv ===
 Task Id,Status,Node,Stream Id,Feed,Pipeline,Pipeline UUID,Filter Id,Create Time,Start Time,End Time,Status Time,Duration Ms,Error Stream Ids,Fatal Errors,Errors,Warnings

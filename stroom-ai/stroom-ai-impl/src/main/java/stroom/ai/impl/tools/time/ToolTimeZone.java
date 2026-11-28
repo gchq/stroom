@@ -49,6 +49,7 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
 
     private static final DateTimeFormatter ISO_SECONDS = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     private static final DateTimeFormatter IN_ZONE = DateTimeFormatter.ofPattern(DATE_TIME_PATTERN, Locale.ROOT);
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
     // A time as Stroom writes a date field's value in UTC, e.g. 2026-11-20T14:00:00.000Z.
     private static final Pattern STROOM_UTC_TIME = Pattern.compile(
             "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z");
@@ -157,6 +158,36 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
         return ISO_SECONDS.format(instant.getNano() == 0
                 ? time
                 : time.truncatedTo(ChronoUnit.MILLIS));
+    }
+
+    /// A time as a result shows it: [#DATE_TIME_PATTERN] in the zone, which in UTC is as Stroom writes a time (e.g.
+    /// `2026-11-20T14:00:00.000Z`) and elsewhere has the zone's offset (e.g. `2026-11-21T01:00:00.000+11:00`).
+    ///
+    /// @param epochMs A time in epoch milliseconds.
+    /// @return It in the zone.
+    public String dateTime(final long epochMs) {
+        return dateTime(Instant.ofEpochMilli(epochMs));
+    }
+
+    /// A time as a result shows it ([#dateTime(long)]).
+    ///
+    /// @param instant A time.
+    /// @return It in the zone.
+    public String dateTime(final Instant instant) {
+        return IN_ZONE.format(instant.atZone(zone));
+    }
+
+    /// @param instant A time.
+    /// @return Its date in the zone, e.g. `2026-11-21`.
+    public String date(final Instant instant) {
+        return DATE.format(instant.atZone(zone));
+    }
+
+    /// @param formatter A result's own format for times, without a zone of its own.
+    /// @param instant   A time.
+    /// @return The time in the zone, in that format.
+    public String format(final DateTimeFormatter formatter, final Instant instant) {
+        return formatter.withZone(zone).format(instant);
     }
 
 

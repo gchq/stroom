@@ -484,6 +484,23 @@ class TestConfigPropertiesTool {
         assertThat(ConfigPropertiesTool.normalisePrefix(" ")).isNull();
     }
 
+    @Test
+    void testWhenADatabaseValueWasSetIsInTheUsersStroomTimeZonePreference() {
+        final String result = tool.execute(ToolTestFixture.request(ConfigPropertiesTool.NAME,
+                        "{\"mode\":\"get\",\"paths\":[\"" + STATS_MAX_RESULTS + "\"]}"),
+                ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")).text();
+
+        // Sydney is +10:00 until October's daylight saving starts, then +11:00.
+        assertThat(result).contains("(last set by admin at 2026-10-01T19:30:00+10:00; first set by alice at "
+                                    + "2026-09-01T18:00:00+10:00)")
+                .contains("Times are in Australia/Sydney (");
+    }
+
+    @Test
+    void testAPropertyWithoutADatabaseValueDoesNotSayTheZone() {
+        assertThat(run("{\"mode\":\"search\",\"query\":\"max results\"}")).doesNotContain("Times are in");
+    }
+
     /// @return What the tool gives, without the note on how values are set that ends each result (which names a
     /// property as an example).
     private String run(final String arguments) {

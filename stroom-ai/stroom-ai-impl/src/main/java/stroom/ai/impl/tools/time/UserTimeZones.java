@@ -47,6 +47,8 @@ public final class UserTimeZones {
                                              + "offset; default the user's.";
 
     static final String LOCAL = "local";
+    // How a note ends where the tool takes timeZone.
+    private static final String GIVE_TIME_ZONE = ": give timeZone to use another.";
     public static final String DEVICE_NOT_KNOWN = "The user's time zone isn't known here, so times are in UTC: give "
                                                   + "timeZone to use another.";
     public static final String PREFERENCE_NOT_KNOWN = "The user's Stroom time zone preference isn't known here, so "
@@ -71,6 +73,18 @@ public final class UserTimeZones {
             return ToolTimeZone.UTC;
         }
         return new ToolTimeZone(parse(text).orElseThrow(() -> new ToolRefusal(unknown(text))), Source.GIVEN, null);
+    }
+
+    /// The zone a call's shown times are in where the tool takes no `timeZone`: the user's Stroom time zone
+    /// preference, else UTC, saying why ([#resolve] without a zone, its note not offering `timeZone`).
+    ///
+    /// @param context The call's context.
+    /// @return The zone.
+    public static ToolTimeZone preference(final ToolCallContext context) {
+        final ToolTimeZone zone = preferred(context);
+        return zone.note() == null
+                ? zone
+                : new ToolTimeZone(zone.zone(), zone.source(), zone.note().replace(GIVE_TIME_ZONE, "."));
     }
 
     /// @param text A zone as the user or agent wrote it.

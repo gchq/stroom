@@ -236,6 +236,41 @@ class TestFolderContentsTool {
     }
 
     @Test
+    void streamAndFilterTimesAreInTheUsersStroomTimeZonePreference() {
+        Mockito.when(metaService.getSelectionSummary(Mockito.any())).thenReturn(new SelectionSummary(42, 1,
+                Set.of("FIREWALL-EVENTS"), 1, Set.of("Events"), 1, 1, 1, Set.of("Unlocked"),
+                new Range<>(0L, 86_400_000L)));
+        Mockito.when(metaService.findRows(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                new MetaRow(meta(7, "Events"), PIPELINE, Map.of()))));
+        Mockito.when(processorFilterService.find(Mockito.any(FetchProcessorRequest.class)))
+                .thenReturn(ResultPage.createUnboundedList(List.of(new ProcessorFilterRow(filter(4, PIPELINE)
+                        .enabled(false)
+                        .minMetaCreateTimeMs(0L)
+                        .build()))));
+
+        final String result = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
+                        "{\"folder\":\"firewalls-uuid\",\"show\":[\"streams\",\"processors\"]}"),
+                ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")).text();
+
+        assertThat(result)
+                .contains("created 1970-01-01T10:00:00.000+10:00 to 1970-01-02T10:00:00.000+10:00.")
+                .contains("FIREWALL-EVENTS, Events, created 1970-01-01T10:00:00.000+10:00")
+                .contains("selects all streams, created on or after 1970-01-01T10:00:00.000+10:00")
+                .contains("Times are in Australia/Sydney (");
+    }
+
+    @Test
+    void aListingWithoutTimesDoesNotSayTheirZone() {
+        Mockito.when(processorFilterService.find(Mockito.any(FetchProcessorRequest.class)))
+                .thenReturn(ResultPage.createUnboundedList(List.of(new ProcessorFilterRow(filter(4, PIPELINE)
+                        .enabled(false)
+                        .build()))));
+
+        assertThat(run("{\"folder\":\"firewalls-uuid\",\"show\":[\"processors\"]}"))
+                .doesNotContain("Times are in");
+    }
+
+    @Test
     void theStreamsOfTheWholeTreeHaveNoFolderTerm() {
         Mockito.when(metaService.getSelectionSummary(Mockito.any())).thenReturn(new SelectionSummary(0, 0,
                 Set.of(), 0, Set.of(), 0, 0, 0, Set.of(), null));

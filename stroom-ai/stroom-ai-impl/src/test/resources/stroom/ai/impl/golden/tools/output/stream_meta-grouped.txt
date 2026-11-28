@@ -1,7 +1,7 @@
 Arguments: {"feeds":["WINDOWS-EVENTS"],"groupBy":["day"],"aggregates":["count","sum(Raw Size)","max:Raw Size"]}
 
 === Output ===
-Found 3 stream(s). Wrote 2 row(s) to /outputs/stream_meta.csv; use the table tool on it to filter, group or sort. Attribute values: 2 from the database, 1 from the stream store (1 stream(s) read). The first rows:
+Found 3 stream(s). Wrote 2 row(s) to /outputs/stream_meta.csv; use the table tool on it to filter, group or sort. Attribute values: 2 from the database, 1 from the stream store (1 stream(s) read). The first rows (times in UTC, as the table keeps them):
 
 | day | count | sum(Raw Size) | max(Raw Size) |
 | --- | --- | --- | --- |

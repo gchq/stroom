@@ -26,6 +26,8 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -545,12 +547,13 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
                         ? ""
                         : ", with the YAML values of " + nodeLookups.nodes().size() + " node(s)"));
 
+        final ToolTimeZone zone = UserTimeZones.preference(context);
         final StringBuilder sb = new StringBuilder();
         for (final ConfigProperty property : found) {
             if (!sb.isEmpty()) {
                 sb.append("\n\n");
             }
-            sb.append(detail(property, all, nodeLookups));
+            sb.append(detail(property, all, nodeLookups, zone));
         }
         for (final String given : notFound) {
             if (!sb.isEmpty()) {
@@ -561,13 +564,20 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
         if (!nodeLookups.problem().isEmpty()) {
             sb.append("\n\n").append(nodeLookups.problem());
         }
+        // Only a database value says when it was set.
+        if (found.stream().anyMatch(property -> hasOverride(property.getDatabaseOverrideValue())
+                                                && (property.getUpdateTimeMs() != null
+                                                    || property.getCreateTimeMs() != null))) {
+            sb.append("\n\n").append(zone.stated());
+        }
         sb.append("\n\n").append(HOW_TO_CHANGE);
         return sb.toString();
     }
 
     private String detail(final ConfigProperty property,
                           final List<ConfigProperty> all,
-                          final NodeLookups nodeLookups) {
+                          final NodeLookups nodeLookups,
+                          final ToolTimeZone zone) {
         final String path = path(property);
         final StringBuilder sb = new StringBuilder();
         sb.append("## ").append(path).append('\n');
@@ -582,7 +592,7 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
         final OverrideValue<String> database = property.getDatabaseOverrideValue();
         if (hasOverride(database)) {
             sb.append("Database value: ").append(show(property, database.getValue(), true))
-                    .append(audit(property)).append('\n');
+                    .append(audit(property, zone)).append('\n');
         } else {
             sb.append("Database value: not set\n");
         }
@@ -619,26 +629,26 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
         return sb.toString().stripTrailing();
     }
 
-    private static String audit(final ConfigProperty property) {
+    private static String audit(final ConfigProperty property, final ToolTimeZone zone) {
         final List<String> parts = new ArrayList<>();
         if (property.getUpdateUser() != null || property.getUpdateTimeMs() != null) {
             parts.add("last set by " + NullSafe.nonBlankStringElse(property.getUpdateUser(), "?") + " at "
-                      + time(property.getUpdateTimeMs()));
+                      + time(property.getUpdateTimeMs(), zone));
         }
         if (property.getCreateUser() != null
             && (!Objects.equals(property.getCreateUser(), property.getUpdateUser())
                 || !Objects.equals(property.getCreateTimeMs(), property.getUpdateTimeMs()))) {
-            parts.add("first set by " + property.getCreateUser() + " at " + time(property.getCreateTimeMs()));
+            parts.add("first set by " + property.getCreateUser() + " at " + time(property.getCreateTimeMs(), zone));
         }
         return parts.isEmpty()
                 ? ""
                 : " (" + String.join("; ", parts) + ")";
     }
 
-    private static String time(final Long ms) {
+    private static String time(final Long ms, final ToolTimeZone zone) {
         return ms == null
                 ? "?"
-                : Instant.ofEpochMilli(ms).toString();
+                : zone.format(Instant.ofEpochMilli(ms));
     }
 
     private static String siblings(final ConfigProperty property, final List<ConfigProperty> all) {

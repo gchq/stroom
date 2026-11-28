@@ -18,7 +18,9 @@ package stroom.ai.impl.tools.streams;
 
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.ToolTestFixture;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.data.store.api.AttributeMapFactory;
 import stroom.data.store.api.Source;
@@ -49,6 +51,7 @@ import org.mockito.Mockito;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -129,6 +132,19 @@ class TestStreamMetaTool {
         // Only the stream the database had nothing for was read.
         Mockito.verify(attributeMapFactory).getAttributes(2L);
         Mockito.verifyNoMoreInteractions(attributeMapFactory);
+    }
+
+    @Test
+    void theTableAndTheQueryStayUtcInAnotherZone() {
+        final String result = tool().run(ToolTestFixture.request(StreamMetaTool.NAME,
+                        "{\"feeds\":[\"WINDOWS-EVENTS\"],\"from\":\"2026-10-01\"}"),
+                ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")).text();
+
+        assertThat(result).contains("The first rows (" + ToolTables.TIMES_IN_UTC + "):");
+        assertThat(fixture.written.get(OUT)).contains(",2026-10-01T10:00:00.000Z,");
+        final ArgumentCaptor<FindMetaCriteria> criteria = ArgumentCaptor.forClass(FindMetaCriteria.class);
+        Mockito.verify(metaService).findRows(criteria.capture());
+        assertThat(criteria.getValue().getExpression().toString()).contains("Create Time >= 2026-10-01T00:00:00.000Z");
     }
 
     @Test
@@ -339,14 +355,29 @@ class TestStreamMetaTool {
         world.add(8, "Events", 6L, "pipeline-uuid", Map.of("Read Count", "12", "Write Count", "10",
                 "Error Count", "0", "Fatal Error Count", "", "Warning Count", "2"));
 
-        final Map<String, Object> raw = tool(world).describe(5);
+        final Map<String, Object> raw = tool(world).describe(5, ToolTimeZone.UTC);
 
         assertThat(raw.get("children_by_type")).isEqualTo(Map.of("Events", 1, "Error", 1));
         assertThat(raw.get("attributes")).isEqualTo(Map.of("Feed", "ACME-EVENTS", "RemoteAddress", "10.0.0.1"));
         assertThat(raw).doesNotContainKey("processing");
         // How many events a large stream produced is known without reading it.
-        assertThat(tool(world).describe(8).get("processing")).isEqualTo(Map.of("records_read", 12L,
-                "records_written", 10L, "errors", 0L, "warnings", 2L));
+        assertThat(tool(world).describe(8, ToolTimeZone.UTC).get("processing")).isEqualTo(Map.of("records_read",
+                12L, "records_written", 10L, "errors", 0L, "warnings", 2L));
+    }
+
+    @Test
+    void aStreamsChildrenAreCreatedInTheZoneSaid() {
+        final StreamWorld world = new StreamWorld();
+        world.addRaw(5, "a\n");
+        world.addSegmented(6, "Events", 5L, "pipeline-uuid", List.of("<Events/>"));
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.PREFERENCE,
+                null);
+
+        final Map<String, Object> result = tool(world).describe(5, sydney);
+
+        assertThat(String.valueOf(result.get("children"))).contains("created=2026-10-01T18:00:00.006+10:00");
+        assertThat(result).containsEntry("time_zone", "Australia/Sydney")
+                .containsEntry("time_zone_source", "preference");
     }
 
     @Test
@@ -355,7 +386,7 @@ class TestStreamMetaTool {
         world.addSegmented(6, "Events", null, "pipeline-uuid", List.of("<Events/>"));
         Mockito.doThrow(new IllegalStateException("no headers")).when(world.dataService).fetch(Mockito.any());
 
-        final Map<String, Object> result = tool(world).describe(6);
+        final Map<String, Object> result = tool(world).describe(6, ToolTimeZone.UTC);
 
         assertThat(result.get("attributes_note")).isEqualTo("no headers");
         assertThat(result.get("children_by_type")).isEqualTo(Map.of());
@@ -367,7 +398,7 @@ class TestStreamMetaTool {
         final StreamWorld world = new StreamWorld();
         world.addRaw(5, "a\n");
 
-        final Map<String, Object> result = tool(world).describe(5);
+        final Map<String, Object> result = tool(world).describe(5, ToolTimeZone.UTC);
 
         assertThat((String) result.get("attributes_note")).contains("don't have permission to view data");
         Mockito.verifyNoInteractions(world.dataService);

@@ -16,7 +16,9 @@
 
 package stroom.ai.impl.tools.processing;
 
+import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.data.shared.StreamTypeNames;
@@ -229,6 +231,32 @@ class TestProcessorTasksTool {
                 .startsWith(String.join(",", ProcessorTasksTool.TASK_COLUMNS))
                 .contains("1,Complete,node1,100,FIREWALL-EVENTS,Firewall pipeline,pipe-uuid,1,")
                 .contains(",900,0,2,1");
+    }
+
+    @Test
+    void aTasksTimesAreInTheUsersStroomTimeZonePreferenceAndTheTableStaysUtc() {
+        task(1, TaskStatus.COMPLETE, "node1", 100, PIPELINE, FEED, NOW - HOUR);
+        final ToolCallContext sydney = ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney");
+
+        assertThat(run("{\"mode\":\"list\"}", sydney))
+                .containsPattern("Task 1: Complete.*; created \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}"
+                                 + "\\+1[01]:00")
+                .contains("Times are in Australia/Sydney (");
+        final String written = run("{\"mode\":\"list\",\"out\":\"/outputs/tasks.csv\"}", sydney);
+
+        assertThat(written).contains("The first rows (" + ToolTables.TIMES_IN_UTC + "):");
+        assertThat(fixture.written.get("/outputs/tasks.csv"))
+                .containsPattern(",1,\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z,")
+                .doesNotContain("+11:00")
+                .doesNotContain("+10:00");
+    }
+
+    @Test
+    void aSummaryWithoutAWindowDoesNotSayTheZone() {
+        task(1, TaskStatus.COMPLETE, "node1", 100, PIPELINE, FEED, NOW - HOUR);
+
+        assertThat(run("{\"mode\":\"summary\"}", ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")))
+                .doesNotContain("Times are in");
     }
 
     @Test
@@ -520,13 +548,16 @@ class TestProcessorTasksTool {
     // --------------------------------------------------------------------------------
 
     private String run(final String arguments) {
+        return run(arguments, ToolCalls.inChat(1, fixture.workspace));
+    }
+
+    private String run(final String arguments, final ToolCallContext context) {
         final ProcessorTasksTool tool = new ProcessorTasksTool(fixture.workspace,
                 fixture.processorFilterAccess(processorFilterService), fixture.documentAccess(),
                 fixture.feedAccess(), () -> taskService, () -> metaService, () -> store, () -> nodeService,
                 fixture.auditLog());
         try {
-            return tool.run(ToolTestFixture.request(ProcessorTasksTool.NAME, arguments), ToolCalls.inChat(1,
-                    fixture.workspace)).text();
+            return tool.run(ToolTestFixture.request(ProcessorTasksTool.NAME, arguments), context).text();
         } catch (final WorkspaceException e) {
             // As the tool's call returns it.
             return "Error: " + e.getMessage();

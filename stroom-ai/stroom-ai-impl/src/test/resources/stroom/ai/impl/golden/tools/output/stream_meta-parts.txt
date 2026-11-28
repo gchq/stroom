@@ -1,7 +1,7 @@
 Arguments: {"feeds":["WINDOWS-EVENTS"],"parts":true,"attributes":["RemoteHost"]}
 
 === Output ===
-Found 3 stream(s). Wrote 4 row(s) to /outputs/stream_meta.csv; use the table tool on it to filter, group or sort. Attribute values: 0 from the database, 4 from the stream store (3 stream(s) read). The first rows:
+Found 3 stream(s). Wrote 4 row(s) to /outputs/stream_meta.csv; use the table tool on it to filter, group or sort. Attribute values: 0 from the database, 4 from the stream store (3 stream(s) read). The first rows (times in UTC, as the table keeps them):
 
 | Id | Feed | Type | Pipeline | Status | Create Time | Parent Id | Part | RemoteHost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

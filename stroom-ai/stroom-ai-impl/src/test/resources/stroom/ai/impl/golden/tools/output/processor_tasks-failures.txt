@@ -45,3 +45,4 @@ Failure modes, from the markers in the Error streams read (most severe first, th
    e.g. "Odd" ([Error stream 902](?action=open-stream&id=902) at line 1, column 1)
 
 Coverage: read 3 of the 4 Error stream(s) found (a sample of up to 30, spread across the pipelines and feeds, newest first, up to 256.0 KB of each), and parsed 5 marker(s) into 3 mode(s). 1 stream(s) couldn't be read (they may have been deleted). The counts are of the markers read, not of all the errors. Each stream's own markers are in the data viewer: open its Error stream.
+Times are in UTC. The user's Stroom time zone preference isn't known here, so times are in UTC.
