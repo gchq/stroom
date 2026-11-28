@@ -279,6 +279,37 @@ class TestActivityCharacterisation {
     }
 
     @Test
+    void activitiesAreNamedAsActivityPhrasesCheckedLightly() {
+        // Decided by the user 2026-11-28: an activity reads as a verb phrase with no tense, as a span does.
+        assertThat(ActivityCharacterisation.NAMING)
+                .contains("an activity phrase of at most six words: a verb phrase in sentence case, no tense, no "
+                          + "full stop, e.g. \"Review Q3 board report\"")
+                .doesNotContain("the name short");
+        assertThat(ActivityCharacterisation.NAMING_DURING).contains("\"Prepare finance proposal during a remote");
+        assertThat(ActivityCharacterisation.SYSTEM).contains("a verb phrase as naming gives one");
+        // The model's grammar is its own: a capital first and a full stop dropped, a tense kept.
+        assertThat(ActivityCharacterisation.phrase(" review  the Q3 board report. ")).isEqualTo(
+                "Review the Q3 board report");
+        assertThat(ActivityCharacterisation.phrase("reviewed the Q3 board report")).isEqualTo(
+                "Reviewed the Q3 board report");
+        assertThat(ActivityCharacterisation.phrase("Wait for the build...")).isEqualTo("Wait for the build...");
+        assertThat(ActivityCharacterisation.phrase(null)).isEmpty();
+
+        final ModelSideCalls named = model(question -> {
+            if (!question.system().equals(ActivityCharacterisation.NAMING)) {
+                return answers(question);
+            }
+            final Map<String, Object> names = new LinkedHashMap<>();
+            for (final Object profile : JsonUtil.readValue(question.user(), List.class)) {
+                names.put(String.valueOf(((Map<?, ?>) profile).get("id")), "prepare the Q3 finance proposal.");
+            }
+            return JsonUtil.writeValueAsString(names, false);
+        });
+        assertThat(activity(characterise(settings(50, 500, List.of()), named), "a1").label())
+                .isEqualTo("Prepare the Q3 finance proposal");
+    }
+
+    @Test
     void theModelsOneLineReasonForAnActivitysNameIsKeptWithIt() {
         final ModelSideCalls named = model(question -> {
             if (!question.system().equals(ActivityCharacterisation.NAMING)) {

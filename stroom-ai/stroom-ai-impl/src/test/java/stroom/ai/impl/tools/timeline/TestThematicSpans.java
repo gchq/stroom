@@ -105,6 +105,17 @@ class TestThematicSpans {
     }
 
     @Test
+    void runsAndChainsAreAskedForAsActivityPhrases() {
+        // Decided by the user 2026-11-28: a span reads as an activity, a verb phrase with no tense.
+        assertThat(ThematicSpans.SYSTEM)
+                .contains("activity phrase: a verb phrase in sentence case, no tense, no full stop")
+                .contains("\"Discuss the Q3 budget with Alice\"")
+                .contains("\"Browse real-estate websites\"")
+                .doesNotContain("discussed the Q3 budget")
+                .doesNotContain("viewed real-estate");
+    }
+
+    @Test
     void theModelDescribesARunSplittingItWhereItsTopicChangesAndMakesAChainOneEachCheckedAndCached() {
         for (int i = 0; i < 4; i++) {
             command("10:0" + i, "pid-7", i < 2
@@ -114,12 +125,13 @@ class TestThematicSpans {
         web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
         web("09:06", "09:10", "https://homes.example.net/", Map.of());
         final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+        // Each phrase checked lightly: its first letter a capital, a full stop dropped, a tense left as it is.
         final ModelSideCalls model = model(question -> JsonUtil.writeValueAsString(List.of(
-                Map.of("id", "c1", "answer", "one", "description", "viewed real-estate websites", "confidence",
+                Map.of("id", "c1", "answer", "one", "description", "browse real-estate websites.", "confidence",
                         "high", "evidence", List.of("realestate.example.com.au", "homes.example.net")),
-                Map.of("id", "r1", "description", "listed directory users", "confidence", "high", "evidence",
+                Map.of("id", "r1", "description", "List directory users", "confidence", "high", "evidence",
                         List.of("e1"), "parts", List.of(
-                                Map.of("from", "e1", "description", "listed directory users", "evidence",
+                                Map.of("from", "e1", "description", "List directory users", "evidence",
                                         List.of("e1", "e2")),
                                 Map.of("from", "e3", "description", "copied the users file to E:", "evidence",
                                         List.of("e3")))),
@@ -130,9 +142,9 @@ class TestThematicSpans {
         final Levels levels = ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model, cache);
 
         assertThat(levels.units()).extracting(Unit::id, Unit::label).containsExactly(
-                tuple("t1", "viewed real-estate websites"),
-                tuple("r1-1", "listed directory users"),
-                tuple("r1-2", "copied the users file to E:"));
+                tuple("t1", "Browse real-estate websites"),
+                tuple("r1-1", "List directory users"),
+                tuple("r1-2", "Copied the users file to E:"));
         assertThat(levels.units().getFirst().how()).startsWith("model (high): realestate.example.com.au");
         assertThat(levels.units().get(1).eventIds()).hasSize(2);
         assertThat(levels.units().get(2).eventIds()).hasSize(2);
@@ -158,13 +170,13 @@ class TestThematicSpans {
         web("09:06", "09:10", "https://homes.example.net/", Map.of());
         final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
         final ModelSideCalls model = model(question -> JsonUtil.writeValueAsString(List.of(
-                Map.of("id", "c1", "answer", "one", "description", "viewed real-estate websites", "confidence",
+                Map.of("id", "c1", "answer", "one", "description", "Browse real-estate websites", "confidence",
                         "high", "evidence", List.of("realestate.example.com.au", "homes.example.net")),
-                Map.of("id", "r1", "description", "listed directory users", "confidence", "high", "evidence",
+                Map.of("id", "r1", "description", "List directory users", "confidence", "high", "evidence",
                         List.of("e1"), "parts", List.of(
-                                Map.of("from", "e1", "description", "listed directory users", "evidence",
+                                Map.of("from", "e1", "description", "List directory users", "evidence",
                                         List.of("e1", "e2")),
-                                Map.of("from", "e3", "description", "copied the users file to E:", "evidence",
+                                Map.of("from", "e3", "description", "Copy the users file to E:", "evidence",
                                         List.of("e3")))),
                 // An id never given is no answer.
                 Map.of("id", "c9", "answer", "one", "description", "x", "confidence", "high", "evidence",
@@ -196,15 +208,15 @@ class TestThematicSpans {
         web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
         web("09:06", "09:10", "https://homes.example.net/", Map.of());
         final ModelSideCalls model = model(question -> JsonUtil.writeValueAsString(List.of(
-                Map.of("id", "c1", "answer", "one", "description", "viewed real-estate websites", "reason",
+                Map.of("id", "c1", "answer", "one", "description", "Browse real-estate websites", "reason",
                         "both are property listing sites", "confidence", "high", "evidence",
                         List.of("realestate.example.com.au", "homes.example.net")),
-                Map.of("id", "r1", "description", "listed directory users", "confidence", "high", "evidence",
+                Map.of("id", "r1", "description", "List directory users", "confidence", "high", "evidence",
                         List.of("e1"), "parts", List.of(
-                                Map.of("from", "e1", "description", "listed directory users", "reason",
+                                Map.of("from", "e1", "description", "List directory users", "reason",
                                         "Get-ADUser lists accounts", "evidence", List.of("e1", "e2")),
                                 // A reason with a time is dropped, as a description's is.
-                                Map.of("from", "e3", "description", "copied the users file to E:", "reason",
+                                Map.of("from", "e3", "description", "Copy the users file to E:", "reason",
                                         "copied at 10:02", "evidence", List.of("e3"))))), false));
 
         final Levels levels = ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model,
@@ -233,21 +245,21 @@ class TestThematicSpans {
         web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
         web("09:06", "09:10", "https://homes.example.net/", Map.of());
         final ModelSideCalls model = model(question -> JsonUtil.writeValueAsString(Map.of("answers", List.of(
-                List.of("c1", "one", "viewed real-estate websites", "high",
+                List.of("c1", "one", "Browse real-estate websites", "high",
                         "both are property listing sites for houses and flats to buy",
                         List.of("realestate.example.com.au", "homes.example.net"), List.of()),
-                List.of("r1", "", "listed directory users", "high", "", List.of("e1"), List.of(
-                        List.of("e1", "listed directory users", "Get-ADUser lists accounts", List.of("e1", "e2")),
-                        List.of("e3", "copied the users file to E:", "Copy-Item to a removable drive",
+                List.of("r1", "", "List directory users", "high", "", List.of("e1"), List.of(
+                        List.of("e1", "List directory users", "Get-ADUser lists accounts", List.of("e1", "e2")),
+                        List.of("e3", "Copy the users file to E:", "Copy-Item to a removable drive",
                                 List.of("e3")))))), false));
 
         final Levels levels = ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model,
                 new LinkedHashMap<>());
 
         assertThat(levels.units()).extracting(Unit::id, Unit::label, Unit::reason).containsExactly(
-                tuple("t1", "viewed real-estate websites", "both are property listing sites for houses and…"),
-                tuple("r1-1", "listed directory users", "Get-ADUser lists accounts"),
-                tuple("r1-2", "copied the users file to E:", "Copy-Item to a removable drive"));
+                tuple("t1", "Browse real-estate websites", "both are property listing sites for houses and…"),
+                tuple("r1-1", "List directory users", "Get-ADUser lists accounts"),
+                tuple("r1-2", "Copy the users file to E:", "Copy-Item to a removable drive"));
         assertThat(asked.getFirst().schema()).contains("\"answers\"");
         assertThat(asked.getFirst().system()).contains("at most 8 words");
     }
@@ -409,7 +421,7 @@ class TestThematicSpans {
         assertThat(parallel.calls()).isEqualTo(3);
         assertThat(parallel.units()).isEqualTo(oneByOne.units());
         assertThat(parallel.units()).hasSize(45).allSatisfy(unit -> assertThat(unit.label()).startsWith(
-                "talked about r"));
+                "Discuss r"));
         assertThat(said).filteredOn(line -> line.endsWith("model call(s) done")).containsExactly(
                 "Grouping into themes: 1 of 3 model call(s) done", "Grouping into themes: 2 of 3 model call(s) done",
                 "Grouping into themes: 3 of 3 model call(s) done");
@@ -443,7 +455,7 @@ class TestThematicSpans {
         final List<Map<String, Object>> answers = new ArrayList<>();
         for (final Object one : given) {
             final String id = String.valueOf(((Map<?, ?>) one).get("id"));
-            answers.add(Map.of("id", id, "description", "talked about " + id, "confidence", "high", "evidence",
+            answers.add(Map.of("id", id, "description", "Discuss " + id, "confidence", "high", "evidence",
                     List.of("e1")));
         }
         return JsonUtil.writeValueAsString(answers, false);

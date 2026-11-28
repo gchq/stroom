@@ -149,8 +149,8 @@ final class ActivityCharacterisation {
             Answer with a JSON object and nothing else, one array per item:
             {"answers": [["<item id>", "<activity>", "<confidence>", "<reason>"], ...]}
             where activity is an activity id given, or new, not_work or unclear; confidence is high, medium or \
-            low; and reason is at most 8 words. For new add a short name as a fifth value: ["<item id>", "new", \
-            "<confidence>", "<reason>", "<name>"].
+            low; and reason is at most 8 words. For new add a short name as a fifth value, a verb phrase as \
+            naming gives one (e.g. "Prepare Q3 budget"): ["<item id>", "new", "<confidence>", "<reason>", "<name>"].
 
             Use new only where several items share a theme no activity has, giving each the same name. Use \
             not_work for personal or unrelated items, unclear when you can't tell.""";
@@ -162,14 +162,16 @@ final class ActivityCharacterisation {
 
             Each artifact's share is of the activity's active time: name the activity for what most of its time went on.
 
-            Answer with a JSON object and nothing else: {"<activity id>": ["<name>", "<reason>"]}, the name short \
-            (at most six words), the reason what in its evidence the name rests on (at most 8 words).""";
+            Answer with a JSON object and nothing else: {"<activity id>": ["<name>", "<reason>"]}, the name an \
+            activity phrase of at most six words: a verb phrase in sentence case, no tense, no full stop, e.g. \
+            "Review Q3 board report" (not "Reviewed..." or "Reviewing..."); the reason what in its evidence the \
+            name rests on (at most 8 words).""";
     /// What a naming call is told of the periods an activity fell in, where any did.
     static final String NAMING_DURING = """
 
             An activity's during names the periods it fell in (a remote session, on site, a call): where one says \
-            something of the work, the name may end with it, e.g. "Finance proposal, during a remote session on \
-            host01". A period is never an activity of its own.""";
+            something of the work, the name may end with it, e.g. "Prepare finance proposal during a remote \
+            session on host01". A period is never an activity of its own.""";
 
     private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final Pattern EXTENSION = Pattern.compile("\\.[A-Za-z0-9]{1,5}$");
@@ -878,7 +880,7 @@ final class ActivityCharacterisation {
                 final String key = normalise(name);
                 if (!key.isEmpty()) {
                     newThemes.computeIfAbsent(key, k -> new ArrayList<>()).add(id);
-                    themeNames.putIfAbsent(key, name);
+                    themeNames.putIfAbsent(key, phrase(name));
                 }
             }
         });
@@ -1207,6 +1209,25 @@ final class ActivityCharacterisation {
                 : whole;
     }
 
+    /// A model's activity phrase checked lightly (decided by the user 2026-11-28: spans read as activities): on one
+    /// line, its first letter a capital and a full stop at its end dropped. Its grammar is the model's: a phrase
+    /// with a tense ("Reviewed...", "Reviewing...") is kept as it is, not refused.
+    ///
+    /// @param text The model's phrase, or null.
+    /// @return It checked; empty for none.
+    static String phrase(final String text) {
+        String out = NullSafe.string(text).replaceAll("\\s+", " ").strip();
+        while (out.endsWith(".") && !out.endsWith("..")) {
+            out = out.substring(0, out.length() - 1).stripTrailing();
+        }
+        if (out.isEmpty()) {
+            return out;
+        }
+        final int first = out.codePointAt(0);
+        return new StringBuilder().appendCodePoint(Character.toUpperCase(first))
+                .append(out.substring(Character.charCount(first))).toString();
+    }
+
     private static String shortReason(final Object reason) {
         final String text = reason == null
                 ? ""
@@ -1428,7 +1449,7 @@ final class ActivityCharacterisation {
         if (name == null || String.valueOf(name).isBlank()) {
             return;
         }
-        labels.put(id, shortReason(name));
+        labels.put(id, phrase(shortReason(name)));
         final String reason = SideCallAnswers.reason(keyed.get("reason"));
         if (!reason.isEmpty()) {
             reasons.put(id, reason);
