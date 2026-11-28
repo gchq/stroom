@@ -1671,6 +1671,13 @@ is the user's choice.
   admin one too) is a lane of its own; the person key still decides what is read. With no account field, its events
   show the person id and the result's lane notes say so. Account is recommended where there are several accounts,
   linked or a person-read source's logon accounts.
+* **Promotion's backfill date in the user's zone; CEF times as UTC (decided by the user 2026-11-28)**: a date the user
+  gives for a new version's filter is a day in their Stroom time zone preference: the filter reads streams created
+  from their midnight, held as an exact time; the question and the result name the zone (`reads_from` with its
+  offset, `reads_from_time_zone`); over MCP, or where the preference can't be read, UTC with the usual note. A CEF
+  time without an offset is read as UTC on every node, by the drafted XSLT (`cef:ms`, `adjust-dateTime-to-timezone`
+  to PT0H) and by the tool's checks alike; the docs table and the cef guide say so. Existing promoted CEF XSLTs keep
+  their code until drafted again.
 * **Events opened from the chart, and Copy at the drawn level (2026-11-28)**: `gantt_chart` writes
   `%% refs <StreamId:EventId> | <StreamId:EventId>` per task from a table's `start_ref`/`end_ref` columns (else a
   row's own `StreamId`/`EventId`); the timeline's spans, activities and levels tables carry them. A click on a bar's
