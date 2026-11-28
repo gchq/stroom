@@ -25,6 +25,8 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.shared.AiAttachmentType;
 import stroom.ai.shared.AiChatAttachment;
+import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiTabSearch;
 import stroom.ai.shared.AskStroomAiContext;
 import stroom.ai.shared.DashboardTableContext;
@@ -58,10 +60,11 @@ import java.util.Set;
 /// The default sources the chat's attachments give a person tool (activity_timeline, compare_activity,
 /// sequence_query) where the call names none (decided by the user 2026-11-28):
 ///
-/// - **An attached table** (the chat's latest attachment of a dashboard table or a query's table): its query only:
-///   its data source, read under its query's conditions (the tool's filter on it) and in its time range (the period,
-///   where the call gives none); never row by row, and not its column filters or formatting. Where its data source
-///   isn't one the tool can read under a filter, or the user can't use it, that is said and the usual choice made.
+/// - **An attached table** (the latest dashboard table or query table attached with the chat's latest question, see
+///   [#withLatestQuestion(List)]; one attached with an earlier question isn't used): its query only: its data
+///   source, read under its query's conditions (the tool's filter on it) and in its time range (the period, where
+///   the call gives none and the table's query is what is read); never row by row, and not its column filters or
+///   formatting. Where its data source isn't one the tool can read under a filter, or the user can't use it, that is said and the usual choice made.
 /// - **An attached dashboard** (the tab attached to the latest question, a Dashboard): the data sources its
 ///   searches read.
 /// - **Both**: the table, the narrower.
@@ -133,16 +136,21 @@ public class AttachedSources {
                 : new Attached(Kind.DASHBOARD, dashboard, null, null, null, note);
     }
 
-    // The chat's latest attached table, read; null if it has none.
+    // The latest table attached with the chat's latest question, read; null if none was.
     private Table latestTable(final int chatId) {
         if (aiServiceProvider == null) {
             return null;
         }
         try {
             final AiService aiService = aiServiceProvider.get();
+            final Set<Integer> withQuestion = withLatestQuestion(NullSafe.list(aiService.getMessages(chatId)));
+            if (withQuestion.isEmpty()) {
+                return null;
+            }
             final List<AiChatAttachment> attachments = NullSafe.list(aiService.getAttachmentsByChatId(chatId));
             for (final AiChatAttachment attachment : attachments.reversed()) {
-                if (!TABLES.contains(attachment.getAttachmentType())) {
+                if (!TABLES.contains(attachment.getAttachmentType())
+                    || !withQuestion.contains(attachment.getId())) {
                     continue;
                 }
                 final String json = aiService.getAttachmentContextJson(attachment.getId()).orElse(null);
@@ -158,6 +166,30 @@ public class AttachedSources {
                                                      + "sources were used.");
         }
         return null;
+    }
+
+    /// The attachments made with the chat's latest question: those attached after the question before it and
+    /// before it (decided by the user 2026-11-28). One attached while a run works is given to the model with the
+    /// user's next question, so it is that question's; one attached since the latest question isn't yet sent.
+    ///
+    /// @param messages The chat's messages, in order.
+    /// @return The ids of the attachments, empty where the chat has no question.
+    static Set<Integer> withLatestQuestion(final List<AiChatMessage> messages) {
+        int latest = messages.size() - 1;
+        while (latest >= 0 && messages.get(latest).getMessageType() != AiMessageType.USER_MESSAGE) {
+            latest--;
+        }
+        final Set<Integer> ids = new LinkedHashSet<>();
+        for (int i = latest - 1; i >= 0; i--) {
+            final AiChatMessage message = messages.get(i);
+            if (message.getMessageType() == AiMessageType.USER_MESSAGE) {
+                break;
+            }
+            if (message.getMessageType() == AiMessageType.ATTACHMENT && message.getAttachmentId() != null) {
+                ids.add(message.getAttachmentId());
+            }
+        }
+        return ids;
     }
 
     /// The data source, conditions and time range of an attached table's query.

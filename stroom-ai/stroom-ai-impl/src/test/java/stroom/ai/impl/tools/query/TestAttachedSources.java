@@ -30,6 +30,8 @@ import stroom.ai.impl.tools.query.AttachedSources.Kind;
 import stroom.ai.shared.AiAttachmentStatus;
 import stroom.ai.shared.AiAttachmentType;
 import stroom.ai.shared.AiChatAttachment;
+import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiTabSearch;
 import stroom.ai.shared.AskStroomAiContext;
 import stroom.ai.shared.DashboardTableContext;
@@ -195,8 +197,65 @@ class TestAttachedSources {
                 JsonUtil.writeValueAsString(dashboardTable(PROXY))));
         Mockito.when(aiService.getAttachmentContextJson(6)).thenReturn(Optional.of(
                 JsonUtil.writeValueAsString(dashboardTable(WINDOWS))));
+        AttachedFixture.attachedWithQuestion(aiService, 1, 5, 6);
 
         assertThat(attachedSources.find(chat(), ELASTIC, ELASTIC).sources()).containsExactly(WINDOWS);
+    }
+
+    @Test
+    void aTableAttachedWithAnEarlierQuestionIsNotUsed() {
+        attachTable(dashboardTable(PROXY));
+        attachDashboard(WINDOWS);
+        messages(message(1, AiMessageType.ATTACHMENT, 5), message(2, AiMessageType.USER_MESSAGE, null),
+                message(3, AiMessageType.AI_RESPONSE, null), message(4, AiMessageType.USER_MESSAGE, null));
+
+        final Attached attached = attachedSources.find(chat(), ELASTIC, ELASTIC);
+
+        assertThat(attached.kind()).isEqualTo(Kind.DASHBOARD);
+        assertThat(attached.sources()).containsExactly(WINDOWS);
+        assertThat(attached.problem()).isNull();
+    }
+
+    @Test
+    void aTableAttachedWithTheLatestQuestionIsUsedNotOneWithAnEarlierOne() {
+        Mockito.when(aiService.getAttachmentsByChatId(1)).thenReturn(List.of(attachment(5), attachment(6)));
+        Mockito.when(aiService.getAttachmentContextJson(5)).thenReturn(Optional.of(
+                JsonUtil.writeValueAsString(dashboardTable(PROXY))));
+        Mockito.when(aiService.getAttachmentContextJson(6)).thenReturn(Optional.of(
+                JsonUtil.writeValueAsString(dashboardTable(WINDOWS))));
+        messages(message(1, AiMessageType.ATTACHMENT, 5), message(2, AiMessageType.USER_MESSAGE, null),
+                message(3, AiMessageType.AI_RESPONSE, null), message(4, AiMessageType.ATTACHMENT, 6),
+                message(5, AiMessageType.USER_MESSAGE, null));
+
+        assertThat(attachedSources.find(chat(), ELASTIC, ELASTIC).sources()).containsExactly(WINDOWS);
+    }
+
+    @Test
+    void aTableAttachedWhileTheLastRunWorkedGoesWithTheNextQuestion() {
+        attachTable(dashboardTable(PROXY));
+        messages(message(1, AiMessageType.USER_MESSAGE, null), message(2, AiMessageType.ATTACHMENT, 5),
+                message(3, AiMessageType.AI_RESPONSE, null), message(4, AiMessageType.USER_MESSAGE, null));
+
+        assertThat(attachedSources.find(chat(), ELASTIC, ELASTIC).sources()).containsExactly(PROXY);
+    }
+
+    @Test
+    void aTableAttachedSinceTheLatestQuestionIsNotYetUsed() {
+        attachTable(dashboardTable(PROXY));
+        messages(message(1, AiMessageType.USER_MESSAGE, null), message(2, AiMessageType.ATTACHMENT, 5));
+
+        assertThat(attachedSources.find(chat(), ELASTIC, ELASTIC).present()).isFalse();
+    }
+
+    @Test
+    void theAttachmentsWithTheLatestQuestionAreThoseSinceTheQuestionBefore() {
+        assertThat(AttachedSources.withLatestQuestion(List.of())).isEmpty();
+        assertThat(AttachedSources.withLatestQuestion(List.of(message(1, AiMessageType.ATTACHMENT, 5)))).isEmpty();
+        assertThat(AttachedSources.withLatestQuestion(List.of(message(1, AiMessageType.ATTACHMENT, 5),
+                message(2, AiMessageType.USER_MESSAGE, null), message(3, AiMessageType.ATTACHMENT, 6),
+                message(4, AiMessageType.STEER_MESSAGE, 99), message(5, AiMessageType.ATTACHMENT, 7),
+                message(6, AiMessageType.USER_MESSAGE, 98), message(7, AiMessageType.ATTACHMENT, 8))))
+                .containsExactlyInAnyOrder(6, 7);
     }
 
     @Test
@@ -236,6 +295,15 @@ class TestAttachedSources {
         Mockito.when(aiService.getAttachmentsByChatId(1)).thenReturn(List.of(attachment(5)));
         Mockito.when(aiService.getAttachmentContextJson(5)).thenReturn(Optional.of(
                 JsonUtil.writeValueAsString(context)));
+        AttachedFixture.attachedWithQuestion(aiService, 1, 5);
+    }
+
+    private void messages(final AiChatMessage... messages) {
+        Mockito.when(aiService.getMessages(1)).thenReturn(List.of(messages));
+    }
+
+    private static AiChatMessage message(final int id, final AiMessageType type, final Integer attachmentId) {
+        return AttachedFixture.message(id, 1, type, attachmentId);
     }
 
     private void attachDashboard(final DocRef source) {

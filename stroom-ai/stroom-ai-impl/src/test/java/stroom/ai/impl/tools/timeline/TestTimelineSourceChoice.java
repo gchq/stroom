@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.query.AttachedFixture;
 import stroom.ai.impl.tools.query.AttachedSources;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.IndexDataCheck;
@@ -477,6 +478,7 @@ class TestTimelineSourceChoice {
                 new DashboardTableContext("Logons", null, DashboardSearchRequest.builder()
                         .search(Search.builder().dataSourceRef(source).expression(LOGONS).build())
                         .build()))));
+        AttachedFixture.attachedWithQuestion(aiService, 1, 5);
         return new TimelineSourceChoice(dataSourceAccess, new AttachedSources(() -> tabSnapshots, () -> aiService,
                 dataSourceAccess, null), IndexDataChecks.holding(empty, unknown, periods));
     }

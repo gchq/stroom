@@ -22,6 +22,8 @@ import stroom.ai.impl.TabSnapshots.StoredTabSnapshot;
 import stroom.ai.shared.AiAttachmentStatus;
 import stroom.ai.shared.AiAttachmentType;
 import stroom.ai.shared.AiChatAttachment;
+import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiTabSearch;
 import stroom.ai.shared.DashboardTableContext;
 import stroom.dashboard.shared.DashboardDoc;
@@ -86,7 +88,34 @@ public final class AttachedFixture {
                 0L, 0L, AiAttachmentStatus.READY, AiAttachmentType.DASHBOARD, "Table", 1, false, null)));
         Mockito.when(aiService.getAttachmentContextJson(11)).thenReturn(Optional.of(JsonUtil.writeValueAsString(
                 table)));
+        attachedWithQuestion(aiService, chatId, 11);
         return this;
+    }
+
+    /// Makes a chat's messages the attachments given, then the question they were attached with: its latest.
+    ///
+    /// @param aiService     The chat's service (a mock).
+    /// @param chatId        The chat.
+    /// @param attachmentIds The attachments, in the order attached.
+    public static void attachedWithQuestion(final AiService aiService, final int chatId, final int... attachmentIds) {
+        final List<AiChatMessage> messages = new ArrayList<>();
+        for (final int attachmentId : attachmentIds) {
+            messages.add(message(messages.size() + 1, chatId, AiMessageType.ATTACHMENT, attachmentId));
+        }
+        messages.add(message(messages.size() + 1, chatId, AiMessageType.USER_MESSAGE, null));
+        Mockito.when(aiService.getMessages(chatId)).thenReturn(messages);
+    }
+
+    /// @param id           The message's id.
+    /// @param chatId       Its chat.
+    /// @param type         Its type.
+    /// @param attachmentId Its attachment (an ATTACHMENT's), or null.
+    /// @return A chat message.
+    public static AiChatMessage message(final int id,
+                                        final int chatId,
+                                        final AiMessageType type,
+                                        final Integer attachmentId) {
+        return new AiChatMessage(id, chatId, 0L, type, attachmentId, type.name(), 1, null);
     }
 
     /// Attaches a dashboard, each source searched by one of its tables.
