@@ -37,6 +37,7 @@ import stroom.ai.shared.AskStroomAiConfig;
 import stroom.ai.shared.AskStroomAiRequest;
 import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGanttParser;
+import stroom.config.global.impl.UserPreferencesServiceImpl;
 import stroom.dashboard.impl.DashboardService;
 import stroom.dashboard.impl.DashboardStore;
 import stroom.dashboard.impl.script.ScriptStore;
@@ -72,6 +73,7 @@ import stroom.query.api.SearchRequestSource;
 import stroom.query.api.SearchRequestSource.SourceType;
 import stroom.query.api.TableResult;
 import stroom.query.api.TableSettings;
+import stroom.query.api.UserTimeZone;
 import stroom.query.api.VisResult;
 import stroom.query.impl.QueryService;
 import stroom.query.shared.QueryContext;
@@ -83,6 +85,7 @@ import stroom.search.elastic.ElasticTestNode;
 import stroom.search.elastic.shared.ElasticConnectionConfig;
 import stroom.test.AbstractAiIntegrationTest;
 import stroom.test.ConfigMapperSpy;
+import stroom.ui.config.shared.UserPreferences;
 import stroom.util.config.AbstractConfigUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
@@ -165,6 +168,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     private QueryService queryService;
     @Inject
     private ConfigMapperSpy configMapperSpy;
+    @Inject
+    private UserPreferencesServiceImpl userPreferencesService;
 
     private FakeModelServer model;
     private UserRef user;
@@ -191,6 +196,40 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         if (node != null && indexName != null) {
             node.deleteIndices(indexName);
         }
+    }
+
+    @Test
+    void theTimelineIsInTheUsersStroomTimeZonePreference() {
+        // Chat 197: the summary and chart were in UTC though the user's preference named their zone.
+        final DocRef modelRef = asUser(user, this::fakeModel);
+        final Map<String, Object> arguments = timeline();
+        arguments.remove("timeZone");
+        model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
+                .callTool("activate_timelines", "{}")
+                .callTool("activity_timeline", JsonUtil.writeValueAsString(arguments, false))
+                .answer("Here is what jsmith was working on.");
+        final UserPreferences before = asUser(user, () -> userPreferencesService.fetch());
+        asUser(user, () -> {
+            userPreferencesService.update(before.copy().timeZone(UserTimeZone.fromId("Australia/Canberra")).build());
+        });
+        final List<AiChatMessage> messages;
+        try {
+            final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
+            asUser(user, () -> askStroomAIService.askStroomAi(new AskStroomAiRequest(chat,
+                    AskStroomAiConfig.builder().modelRef(modelRef).build(), null,
+                    "What was jsmith working on last week?", AiAgentMode.AGENT)));
+            messages = asUser(user, () -> answered(chat));
+        } finally {
+            asUser(user, () -> {
+                userPreferencesService.update(before);
+            });
+        }
+
+        final ToolResultRecord timeline = result(messages, "activity_timeline");
+        assertThat(timeline.error()).as(timeline.text()).isFalse();
+        assertThat(timeline.text()).contains("Times are in Australia/Canberra (+1")
+                .contains("), your Stroom time zone preference.");
+        assertThat(timeline.charts().get(onlyChart(timeline))).contains("Australia/Canberra");
     }
 
     @Test
