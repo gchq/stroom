@@ -2113,7 +2113,11 @@ unnamed, as the timeline's do.
   A skill's (with `skill`) or an AGENTS doc's `## Characterise` section shapes what characterising gives the model
   and its signatures, never the tables or evidence: `use`, `ignore`, `transform <field>: <op>; ...` (`query names
   only`, `mask tokens [n]`, `cut middle <n>`, `lowercase`, `replace /regex/ with text`) and `by event type <type>:
-  <role> <field>, ...`; the skill's line of a kind over the AGENTS doc's; the notes say which lines shaped it. The activities roll up from their spans: an activity's spans within the idle cap of each other,
+  <role> <field>, ...` (roles application, title, object, text, and `action` for event labels); the skill's line of
+  a kind over the AGENTS doc's, but `ignore` lines joined (a skill never un-ignores); the notes say which lines
+  shaped it. Events carry an imperative `label` (action + title, else object) in `actions.csv` and `events.csv`;
+  a base span's shown label is its main actions and thing with a count; the model's span phrases are activity
+  phrases ("Review Q3 board report"). The activities roll up from their spans: an activity's spans within the idle cap of each other,
   across sources and hosts, merge into one interval, split at midnight in the user's zone.
 * **Side calls** (`ModelSideCalls`, from the call's context): in a chat, the run's model through
   `ChatModelSideCalls` (`ModelStreamer.callUnseen`, as step and compaction summaries; tokens added to the run's

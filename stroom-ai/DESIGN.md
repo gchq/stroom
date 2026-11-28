@@ -1689,6 +1689,22 @@ is the user's choice.
   overrides it. The characterisation's notes name the lines that shaped it, any left out, and any field no source
   has or reads; check_skill and check_agents_doc check them. With no section, characterising is unchanged (checked
   equal).
+  `ignore` lines are joined, not overridden: a field any applying AGENTS doc ignores stays ignored whatever a skill
+  says (a skill adds to the list, never takes from it). A `by event type` line may give an `action <field>` role: the
+  verb that type's event labels lead with, read as it is.
+* **Spans read as activities, events as actions (decided by the user 2026-11-28)**: every span phrase the model gives
+  (activity names, run and chain descriptions and their parts) is an activity phrase: a verb phrase in sentence case,
+  no tense, no full stop ("Review Q3 board report", "Browse real-estate websites"), checked lightly (a capital first,
+  a trailing full stop dropped; a tense kept, not refused). Each event is labelled in the imperative in code, with no
+  model call and no verb table (`EventLabels`): its action (an `action` role's field, else its Events Action, else
+  its element, kind, TypeId or role) and what it acted on (its title, else object, text or application; `by event
+  type` roles' raw values where given; cut from the middle past 60 characters), e.g. "View Q3 board report",
+  "Execute OUTLOOK.EXE"; shown in `actions.csv` and `events.csv` (`label`), a finest span's `start_detail` /
+  `end_detail` and a run's event markers. A base span's shown label is made from its events: its commonest actions
+  (at most two, `/` between, `/…` past them), its commonest thing (else its own label) and its count ("View/Download
+  Finance portal (5 events)", at most 80 characters); a pair whose rule gives text keeps it ("logged on"). Lanes,
+  grouping keys and what the model is given are unchanged. Periods (states) and EventCodes' action kinds keep their
+  wording.
 * **Events opened from the chart, and Copy at the drawn level (2026-11-28)**: `gantt_chart` writes
   `%% refs <StreamId:EventId> | <StreamId:EventId>` per task from a table's `start_ref`/`end_ref` columns (else a
   row's own `StreamId`/`EventId`); the timeline's spans, activities and levels tables carry them. A click on a bar's
