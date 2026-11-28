@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.instructions.CharacterisePolicy;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
+import stroom.ai.impl.tools.timeline.EventXmlClassifier.Route;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Built;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
@@ -35,9 +36,11 @@ import java.util.Objects;
 /// Events and spans labelled in code, with no model call (decided by the user 2026-11-28: events read as actions,
 /// spans as activities). An event's label is in the imperative: its action and what it acted on, e.g. `View Q3
 /// board report`, `Execute OUTLOOK.EXE`. The action is a `## Characterise` `by event type` line's `action` field's
-/// value where its type has one, else its Events Action (e.g. `Execute`, `Logon`), else its element (e.g. `View`,
-/// `Send`), else its kind, else its TypeId, else its role: the word as the data or schema gives it, its first
-/// letter a capital (no table of verbs). What it acted on is its title, else its object, else its text, else its
+/// value where its type has one (what the skill's author asked for, as the data holds it), else the model's kind
+/// where it has one (decided by the user 2026-11-29: an event code's kind as the model classified it, a verb phrase
+/// such as `download file`, [EventCodes]), else its Events Action (e.g. `Execute`, `Logon`), else its element (e.g.
+/// `View`, `Send`), else its kind, else its TypeId, else its role: the word as the data, the schema or the model
+/// gives it, its first letter a capital (no table of verbs). What it acted on is its title, else its object, else its text, else its
 /// application, each from the type's `by event type` field for the role where it has one, read as it is (a
 /// `transform` changes only what the model is given), cut from the middle when long. A span the model hasn't
 /// named is labelled by its events: its commonest actions and thing with its count, e.g. `View Q3 board report
@@ -89,7 +92,7 @@ final class EventLabels {
     }
 
     /// @param event An event.
-    /// @return Its action, its first letter a capital, e.g. `View`; null for none.
+    /// @return Its action, its first letter a capital, e.g. `View`, `Download file`; null for none.
     String action(final Event event) {
         final Classified c = classified.get(event.id());
         final Map<String, String> roles = roles(event, c);
@@ -97,6 +100,10 @@ final class EventLabels {
         String action = field == null
                 ? null
                 : values(event).get(field);
+        if (NullSafe.isBlankString(action) && c != null && c.route() == Route.EVENT_CODE) {
+            // The model's kind, ahead of the raw word an Events Action or element gives.
+            action = c.kind();
+        }
         if (NullSafe.isBlankString(action) && c != null) {
             action = firstOf(c.action(), c.element());
         }

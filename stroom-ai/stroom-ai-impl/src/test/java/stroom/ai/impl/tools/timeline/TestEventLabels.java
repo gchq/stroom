@@ -72,6 +72,46 @@ class TestEventLabels {
     }
 
     @Test
+    void theModelsKindLeadsAheadOfTheEventsActionButNotABySchemaKind() {
+        // A kind the model gave an event code (a verb phrase) over the raw word an Events Action or element gives.
+        final Event fetched = event("e1", "download file", null, null, "invoices.corp.example", null);
+        classified.put("e1", new Classified("Network", "Get", "NET-7", Role.ACTION, "download file", null,
+                "invoices.corp.example", "ws-01", Map.of(), Route.EVENT_CODE));
+        // A kind the schema's element and Action give is no model's: the Action leads as before.
+        final Event locked = event("e2", "authenticate screenlock", null, null, null, null);
+        classify(locked, "Authenticate", "ScreenLock", null);
+        // A kind of an event code the model classified, the code its only other word.
+        final Event coded = event("e3", "copy to usb", null, null, "payroll.xlsx", null);
+        classified.put("e3", new Classified(null, null, "4663", Role.ACTION, "copy to usb", null, "payroll.xlsx",
+                "ws-01", Map.of(), Route.EVENT_CODE));
+        // A blank kind leaves the Events Action to lead.
+        final Event blank = event("e4", " ", null, null, "invoices.corp.example", null);
+        classified.put("e4", new Classified("Network", "Get", null, Role.ACTION, " ", null,
+                "invoices.corp.example", "ws-01", Map.of(), Route.EVENT_CODE));
+
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.label(fetched)).isEqualTo("Download file invoices.corp.example");
+        assertThat(labels.label(locked)).isEqualTo("ScreenLock");
+        assertThat(labels.label(coded)).isEqualTo("Copy to usb payroll.xlsx");
+        assertThat(labels.label(blank)).isEqualTo("Get invoices.corp.example");
+    }
+
+    @Test
+    void aByEventTypeLinesActionFieldLeadsOverTheModelsKind() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - by event type NET-7: action http.method
+                """, "the skill 'Leaver review'");
+        final Event fetched = event("e1", "download file", null, null, "invoices.corp.example", null);
+        classified.put("e1", new Classified("Network", "Get", "NET-7", Role.ACTION, "download file", null,
+                "invoices.corp.example", "ws-01", Map.of(), Route.EVENT_CODE));
+        extras.put("e1", Map.of("http.method", "CONNECT"));
+
+        // The skill author's field, as the data holds it.
+        assertThat(labels(List.of(policy)).label(fetched)).isEqualTo("CONNECT invoices.corp.example");
+    }
+
+    @Test
     void aByEventTypeLinesActionFieldLeadsAndItsRolesNameTheThingAsRead() {
         final CharacterisePolicy policy = CharacterisePolicy.parse("""
                 - by event type Mail-Out: action mail.verb, object mail.to
