@@ -1282,6 +1282,37 @@ class TestEvalScore {
     }
 
     @Test
+    void case123PassesTheSkillFoundWithAnyArgumentsAndItsStepsRunForTheUser() {
+        final Map<String, Object> evalCase = EvalCases.load("123_skill_data_movement");
+        // The calls of the Haiku run of 2026-11-28: find_skills with no arguments, the steps' calls bound to rfox.
+        final Map<String, Object> source = Map.of("index", "Web proxy", "user", "UserName", "host", "Host",
+                "object", "Object", "eventTypeField", "EventCode", "typeRoles", Map.of("web.get", "action",
+                        "web.post", "action"));
+        final List<EvalScore.SkillCall> forRfox = List.of(call("activate_skills", Map.of(), false),
+                call("find_skills", Map.of("name", "Data moved per span", "folder", "/Hunts"), false),
+                call("activate_timelines", Map.of(), false),
+                call("activity_timeline", Map.of("entity", "rfox", "timeFrom", "2026-11-26T00:00:00Z", "timeTo",
+                        "2026-11-27T00:00:00Z", "timeZone", "UTC", "skill", "Data moved per span", "sources",
+                        List.of(source)), false),
+                call("table", spansTable("rfox"), false));
+        final List<EvalScore.SkillCall> forAnother = List.of(call("activate_skills", Map.of(), false),
+                call("find_skills", Map.of("name", "Data moved per span"), false),
+                call("activate_timelines", Map.of(), false),
+                call("activity_timeline", Map.of("entity", "jsmith", "skill", "Data moved per span", "sources",
+                        List.of(source)), false),
+                call("table", spansTable("jsmith"), false));
+        final EvalScore found = new EvalScore("123");
+        final EvalScore another = new EvalScore("123");
+
+        found.scoreSkill(evalCase, run(forRfox));
+        another.scoreSkill(evalCase, run(forAnother));
+
+        assertThat(found.passed()).as(found.summary()).isTrue();
+        assertThat(another.summary()).contains("no accepted activity_timeline call's arguments hold all of [rfox",
+                "no accepted table call's arguments hold all of [timelines/rfox/events.csv");
+    }
+
+    @Test
     void aHandWrittenCasesRouteCopyAndOriginalAreScored() {
         final Map<String, Object> evalCase = Map.of("expected", Map.of(
                 "route", Map.of("calls_in_order", List.of("survey_feed", "copy_pipeline", "promote_build"),
@@ -1344,6 +1375,15 @@ class TestEvalScore {
                 List.of(unset))));
 
         assertThat(score.summary()).contains("vpn-session-switch's timeline role is null, expected focus");
+    }
+
+    // The data-movement skill's span sums of the user's timeline, as its step 2 calls table.
+    private static Map<String, Object> spansTable(final String user) {
+        return Map.of("path", "/outputs/timelines/" + user + "/events.csv",
+                "where", List.of(Map.of("column", "span", "op", "not_empty")),
+                "groupBy", List.of("span"),
+                "aggregates", List.of(Map.of("function", "sum", "column", "BytesOut", "as", "bytes_out")),
+                "out", "/outputs/skills/data-moved-" + user + "/spans.csv");
     }
 
     // A skill case expecting so.

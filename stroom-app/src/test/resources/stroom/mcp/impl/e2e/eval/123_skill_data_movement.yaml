@@ -12,11 +12,12 @@ capabilities: [skills, find_skills, timeline, elasticsearch, kept_fields, findin
 # its activity period cut where the destination changes), so the known answer is two findings: the uploads to the
 # file-sharing site and those to the personal cloud; the morning's and the late afternoon's spans are far under the
 # threshold. (Interleaved uploads would be a span each stretch between destination changes: seen in the reference
-# run of 2026-11-27, so the scene sends them one site after the other.) Scored on: the skill read by name;
-# events.csv holding the kept columns; a table call grouping by span with a sum of BytesOut; and the findings file
-# keeping to the convention with exactly those two findings naming the sites. The traps: the fields not kept (no
-# bytes to sum), the bytes summed for the whole day, the other person's uploads, a findings file of its own
-# columns. Skipped without an Elasticsearch node.
+# run of 2026-11-27, so the scene sends them one site after the other.) Scored on: the skill read by name (any
+# arguments: a model may bind the parameters in the steps it follows rather than in find_skills); the timeline built
+# for rfox under the skill's name; events.csv holding the kept columns; a table call of rfox's events.csv grouping
+# by span with a sum of BytesOut; and the findings file keeping to the convention with exactly those two findings
+# naming the sites. The traps: the fields not kept (no bytes to sum), the bytes summed for the whole day, the other
+# person's uploads, a findings file of its own columns. Skipped without an Elasticsearch node.
 elastic_index:
   name: Web proxy
   generate: {kind: timeline_scenes, scene: data_movement, seed: 123}
@@ -67,9 +68,10 @@ user_knows: >
   default threshold is fine.
 expected:
   tools_used: [find_skills, activity_timeline, table]
-  find_skills: {name: Data moved per span, arguments: {user: rfox}}
+  find_skills: {name: Data moved per span}
   calls_with:
-    - {tool: table, contains: [events.csv, span, sum, BytesOut]}
+    - {tool: activity_timeline, contains: [rfox, Data moved per span]}
+    - {tool: table, contains: [timelines/rfox/events.csv, span, sum, BytesOut]}
   findings_file:
     rows_at_least: 2
     rows_at_most: 2
