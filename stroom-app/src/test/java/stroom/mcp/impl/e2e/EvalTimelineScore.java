@@ -310,11 +310,16 @@ final class EvalTimelineScore {
             if (!String.valueOf(level).equals(row.get("level"))) {
                 continue;
             }
-            final Set<String> members = members(row.get("id"), level, events);
+            // An activity's pieces (split at midnight or by the idle cap) each hold its events.
+            final Set<String> members = members(level == 1
+                    ? Objects.requireNonNullElse(row.get("activity"), row.get("id"))
+                    : row.get("id"), level, events);
             final Set<String> outside = new LinkedHashSet<>(members);
             outside.removeAll(target);
             if (members.containsAll(target) && (!exactly || outside.isEmpty())) {
-                best = new Unit(row.get("id"), level, members);
+                best = new Unit(level == 1
+                        ? Objects.requireNonNullElse(row.get("activity"), row.get("id"))
+                        : row.get("id"), level, members);
                 bestHow = Objects.requireNonNullElse(row.get("how"), "");
                 break;
             }
@@ -334,8 +339,15 @@ final class EvalTimelineScore {
         }
         if (theme.get("children_at_least") instanceof final Number least) {
             final String id = best.id();
+            // At level 1, the children of every piece of the activity.
+            final Set<String> parents = new LinkedHashSet<>(List.of(id));
+            if (level == 1) {
+                levels.stream()
+                        .filter(row -> "1".equals(row.get("level")) && id.equals(row.get("activity")))
+                        .forEach(row -> parents.add(row.get("id")));
+            }
             final List<Map<String, String>> children = levels.stream()
-                    .filter(row -> id.equals(row.get("parent")))
+                    .filter(row -> parents.contains(row.get("parent")))
                     .toList();
             final List<String> wrong = new ArrayList<>();
             for (final Map<String, String> child : children) {
@@ -514,10 +526,15 @@ final class EvalTimelineScore {
         }
         if (underActivity) {
             final String parent = Objects.requireNonNullElse(found.get("parent"), "");
+            // The parent a piece of the activity (`a1`, `a1_2`), split at midnight or by the idle cap.
+            final String activity = Objects.requireNonNullElse(found.get("activity"), "");
             checks.check("run of " + run.get("matches") + " under an activity", !parent.isEmpty()
                                                                                 && !parent.startsWith("pr")
-                                                                                && parent.equals(
-                    found.get("activity")) && !NO_ACTIVITY.equals(found.get("activity_label")),
+                                                                                && (parent.equals(activity)
+                                                                                    || parent.startsWith(
+                                                                                            activity + "_"))
+                                                                                && !NO_ACTIVITY.equals(
+                    found.get("activity_label")),
                     "run " + found.get("id") + "'s parent is '" + parent + "', not an activity");
         }
         if (parentRows) {

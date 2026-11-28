@@ -2245,6 +2245,31 @@ class TestEvalScore {
     }
 
     @Test
+    void anActivityInPiecesIsAThemeOfAllItsEventsWithEachPiecesChildren() {
+        // Each piece of an activity (split at midnight) has its own id, its children naming the piece covering them.
+        final Map<String, Object> evalCase = timelineCase(Map.of(
+                "theme", Map.of("matches", "budget", "level", 1, "exactly", true, "children_at_least", 2)));
+        final String levels = """
+                id,level,parent,activity,bar_label,how
+                a1,1,,a1,Budget,characterisation
+                a1_2,1,,a1,Budget,characterisation
+                m1,2,a1,a1,budget,code: sharing budget
+                m2,2,a1_2,a1,budget,code: sharing budget
+                """;
+        final String events = """
+                time,object,StreamId,EventId,span,merged,activity
+                2026-11-18T23:50:00Z,budget.xlsx,1,1,s1,m1,a1
+                2026-11-19T00:10:00Z,budget.xlsx,1,2,s2,m2,a1
+                """;
+
+        final EvalScore score = new EvalScore("t");
+        score.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("activity-levels.csv", levels,
+                "events.csv", events)));
+
+        assertThat(score.passed()).as(score.summary()).isTrue();
+    }
+
+    @Test
     void aSplitRunsPartsAreScoredByTheirEventsTheEvidenceEachCitesAndTheirParent() {
         final Map<String, Object> evalCase = timelineCase(Map.of(
                 "runs", List.of(Map.of("matches", "rota", "events", 2), Map.of("matches", "certificate", "events", 2)),
@@ -2276,6 +2301,17 @@ class TestEvalScore {
         score.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("activity-levels.csv", levels, "events.csv",
                 events)));
         assertThat(score.passed()).as(score.summary()).isTrue();
+
+        // A run under a later piece of its activity (split at midnight, its own id) is under the activity.
+        final String inPieces = levels.replace("a2,1,,a2,Certificate,Certificate,characterisation\n",
+                        "a2,1,,a2,Certificate,Certificate,characterisation\na2_2,1,,a2,Certificate,Certificate,"
+                        + "characterisation\n")
+                .replace("r1-2,2,a2,a2,", "r1-2,2,a2_2,a2,");
+        final EvalScore pieces = new EvalScore("t");
+        pieces.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("activity-levels.csv", inPieces, "events.csv",
+                events)));
+        assertThat(inPieces).contains("r1-2,2,a2_2,a2,");
+        assertThat(pieces.passed()).as(pieces.summary()).isTrue();
 
         // The first part citing the second's event, the second code's alone and under a period, and the first's
         // activity no row of the table (an activity of the run's items alone).

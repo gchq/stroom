@@ -633,6 +633,74 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void eachPieceOfAnActivityHasAnIdOfItsOwnAndEachChildNamesThePieceCoveringIt() {
+        // Chat 197 (2026-11-28): an activity split into pieces (at midnight, and by the idle cap) gave each piece the
+        // activity's id, so each child named the first piece and the chat's links ran across the chart.
+        final List<String> commands = List.of("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",
+                "Compress-Archive -Path C:\\Temp\\users.csv");
+        // Three before midnight, three the next day after more than the idle cap.
+        for (final long first : new long[]{at("23:50"), at("23:50") + 50 * 60_000L}) {
+            for (int i = 0; i < commands.size(); i++) {
+                codes.add(new LinkedHashMap<>(Map.of("@timestamp", first + i * 2 * 60_000L, "user", "pat", "code",
+                        "process.start", "process.command_line", commands.get(i))));
+            }
+        }
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
+                "typeRoles", Map.of("process.start", "open"));
+        final ModelSideCalls model = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                final java.util.regex.Matcher items = java.util.regex.Pattern.compile("\"item\":\\s*\"([^\"]+)\"")
+                        .matcher(question.user());
+                final List<String> placed = new ArrayList<>();
+                while (items.find()) {
+                    placed.add("{\"item\": \"" + items.group(1) + "\", \"activity\": \"new\", \"name\": "
+                               + "\"AD user export\", \"confidence\": \"high\", \"reason\": \"exports users\"}");
+                }
+                return new Answer("[" + String.join(", ", placed) + "]", 1, 1);
+            }
+        };
+
+        json(mcpWith(model), arguments(Map.of("sources", List.of(source), "view", "activities",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z")));
+
+        final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
+                .orElseThrow());
+        final List<Map<String, String>> pieces = levels.stream()
+                .filter(row -> "1".equals(row.get("level")) && row.get("activity").startsWith("a"))
+                .toList();
+        // The one activity in two pieces, each with an id of its own (the first the activity's).
+        assertThat(pieces).hasSize(2);
+        assertThat(pieces).extracting(row -> row.get("activity")).containsOnly(pieces.getFirst().get("id"));
+        assertThat(pieces).extracting(row -> row.get("id")).doesNotHaveDuplicates();
+        // Each run names the piece whose time covers its start.
+        final List<Map<String, String>> runs = levels.stream()
+                .filter(row -> "2".equals(row.get("level")) && row.get("how").startsWith("code: a run"))
+                .toList();
+        assertThat(runs).hasSize(2);
+        for (final Map<String, String> run : runs) {
+            final Map<String, String> piece = levels.stream()
+                    .filter(row -> row.get("id").equals(run.get("parent")))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("No parent row of " + run));
+            assertThat(piece.get("level")).isEqualTo("1");
+            assertThat(Instant.parse(piece.get("start"))).isBeforeOrEqualTo(Instant.parse(run.get("start")));
+            assertThat(Instant.parse(piece.get("end"))).isAfterOrEqualTo(Instant.parse(run.get("start")));
+        }
+        assertThat(runs).extracting(row -> row.get("parent")).doesNotHaveDuplicates();
+    }
+
+    @Test
     void aFlatIndexsCommandLineFieldIsFetchedAsItsEventsTextSoTheyRunAsCommands() {
         // Eval case 115: a shell session's commands, their command lines in a field of their own, no text field.
         final List<String> commands = List.of("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",

@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -573,6 +574,7 @@ final class TimelineTables {
         final Map<String, String> reasons = new HashMap<>();
         NullSafe.list(NullSafe.get(run.characterised(), Characterised::activities)).forEach(activity ->
                 NullSafe.consume(activity.reason(), reason -> reasons.put(activity.id(), reason)));
+        final Pieces pieces = Pieces.of(rolledUp);
         final List<List<String>> rows = new ArrayList<>();
         for (final ActivityRow row : rolledUp) {
             ToolDeadline.checkStop();
@@ -583,7 +585,11 @@ final class TimelineTables {
                             ? looseItems(run.characterised(), row)
                             : row.spans().stream().map(spansById::get).filter(Objects::nonNull)
                             .mapToInt(span -> span.eventIds().size()).sum();
-            rows.add(List.of(row.activity(), String.valueOf(ThematicSpans.THEMES), "", row.activity(), row.label(),
+            // Each piece an id of its own; a minor part's marker under the piece it is in, so it is coloured as
+            // its activity.
+            rows.add(List.of(pieces.idOf(row), String.valueOf(ThematicSpans.THEMES), row.marker()
+                            ? pieces.covering(row.activity(), row.start())
+                            : "", row.activity(), row.label(),
                     row.day().toString(), iso(row.start()), row.marker()
                             ? iso(row.start())
                             : iso(row.end()), row.barLabel(), String.join("; ", row.lanes()),
@@ -604,7 +610,8 @@ final class TimelineTables {
                     : unit.spans().stream().limit(3).map(spansById::get).filter(Objects::nonNull)
                     .map(Span::shownLabel).toList();
             // What it was made of: its spans, or a run's events; and the model's reason, where it described it.
-            rows.add(List.of(unit.id(), String.valueOf(ThematicSpans.MERGED), activity, activity, label,
+            rows.add(List.of(unit.id(), String.valueOf(ThematicSpans.MERGED), pieces.covering(activity,
+                            unit.start()), activity, label,
                     day(unit.start(), zone), iso(unit.start()), iso(unit.end()), unit.label(), unit.lane(),
                     unit.how(), String.valueOf(membership.eventsOf(unit).size()), String.join("; ", evidence), "",
                     "", madeOf(ThematicSpans.Unit.RUN.equals(unit.kind())
@@ -622,7 +629,7 @@ final class TimelineTables {
             final List<Event> events = span.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
                     .sorted(Comparator.comparingLong(Event::time)).toList();
             rows.add(List.of(span.id(), String.valueOf(ThematicSpans.FINEST), unit.isEmpty()
-                            ? activity
+                            ? pieces.covering(activity, span.start())
                             : unit, activity, activity.isEmpty()
                             ? NO_ACTIVITY
                             : labels.getOrDefault(activity, activity), day(span.start(), zone), iso(span.start()),
@@ -949,6 +956,67 @@ final class TimelineTables {
             return List.of(String.join(" ", spans.getOrDefault(event.id(), List.of())),
                     merged.getOrDefault(event.id(), ""), activities.getOrDefault(event.id(), ""),
                     String.join(" ", in));
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The pieces each level-1 row of the activities' table is of an activity or period (split at midnight, or by
+    // the idle cap): each an id of its own, the first the activity's (`a1`), the rest numbered after it in time order
+    // (`a1_2`), and a minor part's marker its own (`a1_m1`); and the piece a finer row of the activity belongs to,
+    // the one covering its start (found in chat 197, 2026-11-28: every child named the first piece, so the chat's
+    // links ran across the chart).
+    private static final class Pieces {
+
+        private final Map<ActivityRow, String> ids = new IdentityHashMap<>();
+        private final Map<String, List<ActivityRow>> byActivity = new HashMap<>();
+
+        static Pieces of(final List<ActivityRow> rows) {
+            final Pieces pieces = new Pieces();
+            final Map<String, Integer> counts = new HashMap<>();
+            final Map<String, Integer> markers = new HashMap<>();
+            rows.stream()
+                    .sorted(Comparator.comparingLong(ActivityRow::start))
+                    .forEach(row -> {
+                        if (row.marker()) {
+                            final int number = markers.merge(row.activity(), 1, Integer::sum);
+                            pieces.ids.put(row, row.activity() + "_m" + number);
+                        } else {
+                            final int number = counts.merge(row.activity(), 1, Integer::sum);
+                            pieces.ids.put(row, number == 1
+                                    ? row.activity()
+                                    : row.activity() + "_" + number);
+                            pieces.byActivity.computeIfAbsent(row.activity(), a -> new ArrayList<>()).add(row);
+                        }
+                    });
+            return pieces;
+        }
+
+        String idOf(final ActivityRow row) {
+            return ids.getOrDefault(row, row.activity());
+        }
+
+        // The id of an activity's piece covering a time: the first whose start and end hold it, else the last
+        // starting before it, else the first; the activity's own id where it has no pieces (or none is given).
+        String covering(final String activity, final long time) {
+            final List<ActivityRow> list = byActivity.get(activity);
+            if (activity == null || activity.isEmpty() || list == null || list.isEmpty()) {
+                return NullSafe.string(activity);
+            }
+            ActivityRow before = null;
+            for (final ActivityRow piece : list) {
+                if (piece.start() <= time && time <= piece.end()) {
+                    return idOf(piece);
+                }
+                if (piece.start() <= time) {
+                    before = piece;
+                }
+            }
+            return idOf(before == null
+                    ? list.getFirst()
+                    : before);
         }
     }
 
