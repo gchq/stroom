@@ -224,6 +224,33 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
                 .startsWith("Logon").contains("ResetPassword", "AddMfaDevice");
     }
 
+    @Test
+    void anAgentsDocsTransformOfTheEventsXmlsActionChangesTheLabelsButNotTheOtherColumns() {
+        // The indexes' folder's AGENTS doc: the endpoint's lock is read from its Events XML, so its Action's path.
+        documentationDoc(templateFolder(), "AGENTS", """
+                # Insider sources
+
+                ## Characterise
+                - transform EventDetail/Authenticate/Action: replace /^ScreenLock$/ with Lock screen
+                """);
+        final Map<String, Object> arguments = timeline(Map.of("person", InsiderDataset.LEAVER),
+                "2026-09-14T00:00:00+10:00", "2026-09-19T00:00:00+10:00");
+        arguments.put("sources", List.of(loaded.index(Source.ENDPOINT)));
+
+        final Map<String, Object> result = json("activity_timeline", arguments);
+        dump("activity_timeline, the leaver's week with a label transform", result);
+
+        final List<Map<String, String>> events = rows(read("/outputs/timelines/" + InsiderDataset.LEAVER
+                                                           + "/events.csv"));
+        assertThat(events).filteredOn(row -> "lock".equals(row.get("type"))).isNotEmpty().allSatisfy(row -> {
+            assertThat(row.get("label")).startsWith("Lock screen");
+            assertThat(row.get("kind")).doesNotContain("Lock screen");
+        });
+        // Another Action of the element is as read.
+        assertThat(events).filteredOn(row -> "unlock".equals(row.get("type"))).isNotEmpty()
+                .allSatisfy(row -> assertThat(row.get("label")).startsWith("ScreenUnlock"));
+    }
+
     // ------------------------------------------------------------------------------------------------
 
     private Map<String, Object> timeline(final Map<String, Object> who, final String from, final String to) {
