@@ -2109,7 +2109,11 @@ unnamed, as the timeline's do.
   `distinct_texts`, `questions_asked` and `left_to_code`. One more call names the activities from their evidence.
   Answers are cached in the workspace per question (signature plus the offered activities with their code labels;
   `characterisation-cache.json`), so a re-run asks only for new questions; `characteriseMaxItems` now caps only the
-  Events XML content reads. The activities roll up from their spans: an activity's spans within the idle cap of each other,
+  Events XML content reads.
+  A skill's (with `skill`) or an AGENTS doc's `## Characterise` section shapes what characterising gives the model
+  and its signatures, never the tables or evidence: `use`, `ignore`, `transform <field>: <op>; ...` (`query names
+  only`, `mask tokens [n]`, `cut middle <n>`, `lowercase`, `replace /regex/ with text`) and `by event type <type>:
+  <role> <field>, ...`; the skill's line of a kind over the AGENTS doc's; the notes say which lines shaped it. The activities roll up from their spans: an activity's spans within the idle cap of each other,
   across sources and hosts, merge into one interval, split at midnight in the user's zone.
 * **Side calls** (`ModelSideCalls`, from the call's context): in a chat, the run's model through
   `ChatModelSideCalls` (`ModelStreamer.callUnseen`, as step and compaction summaries; tokens added to the run's

@@ -1678,6 +1678,17 @@ is the user's choice.
   time without an offset is read as UTC on every node, by the drafted XSLT (`cef:ms`, `adjust-dateTime-to-timezone`
   to PT0H) and by the tool's checks alike; the docs table and the cef guide say so. Existing promoted CEF XSLTs keep
   their code until drafted again.
+* **`## Characterise` (decided by the user 2026-11-28: no field-specific logic in the tool)**: a skill's (run with
+  `skill`) or an AGENTS doc's section says how a site's fields are used when characterising, applied only to what the
+  model is given and to the text signatures, never the timeline's tables or evidence (`CharacterisePolicy`,
+  `CharacteriseView`): `- use: <fields>` (the only fields given), `- ignore: <fields>` (never given; over use),
+  `- transform <field>: <op>; ...` from a fixed set of generic operations (`query names only`, `mask tokens [n]`
+  (default 24), `cut middle <n>`, `lowercase`, `replace /regex/ with text`, bounded and checked), and
+  `- by event type <type>: <role> <field>, ...` (application, title, object, text; the field fetched with the
+  events). The most specific AGENTS doc's line of each kind is used and a running skill's line of that kind
+  overrides it. The characterisation's notes name the lines that shaped it, any left out, and any field no source
+  has or reads; check_skill and check_agents_doc check them. With no section, characterising is unchanged (checked
+  equal).
 * **Events opened from the chart, and Copy at the drawn level (2026-11-28)**: `gantt_chart` writes
   `%% refs <StreamId:EventId> | <StreamId:EventId>` per task from a table's `start_ref`/`end_ref` columns (else a
   row's own `StreamId`/`EventId`); the timeline's spans, activities and levels tables carry them. A click on a bar's
