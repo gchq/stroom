@@ -1915,10 +1915,16 @@ progress is shown at most every 500 ms, the latest report held and shown once th
 (`ThrottledProgress`), so a step's count never stays on screen once the call has moved on.
 
 Attached defaults (decided by the user 2026-11-28, `AttachedSources`, shared by every person tool): where the call
-names no sources, an attached table's query comes first (the chat's latest table attachment: its data source, read
+names no sources, an attached table's query comes first (the latest table attached with the chat's latest
+question: attached after the question before it and before it; one attached while a run worked goes with the next
+question, as the model is told; one attached with an earlier question isn't used: its data source, read
 under its query's conditions as a filter on every read of that index (`SourceFilters`: every key-stream side and
-ES|QL request), and its time range as the period where the call gives none; not its column filters or conditional
-formatting), else the attached dashboard's sources (the latest question's tab); a table and a dashboard both
+ES|QL request), and its time range as the period where the call gives none, only where its query is what is read
+(in the timeline's form only its first choice takes it, the others reading the call's period; with no form the
+table is checked over its time range and, holding none, every supported index over the call's period;
+compare_activity takes the usual window where a screen's `where` replaces the table's conditions, or where the
+table's data source holds no documents in its time range, the comparison made again with the usual sources and
+window, said); not its column filters or conditional formatting), else the attached dashboard's sources (the latest question's tab); a table and a dashboard both
 attached: the table. In the timeline's form it is the first, default, choice ("The attached table's query (X)");
 with no form it is taken, only it checked (none holding documents: all supported, said). compare_activity (one
 person and the screen; a screen's `where` replaces the table's conditions) takes it as its default; a Lucene table

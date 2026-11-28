@@ -1298,7 +1298,15 @@ data and, when a question or a skill asks, the backing Event XML.
   attached table's query (its data source under its conditions, `SourceFilters` applying them to every read of that
   index, and its time range as the period where none is given; never row by row), else an attached dashboard's
   sources; the table wins where both are. The call's own sources, filter or period win; a table a tool can't use is
-  passed over saying why. Unreachable indexes are left out of every default, unnamed.
+  passed over saying why. Unreachable indexes are left out of every default, unnamed. Only a table attached with the latest
+  question counts, and its time range is the period only where its query is what is read (both decided by the user
+  2026-11-28).
+* **Model ids suggested** (decided by the user 2026-11-28): the OpenAI Model settings screen's model id field
+  suggests the ids the endpoint lists (`GET <base URL>/models`, `ModelIdListService` behind
+  `POST /openAIModel/v1/listModelIds`), fetched by Stroom when the field gains focus with the settings as on screen
+  (the saved credential unless another is picked, looked up with the user's Use on it); any id may still be entered.
+  Only a user who can edit the doc may fetch; 5 s, 8 MiB and 2,000 ids at most; audit-logged as a process; a failure
+  says why under the field (check the API key, the base URL, and so on).
 * **Corrections** kept per investigation: in the chat's workspace beside the timeline's tables
   (`corrections.json`), applied last on every re-run; `move`, `merge`, `rename`. A skill isn't updated from them
   (that stays `propose_skill`'s, when the analyst asks).
