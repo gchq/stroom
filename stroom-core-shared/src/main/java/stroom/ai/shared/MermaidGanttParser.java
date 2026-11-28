@@ -42,6 +42,9 @@ import java.util.List;
 ///   number and `ms`, `s`, `m`, `h`, `d` or `w`); a milestone or a task with no length is a marker;
 /// * `%% events <start> | <end>`, straight after a task, at most once: the names of the events it starts and ends
 ///   at, either may be empty. A Mermaid comment, so other apps draw the block as if it weren't there.
+/// * `%% refs <start> | <end>`, after a task (and its events), at most once: the events it starts and ends at in
+///   Stroom, each `StreamId:EventId` ([MermaidGantt.Ref]), either may be empty (a marker's end is), for the chat to
+///   open. A comment too.
 /// * `%% level <n> | <parent id> [| <kind>]`, after a task (and its events), at most once: its level of detail,
 ///   from 1 to [#MAX_LEVEL], the id of the task one level broader it belongs to, which may be empty, and,
 ///   optionally, what kind of span it is (letters, digits, spaces and `-`, e.g. `focus session`), which the chat
@@ -92,6 +95,7 @@ public final class MermaidGanttParser {
     private static final String EVENTS = "events";
     private static final String LEVEL = "level";
     private static final String ABOUT = "about";
+    private static final String REFS = "refs";
     // The parts of an about comment: its text, events, start detail and end detail.
     private static final int ABOUT_PARTS = 4;
     // Between a task's start event and its end event.
@@ -211,9 +215,13 @@ public final class MermaidGanttParser {
             about(trimmed.substring(ABOUT.length()), builder);
             return;
         }
+        if (!comment.isEmpty() && isSpace(comment.charAt(0)) && isDirective(trimmed, REFS)) {
+            refs(trimmed.substring(REFS.length()), builder);
+            return;
+        }
         if (comment.isEmpty() || !isSpace(comment.charAt(0)) || !isDirective(trimmed, EVENTS)) {
-            throw new IllegalArgumentException("a comment is outside the subset, but '%% events', '%% level' and "
-                                               + "'%% about'");
+            throw new IllegalArgumentException("a comment is outside the subset, but '%% events', '%% refs', "
+                                               + "'%% level' and '%% about'");
         }
         final String names = trimmed.substring(EVENTS.length());
         checkCharacters(names, "");
@@ -223,6 +231,29 @@ public final class MermaidGanttParser {
                                                + "and the end's");
         }
         builder.events(names.substring(0, separator).trim(), names.substring(separator + 1).trim());
+    }
+
+    // A task's events in Stroom, ` <start> | <end>`, each `StreamId:EventId` or empty.
+    private static void refs(final String text, final Builder builder) {
+        checkCharacters(text, "");
+        final int separator = text.indexOf(EVENTS_SEPARATOR);
+        if (separator < 0 || text.indexOf(EVENTS_SEPARATOR, separator + 1) >= 0) {
+            throw new IllegalArgumentException("refs need one '" + EVENTS_SEPARATOR + "' between the start's and "
+                                               + "the end's");
+        }
+        builder.refs(ref(text.substring(0, separator).trim()), ref(text.substring(separator + 1).trim()));
+    }
+
+    // An event in Stroom, or null for none (empty).
+    private static MermaidGantt.Ref ref(final String text) {
+        if (text.isEmpty()) {
+            return null;
+        }
+        final MermaidGantt.Ref ref = MermaidGantt.Ref.parse(text);
+        if (ref == null) {
+            throw new IllegalArgumentException("'" + text + "' isn't an event's StreamId:EventId");
+        }
+        return ref;
     }
 
     private static boolean isDirective(final String trimmed, final String name) {
@@ -548,11 +579,14 @@ public final class MermaidGanttParser {
         private boolean levelMayFollow;
         // True while the last task read has nothing more known of it yet.
         private boolean aboutMayFollow;
+        // True while the last task read has no events in Stroom yet (before its level and about).
+        private boolean refsMayFollow;
 
         private void title(final String text) {
             eventsMayFollow = false;
             levelMayFollow = false;
             aboutMayFollow = false;
+            refsMayFollow = false;
             if (title != null) {
                 throw new IllegalArgumentException("a second title");
             }
@@ -563,6 +597,7 @@ public final class MermaidGanttParser {
             eventsMayFollow = false;
             levelMayFollow = false;
             aboutMayFollow = false;
+            refsMayFollow = false;
             if (dateFormat != null) {
                 throw new IllegalArgumentException("a second date format");
             } else if (anyTask) {
@@ -575,6 +610,7 @@ public final class MermaidGanttParser {
             eventsMayFollow = false;
             levelMayFollow = false;
             aboutMayFollow = false;
+            refsMayFollow = false;
             if (axisFormat != null) {
                 throw new IllegalArgumentException("a second axis format");
             }
@@ -585,6 +621,7 @@ public final class MermaidGanttParser {
             eventsMayFollow = false;
             levelMayFollow = false;
             aboutMayFollow = false;
+            refsMayFollow = false;
             endSection();
             if (sections.size() >= MAX_SECTIONS) {
                 throw new IllegalArgumentException("more than " + MAX_SECTIONS + " sections");
@@ -637,6 +674,7 @@ public final class MermaidGanttParser {
             eventsMayFollow = true;
             levelMayFollow = true;
             aboutMayFollow = true;
+            refsMayFollow = true;
             tasks.add(new Task(name, id, tags, start, end));
         }
 
@@ -654,6 +692,7 @@ public final class MermaidGanttParser {
             }
             levelMayFollow = false;
             eventsMayFollow = false;
+            refsMayFollow = false;
             tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withLevel(level, parent).withKind(kind));
         }
 
@@ -665,7 +704,22 @@ public final class MermaidGanttParser {
             aboutMayFollow = false;
             eventsMayFollow = false;
             levelMayFollow = false;
+            refsMayFollow = false;
             tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withAbout(about));
+        }
+
+        private void refs(final MermaidGantt.Ref startRef, final MermaidGantt.Ref endRef) {
+            if (!refsMayFollow) {
+                throw new IllegalArgumentException("refs must follow a task (and its events), once, before its "
+                                                   + "level and about");
+            }
+            refsMayFollow = false;
+            eventsMayFollow = false;
+            final Task task = tasks.get(tasks.size() - 1);
+            if (task.isMarker() && endRef != null) {
+                throw new IllegalArgumentException("a marker has no end to refer to");
+            }
+            tasks.set(tasks.size() - 1, task.withRefs(startRef, endRef));
         }
 
         private void endSection() {

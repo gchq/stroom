@@ -1,0 +1,118 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.shared;
+
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// A chart written back out as a Mermaid gantt block, as the tool lays one out, reading back as the same chart: the
+/// chat copies a chart at the level of detail it is drawn at with it.
+class TestMermaidGanttWriter {
+
+    // As the gantt_chart tool writes a block: every comment, a marker, an open bar, a task of no level.
+    private static final String BLOCK = """
+            gantt
+                title Activity of alice (times in Europe/London)
+                dateFormat YYYY-MM-DD HH:mm:ss
+                axisFormat %H:%M
+                section 2026-11-23 Mon
+                Finance proposal :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                %% events Logon-User |
+                %% refs 10:1 |
+                %% level 1 | | activity
+                %% about month-end work | 20 |  |  | 2520
+                Searching :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                %% level 2 | a1 | theme
+                Word :s1, 2026-11-23 09:10:00, 2026-11-23 09:12:00
+                %% events Open-File | Close-File
+                %% refs 10:2 | 10:7
+                %% level 3 | m1 | pair
+                %% about pair | 2 | Q3 report.docx | Q3 report.docx - Word
+                Copy :milestone, s2, 2026-11-23 09:30:00, 0d
+                %% events | Copy-File
+                %% refs 11:4 |
+                %% level 3 | m1
+                section VPN
+                VPN :active, 2026-11-23 10:00:00, 2026-11-23 11:00:00
+                Ended :crit, done, 2026-11-23 11:00:00, 2026-11-23 11:05:00
+                %% events Disconnect |
+            """;
+
+    @Test
+    void aBlockAsTheToolWritesItIsWrittenBackTheSame() {
+        assertThat(MermaidGanttWriter.write(MermaidGanttParser.parse(BLOCK))).isEqualTo(BLOCK);
+    }
+
+    @Test
+    void whatIsWrittenReadsBackAsTheSameChart() {
+        final MermaidGantt gantt = MermaidGanttParser.parse(BLOCK);
+        final MermaidGantt again = MermaidGanttParser.parse(MermaidGanttWriter.write(gantt));
+
+        assertThat(again.getTitle()).isEqualTo(gantt.getTitle());
+        assertThat(again.getDateFormat()).isEqualTo(gantt.getDateFormat());
+        assertThat(again.getAxisFormat()).isEqualTo(gantt.getAxisFormat());
+        assertThat(again.getSections()).isEqualTo(gantt.getSections());
+    }
+
+    @Test
+    void aLevelOfTheChartIsWrittenWithItsTasksAndTheirCommentsOnly() {
+        final MermaidGantt gantt = MermaidGanttParser.parse(BLOCK);
+
+        final String activities = MermaidGanttWriter.write(gantt.atLevel(1));
+
+        assertThat(activities).isEqualTo("""
+                gantt
+                    title Activity of alice (times in Europe/London)
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    axisFormat %H:%M
+                    section 2026-11-23 Mon
+                    Finance proposal :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% events Logon-User |
+                    %% refs 10:1 |
+                    %% level 1 | | activity
+                    %% about month-end work | 20 |  |  | 2520
+                """);
+        assertThat(MermaidGanttParser.parse(activities).getSections())
+                .isEqualTo(gantt.atLevel(1).getSections());
+        // The themes level keeps its activity, and the deepest everything.
+        assertThat(MermaidGanttParser.parse(MermaidGanttWriter.write(gantt.atLevel(2))).taskCount()).isEqualTo(2);
+        assertThat(MermaidGanttWriter.write(gantt.atLevel(3))).isEqualTo(BLOCK);
+    }
+
+    @Test
+    void aChartWithNoTitleAxisFormatOrSectionIsWrittenWithoutThem() {
+        final String block = """
+                gantt
+                    dateFormat YYYY-MM-DD
+                    One :2026-11-23, 2026-11-25
+                """;
+        assertThat(MermaidGanttWriter.write(MermaidGanttParser.parse("gantt\n One : 2026-11-23, 2d\n")))
+                .isEqualTo(block);
+    }
+
+    @Test
+    void timesAreWrittenInTheChartsDateFormat() {
+        final long time = MermaidGantt.wallClock(2026, 3, 7, 8, 5, 9, 42);
+
+        assertThat(MermaidGanttWriter.time(time, "YYYY-MM-DD HH:mm:ss")).isEqualTo("2026-03-07 08:05:09");
+        assertThat(MermaidGanttWriter.time(time, "DD/MM/YYYY HH:mm:ss.SSS")).isEqualTo("07/03/2026 08:05:09.042");
+        assertThat(MermaidGanttWriter.time(time, "YYYY-MM-DDTHH:mm")).isEqualTo("2026-03-07T08:05");
+        assertThat(MermaidGanttParser.time(MermaidGanttWriter.time(time, "DD/MM/YYYY HH:mm:ss.SSS"),
+                "DD/MM/YYYY HH:mm:ss.SSS")).isEqualTo(time);
+    }
+}

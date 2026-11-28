@@ -451,6 +451,77 @@ class TestMermaidGanttParser {
         assertThat(task.endEvent()).isNull();
     }
 
+    @Test
+    void aTasksEventsInStroomAreReadFromItsRefsCommentAfterItsEvents() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Word :a1, 2026-11-23 09:00:00, 2026-11-23 09:30:00
+                    %% events Open-File | Close-File
+                    %% refs 1234:5 | 1234:9
+                    %% level 1 |
+                    Opened :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    %% refs 77:1 |
+                    Closed :2026-11-23 11:00:00, 2026-11-23 11:30:00
+                    %% refs  | 78:2
+                    Copy :milestone, 2026-11-23 12:00:00, 0d
+                    %% events Copy-File |
+                    %% refs 99:3 |
+                    Plain :2026-11-23 13:00:00, 2026-11-23 13:30:00
+                """);
+        final List<Task> tasks = gantt.getSections().getFirst().tasks();
+
+        assertThat(tasks.get(0).startRef()).isEqualTo(new MermaidGantt.Ref(1234, 5));
+        assertThat(tasks.get(0).endRef()).isEqualTo(new MermaidGantt.Ref(1234, 9));
+        // The level after it still read.
+        assertThat(tasks.get(0).level()).isEqualTo(1);
+        assertThat(tasks.get(1).startRef()).isEqualTo(new MermaidGantt.Ref(77, 1));
+        assertThat(tasks.get(1).endRef()).isNull();
+        assertThat(tasks.get(2).startRef()).isNull();
+        assertThat(tasks.get(2).endRef()).isEqualTo(new MermaidGantt.Ref(78, 2));
+        // A marker's own event is its start's; it has no end.
+        assertThat(tasks.get(3).refOf(true)).isEqualTo(new MermaidGantt.Ref(99, 3));
+        assertThat(tasks.get(3).refOf(false)).isNull();
+        // A task without the comment has none to open.
+        assertThat(tasks.get(4).startRef()).isNull();
+        assertThat(tasks.get(4).endRef()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "gantt\n%% refs 1:2 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% refs 1:2 | 1:3\n%% refs 1:2 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% level 1 |\n%% refs 1:2 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 |  |\n%% refs 1:2 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% refs 1:2 | 1:3\n%% events a | b",
+            "gantt\nt :2026-11-23, 1d\n%% refs 1:2",
+            "gantt\nt :2026-11-23, 1d\n%% refs 1:2 | 1:3 | 1:4",
+            "gantt\nt :2026-11-23, 1d\n%% refs 12 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% refs 0:1 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% refs 1:-2 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% refs a:b | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% refs 1:2:3 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%% refs 1234567890123456789:1 | 1:3",
+            "gantt\nt :2026-11-23, 1d\n%%refs 1:2 | 1:3",
+            "gantt\nm :milestone, 2026-11-23, 0d\n%% refs 1:2 | 1:3"})
+    void refsOutOfPlaceOrMalformedAreOutsideTheSubset(final String block) {
+        assertThat(MermaidGanttParser.isValid(block)).isFalse();
+    }
+
+    @Test
+    void anEventInStroomIsReadFromItsStreamIdAndEventIdOnly() {
+        assertThat(MermaidGantt.Ref.parse(" 12:345 ")).isEqualTo(new MermaidGantt.Ref(12, 345));
+        assertThat(MermaidGantt.Ref.parse("12:345").text()).isEqualTo("12:345");
+        assertThat(MermaidGantt.Ref.parse(null)).isNull();
+        assertThat(MermaidGantt.Ref.parse("")).isNull();
+        assertThat(MermaidGantt.Ref.parse("12")).isNull();
+        assertThat(MermaidGantt.Ref.parse("12:")).isNull();
+        assertThat(MermaidGantt.Ref.parse(":3")).isNull();
+        assertThat(MermaidGantt.Ref.parse("0:3")).isNull();
+        assertThat(MermaidGantt.Ref.parse("e12")).isNull();
+        assertThat(MermaidGantt.Ref.parse("12:3.5")).isNull();
+    }
+
     private static long millis(final String localTime) {
         return LocalDateTime.parse(localTime).toInstant(ZoneOffset.UTC).toEpochMilli();
     }
