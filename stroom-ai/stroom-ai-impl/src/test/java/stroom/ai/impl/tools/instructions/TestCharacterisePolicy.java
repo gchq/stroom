@@ -212,4 +212,31 @@ class TestCharacterisePolicy {
         assertThat(skill.over(CharacterisePolicy.NONE)).isSameAs(skill);
         assertThat(CharacterisePolicy.NONE.over(agents).text()).isEqualTo(agents.text());
     }
+
+    @Test
+    void anIgnoreIsAUnionThatASkillCanAddToButNeverTakeFrom() {
+        final CharacterisePolicy agents = CharacterisePolicy.parse("""
+                - ignore: url.query
+                """, DOC);
+        final CharacterisePolicy skill = CharacterisePolicy.parse("""
+                - use: url.full, url.query
+                - ignore: message
+                """, SKILL);
+
+        final CharacterisePolicy both = skill.over(agents);
+
+        // The doc's ignored field stays ignored though the skill uses it and ignores another.
+        assertThat(both.ignore()).containsExactly("message", "url.query");
+        assertThat(both.gives("url.query")).isFalse();
+        assertThat(both.gives("message")).isFalse();
+        assertThat(both.gives("url.full")).isTrue();
+        assertThat(both.fromOf("url.query")).isEqualTo(DOC);
+        assertThat(both.fromOf("message")).isEqualTo(SKILL);
+        assertThat(both.text()).isEqualTo("use url.full, url.query; ignore message, url.query");
+
+        // Between AGENTS docs too: the more specific doc's ignore adds to the general one's.
+        final CharacterisePolicy specific = CharacterisePolicy.parse("- ignore: message", DOC + " below");
+        assertThat(specific.over(agents).ignore()).containsExactly("message", "url.query");
+        assertThat(specific.over(agents).fromOf("url.query")).isEqualTo(DOC);
+    }
 }

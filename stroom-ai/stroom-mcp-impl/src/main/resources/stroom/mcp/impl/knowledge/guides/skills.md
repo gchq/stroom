@@ -89,7 +89,8 @@ A table in the chat, in time order.
   runs of at least n (default 24) letters, digits, `+`, `_` or `-` holding a letter and a digit `<token>`,
   `cut middle <n>`, `lowercase`, `replace /<regex>/ with <text>`) and `- by event type <type>: <role> <field>, ...`
   (a type's TypeId, element/Action or kind; roles application, title, object, text: read from that field, fetched
-  with the events). Each kind of line overrides the AGENTS doc's (a transform a field, a by event type line a type);
+  with the events). Each kind of line overrides the AGENTS doc's (a transform a field, a by event type line a type),
+  but ignores are joined: a field an AGENTS doc ignores stays ignored;
   without any, characterising is as without the section. The result names the lines that shaped it and any field no
   source has or reads; check_skill checks the lines and the fields of the indexes its timeline steps name.
 

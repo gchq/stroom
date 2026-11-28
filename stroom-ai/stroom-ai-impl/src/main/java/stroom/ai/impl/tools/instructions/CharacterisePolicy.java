@@ -38,7 +38,8 @@ import java.util.regex.PatternSyntaxException;
 ///
 /// - `- use: <field>, <field>`: the only fields of an event given to the characterisation (a value from no field,
 ///   e.g. one read from the Events XML, isn't given either);
-/// - `- ignore: <field>, <field>`: fields never given (e.g. a query string that may carry secrets); over `use`;
+/// - `- ignore: <field>, <field>`: fields never given (e.g. a query string that may carry secrets); over `use`, and
+///   a union: a field ignored anywhere that applies stays ignored (a skill adds to the list, never takes from it);
 /// - `- transform <field>: <op>; <op>`: the field's value changed before it is given, the operations in order, each
 ///   of a fixed set knowing nothing of what a field means ([#OPERATIONS]): `query names only` (in a value shaped
 ///   like `scheme://host/path?k=v&...`, the parameters' names kept and their values dropped), `mask tokens [n]`
@@ -51,7 +52,7 @@ import java.util.regex.PatternSyntaxException;
 ///
 /// Without any such line characterising is exactly as it is with no section. An AGENTS doc's lines apply to the
 /// indexes where it is, the most specific doc's line of each kind winning; a running skill's line of a kind
-/// overrides the docs' ([#over]).
+/// overrides the docs' ([#over]); `ignore` lines alone are joined, not overridden.
 public final class CharacterisePolicy {
 
     /// The section's heading, as a skill's sections are keyed (lower case).
@@ -130,7 +131,7 @@ public final class CharacterisePolicy {
     private final List<String> ignore;
     private final Map<String, List<Operation>> transforms;
     private final Map<String, Map<String, String>> byType;
-    // Where each kind of line came from (`use`, `ignore`, `transform <field>`, `by event type <type>`).
+    // Where each kind of line came from (`use`, `ignore <field>`, `transform <field>`, `by event type <type>`).
     private final Map<String, String> fromOf;
     private final List<String> problems;
 
@@ -172,9 +173,7 @@ public final class CharacterisePolicy {
         if (builder.use != null) {
             fromOf.put(USE_KEY, where);
         }
-        if (builder.ignore != null) {
-            fromOf.put(IGNORE_KEY, where);
-        }
+        NullSafe.list(builder.ignore).forEach(field -> fromOf.put(IGNORE_KEY + " " + field, where));
         builder.transforms.keySet().forEach(field -> fromOf.put(TRANSFORM_KEY + " " + field, where));
         builder.byType.keySet().forEach(type -> fromOf.put(BY_TYPE_KEY + " " + type, where));
         return new CharacterisePolicy(builder.use, builder.ignore, builder.transforms, builder.byType, fromOf,
@@ -187,8 +186,9 @@ public final class CharacterisePolicy {
         return parse(lines, null).problems();
     }
 
-    /// This policy's lines over a more general one's: of each kind (`use`, `ignore`, each field's `transform`, each
-    /// type's `by event type`), this one's where it has the line, else the general one's; the general one's problems
+    /// This policy's lines over a more general one's: of each kind (`use`, each field's `transform`, each type's
+    /// `by event type`), this one's where it has the line, else the general one's; `ignore` the two lists joined
+    /// (this one's fields first), so a field ignored by the general one stays ignored; the general one's problems
     /// kept after its own.
     ///
     /// @param general The more general policy (an AGENTS doc higher up, or the AGENTS docs under a skill's).
@@ -211,13 +211,14 @@ public final class CharacterisePolicy {
             }
         });
         mergedTypes.putAll(byType);
+        final List<String> mergedIgnore = ignore == null && general.ignore == null
+                ? null
+                : Builder.union(ignore, NullSafe.list(general.ignore));
         final List<String> mergedProblems = new ArrayList<>(problems);
         general.problems.stream().filter(problem -> !mergedProblems.contains(problem)).forEach(mergedProblems::add);
         return new CharacterisePolicy(use != null
                 ? use
-                : general.use, ignore != null
-                ? ignore
-                : general.ignore, mergedTransforms, mergedTypes, fromOf, mergedProblems);
+                : general.use, mergedIgnore, mergedTransforms, mergedTypes, fromOf, mergedProblems);
     }
 
     /// @return True if no line sets anything: characterising as without a section.
@@ -277,11 +278,12 @@ public final class CharacterisePolicy {
     /// @param field A field.
     /// @return Where the line naming it in the policy came from, or null if none does.
     public String fromOf(final String field) {
+        // An ignore first: it wins over a use.
+        if (NullSafe.list(ignore).contains(field)) {
+            return fromOf.get(IGNORE_KEY + " " + field);
+        }
         if (NullSafe.list(use).contains(field)) {
             return fromOf.get(USE_KEY);
-        }
-        if (NullSafe.list(ignore).contains(field)) {
-            return fromOf.get(IGNORE_KEY);
         }
         if (transforms.containsKey(field)) {
             return fromOf.get(TRANSFORM_KEY + " " + field);
