@@ -160,6 +160,10 @@ public interface AiDao {
 
     List<AiChatAttachment> getAttachmentsByChatId(int chatId);
 
+    /// @param attachmentId The attachment.
+    /// @return The context it was made from, as stored (JSON), if it exists.
+    Optional<String> getAttachmentContextJson(int attachmentId);
+
     /**
      * Records the tokens used by a model call in the chat.
      *

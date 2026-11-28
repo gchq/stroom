@@ -188,6 +188,11 @@ public class MockAiDao implements AiDao {
     }
 
     @Override
+    public Optional<String> getAttachmentContextJson(final int attachmentId) {
+        return Optional.empty();
+    }
+
+    @Override
     public void recordPoll(final int chatId, final long minIntervalMs) {
         // Presence is not tracked by the mock.
     }

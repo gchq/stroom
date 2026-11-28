@@ -184,4 +184,10 @@ public interface AiService {
     Optional<AiChatAttachment> getAttachment(int attachmentId);
 
     List<AiChatAttachment> getAttachmentsByChatId(int chatId);
+
+    /// The context an attachment was made from, as stored: for an attached table, its whole search request.
+    ///
+    /// @param attachmentId The attachment.
+    /// @return Its context as JSON, if it exists and is in a chat the user owns.
+    Optional<String> getAttachmentContextJson(int attachmentId);
 }

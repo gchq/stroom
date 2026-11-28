@@ -282,6 +282,11 @@ public class MockAiService implements AiService {
     }
 
     @Override
+    public Optional<String> getAttachmentContextJson(final int attachmentId) {
+        return Optional.empty();
+    }
+
+    @Override
     public void updateMessageText(final int messageId, final String message) {
 
     }

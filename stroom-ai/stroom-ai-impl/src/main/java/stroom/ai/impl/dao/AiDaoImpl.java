@@ -696,6 +696,15 @@ public class AiDaoImpl implements AiDao {
     }
 
     @Override
+    public Optional<String> getAttachmentContextJson(final int attachmentId) {
+        return JooqUtil.contextResult(aiDbConnProvider, context -> context
+                .select(AI_CHAT_ATTACHMENT.CONTEXT_JSON)
+                .from(AI_CHAT_ATTACHMENT)
+                .where(AI_CHAT_ATTACHMENT.ID.eq(attachmentId))
+                .fetchOptional(AI_CHAT_ATTACHMENT.CONTEXT_JSON));
+    }
+
+    @Override
     public void recordPoll(final int chatId, final long minIntervalMs) {
         final long now = System.currentTimeMillis();
         JooqUtil.context(aiDbConnProvider, context -> context

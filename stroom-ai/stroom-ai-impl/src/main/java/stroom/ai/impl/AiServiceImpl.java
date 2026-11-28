@@ -847,6 +847,16 @@ public class AiServiceImpl implements AiService {
     }
 
     @Override
+    public Optional<String> getAttachmentContextJson(final int attachmentId) {
+        final AiChatAttachment attachment = aiDao.getAttachment(attachmentId).orElse(null);
+        if (attachment == null) {
+            return Optional.empty();
+        }
+        verifyOwnership(attachment.getChatId());
+        return aiDao.getAttachmentContextJson(attachmentId);
+    }
+
+    @Override
     public HttpClientConfig getDefaultHttpClientConfig() {
         if (defaultHttpClientConfig == null) {
             defaultHttpClientConfig = createDefaultHttpClientConfig();
