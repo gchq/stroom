@@ -223,7 +223,7 @@ final class ScreenResult {
         sb.append("**").append(CompareActivityTool.NAME).append("** (population screen): ").append(run.population())
                 .append(" people, each against their own baseline, ").append(run.periods().describe())
                 .append(", by ").append(String.join(", ", run.units().stream().map(Unit::word).toList()))
-                .append(", in ").append(run.zone().label());
+                .append(", in ").append(run.periods().zoneLabel(run.zone()));
         if (!run.where().isEmpty()) {
             sb.append(", where ").append(String.join(" and ", run.where()));
         }

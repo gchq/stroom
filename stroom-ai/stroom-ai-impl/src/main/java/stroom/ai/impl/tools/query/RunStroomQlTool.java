@@ -79,6 +79,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.LongSummaryStatistics;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -612,13 +613,21 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
             throw new WorkspaceException("The query's results could not be written: " + generation.getMessageList());
         }
         final ResourceStore resourceStore = resourceStoreProvider.get();
+        // The times shown in the zone, so the result says their offsets, not today's.
+        final LongSummaryStatistics shownTimes = new LongSummaryStatistics();
         try {
             // A data source without streams gives empty ids, which only mislead.
             MarkdownTables.dropEmptyColumns(resourceStore.getTempFile(resourceKey), EventsFile.SOURCE_ID_COLUMNS);
             // Stroom gives a date field's values in UTC whatever the query's zone: they are shown in it.
             final ToolTimeZone zone = written.zone();
             if (!zone.isUtc()) {
-                MarkdownTables.mapCells(resourceStore.getTempFile(resourceKey), zone::inZone);
+                MarkdownTables.mapCells(resourceStore.getTempFile(resourceKey), cell -> {
+                    final Long ms = ToolTimeZone.stroomUtcTimeMs(cell);
+                    if (ms != null) {
+                        shownTimes.accept(ms);
+                    }
+                    return zone.inZone(cell);
+                });
             }
             workspace.write(out, resourceStore.getTempFile(resourceKey), sourceDocUuid);
         } finally {
@@ -628,7 +637,10 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                 StandardCharsets.UTF_8)) {
             final String profile = TableProfiler.profile(reader, out.path());
             final long rows = MarkdownTables.countRows(workspace.localFile(out));
-            return "Ran the query. The results are in " + out + ". " + written.zone().stated()
+            final String stated = shownTimes.getCount() > 0
+                    ? written.zone().stated(shownTimes.getMin(), shownTimes.getMax())
+                    : written.zone().stated();
+            return "Ran the query. The results are in " + out + ". " + stated
                    + datePointsNote(written.datePoints())
                    + limitNote(limited, maxRows, rows)
                    + (warnings.isEmpty()

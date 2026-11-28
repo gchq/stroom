@@ -17,15 +17,23 @@
 package stroom.ai.impl.tools.time;
 
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.TimeRange;
 import stroom.query.api.UserTimeZone;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.time.zone.ZoneOffsetTransition;
+import java.time.zone.ZoneRules;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -47,6 +55,8 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
     /// in UTC. Not the user's own date pattern, which may not be one the agent and the table tool can read.
     public static final String DATE_TIME_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSSXXX";
 
+    // The most changes of clocks followed in a period: past them its offsets are each said once anyway.
+    private static final int MAX_OFFSETS_SAID = 8;
     private static final DateTimeFormatter ISO_SECONDS = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     private static final DateTimeFormatter IN_ZONE = DateTimeFormatter.ofPattern(DATE_TIME_PATTERN, Locale.ROOT);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
@@ -79,30 +89,121 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
 
     /// @return The zone's offset from UTC now, e.g. `+11:00`.
     public String offsetNow() {
-        final ZoneOffset offset = zone.getRules().getOffset(Instant.now());
-        return offset.getTotalSeconds() == 0
-                ? "+00:00"
-                : offset.getId();
+        return offsetId(zone.getRules().getOffset(Instant.now()));
     }
 
-    /// @return The zone as shown: `UTC`, an offset, or a region with its offset now, e.g.
-    /// `Australia/Canberra (+11:00)`.
+    /// The zone as shown where the times it is said of aren't known: a region's offset is the one it has now, which
+    /// may not be the times' own (e.g. a September time in Sydney is +10:00 while November's is +11:00).
+    ///
+    /// @return `UTC`, an offset, or a region with its offset now, e.g. `Australia/Canberra (+11:00 now)`.
     public String label() {
         if (isUtc()) {
             return "UTC";
         }
         return zone instanceof ZoneOffset
                 ? zone.getId()
-                : zone.getId() + " (" + offsetNow() + ")";
+                : zone.getId() + " (" + offsetNow() + " now)";
     }
 
-    /// @return What a result says of its times, e.g. "Times are in Australia/Canberra (+11:00), the user's
-    /// device's time zone." with the note, if any, after it.
+    /// The zone as shown for times of a period, e.g. a result's times or a query's window.
+    ///
+    /// @param fromMs The period's start, in epoch milliseconds.
+    /// @param toMs   Its end, in epoch milliseconds (before the start reads as the start).
+    /// @return `UTC`, an offset, or a region with its offset in the period, e.g. `Australia/Canberra (+10:00)`, or
+    /// its offsets across a change of clocks, e.g. `Australia/Canberra (+10:00 to +11:00)`.
+    public String label(final long fromMs, final long toMs) {
+        if (isUtc()) {
+            return "UTC";
+        }
+        return zone instanceof ZoneOffset
+                ? zone.getId()
+                : zone.getId() + " (" + offsets(fromMs, toMs) + ")";
+    }
+
+    /// @param fromMs The period's start, in epoch milliseconds.
+    /// @param toMs   Its end, in epoch milliseconds (before the start reads as the start).
+    /// @return The zone's offsets in the period, in the order they apply: one (`+10:00`), two across one change of
+    /// clocks (`+10:00 to +11:00`), or each offset once across more changes (`+10:00 and +11:00`).
+    public String offsets(final long fromMs, final long toMs) {
+        final ZoneRules rules = zone.getRules();
+        final Instant from = Instant.ofEpochMilli(fromMs);
+        final Instant to = Instant.ofEpochMilli(Math.max(fromMs, toMs));
+        final List<String> applied = new ArrayList<>();
+        applied.add(offsetId(rules.getOffset(from)));
+        ZoneOffsetTransition transition = rules.nextTransition(from);
+        while (transition != null && !transition.getInstant().isAfter(to) && applied.size() <= MAX_OFFSETS_SAID) {
+            final String after = offsetId(transition.getOffsetAfter());
+            if (!after.equals(applied.getLast())) {
+                applied.add(after);
+            }
+            transition = rules.nextTransition(transition.getInstant());
+        }
+        if (applied.size() == 1) {
+            return applied.getFirst();
+        } else if (applied.size() == 2) {
+            return applied.get(0) + " to " + applied.get(1);
+        }
+        return String.join(" and ", new LinkedHashSet<>(applied));
+    }
+
+    /// @return What a result says of its times, where they aren't known ([#label()]), e.g. "Times are in
+    /// Australia/Canberra (+11:00 now), the user's device's time zone." with the note, if any, after it.
     public String stated() {
-        final String said = "Times are in " + label() + source.said + ".";
+        return stated(label());
+    }
+
+    /// @param fromMs The start of the period the result's times are in, in epoch milliseconds.
+    /// @param toMs   Its end, in epoch milliseconds.
+    /// @return What a result says of its times ([#label(long, long)]), e.g. "Times are in Australia/Canberra
+    /// (+10:00), the user's device's time zone." with the note, if any, after it.
+    public String stated(final long fromMs, final long toMs) {
+        return stated(label(fromMs, toMs));
+    }
+
+    /// @param timeRange The time range a result's times are of (e.g. a query's), or null.
+    /// @return What a result says of its times: of the range's offsets ([#stated(long, long)]) where its ends are
+    /// times (ISO 8601 with an offset, or epoch milliseconds), of the one end that is, or else as [#stated()] says.
+    public String stated(final TimeRange timeRange) {
+        final Long from = timeRange == null
+                ? null
+                : epochMs(timeRange.getFrom());
+        final Long to = timeRange == null
+                ? null
+                : epochMs(timeRange.getTo());
+        if (from == null && to == null) {
+            return stated();
+        }
+        return stated(Objects.requireNonNullElse(from, to), Objects.requireNonNullElse(to, from));
+    }
+
+    // A time range's end as epoch milliseconds, or null if it isn't a time (e.g. empty, or an expression).
+    private static Long epochMs(final String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        final String trimmed = text.strip();
+        try {
+            return OffsetDateTime.parse(trimmed).toInstant().toEpochMilli();
+        } catch (final DateTimeParseException e) {
+            try {
+                return Long.parseLong(trimmed);
+            } catch (final NumberFormatException e2) {
+                return null;
+            }
+        }
+    }
+
+    private String stated(final String label) {
+        final String said = "Times are in " + label + source.said + ".";
         return note == null
                 ? said
                 : said + " " + note;
+    }
+
+    private static String offsetId(final ZoneOffset offset) {
+        return offset.getTotalSeconds() == 0
+                ? "+00:00"
+                : offset.getId();
     }
 
     /// @return The zone as a JSON result gives it: `time_zone` (its id), `utc_offset` (now), `time_zone_source`,
@@ -149,6 +250,15 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
             return cell;
         }
         return IN_ZONE.format(Instant.parse(cell).atZone(zone));
+    }
+
+    /// @param cell A result's cell.
+    /// @return The time of a cell as Stroom writes a date in UTC (as [#inZone(String)] reads one), in epoch
+    /// milliseconds; null for anything else.
+    public static Long stroomUtcTimeMs(final String cell) {
+        return cell == null || !STROOM_UTC_TIME.matcher(cell).matches()
+                ? null
+                : Instant.parse(cell).toEpochMilli();
     }
 
     /// @param instant A time.

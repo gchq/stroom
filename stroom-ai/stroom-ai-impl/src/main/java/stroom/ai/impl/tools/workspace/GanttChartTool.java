@@ -255,8 +255,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         final Chart chart = GanttCharts.write(rows, options);
         folded.addAll(chart.folded());
         final String id = chartId(chart.mermaid());
-        return new Drawn(result(chart, AiChartMarkers.marker(id), folded, path, table.rows().size(), zone), id,
-                chart.mermaid());
+        // The rows' own offsets, not today's.
+        final long from = rows.stream().mapToLong(Row::start).min().orElseThrow();
+        final long to = rows.stream().mapToLong(row -> Objects.requireNonNullElse(row.end(), row.start())).max()
+                .orElseThrow();
+        return new Drawn(result(chart, AiChartMarkers.marker(id), folded, path, table.rows().size(),
+                zone.stated(from, to)), id, chart.mermaid());
     }
 
     /// @param mermaid A chart's Mermaid block.
@@ -349,7 +353,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                                  final List<String> folded,
                                  final WorkspacePath path,
                                  final int rowCount,
-                                 final ToolTimeZone zone) {
+                                 final String zoneStated) {
         final StringBuilder sb = new StringBuilder("Put ").append(marker).append(PLACE_MARKER).append("\n\n");
         sb.append(chart.bars()).append(" bar(s) and ").append(chart.markers()).append(" marker(s) in ")
                 .append(chart.sections()).append(" section(s), from ").append(rowCount).append(" row(s) of ")
@@ -360,7 +364,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
             sb.append(" Folded to stay readable (say so with the chart):");
             folded.forEach(line -> sb.append("\n- ").append(line));
         }
-        sb.append("\n\n").append(zone.stated()).append("\n\n").append(CHAT_DRAWS);
+        sb.append("\n\n").append(zoneStated).append("\n\n").append(CHAT_DRAWS);
         return sb.toString();
     }
 

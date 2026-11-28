@@ -1123,7 +1123,8 @@ final class TimelineResult {
             run.learned().lines().forEach(line -> sb.append("\n").append(line));
             sb.append("\n").append(run.learned().offer()).append('\n');
         }
-        sb.append("\n").append(run.zone().stated()).append(" The tables' times are UTC.\n\n")
+        sb.append("\n").append(run.zone().stated(run.period().fromMs(), run.period().toMs()))
+                .append(" The tables' times are UTC.\n\n")
                 .append(ActivityTimelineTool.DERIVED).append(' ').append(ActivityTimelineTool.CAVEAT);
         if (readyChart != null) {
             sb.append("\n\nThe chart of ").append(ready.get("path")).append(":\n").append(readyChart);

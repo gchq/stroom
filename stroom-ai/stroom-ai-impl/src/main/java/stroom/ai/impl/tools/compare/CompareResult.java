@@ -174,7 +174,7 @@ final class CompareResult {
         final StringBuilder sb = new StringBuilder();
         sb.append("**").append(CompareActivityTool.NAME).append("**: ").append(who(run)).append(", ")
                 .append(run.periods().describe()).append(", by ").append(run.unit().word()).append(", in ")
-                .append(run.zone().label()).append(".\n\n").append(run.scoring().line()).append("\n\n")
+                .append(run.periods().zoneLabel(run.zone())).append(".\n\n").append(run.scoring().line()).append("\n\n")
                 .append(INDICATORS).append("\n\n**Sources**\n");
         for (final Planned planned : run.planned()) {
             sb.append("- ").append(planned.doc().getName()).append(": ");

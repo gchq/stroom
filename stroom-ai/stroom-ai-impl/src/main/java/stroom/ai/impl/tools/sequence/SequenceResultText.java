@@ -55,7 +55,7 @@ final class SequenceResultText {
                     .append(" to ").append(NullSafe.nonBlankStringElse(outcome.timeRange().getTo(), "any"))
                     .append(".\n");
         }
-        sb.append(outcome.zone().stated()).append('\n');
+        sb.append(outcome.zone().stated(outcome.timeRange())).append('\n');
         final String counted = preflightText(outcome.preflight());
         if (!counted.isEmpty()) {
             sb.append('\n').append(counted).append('\n');

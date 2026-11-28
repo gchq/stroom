@@ -562,7 +562,7 @@ class StroomQlSequence {
                     .append(" to ").append(NullSafe.nonBlankStringElse(call.timeRange().getTo(), "any"))
                     .append(".\n");
         }
-        sb.append(call.zone().stated()).append('\n');
+        sb.append(call.zone().stated(call.timeRange())).append('\n');
         sb.append('\n').append(countedText(outcome)).append("\n\n").append(pairsNote(outcome)).append('\n');
         if (!outcome.entities().isEmpty()) {
             final List<String> columns = new ArrayList<>(outcome.steps().getFirst().joinFields());

@@ -3235,6 +3235,14 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             return "the window " + windowFrom + " to " + windowTo.minusDays(1) + " against the baseline "
                    + baselineFrom + " to " + baselineTo.minusDays(1);
         }
+
+        /// @param zone The zone the days are in.
+        /// @return The zone as said of the days, with its offsets from the baseline's start to the window's end
+        /// ([ToolTimeZone#label(long, long)]), not today's.
+        String zoneLabel(final ToolTimeZone zone) {
+            return zone.label(baselineFrom.atStartOfDay(zone.zone()).toInstant().toEpochMilli(),
+                    windowTo.atStartOfDay(zone.zone()).toInstant().toEpochMilli() - 1);
+        }
     }
 
 

@@ -1318,7 +1318,7 @@ public class KeyStreamSequence {
                     .append(" to ").append(NullSafe.nonBlankStringElse(call.timeRange().getTo(), "any"))
                     .append(".\n");
         }
-        sb.append(call.zone().stated()).append('\n');
+        sb.append(call.zone().stated(call.timeRange())).append('\n');
         if (outcome.estimate().known()) {
             sb.append("\nEstimated first: ").append(estimateText(outcome.estimate(), outcome.workers(),
                     call.config())).append(".");
