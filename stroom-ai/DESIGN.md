@@ -1706,6 +1706,13 @@ is the user's choice.
   grouping keys and what the model is given are unchanged. A focus (where attention was, not something done) leads
   a span's label only where the span has nothing else done. EventCodes asks an action's kind as a verb phrase
   ("download file"), so code-classified events read as actions too; periods (states) keep noun phrases.
+* **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
+  (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
+  activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
+  its spans, a run's from its events), so every bar's end tooltip names its event; a pinned task's event links are
+  named by those labels. `gantt_chart` cuts a label past 40 characters from its middle, keeping a closing event
+  count (` (4 events)`) whole (titles are cut at their end); labels differing only in their count are one label when
+  the top labels are chosen and one colour, each bar showing its own count.
 * **Events opened from the chart, and Copy at the drawn level (2026-11-28)**: `gantt_chart` writes
   `%% refs <StreamId:EventId> | <StreamId:EventId>` per task from a table's `start_ref`/`end_ref` columns (else a
   row's own `StreamId`/`EventId`); the timeline's spans, activities and levels tables carry them. A click on a bar's
