@@ -1427,13 +1427,12 @@ final class TimelineResult {
         if (counts.reused() > 0) {
             sb.append(", ").append(counts.reused()).append(" reused from an earlier run");
         }
-        sb.append(", ").append(characterised.asked()).append(" sent to the model");
+        sb.append(", ").append(characterised.asked()).append(" sent to the model in ").append(characterised.calls())
+                .append(" call(s) outside this conversation");
         if (counts.questions() > 0 && counts.questions() < characterised.asked()) {
-            sb.append(" as ").append(counts.questions()).append(" distinct text(s)");
+            sb.append(" (").append(counts.questions()).append(" distinct text(s))");
         }
-        sb.append(" in ").append(characterised.calls())
-                .append(" call(s) outside this conversation: ").append(characterised.asked() - counts.failed())
-                .append(" classified");
+        sb.append(": ").append(characterised.asked() - counts.failed()).append(" classified");
         if (counts.failed() > 0) {
             sb.append(", ").append(counts.failed()).append(" not classified as the calls failed (")
                     .append(NullSafe.nonBlankStringElse(counts.failedWhy(), "the model couldn't be asked"))

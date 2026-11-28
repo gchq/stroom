@@ -698,7 +698,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     }
 
     // The chat's messages once the run has answered (or failed) and has ended, the user agreeing to characterise
-    // with the model when asked (decided by the user, 2026-11-26: always asked first).
+    // with the model when asked (decided by the user, 2026-11-26: always asked first), at the Standard level.
     private List<AiChatMessage> answered(final AiChat chat) {
         final int chatId = chat.getId();
         final Instant until = Instant.now().plus(Duration.ofMinutes(3));
@@ -709,7 +709,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                     && JsonUtil.readValue(message.getMessage(), ElicitationRecord.class).status()
                        == ElicitationRecord.Status.PENDING) {
                     askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(chat, message.getId(),
-                            "ACCEPT", Map.of("classify", "Characterise")));
+                            "ACCEPT", Map.of("classify", "Standard (recommended)")));
                 }
             }
             final Optional<AiChatMessage> last = messages.stream()
