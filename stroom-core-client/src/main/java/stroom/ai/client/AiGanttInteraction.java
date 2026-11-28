@@ -27,12 +27,14 @@ import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.EventTarget;
 import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.dom.client.NodeList;
+import com.google.gwt.event.dom.client.ChangeEvent;
 import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.DoubleClickEvent;
 import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.event.dom.client.KeyDownEvent;
 import com.google.gwt.event.dom.client.KeyUpEvent;
 import com.google.gwt.event.dom.client.MouseDownEvent;
+import com.google.gwt.event.dom.client.MouseMoveEvent;
 import com.google.gwt.event.dom.client.MouseOutEvent;
 import com.google.gwt.event.dom.client.MouseOverEvent;
 import com.google.gwt.event.shared.HandlerRegistration;
@@ -42,22 +44,30 @@ import com.google.gwt.user.client.ui.Widget;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.Consumer;
 
 /// The browser's side of zooming the chat's charts ([AiMermaidCharts], [AiGanttChart]): a drag across a chart's
-/// plot or axis zooms it to the span dragged (a band shown while dragging; Escape cancels), a double-click on the
-/// plot or its "Reset zoom" button shows the whole period again, and its "Maximise" button is passed on to be shown
-/// in a dialog. A click on a bar, a marker or a legend item (or Enter or Space on a legend item) picks its name out:
-/// its bars highlighted, the others dimmed; a click on it again, or on the chart's background, clears it. A click
-/// isn't a drag: a drag too short to zoom is a click. The maths are [AiGanttZoom]'s.
+/// plot or axis zooms it to the span dragged (a band shown while dragging, the times at its edges; Escape cancels),
+/// a double-click on the plot or its "Reset zoom" button shows the whole period again, and its "Maximise" button is
+/// passed on to be shown in a dialog. Pointing at the plot (not at a bar) shows the time under the pointer by a
+/// faint guide line; its "?" button shows how to use it, in the same tooltip (a click again, Escape or a press
+/// elsewhere hides it). A click on a bar, a marker or a legend item (or Enter or Space on a legend item) picks its
+/// series out: its bars highlighted, the others dimmed; a click on it again, or on the chart's background, clears
+/// it. A click isn't a drag: a drag too short to zoom is a click. The maths are [AiGanttZoom]'s.
 ///
 /// Pointing at a task, one of a bar's ends, or a legend item cut short shows Stroom's own tooltip of it
 /// ([AiGanttTooltips]; a legend item focused by the keyboard shows its too). In a chart with levels, pointing at a
 /// task with an id puts it in focus: its parent and children outlined and connected to it, the rest faded
 /// ([AiGanttHierarchy]); a click on it pins that (instead of picking its name out, which its legend item still
-/// does) until it is clicked again, another is, or Escape is pressed. Its "Show links" button draws every
-/// child-to-parent connector of the levels shown.
+/// does) until it is clicked again, another is, or Escape is pressed. Its "Show links" button shows every
+/// child-to-parent connector of the level shown; its "Detail" drop-down draws it at another level, its "Colours"
+/// drop-down in another colour scheme.
+///
+/// Pointing, pinning, picking out and showing the links never draw a chart again: they change the classes of the
+/// SVG drawn (asked for by the user, 2026-11-28: each hover drew the chart again, so the element pointed at was
+/// replaced, its tooltip anchored to an element no longer shown, and the links only showed on a click), so the
+/// element pointed at stays and its tooltip with it. A chart is drawn again only when zoomed, at another level or
+/// colour scheme, or at another width.
 ///
 /// The charts are HTML inserted into the conversation (and drawn again as answers are), so nothing is bound to
 /// them: the handlers are on the element that holds them (the conversation, or the dialog), delegated by the event's
@@ -69,6 +79,15 @@ final class AiGanttInteraction {
     // How far up from an event's target a chart's element or SVG may be.
     private static final int MAX_DEPTH = 10;
     private static final String VISIBILITY = "visibility";
+    // The label of the time under the pointer: its characters' width (at its font size, 10px), the room either
+    // side of its text, and its height.
+    private static final double LABEL_CHAR_WIDTH = 6;
+    private static final double LABEL_PADDING = 5;
+    private static final double LABEL_HEIGHT = 16;
+
+    // The last chart read (its text and what it holds), as a chart is read on every pointing.
+    private static String lastSource;
+    private static MermaidGantt lastGantt;
 
     private final Consumer<Element> onMaximise;
     private final Tooltip tooltip;
@@ -82,6 +101,11 @@ final class AiGanttInteraction {
     private String tooltipFor;
     // The chart a task is pointed at in, or null.
     private Element hovered;
+    // The SVG the time under the pointer is shown in, or null.
+    private Element pointerSvg;
+    // The help button whose tooltip is shown, and the handler hiding it on Escape, while it is.
+    private Element helpButton;
+    private HandlerRegistration help;
 
     /// @param onMaximise Shows a chart (its element) in a larger dialog.
     /// @param tooltip    Shows the tooltip of what is pointed at.
@@ -104,6 +128,8 @@ final class AiGanttInteraction {
         registrations.add(container.addDomHandler(this::onKeyUp, KeyUpEvent.getType()));
         registrations.add(container.addDomHandler(this::onMouseOver, MouseOverEvent.getType()));
         registrations.add(container.addDomHandler(this::onMouseOut, MouseOutEvent.getType()));
+        registrations.add(container.addDomHandler(this::onMouseMove, MouseMoveEvent.getType()));
+        registrations.add(container.addDomHandler(this::onChange, ChangeEvent.getType()));
         registrations.add(() -> {
             endDrag(null);
             hideTooltip();
@@ -118,21 +144,21 @@ final class AiGanttInteraction {
     /// @param view  The span to show, or null for the whole period.
     /// @param width The width to draw it at.
     static void draw(final Element chart, final long[] view, final int width) {
-        final MermaidGantt gantt = AiMermaidCharts.parse(chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE));
+        final MermaidGantt gantt = ganttOf(chart);
         final Element plot = ElementUtil.findChild(chart, AiMermaidCharts.PLOT_CLASS);
         if (gantt == null || plot == null) {
             return;
         }
-        // The same escaped SVG as the chart was first drawn with, of the text it was drawn from, at its level of
-        // detail where it has levels, with the task in focus and the links where they are shown.
-        final MermaidGantt drawn = drawnOf(chart, gantt);
         // A legend item focused is drawn again: the focus goes back to it.
         final Element active = activeElement();
         final String focusedSeries = active != null && plot.isOrHasChild(active)
                                      && active.hasAttribute(AiGanttChart.SERIES_ATTRIBUTE)
                 ? active.getAttribute(AiGanttChart.SERIES_ATTRIBUTE)
                 : null;
-        plot.setInnerHTML(AiGanttChart.svg(drawn, view, width, highlightOf(chart), linksOf(chart), focusOf(chart)));
+        // The same escaped SVG as the chart was first drawn with, of the text it was drawn from, at its level of
+        // detail and colour scheme where it has levels, with the task in focus and the links where they are shown.
+        plot.setInnerHTML(AiGanttChart.svg(gantt, new AiGanttChart.Settings(levelOf(chart), view, width,
+                highlightOf(chart), linksOf(chart), focusOf(chart), schemeOf(chart))));
         if (focusedSeries != null) {
             final Element again = legendItem(chart, focusedSeries);
             if (again != null) {
@@ -201,6 +227,29 @@ final class AiGanttInteraction {
     }
 
     /// @param chart A chart's element.
+    /// @return Its colour scheme: [AiGanttChart#BY_KIND] where chosen, else [AiGanttChart#BY_RELATION].
+    static String schemeOf(final Element chart) {
+        return AiGanttChart.BY_KIND.equals(chart.getAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE))
+                ? AiGanttChart.BY_KIND
+                : AiGanttChart.BY_RELATION;
+    }
+
+    /// @param chart A chart's element.
+    /// @return The chart it holds, every level of it, or null if its text isn't one; the last read kept, as it is
+    /// read on every pointing.
+    static MermaidGantt ganttOf(final Element chart) {
+        final String source = chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE);
+        if (source == null) {
+            return null;
+        }
+        if (!source.equals(lastSource)) {
+            lastGantt = AiMermaidCharts.parse(source);
+            lastSource = source;
+        }
+        return lastGantt;
+    }
+
+    /// @param chart A chart's element.
     /// @return True if every child-to-parent link is shown in it.
     static boolean linksOf(final Element chart) {
         return "true".equals(chart.getAttribute(AiMermaidCharts.LINKS_ATTRIBUTE));
@@ -236,8 +285,12 @@ final class AiGanttInteraction {
     }
 
     private void onMouseDown(final MouseDownEvent event) {
-        // A press hides the tooltip (Stroom's hides itself on a press outside it): shown again once pointed at.
-        hideTooltip();
+        // A press hides the tooltip (Stroom's hides itself on a press outside it): shown again once pointed at; but
+        // a press on the help button, whose click shows or hides its own.
+        final Element pressed = event.getNativeEvent().getEventTarget().cast();
+        if (helpButton == null || pressed == null || !helpButton.isOrHasChild(pressed)) {
+            hideTooltip();
+        }
         if (!MouseUtil.isPrimary(event)) {
             return;
         }
@@ -279,7 +332,7 @@ final class AiGanttInteraction {
                 element.getTagName().equalsIgnoreCase("button"), 4);
         if (button == null) {
             if (!afterZoom && !pin(target)) {
-                pick(target, false);
+                pick(target);
             }
             return;
         }
@@ -295,12 +348,10 @@ final class AiGanttInteraction {
             if (maximise != null) {
                 maximise.focus();
             }
+        } else if (button.hasClassName(AiMermaidCharts.HELP_CLASS)) {
+            toggleHelp(chart, button);
         } else if (button.hasClassName(AiMermaidCharts.MAXIMISE_CLASS)) {
             onMaximise.accept(chart);
-        } else if (button.hasClassName(AiMermaidCharts.LESS_CLASS)) {
-            detail(chart, -1);
-        } else if (button.hasClassName(AiMermaidCharts.MORE_CLASS)) {
-            detail(chart, 1);
         } else if (button.hasClassName(AiMermaidCharts.LINKS_CLASS)) {
             final boolean shown = !linksOf(chart);
             if (shown) {
@@ -309,8 +360,77 @@ final class AiGanttInteraction {
                 chart.removeAttribute(AiMermaidCharts.LINKS_ATTRIBUTE);
             }
             button.setAttribute("aria-pressed", String.valueOf(shown));
-            draw(chart, viewOf(chart), widthOf(chart));
+            final Element svg = svgOf(chart);
+            if (svg != null) {
+                toggleClass(svg, AiGanttChart.LINKS_SHOWN_CLASS, shown);
+            }
         }
+    }
+
+    // Shows how to use a chart in the tooltip by its help button, or hides it if it is shown; Escape, a press
+    // elsewhere or pointing at the chart hides it too.
+    private void toggleHelp(final Element chart, final Element button) {
+        final String key = "help/" + chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE).hashCode();
+        if (key.equals(tooltipFor)) {
+            hideTooltip();
+            return;
+        }
+        hideTooltip();
+        tooltipFor = key;
+        helpButton = button;
+        button.setAttribute("aria-expanded", "true");
+        tooltip.show(AiGanttTooltips.help(chart.hasAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE)), button);
+        if (help == null) {
+            help = Event.addNativePreviewHandler(preview -> {
+                if (preview.getTypeInt() == Event.ONKEYDOWN
+                    && preview.getNativeEvent().getKeyCode() == KeyCodes.KEY_ESCAPE
+                    && tooltipFor != null && tooltipFor.startsWith("help/")) {
+                    hideTooltip();
+                    preview.cancel();
+                }
+            });
+        }
+    }
+
+    // A drop-down of a chart's changed: the chart drawn again at the level of detail, or in the colour scheme,
+    // chosen.
+    private void onChange(final ChangeEvent event) {
+        final Element target = event.getNativeEvent().getEventTarget().cast();
+        if (target == null || !"select".equalsIgnoreCase(target.getTagName())) {
+            return;
+        }
+        final Element chart = ElementUtil.findParent(target, element ->
+                element.hasAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE), 5);
+        if (chart == null) {
+            return;
+        }
+        final String value = selectValue(target);
+        if (target.hasClassName(AiMermaidCharts.DETAIL_CLASS)) {
+            final MermaidGantt gantt = ganttOf(chart);
+            if (gantt == null || gantt.maxLevel() == 0) {
+                return;
+            }
+            int level;
+            try {
+                level = Integer.parseInt(value);
+            } catch (final NumberFormatException e) {
+                level = AiGanttChart.FIRST_LEVEL;
+            }
+            chart.setAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE, String.valueOf(AiGanttChart.level(level,
+                    gantt.maxLevel())));
+        } else if (target.hasClassName(AiMermaidCharts.COLOUR_CLASS)) {
+            if (AiGanttChart.BY_KIND.equals(value)) {
+                chart.setAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE, AiGanttChart.BY_KIND);
+            } else {
+                chart.removeAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE);
+            }
+            // What is picked out is of the other scheme's colours.
+            chart.removeAttribute(AiMermaidCharts.HIGHLIGHT_ATTRIBUTE);
+        } else {
+            return;
+        }
+        hideTooltip();
+        draw(chart, viewOf(chart), widthOf(chart));
     }
 
     // Pins (or unpins) the task clicked in a chart with levels, where it has an id. True if it did.
@@ -334,7 +454,7 @@ final class AiGanttInteraction {
                 pinned.add(chart);
             }
         }
-        draw(chart, viewOf(chart), widthOf(chart));
+        applyFocus(chart);
         if (pinned.isEmpty()) {
             endEscape();
         } else if (escape == null) {
@@ -354,7 +474,7 @@ final class AiGanttInteraction {
         for (final Element chart : pinned) {
             chart.removeAttribute(AiMermaidCharts.PINNED_ATTRIBUTE);
             if (Document.get().getBody().isOrHasChild(chart)) {
-                draw(chart, viewOf(chart), widthOf(chart));
+                applyFocus(chart);
                 any = true;
             }
         }
@@ -396,7 +516,7 @@ final class AiGanttInteraction {
         if (legend != null) {
             showLegendTooltip(chart, legend);
         } else {
-            hideTooltip();
+            hideHoverTooltip();
         }
     }
 
@@ -423,14 +543,15 @@ final class AiGanttInteraction {
     }
 
     private void leave() {
-        hideTooltip();
+        hideHoverTooltip();
+        hidePointer();
         if (hovered != null) {
             hover(hovered, null);
         }
     }
 
-    // Puts a task in focus in a chart for the pointer (none for null or empty), drawing it again if that changes
-    // what it shows; a task pinned keeps the focus.
+    // Puts a task in focus in a chart for the pointer (none for null or empty), changing the classes of what it
+    // shows; a task pinned keeps the focus.
     private void hover(final Element chart, final String id) {
         final String focus = id == null || id.isEmpty()
                 ? null
@@ -456,22 +577,89 @@ final class AiGanttInteraction {
             chart.setAttribute(AiMermaidCharts.HOVER_ATTRIBUTE, focus);
         }
         // Only a chart with levels shows its hierarchy.
-        if (chart.hasAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE) && Document.get().getBody().isOrHasChild(chart)
-            && !Objects.equals(shownBefore, focusOf(chart))) {
-            draw(chart, viewOf(chart), widthOf(chart));
+        final String shownNow = focusOf(chart);
+        if (chart.hasAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE)
+            && !(shownBefore == null ? shownNow == null : shownBefore.equals(shownNow))) {
+            applyFocus(chart);
         }
+    }
+
+    /// Shows a chart's task in focus ([#focusOf]) on its SVG as drawn: each task's class its role
+    /// ([AiGanttHierarchy#role]: in focus, its parent or a child, or faded), each connector of the task in focus
+    /// shown. Nothing is drawn again.
+    ///
+    /// @param chart A chart's element.
+    static void applyFocus(final Element chart) {
+        final Element svg = svgOf(chart);
+        final MermaidGantt gantt = ganttOf(chart);
+        if (svg == null || gantt == null) {
+            return;
+        }
+        final MermaidGantt drawn = drawnOf(chart, gantt);
+        final String wanted = focusOf(chart);
+        final String focus = AiGanttHierarchy.isDrawn(wanted, drawn)
+                ? wanted
+                : null;
+        final NodeList<Element> tasks = charts(svg, "[" + AiGanttChart.TASK_ATTRIBUTE + "]");
+        for (int i = 0; i < tasks.getLength(); i++) {
+            final Element element = tasks.getItem(i);
+            final Task task = AiGanttChart.taskOf(drawn, element.getAttribute(AiGanttChart.TASK_ATTRIBUTE));
+            final String role = task == null
+                    ? null
+                    : AiGanttHierarchy.role(task, focus, drawn);
+            element.setAttribute("class", AiGanttChart.TASK_CLASS + (role == null
+                    ? ""
+                    : " " + role));
+        }
+        final NodeList<Element> links = charts(svg, "." + AiGanttChart.LINK_CLASS);
+        for (int i = 0; i < links.getLength(); i++) {
+            final Element link = links.getItem(i);
+            toggleClass(link, AiGanttChart.LINK_FOCUS_CLASS, AiGanttChart.isFocusLink(
+                    link.getAttribute(AiGanttChart.LINK_CHILD_ATTRIBUTE),
+                    link.getAttribute(AiGanttChart.LINK_PARENT_ATTRIBUTE), focus));
+        }
+    }
+
+    /// Shows the series picked out in a chart ([#highlightOf]) on its SVG as drawn: what isn't of it dimmed, its
+    /// legend item pressed. Nothing is drawn again.
+    ///
+    /// @param chart A chart's element.
+    static void applyHighlight(final Element chart) {
+        final Element svg = svgOf(chart);
+        if (svg == null) {
+            return;
+        }
+        final String highlight = highlightOf(chart);
+        final NodeList<Element> items = charts(svg, "[" + AiGanttChart.SERIES_ATTRIBUTE + "]");
+        for (int i = 0; i < items.getLength(); i++) {
+            final Element item = items.getItem(i);
+            final String series = item.getAttribute(AiGanttChart.SERIES_ATTRIBUTE);
+            toggleClass(item, AiGanttChart.DIMMED_CLASS, AiGanttChart.isDimmed(series, highlight));
+            if (item.hasAttribute("aria-pressed")) {
+                item.setAttribute("aria-pressed", String.valueOf(series.equals(highlight)));
+            }
+        }
+    }
+
+    // A chart's SVG, or null.
+    private static Element svgOf(final Element chart) {
+        final Element plot = ElementUtil.findChild(chart, AiMermaidCharts.PLOT_CLASS);
+        return plot == null
+                ? null
+                : plot.getFirstChildElement();
     }
 
     private void showTaskTooltip(final Element chart, final Element taskElement, final Element edge) {
         final String key = chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE).hashCode() + "/"
-                           + levelOf(chart) + "/" + taskElement.getAttribute(AiGanttChart.TASK_ATTRIBUTE) + "/"
+                           + levelOf(chart) + "/" + schemeOf(chart) + "/"
+                           + taskElement.getAttribute(AiGanttChart.TASK_ATTRIBUTE) + "/"
                            + (edge == null
                 ? ""
                 : edge.getAttribute(AiGanttChart.EDGE_ATTRIBUTE));
         if (key.equals(tooltipFor)) {
             return;
         }
-        final MermaidGantt gantt = AiMermaidCharts.parse(chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE));
+        final MermaidGantt gantt = ganttOf(chart);
         if (gantt == null) {
             return;
         }
@@ -481,11 +669,12 @@ final class AiGanttInteraction {
             hideTooltip();
             return;
         }
-        final String colour = AiGanttChart.colourClass(task.name(), AiGanttChart.names(drawn));
+        final String colour = AiGanttChart.seriesClass(task, gantt, schemeOf(chart));
         final SafeHtml html = edge == null
                 ? AiGanttTooltips.task(task, gantt, colour)
                 : AiGanttTooltips.edge(task, AiGanttChart.START.equals(edge.getAttribute(
                         AiGanttChart.EDGE_ATTRIBUTE)), colour);
+        hideTooltip();
         tooltipFor = key;
         tooltip.show(html, edge == null
                 ? taskElement
@@ -498,14 +687,30 @@ final class AiGanttInteraction {
         if (key.equals(tooltipFor)) {
             return;
         }
+        hideTooltip();
         tooltipFor = key;
         tooltip.show(AiGanttTooltips.legend(text, legend.getAttribute(AiGanttChart.SERIES_ATTRIBUTE)), legend);
+    }
+
+    // Hides the tooltip of what was pointed at; the help's stays until a click or Escape.
+    private void hideHoverTooltip() {
+        if (helpButton == null) {
+            hideTooltip();
+        }
     }
 
     private void hideTooltip() {
         if (tooltipFor != null) {
             tooltipFor = null;
             tooltip.hide();
+        }
+        if (helpButton != null) {
+            helpButton.setAttribute("aria-expanded", "false");
+            helpButton = null;
+        }
+        if (help != null) {
+            help.removeHandler();
+            help = null;
         }
     }
 
@@ -514,32 +719,6 @@ final class AiGanttInteraction {
         return target == null
                 ? null
                 : ElementUtil.findParent(target, element -> element.hasAttribute(AiGanttChart.TASK_ATTRIBUTE), 4);
-    }
-
-    // Draws a chart with levels a level less or more detailed, keeping its span, width and pick; each button is
-    // disabled at its end.
-    private static void detail(final Element chart, final int step) {
-        final MermaidGantt gantt = AiMermaidCharts.parse(chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE));
-        if (gantt == null || gantt.maxLevel() == 0) {
-            return;
-        }
-        final int levels = gantt.maxLevel();
-        final int level = AiGanttChart.level(levelOf(chart) + step, levels);
-        chart.setAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE, String.valueOf(level));
-        draw(chart, viewOf(chart), widthOf(chart));
-        enable(ElementUtil.findChild(chart, AiMermaidCharts.LESS_CLASS), level > AiGanttChart.FIRST_LEVEL);
-        enable(ElementUtil.findChild(chart, AiMermaidCharts.MORE_CLASS), level < levels);
-    }
-
-    private static void enable(final Element button, final boolean enabled) {
-        if (button == null) {
-            return;
-        }
-        if (enabled) {
-            button.removeAttribute("disabled");
-        } else {
-            button.setAttribute("disabled", "");
-        }
     }
 
     /// @param chart A chart's element.
@@ -563,15 +742,15 @@ final class AiGanttInteraction {
         final Element target = event.getNativeEvent().getEventTarget().cast();
         // A legend item is known by its attributes: an SVG element's className isn't a string in the browser.
         if (target != null && target.hasAttribute(AiGanttChart.SERIES_ATTRIBUTE)
-            && "button".equals(target.getAttribute("role")) && pick(target, true)) {
+            && "button".equals(target.getAttribute("role")) && pick(target)) {
             // Not a scroll of the conversation (Space), nor a press of anything else.
             event.preventDefault();
         }
     }
 
-    // Picks out the name of what was clicked (a bar, a marker or a legend item), or clears what is picked out for
-    // a click on the chart's background. True if a chart was drawn again.
-    private static boolean pick(final Element target, final boolean fromKeyboard) {
+    // Picks out the series of what was clicked (a bar, a marker or a legend item), or clears what is picked out for
+    // a click on the chart's background. True if what is picked out changed.
+    private static boolean pick(final Element target) {
         final Element svg = findSvg(target);
         final Element chart = findChart(svg);
         if (chart == null) {
@@ -592,20 +771,102 @@ final class AiGanttInteraction {
         } else {
             chart.setAttribute(AiMermaidCharts.HIGHLIGHT_ATTRIBUTE, picked);
         }
-        draw(chart, viewOf(chart), widthOf(chart));
-        if (fromKeyboard && series != null) {
-            // Drawn again, the legend item is new: the focus goes back to it.
-            final Element again = legendItem(chart, series);
-            if (again != null) {
-                again.focus();
+        // Not drawn again: the legend item keeps the keyboard's focus.
+        applyHighlight(chart);
+        return true;
+    }
+
+    // Shows the time under the pointer over a chart's lanes, by a faint guide line, but over a task (whose tooltip
+    // says its times) or while dragging; hides it anywhere else.
+    private void onMouseMove(final MouseMoveEvent event) {
+        if (drag != null) {
+            return;
+        }
+        final Element target = event.getNativeEvent().getEventTarget().cast();
+        final Element svg = findSvg(target);
+        if (svg == null || taskElement(target) != null) {
+            hidePointer();
+            return;
+        }
+        final double x = svgX(svg, event.getClientX());
+        final double y = svgY(svg, event.getClientY());
+        final double top = number(svg, AiGanttChart.PLOT_TOP_ATTRIBUTE);
+        final double bottom = number(svg, AiGanttChart.LANES_BOTTOM_ATTRIBUTE);
+        if (x < number(svg, AiGanttChart.PLOT_LEFT_ATTRIBUTE) || x > number(svg, AiGanttChart.PLOT_RIGHT_ATTRIBUTE)
+            || y < top || y > bottom) {
+            hidePointer();
+            return;
+        }
+        final boolean dayLanes = "true".equals(svg.getAttribute(AiGanttChart.DAY_LANES_ATTRIBUTE));
+        final String text = AiGanttZoom.pointerText(scaleOf(svg), x, dayLanes, dayLanes
+                ? laneDay(svg, y)
+                : 0);
+        if (pointerSvg != null && pointerSvg != svg) {
+            hidePointer();
+        }
+        pointerSvg = svg;
+        final Element guide = ElementUtil.findChild(svg, AiGanttChart.GUIDE_CLASS);
+        if (guide != null) {
+            guide.setAttribute("x1", String.valueOf(x));
+            guide.setAttribute("x2", String.valueOf(x));
+            guide.setAttribute(VISIBILITY, "visible");
+        }
+        final Element pointer = ElementUtil.findChild(svg, AiGanttChart.POINTER_CLASS);
+        if (pointer != null) {
+            final double width = text.length() * LABEL_CHAR_WIDTH + 2 * LABEL_PADDING;
+            final double left = AiGanttZoom.labelLeft(x, width, number(svg, AiGanttChart.PLOT_LEFT_ATTRIBUTE),
+                    number(svg, AiGanttChart.PLOT_RIGHT_ATTRIBUTE));
+            final double labelTop = Math.max(top, Math.min(bottom - LABEL_HEIGHT, y - LABEL_HEIGHT - 6));
+            final Element back = ElementUtil.findChild(pointer, AiGanttChart.POINTER_BACK_CLASS);
+            final Element label = ElementUtil.findChild(pointer, AiGanttChart.POINTER_TEXT_CLASS);
+            if (back != null) {
+                back.setAttribute("x", String.valueOf(left));
+                back.setAttribute("y", String.valueOf(labelTop));
+                back.setAttribute("width", String.valueOf(width));
+            }
+            if (label != null) {
+                setText(label, text);
+                label.setAttribute("x", String.valueOf(left + LABEL_PADDING));
+                label.setAttribute("y", String.valueOf(labelTop + LABEL_HEIGHT - 4));
+            }
+            pointer.setAttribute(VISIBILITY, "visible");
+        }
+    }
+
+    private void hidePointer() {
+        if (pointerSvg == null) {
+            return;
+        }
+        for (final String className : new String[]{AiGanttChart.GUIDE_CLASS, AiGanttChart.POINTER_CLASS}) {
+            final Element element = ElementUtil.findChild(pointerSvg, className);
+            if (element != null) {
+                element.setAttribute(VISIBILITY, "hidden");
             }
         }
-        return true;
+        pointerSvg = null;
+    }
+
+    // The day of the lane at a height of a chart whose lanes are days, or 0 if none is there.
+    private static long laneDay(final Element svg, final double y) {
+        final NodeList<Element> lanes = charts(svg, "." + AiGanttChart.LANE_CLASS);
+        for (int i = 0; i < lanes.getLength(); i++) {
+            final Element lane = lanes.getItem(i);
+            if (y >= number(lane, AiGanttChart.LANE_TOP_ATTRIBUTE) && y < number(lane,
+                    AiGanttChart.LANE_BOTTOM_ATTRIBUTE)) {
+                try {
+                    return Long.parseLong(lane.getAttribute(AiGanttChart.DAY_ATTRIBUTE));
+                } catch (final NumberFormatException e) {
+                    return 0;
+                }
+            }
+        }
+        return 0;
     }
 
     private void startDrag(final Element chart, final Element svg, final double startX) {
         endDrag(null);
         hideTooltip();
+        hidePointer();
         final Element band = ElementUtil.findChild(svg, AiGanttChart.BAND_CLASS);
         drag = Event.addNativePreviewHandler(preview -> {
             final NativeEvent nativeEvent = preview.getNativeEvent();
@@ -645,6 +906,13 @@ final class AiGanttInteraction {
         }
         if (band != null) {
             band.setAttribute(VISIBILITY, "hidden");
+            final Element svg = band.getParentElement();
+            for (final String className : new String[]{AiGanttChart.BAND_FROM_CLASS, AiGanttChart.BAND_TO_CLASS}) {
+                final Element label = ElementUtil.findChild(svg, className);
+                if (label != null) {
+                    label.setAttribute(VISIBILITY, "hidden");
+                }
+            }
         }
     }
 
@@ -657,9 +925,38 @@ final class AiGanttInteraction {
         final double right = Math.min(scale.right(), Math.max(startX, x));
         band.setAttribute("x", String.valueOf(left));
         band.setAttribute("width", String.valueOf(Math.max(0, right - left)));
-        band.setAttribute(VISIBILITY, right - left >= AiGanttZoom.MIN_DRAG_PIXELS
+        final String visibility = right - left >= AiGanttZoom.MIN_DRAG_PIXELS
                 ? "visible"
-                : "hidden");
+                : "hidden";
+        band.setAttribute(VISIBILITY, visibility);
+        // The times at its edges, updated as it is dragged: outside it where there is room, else inside.
+        final String[] texts = AiGanttZoom.bandTexts(scale, startX, x,
+                "true".equals(svg.getAttribute(AiGanttChart.DAY_LANES_ATTRIBUTE)));
+        final double width = number(svg, AiGanttChart.WIDTH_ATTRIBUTE);
+        final Element from = ElementUtil.findChild(svg, AiGanttChart.BAND_FROM_CLASS);
+        if (from != null) {
+            final boolean outside = left - 3 - texts[0].length() * LABEL_CHAR_WIDTH >= 0;
+            setText(from, texts[0]);
+            from.setAttribute("x", String.valueOf(outside
+                    ? left - 3
+                    : left + 3));
+            from.setAttribute("text-anchor", outside
+                    ? "end"
+                    : "start");
+            from.setAttribute(VISIBILITY, visibility);
+        }
+        final Element to = ElementUtil.findChild(svg, AiGanttChart.BAND_TO_CLASS);
+        if (to != null) {
+            final boolean outside = right + 3 + texts[1].length() * LABEL_CHAR_WIDTH <= width;
+            setText(to, texts[1]);
+            to.setAttribute("x", String.valueOf(outside
+                    ? right + 3
+                    : right - 3));
+            to.setAttribute("text-anchor", outside
+                    ? "start"
+                    : "end");
+            to.setAttribute(VISIBILITY, visibility);
+        }
     }
 
     private static Element findSvg(final Element target) {
@@ -700,9 +997,9 @@ final class AiGanttInteraction {
         return AiGanttZoom.toSvg(clientY, boxTop(svg), boxHeight(svg), number(svg, AiGanttChart.HEIGHT_ATTRIBUTE));
     }
 
-    private static double number(final Element svg, final String attribute) {
+    private static double number(final Element element, final String attribute) {
         try {
-            return Double.parseDouble(svg.getAttribute(attribute));
+            return Double.parseDouble(element.getAttribute(attribute));
         } catch (final NumberFormatException e) {
             return 0;
         }
@@ -718,6 +1015,18 @@ final class AiGanttInteraction {
         }
         return null;
     }
+
+    private static native void toggleClass(Element element, String className, boolean on) /*-{
+        element.classList.toggle(className, on);
+    }-*/;
+
+    private static native String selectValue(Element select) /*-{
+        return select.value;
+    }-*/;
+
+    private static native void setText(Element element, String text) /*-{
+        element.textContent = text;
+    }-*/;
 
     private static native Element activeElement() /*-{
         return $doc.activeElement;

@@ -32,14 +32,16 @@ import java.util.List;
 
 /// The HTML of the tooltips of the chat's charts ([AiGanttChart]), shown in Stroom's own tooltip
 /// ([AiGanttTooltip]): a task's name in bold with a swatch of its colour, then at most a few short lines, each a
-/// muted label and a plain value, every text escaped. A task's lines are when it was and how long it lasted, then:
+/// muted label and a plain value, every text escaped. A task's lines are when it was and how long it lasted (with
+/// how much of that was active, for one holding finer spans whose active time is known), then:
 ///
 /// * for a task with children (an activity, a theme or a run): what it is or how it was made, its events, and
 ///   what it contains (its first few children's names);
 /// * for any other: the events it starts and ends at and what they were of, then what it is and its events.
 ///
 /// A bar's end has its own: its event, when, what it was of, and its bar. A legend item cut short shows its whole
-/// name. The lines are worked out apart from the markup, so they can be tested.
+/// name; the chart's help button, how to use the chart. The lines are worked out apart from the markup, so they can
+/// be tested.
 final class AiGanttTooltips {
 
     /// The most lines a task's tooltip has, below its name.
@@ -75,6 +77,35 @@ final class AiGanttTooltips {
         return html(edgeName(task, start), colour, edgeLines(task, start));
     }
 
+    /// @param levels True for a chart with levels (its detail and colour drop-downs and Show links).
+    /// @return The tooltip of a chart's help button: how to use it.
+    static SafeHtml help(final boolean levels) {
+        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels));
+    }
+
+    /// @param levels True for a chart with levels.
+    /// @return The help tooltip's lines: what each part of the chart does.
+    static List<Line> helpLines(final boolean levels) {
+        final List<Line> lines = new ArrayList<>();
+        lines.add(new Line("Zoom", "Drag across the times: the times at the band's edges show as you drag. "
+                                   + "Double-click, or Reset zoom, to see the whole period again."));
+        lines.add(new Line("Time", "Point at the chart away from a bar to see the time under the pointer."));
+        if (levels) {
+            lines.add(new Line("Spans", "Point at a bar to see what it holds, with its parent and children "
+                                        + "outlined; click it to keep that (click it again, or press Escape, to "
+                                        + "let go)."));
+            lines.add(new Line("Detail", "Activities, Themes or Full detail: the spans at that level."));
+            lines.add(new Line("Colours", "By relation colours each span as the activity it is part of; By kind "
+                                          + "colours it by what kind of span it is."));
+            lines.add(new Line("Links", "Show links joins each span to the one it is part of."));
+            lines.add(new Line("Legend", "Click a name to pick its spans out."));
+        } else {
+            lines.add(new Line("Bars", "Point at a bar to see what it holds; click it, or a name in the legend, "
+                                       + "to pick its bars out."));
+        }
+        return lines;
+    }
+
     /// @param text   A legend item's whole text.
     /// @param colour The class of its colour.
     /// @return Its tooltip: its text alone.
@@ -89,14 +120,13 @@ final class AiGanttTooltips {
         final List<Line> lines = new ArrayList<>();
         if (task.isMarker()) {
             lines.add(new Line("At", AiGanttChart.format(task.start(), TIME_FORMAT)));
-        } else {
-            lines.add(new Line("When", when(task.start(), task.end())));
-            lines.add(new Line("Lasted", task.tags().contains("active")
-                    ? "no end, still open: at least " + AiGanttChart.duration(task.end() - task.start())
-                    : AiGanttChart.duration(task.end() - task.start())));
         }
         final About about = task.about();
         final List<Task> children = AiGanttHierarchy.childrenOf(task, gantt);
+        if (!task.isMarker()) {
+            lines.add(new Line("When", when(task.start(), task.end())));
+            lines.add(new Line("Lasted", lasted(task, !children.isEmpty())));
+        }
         if (children.isEmpty()) {
             addEvent(lines, task.isMarker()
                     ? "Event"
@@ -143,6 +173,24 @@ final class AiGanttTooltips {
                 ? "Starts"
                 : "Ends", task.name()));
         return lines;
+    }
+
+    /// @param task        A bar.
+    /// @param hasChildren True if it holds finer spans.
+    /// @return How long it lasted: from its start to its end, and, for one holding finer spans whose active time is
+    /// known, how much of that was active, e.g. "7 h 9 min, 42 min active" (asked for by the user, 2026-11-28: an
+    /// activity's first-to-last read as time spent); "no end, still open: at least ..." for one still open.
+    static String lasted(final Task task, final boolean hasChildren) {
+        final String length = AiGanttChart.duration(task.end() - task.start());
+        if (task.tags().contains("active")) {
+            return "no end, still open: at least " + length;
+        }
+        final long active = task.about() == null
+                ? -1
+                : task.about().activeSeconds();
+        return hasChildren && active >= 0
+                ? length + ", " + AiGanttChart.duration(active * 1_000L) + " active"
+                : length;
     }
 
     /// @param children A task's children.
@@ -197,15 +245,18 @@ final class AiGanttTooltips {
         }
     }
 
-    // The tooltip: a swatch and the name in bold, then the lines as a table, labels muted, values wrapped.
+    // The tooltip: a swatch (where there is a colour) and the name in bold, then the lines as a table, labels
+    // muted, values wrapped.
     private static SafeHtml html(final String name, final String colour, final List<Line> lines) {
         final HtmlBuilder html = new HtmlBuilder();
         html.div(content -> {
             content.div(title -> {
-                title.appendTrustedString("<svg class=\"ai-gantt-tooltip-swatch\" width=\"10\" height=\"10\" "
-                                          + "viewBox=\"0 0 10 10\" aria-hidden=\"true\"><rect class=\""
-                                          + SafeHtmlUtils.htmlEscape(colour)
-                                          + "\" width=\"10\" height=\"10\" rx=\"2\"/></svg>");
+                if (colour != null) {
+                    title.appendTrustedString("<svg class=\"ai-gantt-tooltip-swatch\" width=\"10\" height=\"10\" "
+                                              + "viewBox=\"0 0 10 10\" aria-hidden=\"true\"><rect class=\""
+                                              + SafeHtmlUtils.htmlEscape(colour)
+                                              + "\" width=\"10\" height=\"10\" rx=\"2\"/></svg>");
+                }
                 title.bold(name);
             }, Attribute.className("ai-gantt-tooltip-name"));
             if (!lines.isEmpty()) {

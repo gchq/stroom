@@ -17,20 +17,28 @@
 package stroom.ai.client;
 
 import stroom.ai.client.AiGanttChart.Scale;
+import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGantt.Task;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /// The maths of zooming a chart drawn by [AiGanttChart]: where a drag across it falls in time, which tasks a span
-/// shows and how much of each, and the span written on the chart's element so it can be drawn again. Plain Java, so
-/// it can be tested; the browser's side (the mouse, the buttons) is [AiGanttInteraction].
+/// shows and how much of each, the span written on the chart's element so it can be drawn again, and the times shown
+/// under the pointer and at a dragged band's edges. Plain Java, so it can be tested; the browser's side (the mouse,
+/// the buttons) is [AiGanttInteraction].
 final class AiGanttZoom {
 
     /// The least a drag must cover, in the chart's pixels, to zoom: less is a click.
     static final double MIN_DRAG_PIXELS = 5;
     /// The shortest span a chart zooms to: the axis's least step.
     static final long MIN_SPAN = 1_000L;
+
+    private static final long HOUR = 3_600_000L;
+    private static final long DAY = MermaidGantt.MILLIS_PER_DAY;
+    private static final String DATE_FORMAT = "%a %d %b %Y";
+    // The room between the pointer and its label.
+    private static final double LABEL_GAP = 8;
 
     private AiGanttZoom() {
         // Static only.
@@ -78,6 +86,65 @@ final class AiGanttZoom {
             }
         }
         return new long[]{from, to};
+    }
+
+    /// @param scale    Where times are drawn (times of day where lanes are days).
+    /// @param x        Where the pointer is across the plot, in the chart's pixels.
+    /// @param dayLanes True where the lanes are days.
+    /// @param laneDay  The first time of the day of the lane pointed at, where lanes are days.
+    /// @return The time under the pointer, for its label: the day and the time (with seconds where the span drawn
+    /// is two hours or less); where lanes are days, the lane's day and the time of day.
+    static String pointerText(final Scale scale, final double x, final boolean dayLanes, final long laneDay) {
+        final long time = timeAt(scale, x);
+        return AiGanttChart.format(dayLanes
+                ? laneDay
+                : time, DATE_FORMAT) + " " + clock(scale, time, dayLanes);
+    }
+
+    /// @param scale    Where times are drawn now.
+    /// @param startX   Where a drag started, in the chart's pixels.
+    /// @param endX     Where the pointer is now.
+    /// @param dayLanes True where the lanes are days.
+    /// @return The times at the left and right edges of the band dragged, as they are shown at its edges: the day
+    /// and the time; where lanes are days, the time of day.
+    static String[] bandTexts(final Scale scale, final double startX, final double endX, final boolean dayLanes) {
+        final long from = timeAt(scale, Math.min(startX, endX));
+        final long to = timeAt(scale, Math.max(startX, endX));
+        return new String[]{edgeText(scale, from, dayLanes), edgeText(scale, to, dayLanes)};
+    }
+
+    /// @param x     Where the pointer is, in the chart's pixels.
+    /// @param width How wide its label is.
+    /// @param left  Where the plot starts.
+    /// @param right Where it ends.
+    /// @return Where the label's left is: just right of the pointer, or just left of it where it would run past
+    /// the plot's right.
+    static double labelLeft(final double x, final double width, final double left, final double right) {
+        if (x + LABEL_GAP + width <= right) {
+            return x + LABEL_GAP;
+        }
+        return Math.max(left, x - LABEL_GAP - width);
+    }
+
+    // A band's edge: the time of day where lanes are days, else the day and time.
+    private static String edgeText(final Scale scale, final long time, final boolean dayLanes) {
+        return dayLanes
+                ? clock(scale, time, true)
+                : AiGanttChart.format(time, "%d %b") + " " + clock(scale, time, false);
+    }
+
+    // A time's clock: hours and minutes, and seconds where the span drawn is two hours or less; a time of day at the
+    // day's end is 24:00.
+    private static String clock(final Scale scale, final long time, final boolean dayLanes) {
+        final boolean seconds = scale.to() - scale.from() <= 2 * HOUR;
+        if (dayLanes && time >= DAY) {
+            return seconds
+                    ? "24:00:00"
+                    : "24:00";
+        }
+        return AiGanttChart.format(time, seconds
+                ? "%H:%M:%S"
+                : "%H:%M");
     }
 
     /// @param task A task.

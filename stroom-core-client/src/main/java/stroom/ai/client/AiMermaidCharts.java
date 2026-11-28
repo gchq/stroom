@@ -29,9 +29,10 @@ import stroom.svg.shared.SvgImage;
 /// A chart's element keeps the block's text (escaped, in [#SOURCE_ATTRIBUTE]) so it can be drawn again, zoomed or
 /// at another width ([AiGanttInteraction]), and has buttons to reset the zoom (shown only when zoomed) and to show
 /// it in a larger dialog. A chart whose tasks have levels of detail (`%% level`) is drawn a level at a time, from
-/// level 1 (the broadest), with "Less detail" and "More detail" buttons (each disabled at its end) and a "Show links"
-/// toggle (every child-to-parent connector of the levels shown, off at first); one with none has no such buttons
-/// and is drawn whole, as before.
+/// level 1 (the broadest), with a "Detail" drop-down of its levels ("Activities", "Themes", "Full detail"), a
+/// "Colours" drop-down ("By relation", each span as its level-1 activity, or "By kind") and a "Show links" toggle
+/// (every child-to-parent connector of the level shown, off at first); one with none has none of them and is drawn
+/// whole, as before (asked for by the user, 2026-11-28, the drop-downs in place of Less and More detail buttons).
 final class AiMermaidCharts {
 
     /// The class of the element a chart is drawn in.
@@ -54,10 +55,17 @@ final class AiMermaidCharts {
     static final String MAXIMISE_CLASS = "ai-gantt-maximise";
     /// The attribute of a chart's element holding the level of detail it is drawn at, for a chart with levels.
     static final String LEVEL_ATTRIBUTE = "data-gantt-level";
-    /// The class of the button that draws a chart with less detail.
-    static final String LESS_CLASS = "ai-gantt-less";
-    /// The class of the button that draws a chart with more detail.
-    static final String MORE_CLASS = "ai-gantt-more";
+    /// The class of the button showing how to use a chart, in a tooltip.
+    static final String HELP_CLASS = "ai-gantt-help";
+    /// What the help button is called, for the keyboard and screen readers.
+    static final String HELP_LABEL = "How to use this chart";
+    /// The class of the drop-down choosing the level of detail of a chart with levels.
+    static final String DETAIL_CLASS = "ai-gantt-detail";
+    /// The class of the drop-down choosing the colour scheme of a chart with levels.
+    static final String COLOUR_CLASS = "ai-gantt-colour";
+    /// The attribute of a chart's element holding its colour scheme ([AiGanttChart#BY_KIND]); absent for the
+    /// default ([AiGanttChart#BY_RELATION]).
+    static final String COLOUR_ATTRIBUTE = "data-gantt-colour";
     /// The class of the toggle that shows every child-to-parent link of a chart with levels.
     static final String LINKS_CLASS = "ai-gantt-links-toggle";
     /// The attribute of a chart's element saying its links are shown (`true`); absent when they aren't.
@@ -152,7 +160,28 @@ final class AiMermaidCharts {
                         final int width,
                         final boolean maximisable,
                         final int level) {
+        return chart(text, gantt, view, width, maximisable, level, AiGanttChart.BY_RELATION);
+    }
+
+    /// @param text        The block's text.
+    /// @param gantt       The chart it holds.
+    /// @param view        The span to draw, or null for the whole period.
+    /// @param width       The width to draw it at.
+    /// @param maximisable True for a button to show it in a larger dialog (not in the dialog itself).
+    /// @param level       The level of detail to draw a chart with levels at ([AiGanttChart#level]).
+    /// @param scheme      The colour scheme of a chart with levels ([AiGanttChart#BY_RELATION] or
+    ///                    [AiGanttChart#BY_KIND]).
+    /// @return The chart's element, as [#chart(String, MermaidGantt, long[], int, boolean)] gives it, with the
+    /// detail and colour drop-downs where it has levels.
+    static String chart(final String text,
+                        final MermaidGantt gantt,
+                        final long[] view,
+                        final int width,
+                        final boolean maximisable,
+                        final int level,
+                        final String scheme) {
         final int levels = gantt.maxLevel();
+        final boolean byKind = AiGanttChart.BY_KIND.equals(scheme);
         final int drawn = AiGanttChart.level(level, levels);
         final StringBuilder sb = new StringBuilder();
         sb.append("<div class=\"").append(CHART_CLASS).append("\" ").append(SOURCE_ATTRIBUTE).append("=\"")
@@ -165,16 +194,17 @@ final class AiMermaidCharts {
         }
         if (levels > 0) {
             sb.append(' ').append(LEVEL_ATTRIBUTE).append("=\"").append(drawn).append('"');
+            if (byKind) {
+                sb.append(' ').append(COLOUR_ATTRIBUTE).append("=\"").append(AiGanttChart.BY_KIND).append('"');
+            }
         }
-        sb.append("><div class=\"ai-gantt-tools\"><span class=\"ai-gantt-hint\">").append(levels > 0
-                ? "Drag across the times to zoom; point at a bar to see what it holds, click it to keep that; "
-                  + "click a name to pick it out"
-                : "Drag across the times to zoom; click a bar or a name to pick it out").append("</span>");
+        sb.append("><div class=\"ai-gantt-tools\">");
         if (levels > 0) {
-            sb.append(button(LESS_CLASS, SvgImage.COLLAPSE_ALL, "Less detail", "Show broader spans", false,
-                    drawn <= AiGanttChart.FIRST_LEVEL));
-            sb.append(button(MORE_CLASS, SvgImage.EXPAND_ALL, "More detail", "Show finer spans", false,
-                    drawn >= levels));
+            sb.append(detailSelect(drawn, levels));
+            sb.append(select(COLOUR_CLASS, "Colours", "Colour the spans by", new String[][]{
+                    {AiGanttChart.BY_RELATION, "By relation"}, {AiGanttChart.BY_KIND, "By kind"}}, byKind
+                    ? AiGanttChart.BY_KIND
+                    : AiGanttChart.BY_RELATION));
             // A toggle, off at first.
             sb.append(button(LINKS_CLASS, SvgImage.LINK, "Show links", "Link each span to the one it is part of",
                     false, false, false));
@@ -184,11 +214,48 @@ final class AiMermaidCharts {
             sb.append(button(MAXIMISE_CLASS, SvgImage.MAXIMISE, "Maximise", "Show the chart in a larger dialog",
                     false));
         }
-        sb.append("</div><div class=\"").append(PLOT_CLASS).append("\">").append(AiGanttChart.svg(levels > 0
-                        ? gantt.atLevel(drawn)
-                        : gantt, view, width))
+        // How to use it, in a tooltip shown by a click (in place of a hint shown inline, asked for by the user,
+        // 2026-11-28), at the row's far right.
+        sb.append("<button type=\"button\" class=\"ai-gantt-button ").append(HELP_CLASS)
+                .append("\" title=\"").append(HELP_LABEL).append("\" aria-label=\"").append(HELP_LABEL)
+                .append("\" aria-expanded=\"false\"><div class=\"svgIcon ").append(SvgImage.HELP_OUTLINE.getClassName())
+                .append("\">").append(SvgImage.HELP_OUTLINE.getSvg()).append("</div></button>");
+        sb.append("</div><div class=\"").append(PLOT_CLASS).append("\">").append(AiGanttChart.svg(gantt,
+                        new AiGanttChart.Settings(drawn, view, width, null, false, null, byKind
+                                ? AiGanttChart.BY_KIND
+                                : AiGanttChart.BY_RELATION)))
                 .append("</div></div>");
         return sb.toString();
+    }
+
+    /// @param drawn  The level a chart is drawn at.
+    /// @param levels Its deepest level.
+    /// @return The detail drop-down: an option a level ([AiGanttChart#levelName]), the one drawn chosen.
+    static String detailSelect(final int drawn, final int levels) {
+        final String[][] options = new String[levels][];
+        for (int level = AiGanttChart.FIRST_LEVEL; level <= levels; level++) {
+            options[level - 1] = new String[]{String.valueOf(level), AiGanttChart.levelName(level, levels)};
+        }
+        return select(DETAIL_CLASS, "Detail", "Show the spans at a level of detail", options,
+                String.valueOf(drawn));
+    }
+
+    // A labelled drop-down of the chart's: of constants only. Its label names it for the keyboard and screen
+    // readers too.
+    private static String select(final String className,
+                                 final String label,
+                                 final String title,
+                                 final String[][] options,
+                                 final String chosen) {
+        final StringBuilder sb = new StringBuilder("<label class=\"ai-gantt-select-label\" title=\"")
+                .append(title).append("\"><span>").append(label).append("</span><select class=\"ai-gantt-select ")
+                .append(className).append("\" aria-label=\"").append(label).append("\">");
+        for (final String[] option : options) {
+            sb.append("<option value=\"").append(option[0]).append('"').append(option[0].equals(chosen)
+                    ? " selected"
+                    : "").append('>').append(option[1]).append("</option>");
+        }
+        return sb.append("</select></label>").toString();
     }
 
     /// @param html Text of HTML, as an element's inner HTML gives it.

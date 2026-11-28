@@ -2924,6 +2924,80 @@ a.ai-stroom-link::after {
     fill: #7a7a75;
 }
 
+/* Every connector is drawn, hidden until the links are shown (a class on the SVG) or it is of the task in focus:
+   the browser changes the classes, never drawing the chart again as the pointer moves. */
+.ai-gantt-link {
+    visibility: hidden;
+}
+
+.ai-gantt-svg--links .ai-gantt-link,
+.ai-gantt-link--focus {
+    visibility: visible;
+}
+
+/* The axis's second row: each date once, below the times. */
+.ai-gantt-date {
+    fill: var(--control__text-color);
+}
+
+/* The time under the pointer over the plot: a faint guide line and a small label; and the times at a dragged band's
+   edges. Never in the pointer's way. */
+.ai-gantt-guide {
+    stroke: var(--control__text-color--disabled);
+    stroke-width: 1;
+    stroke-opacity: 0.6;
+    pointer-events: none;
+}
+
+.ai-gantt-pointer {
+    pointer-events: none;
+}
+
+.ai-gantt-pointer-back {
+    fill: var(--page__background-color);
+    stroke: var(--control__border-color);
+    stroke-width: 1;
+}
+
+.ai-gantt-pointer-text,
+.ai-gantt-band-from,
+.ai-gantt-band-to {
+    font-size: 10px;
+    fill: var(--control__text-color);
+    pointer-events: none;
+}
+
+.ai-gantt-band-from,
+.ai-gantt-band-to {
+    paint-order: stroke;
+    stroke: var(--page__background-color);
+    stroke-width: 3px;
+}
+
+/* The Detail and Colours drop-downs of a chart with levels, labelled, beside its buttons. */
+.ai-gantt-select-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--control__text-color--disabled);
+}
+
+.ai-gantt-select {
+    color: var(--control__text-color);
+    background-color: var(--page__background-color);
+    border: 1px solid var(--control__border-color);
+    border-radius: .25rem;
+    padding: 1px 4px;
+    font-size: inherit;
+    cursor: pointer;
+}
+
+.ai-gantt-select:focus-visible {
+    outline: 0;
+    border-color: var(--focus-border);
+    box-shadow: var(--focus-shadow);
+}
+
 /* A message gone to from the overview, picked out for a moment. */
 .ai-message--located {
     animation: ai-message-located 2s ease-out;

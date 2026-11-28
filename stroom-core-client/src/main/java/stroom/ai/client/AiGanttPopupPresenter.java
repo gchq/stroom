@@ -73,9 +73,10 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
         if (gantt == null) {
             return;
         }
-        // At the chat's chart's level of detail, where it has levels.
+        // At the chat's chart's level of detail and colour scheme, where it has levels.
         getView().setChart(AiMermaidCharts.chart(text, gantt, AiGanttInteraction.viewOf(chatChart),
-                AiGanttChart.WIDTH, false, AiGanttInteraction.levelOf(chatChart)));
+                AiGanttChart.WIDTH, false, AiGanttInteraction.levelOf(chatChart),
+                AiGanttInteraction.schemeOf(chatChart)));
         final String caption = gantt.getTitle() == null || gantt.getTitle().isEmpty()
                 ? "Timeline"
                 : gantt.getTitle();

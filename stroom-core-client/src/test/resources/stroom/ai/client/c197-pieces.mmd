@@ -1,0 +1,778 @@
+gantt
+    title qquigley activities by day (times in UTC)
+    dateFormat YYYY-MM-DD HH:mm:ss
+    axisFormat %d %b %H:%M
+    section 2026-10-25 Sun
+    Start-Process · chrome.exe :s76, 2026-10-25 22:44:58, 2026-10-26 07:09:00
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · Pull request 4821 - Git… :s77, 2026-10-25 22:45:00, 2026-10-25 23:41:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m1
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    pull request :m1, 2026-10-25 22:45:00, 2026-10-26 03:01:59
+    %% level 2 |
+    %% about code: sharing pull request | 10 |  |
+    Reviewing mailbox archive :a1, 2026-10-25 23:41:58, 2026-10-26 00:00:00
+    %% events Start-Process |
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 8 |  |
+    Start-Process · OUTLOOK.EXE :s78, 2026-10-25 23:41:58, 2026-10-26 07:09:01
+    %% events Start-Process | Stop-Process
+    %% level 3 | a1
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    inbox outlook :m2, 2026-10-25 23:42:00, 2026-10-26 00:06:59
+    %% level 2 | a1
+    %% about code: sharing inbox outlook | 4 |  |
+    Read-File · mail.pst :s1, 2026-10-25 23:42:20, 2026-10-25 23:59:20
+    %% events Read-File | Read-File
+    %% level 3 | a1
+    %% about by: activity | 2 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · Pull request 4821 - Git… :s80, 2026-10-25 23:49:00, 2026-10-25 23:58:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m1
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    section 2026-10-26 Mon
+    Reviewing mailbox archive :a1_2, 2026-10-26 00:00:00, 2026-10-26 07:09:01
+    %% events | Stop-Process
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 26 |  |
+    Focus-Window · Pull request 4821 - Git… :s82, 2026-10-26 00:07:00, 2026-10-26 00:34:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m1
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    Read-File · mail.pst :milestone, s2, 2026-10-26 00:35:20, 0d
+    %% events Read-File | Read-File
+    %% level 3 | a1_2
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · Pull request 4821 - Git… :s84, 2026-10-26 00:40:00, 2026-10-26 01:28:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m1
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    Read-File · mail.pst :s3, 2026-10-26 01:29:20, 2026-10-26 02:11:00
+    %% events Read-File | Lock-Workstation
+    %% level 3 | a1_2
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · Pull request 4821 - Git… :s86, 2026-10-26 01:32:00, 2026-10-26 03:01:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m1
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    Focus-Window · RE October update - Mess… :s88, 2026-10-26 03:02:00, 2026-10-26 04:52:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_2
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | RE: October update - Message |
+    Read-File/Write-File · mail.pst :s4, 2026-10-26 03:15:03, 2026-10-26 04:54:08
+    %% events Write-File | Read-File
+    %% level 3 | m3
+    %% about by: activity | 11 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    fs01 engineering :m3, 2026-10-26 03:15:03, 2026-10-26 07:10:00
+    %% level 2 | a1_2
+    %% about code: sharing fs01 engineering | 24 |  |
+    Start-Process · WindowsTerminal.exe :s89, 2026-10-26 04:52:58, 2026-10-26 07:09:02
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    build agent :m4, 2026-10-26 04:53:00, 2026-10-26 07:08:58
+    %% level 2 | a2
+    %% about code: sharing build agent | 24 |  |
+    Reviewing build logs packaging reports :a2, 2026-10-26 04:53:00, 2026-10-26 07:10:00
+    %% events Focus-Window | Logoff-User
+    %% level 1 |
+    %% about build.log at 98 report and draft zips | 36 |  |
+    Read-File/Write-File · build.log :s5, 2026-10-26 04:54:08, 2026-10-26 05:50:20
+    %% events Read-File | Read-File
+    %% level 3 | m3
+    %% about by: activity | 6 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    search chrome :m5, 2026-10-26 04:58:11, 2026-10-26 05:41:31
+    %% level 2 |
+    %% about code: sharing search chrome | 10 |  |
+    Focus-Window · build-agent-07 - Terminal :s92, 2026-10-26 04:58:31, 2026-10-26 05:09:23
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m4
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s94, 2026-10-26 05:09:44, 2026-10-26 05:32:12
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m4
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · Inbox - Outlook :s101, 2026-10-26 05:50:00, 2026-10-26 05:58:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_2
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Inbox - Outlook |
+    Read-File · mail.pst :s6, 2026-10-26 05:50:20, 2026-10-26 06:00:13
+    %% events Read-File | Read-File
+    %% level 3 | m3
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · build-agent-07 - Terminal :s102, 2026-10-26 05:59:00, 2026-10-26 06:20:22
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m4
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Read-File/Write-File · build.log :s7, 2026-10-26 06:00:13, 2026-10-26 07:10:00
+    %% events Read-File | Logoff-User
+    %% level 3 | m3
+    %% about by: activity | 6 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    search chrome :m6, 2026-10-26 06:20:23, 2026-10-26 07:04:40
+    %% level 2 |
+    %% about code: sharing search chrome | 10 |  |
+    Focus-Window · build-agent-07 - Terminal :s104, 2026-10-26 06:20:43, 2026-10-26 06:40:07
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m4
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s106, 2026-10-26 06:40:28, 2026-10-26 06:51:07
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m4
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s108, 2026-10-26 06:51:28, 2026-10-26 07:00:29
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m4
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Start-Process · chrome.exe :s114, 2026-10-26 22:36:58, 2026-10-27 07:02:00
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · Pull request 4821 - Git… :s115, 2026-10-26 22:37:00, 2026-10-27 00:24:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 |
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    section 2026-10-27 Tue
+    Reviewing build logs packaging reports :a2_2, 2026-10-27 00:24:58, 2026-10-27 07:02:01
+    %% events Start-Process | Stop-Process
+    %% level 1 |
+    %% about build.log at 98 report and draft zips | 3 |  |
+    Start-Process · Code.exe :s116, 2026-10-27 00:24:58, 2026-10-27 07:02:01
+    %% events Start-Process | Stop-Process
+    %% level 3 | a2_2
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Developing and testing payment ledger c… :a3, 2026-10-27 00:25:00, 2026-10-27 07:03:00
+    %% events Focus-Window | Logoff-User
+    %% level 1 |
+    %% about LedgerTest and PaymentService split active time | 80 |  |
+    ledgertest java :m7, 2026-10-27 00:25:00, 2026-10-27 07:03:00
+    %% level 2 | a3
+    %% about code: sharing ledgertest java | 96 |  |
+    search chrome :m8, 2026-10-27 00:26:26, 2026-10-27 00:36:22
+    %% level 2 |
+    %% about code: sharing search chrome | 4 |  |
+    Focus-Window · LedgerTest.java - paymen… :s119, 2026-10-27 00:26:46, 2026-10-27 00:36:02
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Read-File · LedgerTest.java :s8, 2026-10-27 00:32:13, 2026-10-27 00:45:20
+    %% events Read-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringLedgerTest.java | fs01engineeringLedgerTest.java
+    Focus-Window · PaymentService.java - pa… :s121, 2026-10-27 00:36:23, 2026-10-27 00:44:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Reviewing mailbox archive :a1_3, 2026-10-27 00:44:58, 2026-10-27 07:02:02
+    %% events Start-Process | Stop-Process
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 17 |  |
+    Start-Process · OUTLOOK.EXE :s122, 2026-10-27 00:44:58, 2026-10-27 07:02:02
+    %% events Start-Process | Stop-Process
+    %% level 3 | a1_3
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · PaymentService.java - pa… :s124, 2026-10-27 00:51:00, 2026-10-27 01:07:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Editing Gradle build configuration :a4, 2026-10-27 00:52:30, 2026-10-27 01:52:11
+    %% events Read-File | Read-File
+    %% level 1 |
+    %% about build.gradle accounts for all active time | 4 |  |
+    inbox outlook :m9, 2026-10-27 01:08:00, 2026-10-27 01:36:59
+    %% level 2 | a1_3
+    %% about code: sharing inbox outlook | 4 |  |
+    Write-File · build.gradle :s14, 2026-10-27 01:13:11, 2026-10-27 01:31:20
+    %% events Write-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringbuild.gradle | fs01engineeringbuild.gradle
+    search chrome :m10, 2026-10-27 01:20:10, 2026-10-27 01:38:22
+    %% level 2 |
+    %% about code: sharing search chrome | 6 |  |
+    Read-File · mail.pst :s15, 2026-10-27 01:31:20, 2026-10-27 01:45:10
+    %% events Read-File | Write-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · PaymentService.java - pa… :s134, 2026-10-27 01:38:23, 2026-10-27 03:02:15
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Read-File · LedgerTest.java :s17, 2026-10-27 01:52:11, 2026-10-27 02:06:00
+    %% events Read-File | Lock-Workstation
+    %% level 3 | m7
+    %% about by: activity | 2 | fs01engineeringLedgerTest.java | fs01engineeringLedgerTest.java
+    Read-File · PaymentService.java :s18, 2026-10-27 02:58:16, 2026-10-27 03:14:23
+    %% events Read-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringPaymentService.java | fs01engineeringPaymentService.java
+    search chrome :m11, 2026-10-27 03:02:16, 2026-10-27 06:08:19
+    %% level 2 |
+    %% about code: sharing search chrome | 36 |  |
+    Focus-Window · LedgerTest.java - paymen… :s139, 2026-10-27 03:08:29, 2026-10-27 03:32:21
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Editing Gradle build configuration :a4_2, 2026-10-27 03:17:17, 2026-10-27 03:29:06
+    %% events Read-File | Read-File
+    %% level 1 |
+    %% about build.gradle accounts for all active time | 2 |  |
+    Read-File · PaymentService.java :s23, 2026-10-27 03:29:06, 2026-10-27 03:50:20
+    %% events Read-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringPaymentService.java | fs01engineeringPaymentService.java
+    Read-File · mail.pst :s24, 2026-10-27 03:50:20, 2026-10-27 04:00:11
+    %% events Read-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · LedgerTest.java - paymen… :s151, 2026-10-27 03:57:30, 2026-10-27 04:19:10
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Write-File · PaymentService.java :s26, 2026-10-27 04:03:11, 2026-10-27 04:38:12
+    %% events Write-File | Write-File
+    %% level 3 | m7
+    %% about by: activity | 2 | fs01engineeringPaymentService.java | fs01engineeringPaymentService.java
+    Focus-Window · PaymentService.java - pa… :s153, 2026-10-27 04:19:31, 2026-10-27 04:28:27
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Focus-Window · PaymentService.java - pa… :s157, 2026-10-27 04:34:49, 2026-10-27 04:45:03
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Read-File · PaymentService.java :s28, 2026-10-27 04:42:01, 2026-10-27 05:08:28
+    %% events Read-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 2 | fs01engineeringPaymentService.java | fs01engineeringPaymentService.java
+    Focus-Window · LedgerTest.java - paymen… :s161, 2026-10-27 04:52:35, 2026-10-27 05:04:05
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Read-File · build.gradle :s29, 2026-10-27 05:08:28, 2026-10-27 05:28:05
+    %% events Read-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringbuild.gradle | fs01engineeringbuild.gradle
+    Editing Gradle build configuration :a4_3, 2026-10-27 05:08:28, 2026-10-27 06:29:20
+    %% events Read-File | Read-File
+    %% level 1 |
+    %% about build.gradle accounts for all active time | 5 |  |
+    Focus-Window · PaymentService.java - pa… :s167, 2026-10-27 05:19:21, 2026-10-27 05:39:01
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Read-File · build.gradle :s31, 2026-10-27 05:35:11, 2026-10-27 05:58:18
+    %% events Read-File | Write-File
+    %% level 3 | m7
+    %% about by: activity | 2 | fs01engineeringbuild.gradle | fs01engineeringbuild.gradle
+    Focus-Window · PaymentService.java - pa… :s169, 2026-10-27 05:39:22, 2026-10-27 05:51:22
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Focus-Window · PaymentService.java - pa… :s171, 2026-10-27 05:51:43, 2026-10-27 06:07:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Write-File/Read-File · LedgerTest.java :s32, 2026-10-27 05:58:18, 2026-10-27 06:14:23
+    %% events Write-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 2 | fs01engineeringLedgerTest.java | fs01engineeringLedgerTest.java
+    Focus-Window · PaymentService.java - pa… :s173, 2026-10-27 06:08:20, 2026-10-27 06:28:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Focus-Window · RE October update - Mess… :s174, 2026-10-27 06:29:00, 2026-10-27 06:38:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_3
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | RE: October update - Message |
+    Read-File · mail.pst :s36, 2026-10-27 06:29:20, 2026-10-27 06:49:19
+    %% events Read-File | Read-File
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    search chrome :m12, 2026-10-27 06:40:17, 2026-10-27 06:55:39
+    %% level 2 |
+    %% about code: sharing search chrome | 4 |  |
+    Focus-Window · PaymentService.java - pa… :s177, 2026-10-27 06:40:37, 2026-10-27 06:55:19
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Read-File · LedgerTest.java :s37, 2026-10-27 06:49:19, 2026-10-27 07:03:00
+    %% events Read-File | Logoff-User
+    %% level 3 | m7
+    %% about by: activity | 1 | fs01engineeringLedgerTest.java | fs01engineeringLedgerTest.java
+    Start-Process · chrome.exe :s181, 2026-10-27 22:29:58, 2026-10-28 06:00:00
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · Pull request 4821 - Git… :s182, 2026-10-27 22:30:00, 2026-10-27 23:03:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m13
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    pull request :m13, 2026-10-27 22:30:00, 2026-10-28 00:04:59
+    %% level 2 |
+    %% about code: sharing pull request | 4 |  |
+    Reviewing mailbox archive :a1_4, 2026-10-27 23:03:58, 2026-10-28 00:00:00
+    %% events Start-Process |
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 5 |  |
+    Start-Process · OUTLOOK.EXE :s183, 2026-10-27 23:03:58, 2026-10-28 06:00:01
+    %% events Start-Process | Stop-Process
+    %% level 3 | a1_4
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Read-File · mail.pst :milestone, s38, 2026-10-27 23:04:20, 0d
+    %% events Read-File | Read-File
+    %% level 3 | a1_4
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · Pull request 4821 - Git… :s185, 2026-10-27 23:06:00, 2026-10-28 00:04:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m13
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    section 2026-10-28 Wed
+    Reviewing mailbox archive :a1_5, 2026-10-28 00:00:00, 2026-10-28 06:00:01
+    %% events | Stop-Process
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 16 |  |
+    Start-Process · WINWORD.EXE :s186, 2026-10-28 00:04:58, 2026-10-28 06:00:02
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Writing ledger redesign document :a5, 2026-10-28 00:05:00, 2026-10-28 01:34:20
+    %% events Focus-Window | Read-File
+    %% level 1 |
+    %% about Ledger redesign.docx accounts for all active time | 18 |  |
+    ledger redesign :m14, 2026-10-28 00:05:00, 2026-10-28 01:59:00
+    %% level 2 | a5
+    %% about code: sharing ledger redesign | 22 |  |
+    Focus-Window · Ledger redesign.docx - W… :s189, 2026-10-28 00:08:00, 2026-10-28 00:28:18
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m14
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Write-File/Read-File · Ledger redesign.… :s40, 2026-10-28 00:09:26, 2026-10-28 00:41:20
+    %% events Write-File | Read-File
+    %% level 3 | m14
+    %% about by: activity | 4 | fs01engineeringLedger redesign.docx | fs01engineeringLedger redesign.docx
+    search chrome :m15, 2026-10-28 00:28:19, 2026-10-28 00:52:34
+    %% level 2 |
+    %% about code: sharing search chrome | 6 |  |
+    Focus-Window · Ledger redesign.docx - W… :s191, 2026-10-28 00:28:39, 2026-10-28 00:40:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m14
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Read-File · mail.pst :s41, 2026-10-28 00:41:20, 2026-10-28 01:01:14
+    %% events Read-File | Write-File
+    %% level 3 | m14
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · Ledger redesign.docx - W… :s197, 2026-10-28 00:52:35, 2026-10-28 01:20:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m14
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Write-File/Read-File · Ledger redesign.… :s42, 2026-10-28 01:01:14, 2026-10-28 01:34:20
+    %% events Write-File | Read-File
+    %% level 3 | m14
+    %% about by: activity | 2 | fs01engineeringLedger redesign.docx | fs01engineeringLedger redesign.docx
+    Focus-Window · Inbox - Outlook :s198, 2026-10-28 01:21:00, 2026-10-28 02:42:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_5
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Inbox - Outlook |
+    Read-File/Write-File · mail.pst :s43, 2026-10-28 01:34:20, 2026-10-28 01:59:00
+    %% events Read-File | Lock-Workstation
+    %% level 3 | m14
+    %% about by: activity | 3 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Writing ledger redesign document :a5_2, 2026-10-28 02:43:00, 2026-10-28 06:01:00
+    %% events Focus-Window | Logoff-User
+    %% level 1 |
+    %% about Ledger redesign.docx accounts for all active time | 56 |  |
+    ledger redesign :m16, 2026-10-28 02:43:00, 2026-10-28 06:01:00
+    %% level 2 | a5_2
+    %% about code: sharing ledger redesign | 57 |  |
+    Read-File · Ledger redesign.docx :s44, 2026-10-28 02:44:29, 2026-10-28 03:59:20
+    %% events Read-File | Read-File
+    %% level 3 | m16
+    %% about by: activity | 8 | fs01engineeringLedger redesign.docx | fs01engineeringLedger redesign.docx
+    search chrome :m17, 2026-10-28 02:50:17, 2026-10-28 04:44:45
+    %% level 2 |
+    %% about code: sharing search chrome | 32 |  |
+    Focus-Window · Ledger redesign.docx - W… :s202, 2026-10-28 02:50:37, 2026-10-28 03:06:06
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m16
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Focus-Window · Ledger redesign.docx - W… :s210, 2026-10-28 03:19:31, 2026-10-28 03:34:18
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m16
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Focus-Window · Ledger redesign.docx - W… :s212, 2026-10-28 03:34:39, 2026-10-28 03:49:26
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m16
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Focus-Window · Ledger redesign.docx - W… :s220, 2026-10-28 04:09:45, 2026-10-28 04:18:15
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m16
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Focus-Window · Ledger redesign.docx - W… :s232, 2026-10-28 04:44:46, 2026-10-28 05:05:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m16
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Write-File · Ledger redesign.docx :s45, 2026-10-28 04:53:18, 2026-10-28 05:06:20
+    %% events Write-File | Read-File
+    %% level 3 | m16
+    %% about by: activity | 1 | fs01engineeringLedger redesign.docx | fs01engineeringLedger redesign.docx
+    Focus-Window · RE October update - Mess… :s233, 2026-10-28 05:06:00, 2026-10-28 05:14:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_5
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | RE: October update - Message |
+    Read-File · mail.pst :s46, 2026-10-28 05:06:20, 2026-10-28 05:22:06
+    %% events Read-File | Read-File
+    %% level 3 | m16
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    search chrome :m18, 2026-10-28 05:16:07, 2026-10-28 05:55:28
+    %% level 2 |
+    %% about code: sharing search chrome | 8 |  |
+    Focus-Window · Ledger redesign.docx - W… :s236, 2026-10-28 05:16:27, 2026-10-28 05:39:20
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m16
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Ledger redesign.docx - Word |
+    Write-File/Read-File · Ledger redesign.… :s47, 2026-10-28 05:22:06, 2026-10-28 06:01:00
+    %% events Read-File | Logoff-User
+    %% level 3 | m16
+    %% about by: activity | 3 | fs01engineeringLedger redesign.docx | fs01engineeringLedger redesign.docx
+    Reviewing mailbox archive :a1_6, 2026-10-28 22:28:58, 2026-10-29 00:00:00
+    %% events Start-Process |
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 9 |  |
+    Start-Process · OUTLOOK.EXE :s244, 2026-10-28 22:28:58, 2026-10-29 06:20:00
+    %% events Start-Process | Stop-Process
+    %% level 3 | a1_6
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · RE October update - Mess… :s245, 2026-10-28 22:29:00, 2026-10-28 23:04:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_6
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | RE: October update - Message |
+    Read-File · mail.pst :s48, 2026-10-28 22:37:13, 2026-10-28 23:06:20
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 2 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    fs01 engineering :m19, 2026-10-28 22:37:13, 2026-10-29 06:21:00
+    %% level 2 | a3
+    %% about code: sharing fs01 engineering | 77 |  |
+    Start-Process · WindowsTerminal.exe :s246, 2026-10-28 23:04:58, 2026-10-29 06:20:01
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · build-agent-07 - Terminal :s247, 2026-10-28 23:05:00, 2026-10-28 23:15:12
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m20
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Reviewing build logs packaging reports :a2_3, 2026-10-28 23:05:00, 2026-10-29 00:00:00
+    %% events Focus-Window |
+    %% level 1 |
+    %% about build.log at 98 report and draft zips | 13 |  |
+    build agent :m20, 2026-10-28 23:05:00, 2026-10-29 00:33:59
+    %% level 2 | a2_3
+    %% about code: sharing build agent | 14 |  |
+    Read-File/Write-File · build.log :s49, 2026-10-28 23:06:20, 2026-10-28 23:48:20
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 4 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    Start-Process · chrome.exe :s248, 2026-10-28 23:15:11, 2026-10-29 06:20:02
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    search chrome :m21, 2026-10-28 23:15:13, 2026-10-28 23:30:24
+    %% level 2 |
+    %% about code: sharing search chrome | 4 |  |
+    Focus-Window · build-agent-07 - Terminal :s250, 2026-10-28 23:15:33, 2026-10-28 23:30:04
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m20
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s252, 2026-10-28 23:30:25, 2026-10-28 23:47:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m20
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · Inbox - Outlook :s253, 2026-10-28 23:48:00, 2026-10-28 23:56:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m22
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Inbox - Outlook |
+    inbox outlook :m22, 2026-10-28 23:48:00, 2026-10-29 00:12:59
+    %% level 2 | a1_6
+    %% about code: sharing inbox outlook | 4 |  |
+    Read-File · mail.pst :s50, 2026-10-28 23:48:20, 2026-10-28 23:58:06
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    section 2026-10-29 Thu
+    Reviewing build logs packaging reports :a2_4, 2026-10-29 00:00:00, 2026-10-29 06:20:03
+    %% events | Stop-Process
+    %% level 1 |
+    %% about build.log at 98 report and draft zips | 42 |  |
+    Reviewing mailbox archive :a1_7, 2026-10-29 00:00:00, 2026-10-29 06:21:00
+    %% events | Logoff-User
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 14 |  |
+    Focus-Window · Inbox - Outlook :s255, 2026-10-29 00:04:00, 2026-10-29 00:12:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m22
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Inbox - Outlook |
+    Read-File · mail.pst :s52, 2026-10-29 00:04:20, 2026-10-29 00:17:01
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    search chrome :m23, 2026-10-29 00:14:02, 2026-10-29 01:52:19
+    %% level 2 |
+    %% about code: sharing search chrome | 22 |  |
+    Focus-Window · build-agent-07 - Terminal :s258, 2026-10-29 00:14:22, 2026-10-29 00:32:13
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m20
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Read-File · build.log :s53, 2026-10-29 00:17:01, 2026-10-29 00:35:27
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 2 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    Start-Process · Code.exe :s261, 2026-10-29 00:33:58, 2026-10-29 06:20:03
+    %% events Start-Process | Stop-Process
+    %% level 3 | a2_4
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Developing and testing payment ledger c… :a3_2, 2026-10-29 00:34:00, 2026-10-29 04:19:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 1 |
+    %% about LedgerTest and PaymentService split active time | 52 |  |
+    Focus-Window · LedgerTest.java - paymen… :s264, 2026-10-29 00:38:26, 2026-10-29 00:50:05
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m19
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Focus-Window · LedgerTest.java - paymen… :s274, 2026-10-29 01:08:26, 2026-10-29 01:24:16
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m19
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Editing Gradle build configuration :a4_4, 2026-10-29 01:15:12, 2026-10-29 01:42:07
+    %% events Read-File | Read-File
+    %% level 1 |
+    %% about build.gradle accounts for all active time | 1 |  |
+    Read-File · build.gradle :s55, 2026-10-29 01:15:12, 2026-10-29 01:42:07
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 1 | fs01engineeringbuild.gradle | fs01engineeringbuild.gradle
+    Focus-Window · PaymentService.java - pa… :s276, 2026-10-29 01:24:37, 2026-10-29 01:33:24
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m19
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Focus-Window · LedgerTest.java - paymen… :s278, 2026-10-29 01:33:45, 2026-10-29 01:51:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m19
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Read-File · PaymentService.java :s57, 2026-10-29 01:46:18, 2026-10-29 01:58:11
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 1 | fs01engineeringPaymentService.java | fs01engineeringPaymentService.java
+    Focus-Window · PaymentService.java - pa… :s280, 2026-10-29 01:52:20, 2026-10-29 02:42:07
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m19
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Read-File · LedgerTest.java :s59, 2026-10-29 02:32:13, 2026-10-29 02:45:15
+    %% events Read-File | Write-File
+    %% level 3 | m19
+    %% about by: activity | 2 | fs01engineeringLedgerTest.java | fs01engineeringLedgerTest.java
+    search chrome :m24, 2026-10-29 02:42:08, 2026-10-29 03:13:44
+    %% level 2 |
+    %% about code: sharing search chrome | 6 |  |
+    Editing Gradle build configuration :a4_5, 2026-10-29 02:45:15, 2026-10-29 02:57:27
+    %% events Write-File | Read-File
+    %% level 1 |
+    %% about build.gradle accounts for all active time | 2 |  |
+    Write-File/Read-File · build.gradle :s60, 2026-10-29 02:45:15, 2026-10-29 02:57:27
+    %% events Write-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 2 | fs01engineeringbuild.gradle | fs01engineeringbuild.gradle
+    Focus-Window · PaymentService.java - pa… :s285, 2026-10-29 02:48:25, 2026-10-29 03:13:24
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m19
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | PaymentService.java - payments - Visual Studio Code |
+    Read-File/Write-File · LedgerTest.java :s61, 2026-10-29 02:57:27, 2026-10-29 03:40:06
+    %% events Read-File | Write-File
+    %% level 3 | m19
+    %% about by: activity | 6 | fs01engineeringLedgerTest.java | fs01engineeringLedgerTest.java
+    Focus-Window · LedgerTest.java - paymen… :s287, 2026-10-29 03:13:45, 2026-10-29 03:50:11
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m19
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | LedgerTest.java - payments - Visual Studio Code |
+    Editing Gradle build configuration :milestone, a4_6, 2026-10-29 03:47:00, 0d
+    %% events Read-File | Read-File
+    %% level 1 |
+    %% about build.gradle accounts for all active time | 1 |  |
+    Read-File · build.gradle :milestone, s63, 2026-10-29 03:47:00, 0d
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 1 | fs01engineeringbuild.gradle | fs01engineeringbuild.gradle
+    search chrome :m25, 2026-10-29 03:50:12, 2026-10-29 05:05:47
+    %% level 2 |
+    %% about code: sharing search chrome | 20 |  |
+    Focus-Window · build-agent-07 - Terminal :s300, 2026-10-29 04:20:00, 2026-10-29 04:30:24
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m26
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    build agent :m26, 2026-10-29 04:20:00, 2026-10-29 06:09:59
+    %% level 2 | a2_4
+    %% about code: sharing build agent | 20 |  |
+    Read-File · build.log :s64, 2026-10-29 04:21:20, 2026-10-29 04:40:20
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 2 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    Focus-Window · build-agent-07 - Terminal :s302, 2026-10-29 04:30:45, 2026-10-29 04:39:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m26
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Write-File/Read-File · build.log :s66, 2026-10-29 04:45:00, 2026-10-29 05:21:20
+    %% events Write-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 3 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    Focus-Window · build-agent-07 - Terminal :s308, 2026-10-29 04:53:28, 2026-10-29 05:05:27
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m26
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s310, 2026-10-29 05:05:48, 2026-10-29 05:20:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m26
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · Inbox - Outlook :s311, 2026-10-29 05:21:00, 2026-10-29 05:30:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Inbox - Outlook |
+    Read-File · mail.pst :s67, 2026-10-29 05:21:20, 2026-10-29 05:32:03
+    %% events Read-File | Read-File
+    %% level 3 | m19
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · build-agent-07 - Terminal :s312, 2026-10-29 05:31:00, 2026-10-29 05:44:25
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m26
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Read-File/Write-File · build.log :s68, 2026-10-29 05:32:03, 2026-10-29 06:18:10
+    %% events Read-File | Write-File
+    %% level 3 | m19
+    %% about by: activity | 4 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    search chrome :m27, 2026-10-29 05:44:26, 2026-10-29 05:58:27
+    %% level 2 |
+    %% about code: sharing search chrome | 6 |  |
+    Focus-Window · build-agent-07 - Terminal :s318, 2026-10-29 05:58:28, 2026-10-29 06:09:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m26
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · Inbox - Outlook :s319, 2026-10-29 06:10:00, 2026-10-29 06:19:58
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_7
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Inbox - Outlook |
+    Reviewing mailbox archive :a1_8, 2026-10-29 22:29:58, 2026-10-30 00:00:00
+    %% events Start-Process |
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 13 |  |
+    Start-Process · OUTLOOK.EXE :s321, 2026-10-29 22:29:58, 2026-10-30 06:43:00
+    %% events Start-Process | Stop-Process
+    %% level 3 | a1_8
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · RE October update - Mess… :s322, 2026-10-29 22:30:00, 2026-10-29 23:42:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | a1_8
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | RE: October update - Message |
+    Read-File · mail.pst :s70, 2026-10-29 22:31:20, 2026-10-30 01:45:00
+    %% events Read-File | Lock-Workstation
+    %% level 3 | a1_8
+    %% about by: activity | 9 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Start-Process · chrome.exe :s323, 2026-10-29 23:42:58, 2026-10-30 06:43:01
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Focus-Window · Pull request 4821 - Git… :s324, 2026-10-29 23:43:00, 2026-10-30 02:17:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 |
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | Pull request 4821 - Git - Chrome |
+    section 2026-10-30 Fri
+    Reviewing mailbox archive :a1_9, 2026-10-30 00:00:00, 2026-10-30 06:44:00
+    %% events | Logoff-User
+    %% level 1 |
+    %% about mail.pst accounts for all active time | 14 |  |
+    Start-Process · WindowsTerminal.exe :s326, 2026-10-30 02:17:58, 2026-10-30 06:43:02
+    %% events Start-Process | Stop-Process
+    %% level 3 |
+    %% about pair Process/Execute to Process/Terminate (schema) | 2 |  |
+    Reviewing build logs packaging reports :a2_5, 2026-10-30 02:18:00, 2026-10-30 06:42:58
+    %% events Focus-Window | Unfocus-Window
+    %% level 1 |
+    %% about build.log at 98 report and draft zips | 75 |  |
+    build agent :m28, 2026-10-30 02:18:00, 2026-10-30 06:42:58
+    %% level 2 | a2_5
+    %% about code: sharing build agent | 56 |  |
+    search chrome :m29, 2026-10-30 02:19:06, 2026-10-30 03:24:25
+    %% level 2 |
+    %% about code: sharing search chrome | 16 |  |
+    Focus-Window · build-agent-07 - Terminal :s329, 2026-10-30 02:19:26, 2026-10-30 02:44:13
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Read-File/Write-File · build.log :s71, 2026-10-30 02:28:05, 2026-10-30 04:24:00
+    %% events Read-File | Archive-File
+    %% level 3 | m30
+    %% about by: activity | 10 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    build :m30, 2026-10-30 02:28:05, 2026-10-30 06:44:00
+    %% level 2 | a2_5
+    %% about code: sharing build | 19 |  |
+    Focus-Window · build-agent-07 - Terminal :s333, 2026-10-30 02:48:29, 2026-10-30 02:58:05
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s339, 2026-10-30 03:08:26, 2026-10-30 03:20:04
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s343, 2026-10-30 03:24:26, 2026-10-30 04:00:28
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    search chrome :m31, 2026-10-30 04:00:29, 2026-10-30 05:34:39
+    %% level 2 |
+    %% about code: sharing search chrome | 24 |  |
+    Focus-Window · build-agent-07 - Terminal :s347, 2026-10-30 04:07:28, 2026-10-30 04:20:24
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Archive-File · drafts-2026-10-30.zip :s72, 2026-10-30 04:24:00, 2026-10-30 04:34:12
+    %% events Archive-File | Write-File
+    %% level 3 | a2_5
+    %% about by: activity | 1 | C:UsersqquigleyDocumentsdrafts-2026-10-30.zip | C:UsersqquigleyDocumentsdrafts-2026-10-30.zip
+    Focus-Window · build-agent-07 - Terminal :s351, 2026-10-30 04:27:21, 2026-10-30 04:43:20
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Write-File/Read-File · build.log :s73, 2026-10-30 04:34:12, 2026-10-30 06:25:20
+    %% events Write-File | Read-File
+    %% level 3 | m30
+    %% about by: activity | 8 | fs01engineeringbuild.log | fs01engineeringbuild.log
+    Focus-Window · build-agent-07 - Terminal :s355, 2026-10-30 04:47:49, 2026-10-30 05:00:25
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s359, 2026-10-30 05:05:43, 2026-10-30 05:14:13
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s361, 2026-10-30 05:14:34, 2026-10-30 05:27:17
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Focus-Window · build-agent-07 - Terminal :s367, 2026-10-30 05:34:40, 2026-10-30 06:05:06
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    search chrome :m32, 2026-10-30 06:05:07, 2026-10-30 06:41:27
+    %% level 2 |
+    %% about code: sharing search chrome | 12 |  |
+    Focus-Window · build-agent-07 - Terminal :s373, 2026-10-30 06:14:27, 2026-10-30 06:24:59
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |
+    Read-File · mail.pst :s74, 2026-10-30 06:25:20, 2026-10-30 06:44:00
+    %% events Read-File | Logoff-User
+    %% level 3 | m30
+    %% about by: activity | 1 | fs01engineeringmail.pst | fs01engineeringmail.pst
+    Focus-Window · build-agent-07 - Terminal :s379, 2026-10-30 06:32:39, 2026-10-30 06:41:07
+    %% events Focus-Window | Unfocus-Window
+    %% level 3 | m28
+    %% about pair Focus-Window to Unfocus-Window (inferred) | 2 | build-agent-07 - Terminal |

@@ -23,6 +23,10 @@ import stroom.ai.shared.MermaidGanttParser;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -108,7 +112,8 @@ class TestAiGanttChart {
         final List<Task> atThree = gantt.atLevel(AiGanttChart.level(9, gantt.maxLevel())).getSections().getFirst()
                 .tasks();
 
-        assertThat(atOne).containsExactly(theme, plain);
+        // A task of no level in a chart with levels is a detail, drawn at the deepest level only.
+        assertThat(atOne).containsExactly(theme);
         assertThat(atThree).containsExactly(theme, merged, finest, plain);
         assertThat(AiGanttChart.rows(atOne, scale)).hasSize(1);
         assertThat(AiGanttChart.rows(atThree, scale)).hasSize(3);
@@ -359,8 +364,9 @@ class TestAiGanttChart {
         // A task with no id has none.
         assertThat(AiGanttChart.svg(MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n")))
                 .contains("<g class=\"ai-gantt-task\" data-task=\"0.0\">");
-        // No connectors with nothing in focus and the links not shown.
-        assertThat(svg).doesNotContain(AiGanttChart.LINK_CLASS);
+        // Every connector drawn, hidden: nothing in focus and the links not shown.
+        assertThat(svg).doesNotContain(AiGanttChart.LINK_FOCUS_CLASS, AiGanttChart.LINKS_SHOWN_CLASS)
+                .contains("<path class=\"" + AiGanttChart.LINK_CLASS + "\" data-child=\"m1\" data-parent=\"a1\"");
     }
 
     @Test
@@ -377,10 +383,10 @@ class TestAiGanttChart {
                 // Its sibling and its sibling's child.
                 "<g class=\"ai-gantt-task " + AiGanttChart.FADED_CLASS + "\" data-task=\"0.2\"",
                 "<g class=\"ai-gantt-task " + AiGanttChart.FADED_CLASS + "\" data-task=\"0.5\"");
-        // A connector to its parent and from each child: only its own.
+        // A connector to its parent and from each child shown; the others drawn, hidden.
         assertThat(count(svg, "<path class=\"" + AiGanttChart.LINK_CLASS + " " + AiGanttChart.LINK_FOCUS_CLASS
                               + "\"")).isEqualTo(3);
-        assertThat(count(svg, "<path class=\"" + AiGanttChart.LINK_CLASS)).isEqualTo(3);
+        assertThat(count(svg, "<path class=\"" + AiGanttChart.LINK_CLASS)).isEqualTo(5);
         // Drawn over the lanes, never in the pointer's way (the CSS says so of the group).
         assertThat(svg).contains("<g class=\"ai-gantt-links\">");
 
@@ -395,9 +401,11 @@ class TestAiGanttChart {
     void showingTheLinksDrawsEveryChildToParentConnectorOfTheLevelsDrawn() {
         final MermaidGantt gantt = MermaidGanttParser.parse(LEVELS);
 
-        // Five children, each with its parent drawn.
+        // Five children, each with its parent drawn: shown by a class on the SVG.
         final String all = AiGanttChart.svg(gantt, null, AiGanttChart.WIDTH, null, true, null);
         assertThat(count(all, "<path class=\"" + AiGanttChart.LINK_CLASS + "\"")).isEqualTo(5);
+        assertThat(all).startsWith("<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ai-gantt-svg "
+                                   + AiGanttChart.LINKS_SHOWN_CLASS + "\"");
         assertThat(all).doesNotContain(AiGanttChart.LINK_FOCUS_CLASS, AiGanttChart.FADED_CLASS);
         // At level 2, the two themes' links to the activity only.
         assertThat(count(AiGanttChart.svg(gantt.atLevel(2), null, AiGanttChart.WIDTH, null, true, null),
@@ -417,17 +425,17 @@ class TestAiGanttChart {
         final Task parent = task("p", 0, 2 * HOUR);
 
         // The parent a row above: from the child's top, 3 pixels in, up to the parent's bottom.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false),
-                new AiGanttChart.Box(parent, 90, 300, 32, false))).isEqualTo("M103,44 V38");
+        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
+                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M103,44 V38");
         // Below it: from the child's bottom down to the parent's top.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false),
-                new AiGanttChart.Box(parent, 90, 300, 86, false))).isEqualTo("M103,56 V80");
+        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
+                new AiGanttChart.Box(parent, 90, 300, 86, false, 0, false))).isEqualTo("M103,56 V80");
         // A parent cut off by a zoom before the child's start: along its edge to where it ends.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false),
-                new AiGanttChart.Box(parent, 20, 60, 32, false))).isEqualTo("M103,44 V38 H60");
+        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
+                new AiGanttChart.Box(parent, 20, 60, 32, false, 0, false))).isEqualTo("M103,44 V38 H60");
         // A marker's from its centre.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 95, 105, 50, true),
-                new AiGanttChart.Box(parent, 90, 300, 32, false))).isEqualTo("M100,44 V38");
+        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 95, 105, 50, true, 0, false),
+                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M100,44 V38");
     }
 
     @Test
@@ -441,6 +449,309 @@ class TestAiGanttChart {
                 .contains(">Reviewing the quarterly finan\u2026</text>");
         // One shown whole has none.
         assertThat(count(legend, AiGanttChart.FULL_TEXT_ATTRIBUTE)).isOne();
+    }
+
+    @Test
+    void lanesOfDaysAreDrawnOnTheTimeOfDayEachBarInItsLanesDay() {
+        // Chat 197's chart, lanes by day (2026-11-28): each day's bars were in its sixth of a week's axis.
+        final MermaidGantt gantt = c197("c197-pieces.mmd");
+
+        final String svg = AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_RELATION));
+
+        assertThat(AiGanttChart.isDayLanes(gantt)).isTrue();
+        assertThat(svg).contains("data-day-lanes=\"true\"", "data-from=\"0\"",
+                "data-to=\"" + MermaidGantt.MILLIS_PER_DAY + "\"",
+                "data-day=\"" + MermaidGantt.wallClock(2026, 10, 26, 0, 0, 0, 0) + "\"");
+        // Monday's mailbox archive, 00:00 to 07:09: from the plot's left, over a quarter of its width (162 to 700).
+        final String monday = group(svg, key(gantt, "a1_2"));
+        assertThat(monday).contains(" x=\"162\" ");
+        assertThat(barWidth(monday)).isGreaterThan(0.29 * 538);
+        // The axis the time of day only: no dates, to 24:00.
+        assertThat(svg).contains(">00:00</text>", ">24:00</text>").doesNotContain("ai-gantt-date");
+        assertThat(AiGanttChart.dayStart("2026-10-25 Sun")).isEqualTo(MermaidGantt.wallClock(2026, 10, 25, 0, 0, 0,
+                0));
+        assertThat(AiGanttChart.dayStart("host-1")).isEqualTo(-1);
+        assertThat(AiGanttChart.dayStart("2026-13-01")).isEqualTo(-1);
+        assertThat(AiGanttChart.dayStart("2026-10-25x")).isEqualTo(-1);
+    }
+
+    @Test
+    void aSpanPastMidnightIsDrawnInEachDaysLaneItsEndsWhereTheyAre() {
+        final MermaidGantt gantt = c197("c197-pieces.mmd");
+
+        final String svg = AiGanttChart.svg(gantt, settings(3, null, false, null, AiGanttChart.BY_RELATION));
+
+        // Outlook, Sunday 23:41 to Monday 07:09: its start in Sunday's lane, its end in Monday's.
+        final String key = key(gantt, "s78");
+        final List<String> groups = groups(svg, key);
+        assertThat(groups).hasSize(2);
+        assertThat(groups.get(0)).contains("data-edge=\"start\"").doesNotContain("data-edge=\"end\"");
+        assertThat(groups.get(1)).contains("data-edge=\"end\"").doesNotContain("data-edge=\"start\"");
+    }
+
+    @Test
+    void connectorsRunToThePieceOfTheActivityInTheChildsOwnLaneAndUp() {
+        final MermaidGantt gantt = c197("c197-pieces.mmd");
+
+        final String svg = AiGanttChart.svg(gantt, settings(3, null, true, null, AiGanttChart.BY_RELATION));
+
+        final List<int[]> lanes = lanes(svg);
+        final Matcher link = Pattern.compile("<path class=\"ai-gantt-link\" data-child=\"([^\"]*)\" "
+                                             + "data-parent=\"(a\\d+(?:_\\d+)?)\" d=\"M[0-9.]+,([0-9.]+) V([0-9.]+)")
+                .matcher(svg);
+        int links = 0;
+        final List<String> across = new ArrayList<>();
+        while (link.find()) {
+            final double from = Double.parseDouble(link.group(3));
+            final double to = Double.parseDouble(link.group(4));
+            // Each to its activity's piece of the child's day: in the same lane, and above it.
+            if (laneOf(lanes, from) == laneOf(lanes, to)) {
+                assertThat(to).as(link.group(1) + " to " + link.group(2)).isLessThan(from);
+            } else {
+                across.add(link.group(1) + " to " + link.group(2));
+            }
+            links++;
+        }
+        assertThat(links).isGreaterThan(30);
+        // But a theme on a day its activity has no piece (m19, a Wednesday theme of Tuesday's activity), as its
+        // data says.
+        assertThat(across).containsExactly("m19 to a3");
+    }
+
+    @Test
+    void aParentIsAboveItsChildrenAndEachFamilyInRowsOfItsOwn() {
+        final Scale scale = new Scale(0, 10 * HOUR, 0, 1000);
+        // Two activities at once, each with a span: today's packing by start put the second activity between the
+        // first and its span (the user, 2026-11-28).
+        final Task first = new Task("first", "a1", List.of(), 0, 4 * HOUR).withLevel(1, null);
+        final Task second = new Task("second", "a2", List.of(), HOUR, 5 * HOUR).withLevel(1, null);
+        final Task firstSpan = new Task("first span", "s1", List.of(), 0, 2 * HOUR).withLevel(3, "a1");
+        final Task secondSpan = new Task("second span", "s2", List.of(), 2 * HOUR, 3 * HOUR).withLevel(3, "a2");
+        final Task later = new Task("later", "a3", List.of(), 6 * HOUR, 7 * HOUR).withLevel(1, null);
+        final Task laterSpan = new Task("later span", "s3", List.of(), 6 * HOUR, 7 * HOUR).withLevel(3, "a3");
+
+        final List<List<Task>> rows = AiGanttChart.rows(List.of(secondSpan, firstSpan, second, first, laterSpan,
+                later), scale);
+
+        // The first family, then the second below it; the later family beside the first, sharing its rows.
+        assertThat(rows).hasSize(4);
+        assertThat(rows.get(0)).containsExactly(first, later);
+        assertThat(rows.get(1)).containsExactly(firstSpan, laterSpan);
+        assertThat(rows.get(2)).containsExactly(second);
+        assertThat(rows.get(3)).containsExactly(secondSpan);
+    }
+
+    @Test
+    void chat197sLanesKeepEveryParentAboveItsChildren() {
+        final MermaidGantt gantt = c197("c197-pieces.mmd");
+
+        for (int level = 2; level <= 3; level++) {
+            final String svg = AiGanttChart.svg(gantt, settings(level, null, true, null, AiGanttChart.BY_RELATION));
+            final List<int[]> lanes = lanes(svg);
+            final Matcher link = Pattern.compile("<path class=\"ai-gantt-link\"[^>]* d=\"M[0-9.]+,([0-9.]+) V([0-9.]+)")
+                    .matcher(svg);
+            while (link.find()) {
+                final double from = Double.parseDouble(link.group(1));
+                final double to = Double.parseDouble(link.group(2));
+                if (laneOf(lanes, from) == laneOf(lanes, to)) {
+                    assertThat(to).as("level " + level + ": " + link.group()).isLessThan(from);
+                }
+            }
+        }
+    }
+
+    @Test
+    void pointingAtATaskChangesOnlyClassesSoEveryElementStaysAsDrawn() {
+        // Each hover drew the whole chart again (chat 197, 2026-11-28): the element pointed at was replaced and its
+        // tooltip anchored to one no longer shown.
+        final MermaidGantt gantt = c197("c197-pieces.mmd");
+
+        final String plain = AiGanttChart.svg(gantt, settings(3, null, false, null, AiGanttChart.BY_RELATION));
+        final String focused = AiGanttChart.svg(gantt, settings(3, null, false, "a1_2", AiGanttChart.BY_RELATION));
+        final String linked = AiGanttChart.svg(gantt, settings(3, null, true, null, AiGanttChart.BY_RELATION));
+        final String picked = AiGanttChart.svg(gantt, new AiGanttChart.Settings(3, null, 1000, "ai-gantt-c1", false,
+                null, AiGanttChart.BY_RELATION));
+
+        // The same elements, in the same places: only their classes differ.
+        assertThat(withoutClasses(focused)).isEqualTo(withoutClasses(plain));
+        assertThat(withoutClasses(linked)).isEqualTo(withoutClasses(plain));
+        assertThat(withoutClasses(picked)).isEqualTo(withoutClasses(plain));
+        assertThat(focused).contains(AiGanttChart.CURRENT_CLASS, AiGanttChart.LINK_FOCUS_CLASS);
+        // Which connectors are its: the browser's test, on each connector's ends.
+        assertThat(AiGanttChart.isFocusLink("s5", "a1_2", "a1_2")).isTrue();
+        assertThat(AiGanttChart.isFocusLink("a1_2", "x", "a1_2")).isTrue();
+        assertThat(AiGanttChart.isFocusLink("s5", "m2", "a1_2")).isFalse();
+        assertThat(AiGanttChart.isFocusLink("s5", "m2", null)).isFalse();
+        assertThat(AiGanttChart.isDimmed("ai-gantt-c2", "ai-gantt-c1")).isTrue();
+        assertThat(AiGanttChart.isDimmed("ai-gantt-c1", "ai-gantt-c1")).isFalse();
+        assertThat(AiGanttChart.isDimmed("ai-gantt-c2", null)).isFalse();
+    }
+
+    @Test
+    void byRelationEachSpanHasItsActivitysColourAtEveryLevelAndTheLegendIsTheActivities() {
+        final MermaidGantt gantt = c197("c197-pieces.mmd");
+        final Task mailbox = taskById(gantt, "a1_2");
+        final Task outlook = taskById(gantt, "s5");
+        final Task chrome = taskById(gantt, "s76");
+
+        final String colour = AiGanttChart.seriesClass(mailbox, gantt, AiGanttChart.BY_RELATION);
+        // A detail of the mailbox archive in its colour; one in no activity grey.
+        assertThat(AiGanttChart.seriesClass(outlook, gantt, AiGanttChart.BY_RELATION)).isEqualTo(colour);
+        assertThat(AiGanttChart.seriesClass(chrome, gantt, AiGanttChart.BY_RELATION)).isEqualTo("ai-gantt-other");
+        final List<String> atOne = legend(AiGanttChart.svg(gantt, settings(1, null, false, null,
+                AiGanttChart.BY_RELATION)));
+        final List<String> atThree = legend(AiGanttChart.svg(gantt, settings(3, null, false, null,
+                AiGanttChart.BY_RELATION)));
+        assertThat(atOne).startsWith("Reviewing mailbox archive").doesNotContain("pull request", "inbox outlook");
+        assertThat(atThree).startsWith(atOne.toArray(String[]::new));
+        assertThat(colourIn(AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_RELATION)),
+                key(gantt, "a1_2"))).isEqualTo(colourIn(AiGanttChart.svg(gantt, settings(3, null, false, null,
+                AiGanttChart.BY_RELATION)), key(gantt, "a1_2"))).isEqualTo(colour);
+    }
+
+    @Test
+    void aSpansLineCopiedWithoutItsLevelIsNeverAnActivity() {
+        // Chat 197's answer ended with a span's line copied again without its comments: it was drawn as a level-1
+        // activity, "Focus-Window · build-agent-07 - Terminal" in the activities' legend.
+        final MermaidGantt gantt = c197("c197-block.mmd");
+
+        final String svg = AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_RELATION));
+
+        assertThat(legend(svg)).noneMatch(name -> name.startsWith("Focus-Window"));
+        assertThat(svg).doesNotContain(">Focus-Window");
+    }
+
+    @Test
+    void byKindEachSpanIsColouredByItsKindAndTheLegendIsTheKinds() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section host
+                    Finance :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 | | activity
+                    Sites :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                    %% level 2 | a1 | theme
+                    Chrome :s1, 2026-11-23 09:10:00, 2026-11-23 09:20:00
+                    %% level 3 | m1 | focus session
+                    Word :s2, 2026-11-23 10:10:00, 2026-11-23 10:20:00
+                    %% level 3 | a1 | focus session
+                """);
+
+        final String byKind = AiGanttChart.svg(gantt, settings(3, null, false, null, AiGanttChart.BY_KIND));
+        final String byRelation = AiGanttChart.svg(gantt, settings(3, null, false, null, AiGanttChart.BY_RELATION));
+
+        assertThat(legend(byKind)).containsExactly("activity", "theme", "focus session");
+        assertThat(legend(byRelation)).containsExactly("Finance");
+        assertThat(AiGanttChart.seriesClass(taskById(gantt, "s2"), gantt, AiGanttChart.BY_KIND))
+                .isEqualTo(AiGanttChart.seriesClass(taskById(gantt, "s1"), gantt, AiGanttChart.BY_KIND))
+                .isEqualTo("ai-gantt-c3");
+        // Its colours of every level: at the broadest, the activity keeps the first.
+        assertThat(legend(AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_KIND))))
+                .containsExactly("activity");
+        // A chart without levels keeps its names' colours whatever the scheme.
+        final MermaidGantt flat = MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n");
+        assertThat(AiGanttChart.seriesClass(flat.getSections().getFirst().tasks().getFirst(), flat,
+                AiGanttChart.BY_KIND)).isEqualTo("ai-gantt-c1");
+        assertThat(AiGanttChart.levelName(1, 3)).isEqualTo("Activities");
+        assertThat(AiGanttChart.levelName(2, 3)).isEqualTo("Themes");
+        assertThat(AiGanttChart.levelName(3, 3)).isEqualTo("Full detail");
+        assertThat(AiGanttChart.levelName(3, 4)).isEqualTo("Level 3");
+    }
+
+    private static AiGanttChart.Settings settings(final int level,
+                                                  final long[] view,
+                                                  final boolean links,
+                                                  final String focus,
+                                                  final String scheme) {
+        return new AiGanttChart.Settings(level, view, 1000, null, links, focus, scheme);
+    }
+
+    private static MermaidGantt c197(final String resource) {
+        try (InputStream in = TestAiGanttChart.class.getResourceAsStream(resource)) {
+            return MermaidGanttParser.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Task taskById(final MermaidGantt gantt, final String id) {
+        return gantt.getSections().stream().flatMap(section -> section.tasks().stream())
+                .filter(task -> id.equals(task.id())).findFirst().orElseThrow();
+    }
+
+    // A task's key in the chart drawn whole.
+    private static String key(final MermaidGantt gantt, final String id) {
+        for (int i = 0; i < gantt.getSections().size(); i++) {
+            final MermaidGantt.Section section = gantt.getSections().get(i);
+            for (final Task task : section.tasks()) {
+                if (id.equals(task.id())) {
+                    return AiGanttChart.taskKey(i, section, task);
+                }
+            }
+        }
+        throw new AssertionError("no task " + id);
+    }
+
+    private static String group(final String svg, final String key) {
+        return groups(svg, key).getFirst();
+    }
+
+    // Each group drawn of a task, by its key.
+    private static List<String> groups(final String svg, final String key) {
+        final List<String> groups = new ArrayList<>();
+        int at = svg.indexOf(AiGanttChart.TASK_ATTRIBUTE + "=\"" + key + "\"");
+        while (at >= 0) {
+            groups.add(svg.substring(at, svg.indexOf("</g>", at)));
+            at = svg.indexOf(AiGanttChart.TASK_ATTRIBUTE + "=\"" + key + "\"", at + 1);
+        }
+        assertThat(groups).as("the task " + key).isNotEmpty();
+        return groups;
+    }
+
+    private static double barWidth(final String group) {
+        final Matcher width = Pattern.compile("<rect class=\"ai-gantt-bar [^>]* width=\"([0-9.]+)\"").matcher(group);
+        assertThat(width.find()).isTrue();
+        return Double.parseDouble(width.group(1));
+    }
+
+    private static String colourIn(final String svg, final String key) {
+        final Matcher series = Pattern.compile("data-series=\"([^\"]+)\"").matcher(group(svg, key));
+        assertThat(series.find()).isTrue();
+        return series.group(1);
+    }
+
+    // Each lane's top and bottom.
+    private static List<int[]> lanes(final String svg) {
+        final Matcher lane = Pattern.compile("<g class=\"ai-gantt-lane[^\"]*\" data-top=\"(\\d+)\" "
+                                             + "data-bottom=\"(\\d+)\"").matcher(svg);
+        final List<int[]> lanes = new ArrayList<>();
+        while (lane.find()) {
+            lanes.add(new int[]{Integer.parseInt(lane.group(1)), Integer.parseInt(lane.group(2))});
+        }
+        return lanes;
+    }
+
+    private static int laneOf(final List<int[]> lanes, final double y) {
+        for (int i = 0; i < lanes.size(); i++) {
+            if (y >= lanes.get(i)[0] && y < lanes.get(i)[1]) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String withoutClasses(final String svg) {
+        return svg.replaceAll(" class=\"[^\"]*\"", "").replaceAll(" aria-pressed=\"[^\"]*\"", "");
+    }
+
+    private static List<String> legend(final String svg) {
+        final Matcher text = Pattern.compile("<text class=\"ai-gantt-legend-text\"[^>]*>([^<]*)</text>")
+                .matcher(svg);
+        final List<String> names = new ArrayList<>();
+        while (text.find()) {
+            names.add(text.group(1).replace("\u2026", ""));
+        }
+        return names;
     }
 
     private static Task task(final String name, final long start, final long end) {

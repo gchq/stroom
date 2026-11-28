@@ -72,7 +72,7 @@ class TestAiMermaidCharts {
     }
 
     @Test
-    void aChartWithLevelsIsDrawnALevelAtATimeWithItsDetailButtonsAndOneWithoutHasNone() {
+    void aChartWithLevelsIsDrawnALevelAtATimeWithItsDetailAndColourDropDownsAndOneWithoutHasNone() {
         final String text = """
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -87,29 +87,60 @@ class TestAiMermaidCharts {
         final MermaidGantt gantt = AiMermaidCharts.parse(text);
 
         final String broadest = AiMermaidCharts.chart(text);
+        // A labelled drop-down of its levels, the one drawn chosen, in place of Less and More detail buttons.
         assertThat(broadest).contains("data-gantt-level=\"1\"")
-                .contains("class=\"ai-gantt-button ai-gantt-less\" title=\"Show broader spans\" aria-label=\"Show "
-                          + "broader spans\" disabled>")
-                .contains("class=\"ai-gantt-button ai-gantt-more\" title=\"Show finer spans\" aria-label=\"Show "
-                          + "finer spans\"><")
-                .contains("<span>Less detail</span>", "<span>More detail</span>");
+                .contains("<span>Detail</span><select class=\"ai-gantt-select " + AiMermaidCharts.DETAIL_CLASS
+                          + "\" aria-label=\"Detail\"><option value=\"1\" selected>Activities</option>"
+                          + "<option value=\"2\">Themes</option><option value=\"3\">Full detail</option></select>")
+                .doesNotContain("ai-gantt-less", "ai-gantt-more", "Less detail", "More detail");
+        // The colour scheme's, by relation first.
+        assertThat(broadest).contains("<span>Colours</span><select class=\"ai-gantt-select "
+                                      + AiMermaidCharts.COLOUR_CLASS + "\" aria-label=\"Colours\"><option "
+                                      + "value=\"relation\" selected>By relation</option><option value=\"kind\">By "
+                                      + "kind</option></select>")
+                .doesNotContain(AiMermaidCharts.COLOUR_ATTRIBUTE);
         // The plot has the broadest level only (the source keeps every level, to draw again).
         assertThat(plot(broadest)).contains("Finance proposal").doesNotContain("Real-estate sites",
                 "realestate.example");
 
-        final String finest = AiMermaidCharts.chart(text, gantt, null, AiGanttChart.WIDTH, true, 7);
-        assertThat(plot(finest)).contains("Real-estate sites", "realestate.example");
-        assertThat(finest).contains("data-gantt-level=\"3\"")
-                .contains("ai-gantt-more\" title=\"Show finer spans\" aria-label=\"Show finer spans\" disabled>");
+        final String finest = AiMermaidCharts.chart(text, gantt, null, AiGanttChart.WIDTH, true, 7,
+                AiGanttChart.BY_KIND);
+        assertThat(plot(finest)).contains("data-task-id=\"m1\"", "data-task-id=\"s3\"");
+        assertThat(finest).contains("data-gantt-level=\"3\"", "<option value=\"3\" selected>Full detail</option>",
+                AiMermaidCharts.COLOUR_ATTRIBUTE + "=\"kind\"", "<option value=\"kind\" selected>By kind</option>");
 
-        // A toggle for every link, off at first, and a hint that says what pointing at and clicking a bar do.
+        // A toggle for every link, off at first; the help button last, its text no longer inline.
         assertThat(broadest).contains("<button type=\"button\" aria-pressed=\"false\" class=\"ai-gantt-button "
-                                      + AiMermaidCharts.LINKS_CLASS + "\"", "<span>Show links</span>",
-                "point at a bar to see what it holds, click it to keep that");
+                                      + AiMermaidCharts.LINKS_CLASS + "\"", "<span>Show links</span>")
+                .doesNotContain("ai-gantt-hint", "Drag across the times");
+        final String tools = broadest.substring(0, broadest.indexOf(AiMermaidCharts.PLOT_CLASS));
+        assertThat(tools.substring(tools.lastIndexOf("<button"))).contains(AiMermaidCharts.HELP_CLASS,
+                "aria-label=\"How to use this chart\"", "aria-expanded=\"false\"");
 
+        // Two levels: Activities and Full detail.
+        assertThat(AiMermaidCharts.detailSelect(2, 2)).contains(">Activities</option>",
+                "<option value=\"2\" selected>Full detail</option>").doesNotContain("Themes");
         assertThat(AiMermaidCharts.chart("gantt\n    t :2026-11-23, 1d\n"))
-                .doesNotContain("ai-gantt-less", "ai-gantt-more", "data-gantt-level", AiMermaidCharts.LINKS_CLASS)
-                .contains("click a bar or a name to pick it out");
+                .doesNotContain(AiMermaidCharts.DETAIL_CLASS, AiMermaidCharts.COLOUR_CLASS, "data-gantt-level",
+                        AiMermaidCharts.LINKS_CLASS)
+                .contains(AiMermaidCharts.HELP_CLASS);
+    }
+
+    @Test
+    void theHelpSaysHowToUseTheChartsControls() {
+        assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::label)
+                .containsExactly("Zoom", "Time", "Spans", "Detail", "Colours", "Links", "Legend");
+        assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::value)
+                .anySatisfy(value -> assertThat(value).contains("times at the band's edges"))
+                .anySatisfy(value -> assertThat(value).contains("time under the pointer"))
+                .anySatisfy(value -> assertThat(value).contains("Activities, Themes or Full detail"))
+                .anySatisfy(value -> assertThat(value).contains("By relation", "By kind"))
+                .anySatisfy(value -> assertThat(value).contains("Show links"));
+        // Without levels: no drop-downs or links to explain.
+        assertThat(AiGanttTooltips.helpLines(false)).extracting(AiGanttTooltips.Line::label)
+                .containsExactly("Zoom", "Time", "Bars");
+        assertThat(AiGanttTooltips.help(false).asString()).contains("How to use this chart")
+                .doesNotContain("ai-gantt-tooltip-swatch");
     }
 
     @Test

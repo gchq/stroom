@@ -21,26 +21,46 @@ import stroom.ai.shared.MermaidGantt.Section;
 import stroom.ai.shared.MermaidGantt.Task;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /// Draws a Mermaid gantt chart of the subset ([stroom.ai.shared.MermaidGanttParser]) as SVG, in the chat, with
-/// Stroom's own code (no Mermaid library, nothing run): a lane per section, its tasks packed into as few rows as
-/// don't overlap (as Mermaid's compact display), a bar per task and a diamond per marker, coloured by the task's
-/// name (eight colours, the rest grey), a time axis below and a legend of the names. A bar shows its title in it
-/// where it fits, and a small diamond at each end for its start and end events. Each task, and each of its ends, says
-/// which it is (data attributes) for [AiGanttInteraction] to show Stroom's own tooltip of it ([AiGanttTooltips]) when
-/// it is pointed at; a legend item cut short keeps its whole name for its tooltip. A name can be picked out (a click
-/// on its bar or legend item): its bars highlighted, the others dimmed. Every text is escaped; the colours and lines
-/// are CSS classes, themed for light and dark (`ask-stroom-ai.css`). The layout's maths are here, apart from the
-/// markup, so they can be tested.
+/// Stroom's own code (no Mermaid library, nothing run): a lane per section, a bar per task and a diamond per marker,
+/// a time axis below and a legend. A bar shows its title in it where it fits, and a small diamond at each end for its
+/// start and end events. Each task, and each of its ends, says which it is (data attributes) for
+/// [AiGanttInteraction] to show Stroom's own tooltip of it ([AiGanttTooltips]) when it is pointed at; a legend item
+/// cut short keeps its whole name for its tooltip. Every text is escaped; the colours and lines are CSS classes,
+/// themed for light and dark (`ask-stroom-ai.css`). The layout's maths are here, apart from the markup, so they can
+/// be tested.
 ///
-/// A chart with levels shows how its spans nest ([AiGanttHierarchy]): one task in focus (pointed at, or pinned by a
-/// click) has its parent and children outlined (dotted) with a dotted connector to each, the rest faded; and every
-/// child-to-parent connector of the levels shown can be drawn at once (the "Show links" toggle).
+/// Colours: a chart without levels colours each task by its name (eight colours in the order the names first
+/// appear, the rest grey). A chart with levels colours each task by its level-1 activity (the task it belongs to at
+/// the broadest level: a family shares a colour, so colours never change between levels), or, as the chart's colour
+/// scheme chooses, by its kind (`%% level`'s third part: a theme, a run, a focus session...). The order of the
+/// colours is of the whole chart, every level, so a series keeps its colour; the legend lists only the series of
+/// the tasks the span and level drawn show (decided by the user, 2026-11-28).
 ///
-/// A chart can be drawn zoomed to a span of its period ([AiGanttZoom]): only the tasks the span shows, cut to it,
-/// with ticks for the span; and at another width (a dialog's). The SVG carries its span and plot's bounds as data
-/// attributes, for [AiGanttInteraction] to map the pointer to times, and a hidden band it shows while dragging.
+/// Lanes: tasks are packed into as few rows as don't overlap, a parent always above its children and each family
+/// (a task and the tasks under it in its lane) in rows of its own, side by side with other families where they
+/// don't overlap in time. A chart whose lanes are all days (sections named `YYYY-MM-DD`, as gantt_chart's "by day"
+/// charts are) is drawn on the time of day, 00:00 to 24:00, shared by every lane, each task at its time of day in
+/// its day's lane (and in the next day's where it runs past midnight); its zoom is on the time of day too.
+///
+/// Axis: the times closest to the plot, the dates in a second row below them (each date once, at its first tick or
+/// at midnight); the step and format of the ticks chosen from the span drawn (seconds, minutes, hours or days), so
+/// they are redone on every zoom; a chart of day lanes shows the time of day only.
+///
+/// Interaction without drawing again ([AiGanttInteraction]): every child-to-parent connector is drawn, hidden until
+/// the links are shown or its task is in focus; the task in focus, the links shown and the series picked out are
+/// classes the browser changes on the SVG drawn, so the element pointed at stays where it is. The SVG carries its
+/// span and plot's bounds as data attributes (and each lane's day, where lanes are days) for the browser to map the
+/// pointer to times, a hidden band and its edges' times it shows while dragging, and a hidden guide and label of the
+/// time under the pointer.
 final class AiGanttChart {
 
     /// The width a chart is first drawn at in the chat, before it is drawn again at the width it has room for
@@ -50,7 +70,7 @@ final class AiGanttChart {
     static final int MIN_WIDTH = 480;
     /// The least room between two ticks, in pixels, on a chart drawn wider than [#WIDTH].
     static final int TICK_SPACING = 70;
-    /// The attribute on the SVG giving the first time of the span drawn.
+    /// The attribute on the SVG giving the first time of the span drawn (a time of day where lanes are days).
     static final String FROM_ATTRIBUTE = "data-from";
     /// The attribute on the SVG giving the last time of the span drawn.
     static final String TO_ATTRIBUTE = "data-to";
@@ -62,24 +82,48 @@ final class AiGanttChart {
     static final String PLOT_TOP_ATTRIBUTE = "data-plot-top";
     /// The attribute on the SVG giving the y where the plot's axis ends.
     static final String PLOT_BOTTOM_ATTRIBUTE = "data-plot-bottom";
+    /// The attribute on the SVG giving the y where the lanes end (the axis's top).
+    static final String LANES_BOTTOM_ATTRIBUTE = "data-lanes-bottom";
     /// The attribute on the SVG giving the width it is drawn at.
     static final String WIDTH_ATTRIBUTE = "data-width";
     /// The attribute on the SVG giving the height it is drawn at.
     static final String HEIGHT_ATTRIBUTE = "data-height";
+    /// The attribute on the SVG, `true` where its lanes are days drawn on the time of day.
+    static final String DAY_LANES_ATTRIBUTE = "data-day-lanes";
+    /// The attribute on a lane giving its day's first time (where lanes are days).
+    static final String DAY_ATTRIBUTE = "data-day";
+    /// The attribute on a lane giving its top.
+    static final String LANE_TOP_ATTRIBUTE = "data-top";
+    /// The attribute on a lane giving its bottom.
+    static final String LANE_BOTTOM_ATTRIBUTE = "data-bottom";
+    /// The class of a lane's group.
+    static final String LANE_CLASS = "ai-gantt-lane";
     /// The class of the band shown over the plot while a span is dragged across it.
     static final String BAND_CLASS = "ai-gantt-band";
+    /// The class of the time at the band's left edge while a span is dragged.
+    static final String BAND_FROM_CLASS = "ai-gantt-band-from";
+    /// The class of the time at the band's right edge while a span is dragged.
+    static final String BAND_TO_CLASS = "ai-gantt-band-to";
+    /// The class of the faint line under the pointer over the plot.
+    static final String GUIDE_CLASS = "ai-gantt-guide";
+    /// The class of the label of the time under the pointer.
+    static final String POINTER_CLASS = "ai-gantt-pointer";
+    /// The class of the label's background.
+    static final String POINTER_BACK_CLASS = "ai-gantt-pointer-back";
+    /// The class of the label's text.
+    static final String POINTER_TEXT_CLASS = "ai-gantt-pointer-text";
     /// The most names with a colour of their own; the rest are grey.
     static final int COLOURS = 8;
     /// The name drawn grey, as the tool writes the names past its top ones.
     static final String OTHER = "Other";
     /// The most ticks on the axis.
     static final int MAX_TICKS = 8;
-    /// The attribute on a bar, marker or legend item giving the name it is of, as its colour's class (one legend
-    /// item, so one series, holds the grey names together).
+    /// The attribute on a bar, marker, end, title or legend item giving the series it is of, as its colour's class
+    /// (one legend item, so one series, holds the grey names together).
     static final String SERIES_ATTRIBUTE = "data-series";
     /// The class of a legend item, which a click or Enter picks out.
     static final String LEGEND_ITEM_CLASS = "ai-gantt-legend-item";
-    /// The class of what isn't of the name picked out.
+    /// The class of what isn't of the series picked out.
     static final String DIMMED_CLASS = "ai-gantt--dimmed";
     /// The class of a task's group: its bar or marker, its title and its ends.
     static final String TASK_CLASS = "ai-gantt-task";
@@ -101,10 +145,24 @@ final class AiGanttChart {
     static final String RELATED_CLASS = "ai-gantt-task--related";
     /// The class of the other tasks while one is in focus.
     static final String FADED_CLASS = "ai-gantt-task--faded";
-    /// The class of a connector from a child to its parent.
+    /// The class of a connector from a child to its parent, hidden unless the links are shown or it is in focus.
     static final String LINK_CLASS = "ai-gantt-link";
     /// The class of a connector of the task in focus.
     static final String LINK_FOCUS_CLASS = "ai-gantt-link--focus";
+    /// The attribute on a connector giving its child's id.
+    static final String LINK_CHILD_ATTRIBUTE = "data-child";
+    /// The attribute on a connector giving its parent's id.
+    static final String LINK_PARENT_ATTRIBUTE = "data-parent";
+    /// The class of the SVG while every connector is shown.
+    static final String LINKS_SHOWN_CLASS = "ai-gantt-svg--links";
+    /// The class of the SVG.
+    static final String SVG_CLASS = "ai-gantt-svg";
+    /// The colour scheme colouring a chart with levels by each task's level-1 activity (the default).
+    static final String BY_RELATION = "relation";
+    /// The colour scheme colouring a chart with levels by each task's kind.
+    static final String BY_KIND = "kind";
+    /// The level of detail a chart with levels is first drawn at: the broadest.
+    static final int FIRST_LEVEL = 1;
 
     private static final int PADDING = 12;
     private static final int TITLE_HEIGHT = 26;
@@ -115,7 +173,13 @@ final class AiGanttChart {
     private static final int ROW_HEIGHT = 18;
     private static final int BAR_HEIGHT = 12;
     private static final int LANE_PADDING = 4;
-    private static final int AXIS_HEIGHT = 24;
+    // The axis's rows: the times, then the dates below them.
+    private static final int TIME_ROW = 14;
+    private static final int DATE_ROW = 28;
+    private static final int AXIS_HEIGHT = 36;
+    private static final int DAY_AXIS_HEIGHT = 22;
+    // The room a date on the axis takes, so the first tick's isn't written over the next day's.
+    private static final int DATE_LABEL_WIDTH = 100;
     private static final int LEGEND_ROW_HEIGHT = 18;
     private static final int LEGEND_SWATCH = 10;
     private static final int LEGEND_CHAR_WIDTH = 7;
@@ -132,6 +196,8 @@ final class AiGanttChart {
     // The least gap between two tasks in a row, in pixels.
     private static final double ROW_GAP = 2;
     private static final double MIN_BAR_WIDTH = 2;
+    // How far up a task's parents are followed to its activity.
+    private static final int MAX_DEPTH = 12;
     private static final long SECOND = 1_000L;
     private static final long MINUTE = 60 * SECOND;
     private static final long HOUR = 60 * MINUTE;
@@ -147,19 +213,32 @@ final class AiGanttChart {
     private static final String[] WEEKDAYS = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     // Mermaid's axis format when a chart gives none.
     private static final String DEFAULT_AXIS_FORMAT = "%Y-%m-%d";
-
-    /// The level of detail a chart with levels is first drawn at: the broadest.
-    static final int FIRST_LEVEL = 1;
+    private static final String GREY = "ai-gantt-other";
 
     private AiGanttChart() {
         // Static only.
     }
 
-    /// @param wanted A level of detail asked for (a button's step from the one drawn).
+    /// @param wanted A level of detail asked for.
     /// @param levels The chart's deepest level ([MermaidGantt#maxLevel]).
     /// @return The level to draw it at: the one asked for, kept within [#FIRST_LEVEL] and its deepest.
     static int level(final int wanted, final int levels) {
         return Math.max(FIRST_LEVEL, Math.min(Math.max(FIRST_LEVEL, levels), wanted));
+    }
+
+    /// @param level  A level of detail.
+    /// @param levels The chart's deepest level.
+    /// @return What the detail drop-down calls it: "Activities" for the broadest, "Full detail" for the deepest,
+    /// "Themes" for the second of three or more, else "Level n".
+    static String levelName(final int level, final int levels) {
+        if (level <= FIRST_LEVEL) {
+            return "Activities";
+        } else if (level >= levels) {
+            return "Full detail";
+        } else if (level == 2) {
+            return "Themes";
+        }
+        return "Level " + level;
     }
 
     /// @param available The width, in pixels, a chart has room for in the chat; 0 or less when it isn't known
@@ -173,7 +252,7 @@ final class AiGanttChart {
     }
 
     /// @param gantt A chart of the subset.
-    /// @return It drawn as SVG, the whole period at [#WIDTH].
+    /// @return It drawn as SVG, the whole period at [#WIDTH], every level.
     static String svg(final MermaidGantt gantt) {
         return svg(gantt, null, WIDTH);
     }
@@ -181,46 +260,59 @@ final class AiGanttChart {
     /// @param gantt A chart of the subset.
     /// @param view  The span to draw ([AiGanttZoom#dragRange]), or null for the whole period ([#range]).
     /// @param width The width to draw it at, at least [#MIN_WIDTH].
-    /// @return It drawn as SVG: the tasks the span shows, cut to it; the legend still of all the chart's names, so
-    /// the colours stay as they were.
+    /// @return It drawn as SVG, every level.
     static String svg(final MermaidGantt gantt, final long[] view, final int width) {
         return svg(gantt, view, width, null);
     }
 
     /// @param gantt     A chart of the subset.
-    /// @param view      The span to draw ([AiGanttZoom#dragRange]), or null for the whole period ([#range]).
+    /// @param view      The span to draw, or null for the whole period.
     /// @param width     The width to draw it at, at least [#MIN_WIDTH].
     /// @param highlight The series picked out (a colour's class, as [#colourClass] gives it), or null for none.
-    /// @return It drawn as SVG, as [#svg(MermaidGantt, long[], int)] gives it, the series picked out highlighted and
-    /// the rest dimmed.
+    /// @return It drawn as SVG, every level, the series picked out highlighted and the rest dimmed.
     static String svg(final MermaidGantt gantt, final long[] view, final int width, final String highlight) {
         return svg(gantt, view, width, highlight, false, null);
     }
 
-    /// @param gantt     A chart of the subset, at the level drawn.
-    /// @param view      The span to draw ([AiGanttZoom#dragRange]), or null for the whole period ([#range]).
+    /// @param gantt     A chart of the subset.
+    /// @param view      The span to draw, or null for the whole period.
     /// @param width     The width to draw it at, at least [#MIN_WIDTH].
-    /// @param highlight The series picked out (a colour's class, as [#colourClass] gives it), or null for none.
-    /// @param links     True to draw every child-to-parent connector of the tasks drawn.
+    /// @param highlight The series picked out, or null for none.
+    /// @param links     True to show every child-to-parent connector of the tasks drawn.
     /// @param focus     The id of the task in focus (pointed at or pinned), or null for none.
-    /// @return It drawn as SVG, as [#svg(MermaidGantt, long[], int, String)] gives it, the task in focus with its
-    /// parent and children outlined and connected to it, the rest faded ([AiGanttHierarchy#role]), and every
-    /// connector where `links` is true.
+    /// @return It drawn as SVG, every level, coloured by relation.
     static String svg(final MermaidGantt gantt,
                       final long[] view,
                       final int width,
                       final String highlight,
                       final boolean links,
                       final String focus) {
-        final String shownFocus = AiGanttHierarchy.isDrawn(focus, gantt)
-                ? focus
+        return svg(gantt, new Settings(gantt.maxLevel(), view, width, highlight, links, focus, BY_RELATION));
+    }
+
+    /// @param gantt    A chart of the subset, every level of it.
+    /// @param settings How to draw it.
+    /// @return It drawn as SVG at the level asked for (every level of a chart without levels): the tasks the span
+    /// shows, cut to it; the task in focus with its parent and children outlined and connected to it, the rest
+    /// faded ([AiGanttHierarchy#role]); every connector drawn, shown where the links are.
+    static String svg(final MermaidGantt gantt, final Settings settings) {
+        final int levels = gantt.maxLevel();
+        final MermaidGantt drawn = levels > 0
+                ? gantt.atLevel(level(settings.level(), levels))
+                : gantt;
+        final String focus = AiGanttHierarchy.isDrawn(settings.focus(), drawn)
+                ? settings.focus()
                 : null;
-        final int drawnWidth = Math.max(MIN_WIDTH, width);
+        final String highlight = settings.highlight();
+        final int drawnWidth = Math.max(MIN_WIDTH, settings.width());
         final int plotRight = drawnWidth - PLOT_RIGHT_MARGIN;
-        final List<String> names = names(gantt);
-        final long[] range = view == null
-                ? range(gantt)
-                : view;
+        final Colours colours = Colours.of(gantt, settings.scheme());
+        final boolean dayLanes = isDayLanes(drawn);
+        final long[] range = settings.view() == null
+                ? (dayLanes
+                ? new long[]{0, DAY}
+                : range(drawn))
+                : settings.view();
         final Scale scale = new Scale(range[0], range[1], PLOT_LEFT, plotRight);
         final StringBuilder body = new StringBuilder();
         int y = PADDING;
@@ -232,44 +324,61 @@ final class AiGanttChart {
         final int plotTop = y;
         final StringBuilder lanes = new StringBuilder();
         final List<Box> boxes = new ArrayList<>();
-        int laneIndex = 0;
-        for (final Section section : gantt.getSections()) {
-            final List<List<Task>> rows = rows(AiGanttZoom.visible(section.tasks(), scale.from(), scale.to()),
-                    scale);
+        final Drawing drawing = new Drawing(drawn, colours, scale, highlight, focus, boxes);
+        final List<Section> sections = drawn.getSections();
+        for (int laneIndex = 0; laneIndex < sections.size(); laneIndex++) {
+            final Section section = sections.get(laneIndex);
+            final long day = dayLanes
+                    ? dayStart(section.name())
+                    : 0;
+            final List<Piece> pieces = visible(pieces(drawn, laneIndex, dayLanes, day), scale.from(), scale.to());
+            final List<List<Piece>> rows = packed(pieces, scale, colours::rootOf);
             final int laneHeight = Math.max(1, rows.size()) * ROW_HEIGHT + 2 * LANE_PADDING;
-            final Lane lane = new Lane(section, laneIndex, y, laneHeight);
-            appendLane(lanes, lane, rows, new Drawing(gantt, names, scale, highlight, shownFocus, boxes),
+            appendLane(lanes, new Lane(section, laneIndex, y, laneHeight, dayLanes, day), rows, drawing,
                     drawnWidth);
-            laneIndex++;
             y += laneHeight;
         }
-        appendLinks(lanes, boxes, links, shownFocus);
-        if (gantt.getSections().isEmpty()) {
+        appendLinks(lanes, boxes, focus);
+        if (sections.isEmpty()) {
             lanes.append("<text class=\"ai-gantt-empty\" x=\"").append(PLOT_LEFT).append("\" y=\"")
                     .append(y + 14).append("\">No tasks</text>");
             y += ROW_HEIGHT + 2 * LANE_PADDING;
         }
-        final int plotBottom = y;
-        appendAxis(body, gantt.getAxisFormat(), scale, plotTop, plotBottom);
+        final int lanesBottom = y;
+        appendAxis(body, scale, dayLanes, plotTop, lanesBottom);
         body.append(lanes);
-        // Over the lanes, hidden until a span is dragged; never in the way of the pointer.
+        // Over the lanes, hidden until a span is dragged or the pointer is over the plot; never in its way.
         body.append("<rect class=\"").append(BAND_CLASS).append("\" x=\"").append(PLOT_LEFT).append("\" y=\"")
-                .append(plotTop).append("\" width=\"0\" height=\"").append(plotBottom - plotTop)
+                .append(plotTop).append("\" width=\"0\" height=\"").append(lanesBottom - plotTop)
                 .append("\" visibility=\"hidden\"/>");
-        y = plotBottom + AXIS_HEIGHT;
+        body.append("<text class=\"").append(BAND_FROM_CLASS).append("\" x=\"").append(PLOT_LEFT)
+                .append("\" y=\"").append(plotTop + 11).append("\" text-anchor=\"end\" visibility=\"hidden\"></text>");
+        body.append("<text class=\"").append(BAND_TO_CLASS).append("\" x=\"").append(PLOT_LEFT).append("\" y=\"")
+                .append(plotTop + 11).append("\" text-anchor=\"start\" visibility=\"hidden\"></text>");
+        body.append("<line class=\"").append(GUIDE_CLASS).append("\" x1=\"").append(PLOT_LEFT).append("\" y1=\"")
+                .append(plotTop).append("\" x2=\"").append(PLOT_LEFT).append("\" y2=\"").append(lanesBottom)
+                .append("\" visibility=\"hidden\"/>");
+        body.append("<g class=\"").append(POINTER_CLASS).append("\" visibility=\"hidden\"><rect class=\"")
+                .append(POINTER_BACK_CLASS).append("\" x=\"0\" y=\"0\" width=\"0\" height=\"16\" rx=\"3\"/>")
+                .append("<text class=\"").append(POINTER_TEXT_CLASS).append("\" x=\"0\" y=\"0\"></text></g>");
+        y = lanesBottom + (dayLanes
+                ? DAY_AXIS_HEIGHT
+                : AXIS_HEIGHT);
         final int axisBottom = y;
-        y = appendLegend(body, names, y, plotRight, highlight);
+        y = appendLegend(body, legendEntries(colours, boxes, drawing), y, plotRight, highlight);
         final int height = y + PADDING;
         final String label = gantt.getTitle() == null
                 ? "Timeline"
                 : gantt.getTitle();
-        return "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ai-gantt-svg\" viewBox=\"0 0 " + drawnWidth + " "
-               + height + "\" width=\"" + drawnWidth + "\" role=\"img\" aria-label=\"" + AiChatOverview.escape(label)
-               + "\" " + FROM_ATTRIBUTE + "=\"" + scale.from() + "\" " + TO_ATTRIBUTE + "=\"" + scale.to() + "\" "
-               + PLOT_LEFT_ATTRIBUTE + "=\"" + PLOT_LEFT + "\" " + PLOT_RIGHT_ATTRIBUTE + "=\"" + plotRight + "\" "
-               + PLOT_TOP_ATTRIBUTE + "=\"" + plotTop + "\" " + PLOT_BOTTOM_ATTRIBUTE + "=\"" + axisBottom + "\" "
-               + WIDTH_ATTRIBUTE + "=\"" + drawnWidth + "\" " + HEIGHT_ATTRIBUTE + "=\"" + height + "\">" + body
-               + "</svg>";
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"" + SVG_CLASS + (settings.links()
+                ? " " + LINKS_SHOWN_CLASS
+                : "") + "\" viewBox=\"0 0 " + drawnWidth + " " + height + "\" width=\"" + drawnWidth
+               + "\" role=\"img\" aria-label=\"" + AiChatOverview.escape(label) + "\" " + FROM_ATTRIBUTE + "=\""
+               + scale.from() + "\" " + TO_ATTRIBUTE + "=\"" + scale.to() + "\" " + PLOT_LEFT_ATTRIBUTE + "=\""
+               + PLOT_LEFT + "\" " + PLOT_RIGHT_ATTRIBUTE + "=\"" + plotRight + "\" " + PLOT_TOP_ATTRIBUTE + "=\""
+               + plotTop + "\" " + PLOT_BOTTOM_ATTRIBUTE + "=\"" + axisBottom + "\" " + LANES_BOTTOM_ATTRIBUTE
+               + "=\"" + lanesBottom + "\" " + DAY_LANES_ATTRIBUTE + "=\"" + dayLanes + "\" " + WIDTH_ATTRIBUTE
+               + "=\"" + drawnWidth + "\" " + HEIGHT_ATTRIBUTE + "=\"" + height + "\">" + body + "</svg>";
     }
 
     /// @param name  A bar's title.
@@ -285,7 +394,7 @@ final class AiGanttChart {
             return name;
         }
         return fit - 1 >= MIN_BAR_LABEL_CHARS
-                ? name.substring(0, fit - 1) + "\u2026"
+                ? name.substring(0, fit - 1) + "…"
                 : null;
     }
 
@@ -299,40 +408,21 @@ final class AiGanttChart {
                 : clicked;
     }
 
+    /// @param series    An element's series (a colour's class).
+    /// @param highlight The series picked out, or null for none.
+    /// @return True if it is dimmed: something else is picked out.
+    static boolean isDimmed(final String series, final String highlight) {
+        return highlight != null && !highlight.equals(series);
+    }
+
     /// @param scale Where times are drawn.
     /// @return The most ticks its axis has room for: [#MAX_TICKS] at [#WIDTH], more on a wider chart.
     static int maxTicks(final Scale scale) {
         return Math.max(MAX_TICKS, (int) ((scale.right() - scale.left()) / TICK_SPACING));
     }
 
-    /// @param axisFormat The chart's axis format, or null for Mermaid's default.
-    /// @param ticks      The axis's ticks, as [#ticks] gives them.
-    /// @return The format to write them in: the chart's own, unless it would write two ticks the same (a zoomed
-    /// span finer than it shows), then one fine enough for the ticks' step: seconds under a minute, hours and
-    /// minutes under a day (with the day when the ticks cross midnight), else the day and month.
-    static String tickFormat(final String axisFormat, final List<Long> ticks) {
-        if (ticks.size() < 2 || isDistinct(ticks, axisFormat)) {
-            return axisFormat;
-        }
-        final long step = ticks.get(1) - ticks.get(0);
-        final boolean days = ticks.get(0) / DAY != ticks.get(ticks.size() - 1) / DAY;
-        final String finer;
-        if (step < MINUTE) {
-            finer = days
-                    ? "%d %b %H:%M:%S"
-                    : "%H:%M:%S";
-        } else if (step < DAY) {
-            finer = days
-                    ? "%d %b %H:%M"
-                    : "%H:%M";
-        } else {
-            finer = "%d %b";
-        }
-        return finer;
-    }
-
     /// @param gantt A chart.
-    /// @return Its tasks' names, each once, in the order they first appear: the order of their colours.
+    /// @return Its tasks' names, each once, in the order they first appear.
     static List<String> names(final MermaidGantt gantt) {
         final List<String> names = new ArrayList<>();
         for (final Section section : gantt.getSections()) {
@@ -345,8 +435,16 @@ final class AiGanttChart {
         return names;
     }
 
-    /// @param name  A task's name.
-    /// @param names The chart's names, as [#names] gives them.
+    /// @param task   A task.
+    /// @param gantt  The whole chart it is in, every level.
+    /// @param scheme The colour scheme ([#BY_RELATION] or [#BY_KIND]).
+    /// @return The class of its colour, as it is drawn.
+    static String seriesClass(final Task task, final MermaidGantt gantt, final String scheme) {
+        return Colours.of(gantt, scheme).classOf(task);
+    }
+
+    /// @param name  A series' name.
+    /// @param names The chart's series, in the order of their colours.
     /// @return The class of its colour: one of [#COLOURS] by the order the names first appear (but [#OTHER],
     /// which takes none), or grey for [#OTHER] and the names past the colours there are.
     static String colourClass(final String name, final List<String> names) {
@@ -354,13 +452,13 @@ final class AiGanttChart {
         for (final String other : names) {
             if (other.equals(name)) {
                 return OTHER.equals(name) || index >= COLOURS
-                        ? "ai-gantt-other"
+                        ? GREY
                         : "ai-gantt-c" + (index + 1);
             } else if (!OTHER.equals(other)) {
                 index++;
             }
         }
-        return "ai-gantt-other";
+        return GREY;
     }
 
     /// @param gantt A chart.
@@ -383,22 +481,60 @@ final class AiGanttChart {
         return new long[]{from, to};
     }
 
+    /// @param name A section's name.
+    /// @return The first time of the day it names (`YYYY-MM-DD`, then a space and anything, e.g. its weekday), as
+    /// [MermaidGantt#wallClock] gives it; -1 if it names none.
+    static long dayStart(final String name) {
+        if (name == null || name.length() < 10 || (name.length() > 10 && name.charAt(10) != ' ')
+            || name.charAt(4) != '-' || name.charAt(7) != '-') {
+            return -1;
+        }
+        final int year = digits(name, 0, 4);
+        final int month = digits(name, 5, 7);
+        final int day = digits(name, 8, 10);
+        if (year < 0 || month < 1 || month > 12 || day < 1 || day > MermaidGantt.daysInMonth(year, month)) {
+            return -1;
+        }
+        return MermaidGantt.wallClock(year, month, day, 0, 0, 0, 0);
+    }
+
+    /// @param gantt A chart, as drawn.
+    /// @return True if its lanes are days: it has a section, and every one names a day ([#dayStart]).
+    static boolean isDayLanes(final MermaidGantt gantt) {
+        if (gantt.getSections().isEmpty()) {
+            return false;
+        }
+        for (final Section section : gantt.getSections()) {
+            if (dayStart(section.name()) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// @param from     The axis's first time.
     /// @param to       Its last.
     /// @param maxTicks The most ticks.
-    /// @return The ticks: whole multiples of the least step that gives no more than `maxTicks` between the two
-    /// (on the wall clock, so days start at midnight).
-    static List<Long> ticks(final long from, final long to, final int maxTicks) {
-        long step = STEPS[STEPS.length - 1];
+    /// @return The least step that gives no more than `maxTicks` between the two.
+    static long step(final long from, final long to, final int maxTicks) {
         for (final long candidate : STEPS) {
             if ((to - from) / candidate < maxTicks) {
-                step = candidate;
-                break;
+                return candidate;
             }
         }
+        return STEPS[STEPS.length - 1];
+    }
+
+    /// @param from     The axis's first time.
+    /// @param to       Its last.
+    /// @param maxTicks The most ticks.
+    /// @return The ticks: whole multiples of [#step] between the two (on the wall clock, so days start at
+    /// midnight).
+    static List<Long> ticks(final long from, final long to, final int maxTicks) {
+        final long step = step(from, to, maxTicks);
         final List<Long> ticks = new ArrayList<>();
         // The least multiple of the step at or after the first time.
-        long first = from / step * step;
+        long first = Math.floorDiv(from, step) * step;
         if (first < from) {
             first += step;
         }
@@ -408,29 +544,144 @@ final class AiGanttChart {
         return ticks;
     }
 
-    /// @param tasks A section's tasks.
+    /// @param scale    Where times are drawn.
+    /// @param dayLanes True where the lanes are days and the times are times of day.
+    /// @return The axis's labels: a time at each tick in the first row, in a format chosen from the ticks' step
+    /// (seconds under a minute, hours and minutes under a day, else the day and month; a time of day, to 24:00,
+    /// where lanes are days); and, but where lanes are days, the dates in the second row, each once: at the first
+    /// tick (left out where the next date would be written over it) and at each midnight, or the years where the
+    /// ticks are days apart.
+    static List<AxisLabel> axisLabels(final Scale scale, final boolean dayLanes) {
+        final int maxTicks = maxTicks(scale);
+        final long step = step(scale.from(), scale.to(), maxTicks);
+        final List<Long> ticks = ticks(scale.from(), scale.to(), maxTicks);
+        final List<AxisLabel> labels = new ArrayList<>();
+        final String timeFormat = step < MINUTE
+                ? "%H:%M:%S"
+                : step < DAY || dayLanes
+                        ? "%H:%M"
+                        : "%d %b";
+        for (final long tick : ticks) {
+            labels.add(new AxisLabel(scale.position(tick), dayLanes && tick >= DAY
+                    ? "24:00"
+                    : format(tick, timeFormat), 1));
+        }
+        if (dayLanes) {
+            return labels;
+        }
+        final List<AxisLabel> dates = new ArrayList<>();
+        if (step < DAY) {
+            for (final long tick : ticks) {
+                if (Math.floorMod(tick, DAY) == 0) {
+                    dates.add(new AxisLabel(scale.position(tick), format(tick, "%a %d %b %Y"), 2));
+                }
+            }
+            final long first = ticks.isEmpty()
+                    ? scale.from()
+                    : ticks.get(0);
+            final double firstX = scale.position(first);
+            final boolean firstIsMidnight = !dates.isEmpty() && dates.get(0).x() == firstX;
+            if (!firstIsMidnight && (dates.isEmpty() || dates.get(0).x() - firstX >= DATE_LABEL_WIDTH)) {
+                dates.add(0, new AxisLabel(firstX, format(first, "%a %d %b %Y"), 2));
+            }
+        } else {
+            String year = null;
+            for (final long tick : ticks) {
+                final String own = format(tick, "%Y");
+                if (!own.equals(year)) {
+                    dates.add(new AxisLabel(scale.position(tick), own, 2));
+                    year = own;
+                }
+            }
+        }
+        labels.addAll(dates);
+        return labels;
+    }
+
+    /// @param tasks A section's tasks, each drawn from its start to its end.
     /// @param scale Where times are drawn.
-    /// @return The tasks in rows, each in the first row it doesn't overlap (a marker taking its diamond's width),
-    /// in order of start.
+    /// @return The tasks in rows, packed as [#packed] packs them.
     static List<List<Task>> rows(final List<Task> tasks, final Scale scale) {
-        final List<Task> sorted = new ArrayList<>(tasks);
-        sorted.sort((a, b) -> Long.compare(a.start(), b.start()));
+        final List<Piece> pieces = new ArrayList<>();
+        for (int i = 0; i < tasks.size(); i++) {
+            final Task task = tasks.get(i);
+            pieces.add(new Piece(task, String.valueOf(i), task.start(), task.end(), true, true, false));
+        }
         final List<List<Task>> rows = new ArrayList<>();
-        final List<Double> rowEnds = new ArrayList<>();
-        for (final Task task : sorted) {
-            final double left = left(task, scale);
-            final double right = right(task, scale);
-            int row = 0;
-            while (row < rows.size() && rowEnds.get(row) + ROW_GAP > left) {
-                row++;
+        for (final List<Piece> row : packed(pieces, scale, task -> null)) {
+            final List<Task> tasksOfRow = new ArrayList<>();
+            row.forEach(piece -> tasksOfRow.add(piece.task()));
+            rows.add(tasksOfRow);
+        }
+        return rows;
+    }
+
+    /// Packs a lane's pieces into rows, top-down by their hierarchy: each piece whose parent isn't in the lane is a
+    /// family's head (but one whose activity is in the lane as another piece, e.g. a span continued past midnight
+    /// from the day before, is put under that piece), the families the broadest first, then in order of start; each
+    /// family packed as its head's row above its children's
+    /// families (each child's own, in order of start, packed the same way), a child's family in the first rows
+    /// below its parent where it overlaps nothing; then each family placed in the lane at the first row where every
+    /// one of its rows overlaps nothing already there. So a parent is always above its children, a family's rows
+    /// stay together and in order, and families share rows where they don't overlap in time. A lane without
+    /// levels (no parents) is each task in the first row it doesn't overlap, in order of start, as Mermaid's
+    /// compact display.
+    ///
+    /// @param pieces A lane's pieces, as drawn.
+    /// @param scale  Where times are drawn.
+    /// @param rootOf The level-1 task a task belongs to (its activity), or null for none.
+    /// @return Its rows, each in order of start.
+    static List<List<Piece>> packed(final List<Piece> pieces,
+                                    final Scale scale,
+                                    final java.util.function.Function<Task, Task> rootOf) {
+        // Each id's piece in the lane: its own, else the one continued from the day before.
+        final Map<String, Piece> heads = new HashMap<>();
+        for (final boolean continued : new boolean[]{false, true}) {
+            for (final Piece piece : pieces) {
+                if (piece.task().id() != null && piece.continued() == continued
+                    && !heads.containsKey(piece.task().id())) {
+                    heads.put(piece.task().id(), piece);
+                }
             }
-            if (row == rows.size()) {
-                rows.add(new ArrayList<>());
-                rowEnds.add(right);
+        }
+        final Map<Piece, List<Piece>> children = new IdentityHashMap<>();
+        final List<Piece> roots = new ArrayList<>();
+        for (final Piece piece : pieces) {
+            Piece parent = piece.task().parent() == null
+                    ? null
+                    : heads.get(piece.task().parent());
+            if (parent == null && piece.task().parent() != null) {
+                parent = pieceOfActivity(pieces, piece, rootOf);
+            }
+            if (parent == null || parent == piece) {
+                roots.add(piece);
             } else {
-                rowEnds.set(row, right);
+                children.computeIfAbsent(parent, p -> new ArrayList<>()).add(piece);
             }
-            rows.get(row).add(task);
+        }
+        sortByStart(roots);
+        // The broadest first, so an activity is above a detail of no family in the lane.
+        roots.sort((a, b) -> Integer.compare(depth(a.task()), depth(b.task())));
+        children.values().forEach(AiGanttChart::sortByStart);
+        final Block lane = new Block();
+        final Map<Piece, Boolean> placed = new IdentityHashMap<>();
+        for (final Piece root : roots) {
+            final Block family = family(root, children, scale, placed, 0);
+            lane.add(family, lane.fit(family, 0));
+        }
+        // A piece in a cycle of parents, never reached from a head: in a family of its own.
+        for (final Piece piece : pieces) {
+            if (!placed.containsKey(piece)) {
+                final Block family = family(piece, children, scale, placed, MAX_DEPTH);
+                lane.add(family, lane.fit(family, 0));
+            }
+        }
+        final List<List<Piece>> rows = new ArrayList<>();
+        for (final List<Entry> row : lane.rows()) {
+            final List<Piece> ofRow = new ArrayList<>();
+            row.forEach(entry -> ofRow.add(entry.piece()));
+            sortByStart(ofRow);
+            rows.add(ofRow);
         }
         return rows;
     }
@@ -513,6 +764,14 @@ final class AiGanttChart {
         }
     }
 
+    /// @param childId  A connector's child's id.
+    /// @param parentId Its parent's id.
+    /// @param focus    The id of the task in focus, or null for none.
+    /// @return True if it is a connector of the task in focus: from it, or to it.
+    static boolean isFocusLink(final String childId, final String parentId, final String focus) {
+        return focus != null && (focus.equals(childId) || focus.equals(parentId));
+    }
+
     /// @param child  Where a child is drawn.
     /// @param parent Where its parent is drawn.
     /// @return The connector between them: from the child's start (its centre for a marker) straight up or down to
@@ -535,17 +794,128 @@ final class AiGanttChart {
                 : " H" + number(toX));
     }
 
+    // A family's block: its head's row, then each child's family in the first rows below it where it fits.
+    private static Block family(final Piece head,
+                                final Map<Piece, List<Piece>> children,
+                                final Scale scale,
+                                final Map<Piece, Boolean> placed,
+                                final int depth) {
+        placed.put(head, Boolean.TRUE);
+        final Block block = new Block();
+        block.put(0, new Entry(head, left(head, scale), right(head, scale)));
+        if (depth >= MAX_DEPTH) {
+            return block;
+        }
+        for (final Piece child : children.getOrDefault(head, List.of())) {
+            if (placed.containsKey(child)) {
+                continue;
+            }
+            final Block sub = family(child, children, scale, placed, depth + 1);
+            block.add(sub, block.fit(sub, 1));
+        }
+        return block;
+    }
+
+    // A level for packing: of no level, the deepest.
+    private static int depth(final Task task) {
+        return task.level() == 0
+                ? Integer.MAX_VALUE
+                : task.level();
+    }
+
+    // The lane's level-1 piece of a piece's activity (another piece of it: the same name) that overlaps it, for a
+    // piece whose parent isn't in the lane; null if there is none.
+    private static Piece pieceOfActivity(final List<Piece> pieces,
+                                         final Piece piece,
+                                         final java.util.function.Function<Task, Task> rootOf) {
+        final Task root = rootOf.apply(piece.task());
+        if (root == null || root == piece.task()) {
+            return null;
+        }
+        for (final Piece other : pieces) {
+            if (other != piece && other.task().level() == FIRST_LEVEL && other.task().parent() == null
+                && other.task().name().equals(root.name()) && other.from() <= piece.to()
+                && other.to() >= piece.from()) {
+                return other;
+            }
+        }
+        return null;
+    }
+
+    private static void sortByStart(final List<Piece> pieces) {
+        pieces.sort((a, b) -> {
+            final int byStart = Long.compare(a.from(), b.from());
+            return byStart != 0
+                    ? byStart
+                    : Long.compare(b.to(), a.to());
+        });
+    }
+
+    // The pieces a lane draws: its section's tasks, from their starts to their ends; or, where lanes are days,
+    // every task with time in its day, at its time of day, cut to the day (a task that runs past midnight is in the
+    // next day's lane too, continued there).
+    private static List<Piece> pieces(final MermaidGantt drawn,
+                                      final int laneIndex,
+                                      final boolean dayLanes,
+                                      final long day) {
+        final List<Piece> pieces = new ArrayList<>();
+        final List<Section> sections = drawn.getSections();
+        if (!dayLanes) {
+            final Section section = sections.get(laneIndex);
+            for (final Task task : section.tasks()) {
+                pieces.add(new Piece(task, taskKey(laneIndex, section, task), task.start(), task.end(), true, true,
+                        false));
+            }
+            return pieces;
+        }
+        final long dayEnd = day + DAY;
+        for (int index = 0; index < sections.size(); index++) {
+            final Section section = sections.get(index);
+            for (final Task task : section.tasks()) {
+                final boolean inDay = task.isMarker()
+                        ? task.start() >= day && task.start() < dayEnd
+                        : task.start() < dayEnd && task.end() > day;
+                final boolean own = index == laneIndex;
+                if (inDay && (own || task.start() < day)) {
+                    pieces.add(new Piece(task, taskKey(index, section, task), Math.max(task.start(), day) - day,
+                            Math.min(task.end(), dayEnd) - day, task.start() >= day, task.end() <= dayEnd,
+                            task.start() < day));
+                }
+            }
+        }
+        return pieces;
+    }
+
+    // The pieces the span shows: a bar that runs into it (not one that only touches its ends), or a marker in it.
+    private static List<Piece> visible(final List<Piece> pieces, final long from, final long to) {
+        final List<Piece> visible = new ArrayList<>();
+        for (final Piece piece : pieces) {
+            final boolean shown = piece.task().isMarker()
+                    ? piece.from() >= from && piece.from() <= to
+                    : piece.from() < to && piece.to() > from;
+            if (shown) {
+                visible.add(piece);
+            }
+        }
+        return visible;
+    }
+
     private static void appendLane(final StringBuilder sb,
                                    final Lane lane,
-                                   final List<List<Task>> rows,
+                                   final List<List<Piece>> rows,
                                    final Drawing drawing,
                                    final int width) {
         final Section section = lane.section();
         final int top = lane.top();
         final int height = lane.height();
-        sb.append("<g class=\"ai-gantt-lane").append(lane.index() % 2 == 1
+        sb.append("<g class=\"").append(LANE_CLASS).append(lane.index() % 2 == 1
                 ? " ai-gantt-lane--odd"
-                : "").append("\">");
+                : "").append("\" ").append(LANE_TOP_ATTRIBUTE).append("=\"").append(top).append("\" ")
+                .append(LANE_BOTTOM_ATTRIBUTE).append("=\"").append(top + height).append('"');
+        if (lane.dayLane()) {
+            sb.append(' ').append(DAY_ATTRIBUTE).append("=\"").append(lane.day()).append('"');
+        }
+        sb.append('>');
         sb.append("<rect class=\"ai-gantt-lane-back\" x=\"").append(PADDING).append("\" y=\"").append(top)
                 .append("\" width=\"").append(width - 2 * PADDING).append("\" height=\"").append(height)
                 .append("\"/>");
@@ -558,21 +928,22 @@ final class AiGanttChart {
         sb.append("</text>");
         for (int row = 0; row < rows.size(); row++) {
             final int centre = top + LANE_PADDING + row * ROW_HEIGHT + ROW_HEIGHT / 2;
-            for (final Task task : rows.get(row)) {
-                appendTask(sb, task, taskKey(lane.index(), section, task), drawing, centre);
+            for (final Piece piece : rows.get(row)) {
+                appendTask(sb, piece, lane.index(), drawing, centre);
             }
         }
         sb.append("</g>");
     }
 
     private static void appendTask(final StringBuilder sb,
-                                   final Task task,
-                                   final String key,
+                                   final Piece piece,
+                                   final int laneIndex,
                                    final Drawing drawing,
                                    final int centre) {
+        final Task task = piece.task();
         final Scale scale = drawing.scale();
         final String highlight = drawing.highlight();
-        final String series = colourClass(task.name(), drawing.names());
+        final String series = drawing.colours().classOf(task);
         final String classes = series
                                + (task.tags().contains("crit")
                 ? " ai-gantt--crit"
@@ -589,18 +960,18 @@ final class AiGanttChart {
         // Its group says which task it is, for its tooltip and its place in the hierarchy.
         sb.append("<g class=\"").append(TASK_CLASS).append(role == null
                 ? ""
-                : " " + role).append("\" ").append(TASK_ATTRIBUTE).append("=\"").append(key).append('"');
+                : " " + role).append("\" ").append(TASK_ATTRIBUTE).append("=\"").append(piece.key()).append('"');
         if (task.id() != null) {
             sb.append(' ').append(TASK_ID_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(task.id()))
                     .append('"');
         }
         sb.append('>');
-        final double left = left(task, scale);
-        final double right = right(task, scale);
-        drawing.boxes().add(new Box(task, left, right, centre, task.isMarker()));
+        final double left = left(piece, scale);
+        final double right = right(piece, scale);
+        drawing.boxes().add(new Box(task, left, right, centre, task.isMarker(), laneIndex, piece.continued()));
         if (task.isMarker()) {
             sb.append("<path class=\"ai-gantt-marker ").append(classes).append('"').append(seriesAttribute)
-                    .append(" d=\"").append(diamond(scale.position(task.start()), centre, MARKER_RADIUS))
+                    .append(" d=\"").append(diamond(scale.position(piece.from()), centre, MARKER_RADIUS))
                     .append("\"/></g>");
             return;
         }
@@ -612,20 +983,20 @@ final class AiGanttChart {
         final String label = barLabel(task.name(), barWidth);
         if (label != null) {
             // In a box the bar's size, so it never runs past it; the pointer goes through it to the bar.
-            sb.append("<svg class=\"ai-gantt-bar-label-box").append(dimmed(series, highlight)).append("\" x=\"")
-                    .append(number(left)).append("\" y=\"").append(top).append("\" width=\"")
-                    .append(number(barWidth)).append("\" height=\"")
+            sb.append("<svg class=\"ai-gantt-bar-label-box").append(dimmed(series, highlight)).append('"')
+                    .append(seriesAttribute).append(" x=\"").append(number(left)).append("\" y=\"").append(top)
+                    .append("\" width=\"").append(number(barWidth)).append("\" height=\"")
                     .append(BAR_HEIGHT).append("\"><text class=\"ai-gantt-bar-label\" x=\"50%\" y=\"")
                     .append(BAR_HEIGHT - 3).append("\" text-anchor=\"middle\">")
                     .append(AiChatOverview.escape(label)).append("</text></svg>");
         }
         // Its start and end, where the span drawn shows them: a diamond each, its tooltip naming its event and
         // when it was.
-        if (task.start() >= scale.from()) {
-            appendEdge(sb, scale.position(task.start()), centre, START, series, highlight);
+        if (piece.startShown() && piece.from() >= scale.from()) {
+            appendEdge(sb, scale.position(piece.from()), centre, START, series, highlight);
         }
-        if (task.end() <= scale.to()) {
-            appendEdge(sb, scale.position(task.end()), centre, END, series, highlight);
+        if (piece.endShown() && piece.to() <= scale.to()) {
+            appendEdge(sb, scale.position(piece.to()), centre, END, series, highlight);
         }
         sb.append("</g>");
     }
@@ -644,27 +1015,25 @@ final class AiGanttChart {
                 .append("\"/>");
     }
 
-    // The connectors from children to their parents among the tasks drawn: every one where links are shown, else
-    // only those of the task in focus. Never in the pointer's way.
-    private static void appendLinks(final StringBuilder sb,
-                                    final List<Box> boxes,
-                                    final boolean links,
-                                    final String focus) {
+    // Every connector from a child to its parent among the tasks drawn (from where the child starts, to its parent
+    // in the same lane where it is there), hidden unless the links are shown (a class on the SVG) or it is of the
+    // task in focus; the browser changes which are in focus. Never in the pointer's way.
+    private static void appendLinks(final StringBuilder sb, final List<Box> boxes, final String focus) {
         final StringBuilder paths = new StringBuilder();
         for (final Box child : boxes) {
             final String parentId = child.task().parent();
-            if (parentId == null) {
+            if (parentId == null || child.continued()) {
                 continue;
             }
-            final boolean ofFocus = focus != null && (focus.equals(child.task().id()) || focus.equals(parentId));
-            if (!links && !ofFocus) {
-                continue;
-            }
-            final Box parent = boxOf(boxes, parentId);
+            final Box parent = boxOf(boxes, parentId, child.lane());
             if (parent != null) {
+                final boolean ofFocus = isFocusLink(child.task().id(), parentId, focus);
                 paths.append("<path class=\"").append(LINK_CLASS).append(ofFocus
-                        ? " " + LINK_FOCUS_CLASS
-                        : "").append("\" d=\"").append(connector(child, parent)).append("\"/>");
+                                ? " " + LINK_FOCUS_CLASS
+                                : "").append("\" ").append(LINK_CHILD_ATTRIBUTE).append("=\"")
+                        .append(AiChatOverview.escape(nullToEmpty(child.task().id()))).append("\" ")
+                        .append(LINK_PARENT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(parentId))
+                        .append("\" d=\"").append(connector(child, parent)).append("\"/>");
             }
         }
         if (!paths.isEmpty()) {
@@ -672,14 +1041,19 @@ final class AiGanttChart {
         }
     }
 
-    // Where the task of an id is drawn (the first of that id), or null if it isn't.
-    private static Box boxOf(final List<Box> boxes, final String id) {
+    // Where the task of an id is drawn: in a lane, else the first of that id; null if it isn't.
+    private static Box boxOf(final List<Box> boxes, final String id, final int lane) {
+        Box first = null;
         for (final Box box : boxes) {
             if (id.equals(box.task().id())) {
-                return box;
+                if (box.lane() == lane) {
+                    return box;
+                } else if (first == null) {
+                    first = box;
+                }
             }
         }
-        return null;
+        return first;
     }
 
     // A diamond's path about a point.
@@ -690,85 +1064,104 @@ final class AiGanttChart {
 
     // The class of what isn't of the series picked out; nothing with none picked out.
     private static String dimmed(final String series, final String highlight) {
-        return highlight == null || highlight.equals(series)
-                ? ""
-                : " " + DIMMED_CLASS;
+        return isDimmed(series, highlight)
+                ? " " + DIMMED_CLASS
+                : "";
     }
 
     private static void appendAxis(final StringBuilder sb,
-                                   final String axisFormat,
                                    final Scale scale,
+                                   final boolean dayLanes,
                                    final int top,
                                    final int bottom) {
         sb.append("<g class=\"ai-gantt-axis\">");
-        final List<Long> ticks = ticks(scale.from(), scale.to(), maxTicks(scale));
-        final String format = tickFormat(axisFormat, ticks);
-        for (final long tick : ticks) {
-            final String x = number(scale.position(tick));
-            sb.append("<line class=\"ai-gantt-grid\" x1=\"").append(x).append("\" y1=\"").append(top)
-                    .append("\" x2=\"").append(x).append("\" y2=\"").append(bottom).append("\"/>");
-            sb.append("<text class=\"ai-gantt-tick\" x=\"").append(x).append("\" y=\"").append(bottom + 16)
-                    .append("\" text-anchor=\"middle\">").append(AiChatOverview.escape(format(tick, format)))
-                    .append("</text>");
+        for (final AxisLabel label : axisLabels(scale, dayLanes)) {
+            final String x = number(label.x());
+            if (label.row() == 1) {
+                sb.append("<line class=\"ai-gantt-grid\" x1=\"").append(x).append("\" y1=\"").append(top)
+                        .append("\" x2=\"").append(x).append("\" y2=\"").append(bottom).append("\"/>");
+                sb.append("<text class=\"ai-gantt-tick\" x=\"").append(x).append("\" y=\"")
+                        .append(bottom + TIME_ROW).append("\" text-anchor=\"middle\">")
+                        .append(AiChatOverview.escape(label.text())).append("</text>");
+            } else {
+                // A date: from its tick on, so it never runs left of the day it names.
+                sb.append("<text class=\"ai-gantt-tick ai-gantt-date\" x=\"").append(x).append("\" y=\"")
+                        .append(bottom + DATE_ROW).append("\" text-anchor=\"start\">")
+                        .append(AiChatOverview.escape(label.text())).append("</text>");
+            }
         }
         sb.append("<line class=\"ai-gantt-baseline\" x1=\"").append(PLOT_LEFT).append("\" y1=\"").append(bottom)
                 .append("\" x2=\"").append(number(scale.right())).append("\" y2=\"").append(bottom).append("\"/>");
         sb.append("</g>");
     }
 
-    // The legend: a swatch and name for each name with a colour, then the rest as one grey entry, wrapped to the
-    // chart's width. Returns the y below it.
-    private static int appendLegend(final StringBuilder sb,
-                                    final List<String> names,
-                                    final int top,
-                                    final int plotRight,
-                                    final String highlight) {
-        final List<String> entries = new ArrayList<>();
-        final List<String> classes = new ArrayList<>();
+    // The legend's entries: each series of a task drawn (in the span and level shown) with a colour, in the order
+    // of the colours, then those without one as one grey entry.
+    private static List<LegendEntry> legendEntries(final Colours colours,
+                                                   final List<Box> boxes,
+                                                   final Drawing drawing) {
+        final Set<String> shown = new LinkedHashSet<>();
+        for (final Box box : boxes) {
+            shown.add(colours.seriesOf(box.task()));
+        }
+        final List<LegendEntry> entries = new ArrayList<>();
         int others = 0;
         boolean otherShown = false;
-        for (final String name : names) {
-            final String colour = colourClass(name, names);
-            if (!"ai-gantt-other".equals(colour)) {
-                entries.add(name);
-                classes.add(colour);
+        for (final String name : colours.names()) {
+            if (!shown.contains(name)) {
+                continue;
+            }
+            final String colour = colourClass(name, colours.names());
+            if (!GREY.equals(colour)) {
+                entries.add(new LegendEntry(name, colour));
             } else if (OTHER.equals(name)) {
                 otherShown = true;
             } else {
                 others++;
             }
         }
+        if (shown.contains(OTHER) && !colours.names().contains(OTHER)) {
+            otherShown = true;
+        }
         if (otherShown || others > 0) {
-            entries.add(otherShown && others == 0
+            entries.add(new LegendEntry(otherShown && others == 0
                     ? OTHER
                     : (otherShown
                             ? OTHER + " and "
-                            : "") + others + " more");
-            classes.add("ai-gantt-other");
+                            : "") + others + " more", GREY));
         }
+        return entries;
+    }
+
+    // The legend: a swatch and name for each entry, wrapped to the chart's width. Returns the y below it.
+    private static int appendLegend(final StringBuilder sb,
+                                    final List<LegendEntry> entries,
+                                    final int top,
+                                    final int plotRight,
+                                    final String highlight) {
         if (entries.isEmpty()) {
             return top;
         }
         sb.append("<g class=\"ai-gantt-legend\">");
         int x = PLOT_LEFT;
         int y = top + 4;
-        for (int i = 0; i < entries.size(); i++) {
-            final String text = shortened(entries.get(i), LEGEND_NAME_CHARS);
+        for (final LegendEntry entry : entries) {
+            final String text = shortened(entry.name(), LEGEND_NAME_CHARS);
             final int width = LEGEND_SWATCH + 6 + text.length() * LEGEND_CHAR_WIDTH;
             if (x > PLOT_LEFT && x + width > plotRight) {
                 x = PLOT_LEFT;
                 y += LEGEND_ROW_HEIGHT;
             }
-            // A button of its own: a click, or Enter or Space when focused, picks its name out.
-            final String series = classes.get(i);
+            // A button of its own: a click, or Enter or Space when focused, picks its series out.
+            final String series = entry.colour();
             sb.append("<g class=\"").append(LEGEND_ITEM_CLASS).append(dimmed(series, highlight)).append("\" ")
                     .append(SERIES_ATTRIBUTE).append("=\"").append(series).append("\" tabindex=\"0\" "
                                                                                 + "role=\"button\" aria-pressed=\"")
                     .append(series.equals(highlight)).append("\" aria-label=\"")
-                    .append(AiChatOverview.escape("Pick out " + entries.get(i))).append('"');
-            if (!text.equals(entries.get(i))) {
+                    .append(AiChatOverview.escape("Pick out " + entry.name())).append('"');
+            if (!text.equals(entry.name())) {
                 // Cut short: its whole text kept for its tooltip.
-                sb.append(' ').append(FULL_TEXT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(entries.get(i)))
+                sb.append(' ').append(FULL_TEXT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(entry.name()))
                         .append('"');
             }
             sb.append('>');
@@ -784,37 +1177,45 @@ final class AiGanttChart {
         return y + LEGEND_ROW_HEIGHT;
     }
 
-    // A bar's ends are held to the span drawn (AiGanttZoom.clip), so a zoomed chart cuts it at the plot's edges.
-    private static double left(final Task task, final Scale scale) {
-        return task.isMarker()
-                ? scale.position(task.start()) - MARKER_RADIUS
-                : scale.position(AiGanttZoom.clip(task, scale.from(), scale.to())[0]);
+    // A piece's ends are held to the span drawn, so a zoomed chart cuts it at the plot's edges.
+    private static double left(final Piece piece, final Scale scale) {
+        return piece.task().isMarker()
+                ? scale.position(piece.from()) - MARKER_RADIUS
+                : scale.position(Math.max(piece.from(), scale.from()));
     }
 
-    private static double right(final Task task, final Scale scale) {
-        if (task.isMarker()) {
-            return scale.position(task.start()) + MARKER_RADIUS;
+    private static double right(final Piece piece, final Scale scale) {
+        if (piece.task().isMarker()) {
+            return scale.position(piece.from()) + MARKER_RADIUS;
         }
-        final long[] clipped = AiGanttZoom.clip(task, scale.from(), scale.to());
-        return Math.max(scale.position(clipped[1]), scale.position(clipped[0]) + MIN_BAR_WIDTH);
-    }
-
-    private static boolean isDistinct(final List<Long> ticks, final String format) {
-        final List<String> labels = new ArrayList<>();
-        for (final long tick : ticks) {
-            final String label = format(tick, format);
-            if (labels.contains(label)) {
-                return false;
-            }
-            labels.add(label);
-        }
-        return true;
+        final long from = Math.max(piece.from(), scale.from());
+        final long to = Math.min(piece.to(), scale.to());
+        return Math.max(scale.position(to), scale.position(from) + MIN_BAR_WIDTH);
     }
 
     private static String shortened(final String text, final int maxChars) {
         return text.length() > maxChars
                 ? text.substring(0, maxChars - 1) + "…"
                 : text;
+    }
+
+    private static String nullToEmpty(final String text) {
+        return text == null
+                ? ""
+                : text;
+    }
+
+    // The number in a run of digits, or -1 if it isn't one.
+    private static int digits(final String text, final int from, final int to) {
+        int value = 0;
+        for (int i = from; i < to; i++) {
+            final char c = text.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+            value = value * 10 + (c - '0');
+        }
+        return value;
     }
 
     private static String twoDigits(final int value) {
@@ -858,14 +1259,57 @@ final class AiGanttChart {
     // --------------------------------------------------------------------------------
 
 
+    /// How a chart is drawn.
+    ///
+    /// @param level     The level of detail of a chart with levels.
+    /// @param view      The span to draw, or null for the whole period (00:00 to 24:00 where lanes are days).
+    /// @param width     The width to draw it at.
+    /// @param highlight The series picked out, or null for none.
+    /// @param links     True to show every child-to-parent connector.
+    /// @param focus     The id of the task in focus, or null for none.
+    /// @param scheme    The colour scheme of a chart with levels ([#BY_RELATION] or [#BY_KIND]).
+    record Settings(int level,
+                    long[] view,
+                    int width,
+                    String highlight,
+                    boolean links,
+                    String focus,
+                    String scheme) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A task as a lane draws it.
+    ///
+    /// @param task       The task.
+    /// @param key        Which it is in the chart drawn ([#taskKey]).
+    /// @param from       Where it starts on the axis: its start, or its time of day where lanes are days.
+    /// @param to         Where it ends on the axis.
+    /// @param startShown True if its start is in the lane (not a day before).
+    /// @param endShown   True if its end is in the lane (not a day after).
+    /// @param continued  True if it started in an earlier day's lane.
+    record Piece(Task task, String key, long from, long to, boolean startShown, boolean endShown,
+                 boolean continued) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
     /// Where a task is drawn.
     ///
-    /// @param task   The task.
-    /// @param left   The x of its left (a marker's diamond's).
-    /// @param right  The x of its right.
-    /// @param centre The y of its middle.
-    /// @param marker True if it is a marker.
-    record Box(Task task, double left, double right, int centre, boolean marker) {
+    /// @param task      The task.
+    /// @param left      The x of its left (a marker's diamond's).
+    /// @param right     The x of its right.
+    /// @param centre    The y of its middle.
+    /// @param marker    True if it is a marker.
+    /// @param lane      The index of its lane.
+    /// @param continued True if it is a task continued from an earlier day's lane.
+    record Box(Task task, double left, double right, int centre, boolean marker, int lane, boolean continued) {
 
     }
 
@@ -873,8 +1317,12 @@ final class AiGanttChart {
     // --------------------------------------------------------------------------------
 
 
-    // A lane as drawn: its section, its index, its top and its height.
-    private record Lane(Section section, int index, int top, int height) {
+    /// A label of the axis.
+    ///
+    /// @param x    Where it is.
+    /// @param text What it says.
+    /// @param row  1 for the times, 2 for the dates below them.
+    record AxisLabel(double x, String text, int row) {
 
     }
 
@@ -882,10 +1330,179 @@ final class AiGanttChart {
     // --------------------------------------------------------------------------------
 
 
-    // What every task of a drawing is drawn with: the chart drawn, its names, its scale, the series picked out, the
-    // task in focus (null for none), and where each task drawn is (filled as they are drawn).
+    // A lane as drawn: its section, its index, its top and its height, and its day where lanes are days.
+    private record Lane(Section section, int index, int top, int height, boolean dayLane, long day) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // An entry of the legend: its name and its colour's class.
+    private record LegendEntry(String name, String colour) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A piece placed in a row, from its left to its right.
+    private record Entry(Piece piece, double left, double right) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Rows of pieces placed, for packing: a family's, or a lane's.
+    private static final class Block {
+
+        private final List<List<Entry>> rows = new ArrayList<>();
+
+        List<List<Entry>> rows() {
+            return rows;
+        }
+
+        void put(final int row, final Entry entry) {
+            while (rows.size() <= row) {
+                rows.add(new ArrayList<>());
+            }
+            rows.get(row).add(entry);
+        }
+
+        // The first row, from the least, a block fits at: none of its rows overlapping this one's there.
+        int fit(final Block block, final int least) {
+            int at = least;
+            while (!fits(block, at)) {
+                at++;
+            }
+            return at;
+        }
+
+        void add(final Block block, final int at) {
+            for (int i = 0; i < block.rows.size(); i++) {
+                for (final Entry entry : block.rows.get(i)) {
+                    put(at + i, entry);
+                }
+            }
+        }
+
+        private boolean fits(final Block block, final int at) {
+            for (int i = 0; i < block.rows.size() && at + i < rows.size(); i++) {
+                for (final Entry entry : block.rows.get(i)) {
+                    for (final Entry other : rows.get(at + i)) {
+                        if (entry.left() < other.right() + ROW_GAP && other.left() < entry.right() + ROW_GAP) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What a drawing's tasks are coloured by: each task's series (its name, its level-1 activity's, or its kind),
+    // and the series in the order of their colours, of the whole chart so they never change between levels or
+    // zooms.
+    private static final class Colours {
+
+        private final List<String> names;
+        private final Map<String, Task> byId;
+        private final boolean levels;
+        private final boolean byKind;
+
+        private Colours(final List<String> names,
+                        final Map<String, Task> byId,
+                        final boolean levels,
+                        final boolean byKind) {
+            this.names = names;
+            this.byId = byId;
+            this.levels = levels;
+            this.byKind = byKind;
+        }
+
+        static Colours of(final MermaidGantt gantt, final String scheme) {
+            final boolean levels = gantt.maxLevel() > 0;
+            final Map<String, Task> byId = new HashMap<>();
+            for (final Section section : gantt.getSections()) {
+                for (final Task task : section.tasks()) {
+                    if (task.id() != null && !byId.containsKey(task.id())) {
+                        byId.put(task.id(), task);
+                    }
+                }
+            }
+            final Colours colours = new Colours(new ArrayList<>(), byId, levels, levels && BY_KIND.equals(scheme));
+            for (final Section section : gantt.getSections()) {
+                for (final Task task : section.tasks()) {
+                    final String series = colours.seriesOf(task);
+                    if (!colours.names.contains(series)) {
+                        colours.names.add(series);
+                    }
+                }
+            }
+            // Grey last: never one of the colours.
+            if (colours.names.remove(OTHER)) {
+                colours.names.add(OTHER);
+            }
+            return colours;
+        }
+
+        List<String> names() {
+            return names;
+        }
+
+        String classOf(final Task task) {
+            return colourClass(seriesOf(task), names);
+        }
+
+        // The level-1 task a task belongs to, following its parents; null where it belongs to none.
+        Task rootOf(final Task task) {
+            Task root = task;
+            final Set<String> seen = new HashSet<>();
+            for (int depth = 0; depth < MAX_DEPTH && root.parent() != null && seen.add(root.parent()); depth++) {
+                final Task parent = byId.get(root.parent());
+                if (parent == null || parent == root) {
+                    break;
+                }
+                root = parent;
+            }
+            return root.level() == FIRST_LEVEL
+                    ? root
+                    : null;
+        }
+
+        // A task's series: its name in a chart without levels; by kind, its kind (Other for none); by relation,
+        // the name of the level-1 task it belongs to (its own for one), Other for a finer task in none.
+        String seriesOf(final Task task) {
+            if (!levels) {
+                return task.name();
+            } else if (byKind) {
+                return task.kind() == null
+                        ? OTHER
+                        : task.kind();
+            }
+            final Task root = rootOf(task);
+            return root == null
+                    ? OTHER
+                    : root.name();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What every task of a drawing is drawn with: the chart drawn, its colours, its scale, the series picked out,
+    // the task in focus (null for none), and where each task drawn is (filled as they are drawn).
     private record Drawing(MermaidGantt gantt,
-                           List<String> names,
+                           Colours colours,
                            Scale scale,
                            String highlight,
                            String focus,

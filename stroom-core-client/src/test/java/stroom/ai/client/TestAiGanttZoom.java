@@ -172,8 +172,8 @@ class TestAiGanttZoom {
         assertThat(group(svg, "0.2")).contains("data-edge=\"start\"").doesNotContain("data-edge=\"end\"");
         // Nothing of host-2 is in the span.
         assertThat(svg).doesNotContain("data-task=\"1.")
-                // Both lanes still drawn, so the chart keeps its shape; the legend of all the names, its colours.
-                .contains(">host-1</text>", ">host-2</text>", ">Excel</text>", ">Logon</text>")
+                // Both lanes still drawn, so the chart keeps its shape.
+                .contains(">host-1</text>", ">host-2</text>")
                 .contains("data-from=\"" + view[0] + "\"", "data-to=\"" + view[1] + "\"")
                 .contains(">09:30</text>", ">11:30</text>")
                 .doesNotContain(">09:00</text>", ">12:00</text>");
@@ -188,6 +188,21 @@ class TestAiGanttZoom {
         }
         assertThat(lefts).containsExactlyInAnyOrder(162.0, 565.5);
         assertThat(rights).containsExactlyInAnyOrder(296.5, 700.0);
+    }
+
+    @Test
+    void aZoomsLegendHasOnlyTheSeriesItShowsEachInTheColourItHadUnzoomed() {
+        final MermaidGantt gantt = MermaidGanttParser.parse(BLOCK);
+        final String whole = AiGanttChart.svg(gantt);
+        // 11:00 to 13:30: Word and Excel only.
+        final String zoomed = AiGanttChart.svg(gantt, new long[]{NINE + 2 * HOUR, NINE + 4 * HOUR + 30 * MINUTE},
+                AiGanttChart.WIDTH);
+
+        assertThat(legend(whole)).containsExactly("Chrome", "USB copy", "Word", "Excel", "Logon");
+        assertThat(legend(zoomed)).containsExactly("Word", "Excel");
+        // Their colours as they were: a series keeps its colour whatever else the legend lists.
+        assertThat(swatch(zoomed, "Word")).isEqualTo(swatch(whole, "Word")).isEqualTo("ai-gantt-c3");
+        assertThat(swatch(zoomed, "Excel")).isEqualTo(swatch(whole, "Excel")).isEqualTo("ai-gantt-c4");
     }
 
     @Test
@@ -219,41 +234,91 @@ class TestAiGanttZoom {
     }
 
     @Test
-    void ticksForASpanOfMinutesShowSeconds() {
+    void ticksForASpanOfMinutesShowSecondsWithTheDateOnceBelow() {
         final long from = NINE + 10 * MINUTE;
-        final List<Long> ticks = AiGanttChart.ticks(from, from + 2 * MINUTE, AiGanttChart.MAX_TICKS);
 
-        // The chart's %H:%M would write the same tick twice, so seconds are added.
-        assertThat(AiGanttChart.tickFormat("%H:%M", ticks)).isEqualTo("%H:%M:%S");
-        assertThat(ticks).extracting(tick -> AiGanttChart.format(tick, "%H:%M:%S")).containsExactly(
-                "09:10:00", "09:10:30", "09:11:00", "09:11:30", "09:12:00");
+        final List<AiGanttChart.AxisLabel> labels = AiGanttChart.axisLabels(new Scale(from, from + 2 * MINUTE, 162,
+                700), false);
+
+        // The times closest to the plot, to the second; the date once, in the row below.
+        assertThat(texts(labels, 1)).containsExactly("09:10:00", "09:10:30", "09:11:00", "09:11:30", "09:12:00");
+        assertThat(texts(labels, 2)).containsExactly("Mon 23 Nov 2026");
     }
 
     @Test
-    void ticksForASpanOfHoursShowHoursAndMinutes() {
-        final List<Long> ticks = AiGanttChart.ticks(NINE, NINE + 3 * HOUR, AiGanttChart.MAX_TICKS);
-
-        // A chart over a week writes days; zoomed to hours, the hours and minutes.
-        assertThat(AiGanttChart.tickFormat("%d %b", ticks)).isEqualTo("%H:%M");
-        // The chart's own format, where it writes each tick differently.
-        assertThat(AiGanttChart.tickFormat("%H:%M", ticks)).isEqualTo("%H:%M");
-        assertThat(AiGanttChart.tickFormat("%d %b %H:%M", ticks)).isEqualTo("%d %b %H:%M");
-        // Across midnight, the day too.
-        final List<Long> overnight = AiGanttChart.ticks(NINE + 13 * HOUR, NINE + 17 * HOUR, AiGanttChart.MAX_TICKS);
-        assertThat(AiGanttChart.tickFormat("%d %b", overnight)).isEqualTo("%d %b %H:%M");
-        // Mermaid's default, a date, for a chart that gives none.
-        assertThat(AiGanttChart.tickFormat(null, ticks)).isEqualTo("%H:%M");
+    void ticksForASpanOfHoursShowHoursAndMinutesAndEachDateAtItsMidnight() {
+        assertThat(texts(AiGanttChart.axisLabels(new Scale(NINE, NINE + 3 * HOUR, 162, 700), false), 1))
+                .startsWith("09:00", "09:30").allMatch(text -> text.length() == 5);
+        // Across midnight: the first tick's date, and the next day's at its midnight.
+        final List<AiGanttChart.AxisLabel> overnight = AiGanttChart.axisLabels(new Scale(NINE + 13 * HOUR,
+                NINE + 17 * HOUR, 162, 700), false);
+        assertThat(texts(overnight, 2)).containsExactly("Mon 23 Nov 2026", "Tue 24 Nov 2026");
+        final double midnight = overnight.stream().filter(label -> "00:00".equals(label.text())).findFirst()
+                .orElseThrow().x();
+        assertThat(overnight.stream().filter(label -> label.row() == 2).toList().get(1).x()).isEqualTo(midnight);
+        // A midnight just after the first tick: the first tick's date left out, so it isn't written over.
+        final List<AiGanttChart.AxisLabel> late = AiGanttChart.axisLabels(new Scale(NINE + 14 * HOUR + 30 * MINUTE,
+                NINE + 19 * HOUR, 162, 700), false);
+        assertThat(texts(late, 2)).containsExactly("Tue 24 Nov 2026");
     }
 
     @Test
-    void ticksForASpanOfDaysShowTheDay() {
-        final List<Long> ticks = AiGanttChart.ticks(NINE, NINE + 5 * DAY, AiGanttChart.MAX_TICKS);
+    void ticksForASpanOfDaysShowTheDayAndTheYearOnce() {
+        final List<AiGanttChart.AxisLabel> labels = AiGanttChart.axisLabels(new Scale(NINE, NINE + 5 * DAY, 162,
+                700), false);
 
-        assertThat(AiGanttChart.tickFormat("%d %b", ticks)).isEqualTo("%d %b");
-        // A chart's %H:%M over days writes midnight each time.
-        assertThat(AiGanttChart.tickFormat("%H:%M", ticks)).isEqualTo("%d %b");
-        // One tick, or none: the chart's own.
-        assertThat(AiGanttChart.tickFormat("%H:%M", List.of(NINE))).isEqualTo("%H:%M");
+        assertThat(texts(labels, 1)).startsWith("24 Nov", "25 Nov");
+        assertThat(texts(labels, 2)).containsExactly("2026");
+    }
+
+    @Test
+    void theStepAdaptsToTheSpanShownSoAZoomGivesFinerTicks() {
+        assertThat(AiGanttChart.step(NINE, NINE + 7 * DAY, AiGanttChart.MAX_TICKS)).isEqualTo(DAY);
+        assertThat(AiGanttChart.step(NINE, NINE + DAY, AiGanttChart.MAX_TICKS)).isEqualTo(6 * HOUR);
+        assertThat(AiGanttChart.step(NINE, NINE + HOUR, AiGanttChart.MAX_TICKS)).isEqualTo(10 * MINUTE);
+        assertThat(AiGanttChart.step(NINE, NINE + MINUTE, AiGanttChart.MAX_TICKS)).isEqualTo(15_000L);
+    }
+
+    @Test
+    void dayLanesHaveTheTimeOfDayFromMidnightTo24AndNoDates() {
+        final List<AiGanttChart.AxisLabel> labels = AiGanttChart.axisLabels(new Scale(0, DAY, 162, 700), true);
+
+        assertThat(texts(labels, 1)).containsExactly("00:00", "06:00", "12:00", "18:00", "24:00");
+        assertThat(texts(labels, 2)).isEmpty();
+        // Zoomed to a morning: finer, still times of day.
+        assertThat(texts(AiGanttChart.axisLabels(new Scale(4 * HOUR, 7 * HOUR, 162, 700), true), 1))
+                .startsWith("04:00", "04:30");
+    }
+
+    @Test
+    void theTimeUnderThePointerIsTheDayAndTimeOrTheLanesDayAndTheTimeOfDay() {
+        final Scale week = new Scale(NINE, NINE + 4 * HOUR, 100, 500);
+        assertThat(AiGanttZoom.pointerText(week, 300, false, 0)).isEqualTo("Mon 23 Nov 2026 11:00");
+        // Two hours or less shown: to the second.
+        assertThat(AiGanttZoom.pointerText(new Scale(NINE, NINE + HOUR, 100, 500), 300, false, 0))
+                .isEqualTo("Mon 23 Nov 2026 09:30:00");
+        // Lanes by day: the lane's day, the time of day.
+        final long day = MermaidGantt.wallClock(2026, 10, 26, 0, 0, 0, 0);
+        assertThat(AiGanttZoom.pointerText(new Scale(0, DAY, 100, 500), 400, true, day))
+                .isEqualTo("Mon 26 Oct 2026 18:00");
+        assertThat(AiGanttZoom.pointerText(new Scale(0, DAY, 100, 500), 500, true, day))
+                .isEqualTo("Mon 26 Oct 2026 24:00");
+        // Its label right of the pointer, or left of it near the plot's right.
+        assertThat(AiGanttZoom.labelLeft(200, 100, 100, 500)).isEqualTo(208);
+        assertThat(AiGanttZoom.labelLeft(450, 100, 100, 500)).isEqualTo(342);
+    }
+
+    @Test
+    void aDraggedBandShowsTheTimesAtItsEdgesEarlierFirst() {
+        final Scale scale = new Scale(NINE, NINE + 4 * HOUR, 100, 500);
+
+        // Dragged right to left: still the earlier at the left.
+        assertThat(AiGanttZoom.bandTexts(scale, 300, 200, false)).containsExactly("23 Nov 10:00", "23 Nov 11:00");
+        // Lanes by day: times of day.
+        assertThat(AiGanttZoom.bandTexts(new Scale(0, DAY, 100, 500), 100, 500, true))
+                .containsExactly("00:00", "24:00");
+        assertThat(AiGanttZoom.bandTexts(new Scale(0, 2 * HOUR, 100, 500), 100, 150, true))
+                .containsExactly("00:00:00", "00:15:00");
     }
 
     @Test
@@ -268,6 +333,31 @@ class TestAiGanttZoom {
                 "class=\"ai-gantt-tick\""));
         // Never narrower than the least width.
         assertThat(AiGanttChart.svg(gantt, null, 100)).contains("viewBox=\"0 0 " + AiGanttChart.MIN_WIDTH + " ");
+    }
+
+    // The names a chart's legend lists.
+    private static List<String> legend(final String svg) {
+        final Matcher text = Pattern.compile("<text class=\"ai-gantt-legend-text\"[^>]*>([^<]*)</text>")
+                .matcher(svg);
+        final List<String> names = new ArrayList<>();
+        while (text.find()) {
+            names.add(text.group(1));
+        }
+        return names;
+    }
+
+    // The colour of a legend item's swatch, by its name.
+    private static String swatch(final String svg, final String name) {
+        final Matcher item = Pattern.compile("<rect class=\"ai-gantt-swatch ([^\"]+)\"[^>]*/><text "
+                                             + "class=\"ai-gantt-legend-text\"[^>]*>" + Pattern.quote(name)
+                                             + "</text>").matcher(svg);
+        assertThat(item.find()).as("a legend item of " + name).isTrue();
+        return item.group(1);
+    }
+
+    // The texts of an axis's row.
+    private static List<String> texts(final List<AiGanttChart.AxisLabel> labels, final int row) {
+        return labels.stream().filter(label -> label.row() == row).map(AiGanttChart.AxisLabel::text).toList();
     }
 
     private static Task task(final long start, final long end) {
