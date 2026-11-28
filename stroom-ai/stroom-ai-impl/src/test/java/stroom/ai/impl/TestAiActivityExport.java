@@ -16,11 +16,15 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,6 +72,25 @@ class TestAiActivityExport {
     @Test
     void unreadableJsonIsWrittenAsItIs() {
         assertThat(AiActivityExport.body(message(AiMessageType.TOOL_CALL, "not json"))).contains("not json");
+    }
+
+    @Test
+    void anAnswersChartMarkersAreDownloadedAsTheChartsTheChatDrewThere() {
+        final String chart = "gantt\n    title Alice\n";
+        final String result = JsonUtil.writeValueAsString(new ToolResultRecord("1", "gantt_chart", false,
+                "Put [chart:abc] on a line of its own", null, 40, 1, null, Map.of("abc", chart)), false);
+        final List<AiChatMessage> messages = List.of(message(AiMessageType.TOOL_RESULT, result),
+                message(AiMessageType.TOOL_RESULT, JsonUtil.writeValueAsString(new ToolResultRecord("2", "grep",
+                        false, "x", null, 1, 1, null), false)));
+
+        final Map<String, String> charts = AiActivityExport.charts(messages);
+
+        assertThat(charts).isEqualTo(Map.of("abc", chart));
+        assertThat(AiActivityExport.answer("Alice's day:\n\n[chart:abc]\n\n[chart:gone]", charts))
+                .isEqualTo("Alice's day:\n\n\n\n```mermaid\n" + chart + "```\n\n\n\n" + AiChartMarkers.NOT_AVAILABLE);
+        // A record stored before charts were kept reads with none.
+        assertThat(AiActivityExport.charts(List.of(message(AiMessageType.TOOL_RESULT,
+                "{\"callId\":\"1\",\"tool\":\"x\",\"text\":\"\\\"charts\\\"\"}")))).isEmpty();
     }
 
     private static AiChatMessage message(final AiMessageType type, final String text) {

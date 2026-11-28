@@ -1020,7 +1020,7 @@ public class UserActionService {
                     : existing);
         }
         return new ToolResultRecord(result.callId(), result.tool(), result.error(), result.text(), result.path(),
-                result.chars(), result.durationMs(), actions);
+                result.chars(), result.durationMs(), actions, result.charts());
     }
 
     private static UserActionRecord find(final ToolResultRecord result, final String actionId) {

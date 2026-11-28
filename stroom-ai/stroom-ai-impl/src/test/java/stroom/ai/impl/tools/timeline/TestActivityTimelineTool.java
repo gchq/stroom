@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -44,6 +45,7 @@ import stroom.ai.impl.tools.streams.StreamProvenance;
 import stroom.ai.impl.tools.workspace.GanttChartTool;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGanttParser;
 import stroom.docref.DocRef;
@@ -303,13 +305,13 @@ class TestActivityTimelineTool {
     void theSessionsTableIsDrawnByGanttChartAsItIs() {
         json(mcp(), arguments(Map.of()));
 
-        final String chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
+        final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SESSIONS_FILE,
                                 "start", "start", "end", "end", "label", "process", "lane", "host",
                                 "mergeSeconds", 0, "minSeconds", 0, "timeZone", "UTC"), false)),
-                ToolCalls.inChat(CHAT, files.workspace())).text();
+                ToolCalls.inChat(CHAT, files.workspace()));
 
-        final String block = chart.substring(chart.indexOf("```mermaid\n") + 11, chart.indexOf("```\n\n"));
+        final String block = onlyChart(chart);
         final MermaidGantt gantt = MermaidGanttParser.parse(block);
         assertThat(gantt.taskCount()).isEqualTo(4);
         assertThat(block).contains("section ws-01", "WINWORD.EXE :2026-11-10 09:00:00, 2026-11-10 09:20:00",
@@ -323,8 +325,10 @@ class TestActivityTimelineTool {
                 new DataSourceDocumentation.Documented(null, null, "its Documentation tab",
                         "| Field | Description |\n| --- | --- |\n| `client_host` | Device host name |\n")));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeZone", "UTC")), false)), ToolCalls.inChat(CHAT, files.workspace())).text();
+        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("timeZone", "UTC")), false)), ToolCalls.inChat(CHAT, files.workspace()));
+        final String text = result.text();
+        final String block = onlyChart(result);
 
         // Spans of every kind and their hosts, focus sessions a part of them.
         assertThat(text).startsWith("Activity timeline of jsmith, 2026-11-10 00:00 to 2026-11-10 12:00: 4 span(s) "
@@ -333,23 +337,24 @@ class TestActivityTimelineTool {
                                     + "Windows 4, Proxy 2.")
                 .contains("| ws-01 | WINWORD.EXE | 2 | 45.0 |")
                 .contains("- idle_start_without_end: 1 idle starts")
-                // Chat 195: the view's chart comes ready for the reply, as gantt_chart gives it.
-                .contains("View 'detail': the chart of " + FOLDER + "spans.csv is drawn at the end of this result, "
-                          + "ready for your reply. On a dashboard instead")
+                // Chat 195: the view's chart comes ready for the reply, as gantt_chart gives it: chat 197, a marker
+                // for the reply, the chart kept with the result, not a block for the model to retype.
+                .contains("View 'detail': the chart of " + FOLDER + "spans.csv is drawn ready for your reply, its "
+                          + "marker at the end of this result. On a dashboard instead")
                 .doesNotContain("draw it in the chat with gantt_chart")
                 .contains(ActivityTimelineTool.CAVEAT)
-                .contains("The chart of " + FOLDER + "spans.csv:\nPut this block in your reply exactly as it is")
-                .contains("""
-                        ```mermaid
+                .contains("The chart of " + FOLDER + "spans.csv:\nPut " + AiChartMarkers.marker(
+                        result.charts().keySet().iterator().next()) + GanttChartTool.PLACE_MARKER)
+                .doesNotContain("```", "WINWORD.EXE :2026-11-10")
+                .endsWith(GanttChartTool.CHAT_DRAWS);
+        assertThat(block).startsWith("""
                         gantt
                             title jsmith spans by host (times in UTC)
                         """)
-                .contains("    WINWORD.EXE :2026-11-10 09:00:00, 2026-11-10 09:20:00\n")
-                .endsWith(GanttChartTool.CHAT_DRAWS);
+                .contains("    WINWORD.EXE :2026-11-10 09:00:00, 2026-11-10 09:20:00\n");
         // Chat 197: the chart's title names what its lanes are in a word, not by the host field's description
         // (cut short, with the zone given twice).
-        assertThat(text).doesNotContain("spans by Computer");
-        final String block = text.substring(text.indexOf("```mermaid\n") + 11, text.indexOf("```\n\n"));
+        assertThat(block).doesNotContain("spans by Computer");
         assertThat(MermaidGanttParser.parse(block).taskCount()).isEqualTo(4);
         assertThat(files.content(FOLDER + TimelineSnapshot.FILE).orElseThrow())
                 .contains("Computer / Device host name (client_host)", "Day (UTC)");
@@ -397,18 +402,22 @@ class TestActivityTimelineTool {
     @Test
     void overMcpNoChartIsDrawnAndBothViewsDrawTheActivitiesReadyAndSayHowToDrawTheSpans() {
         final Map<String, Object> result = json(mcp(), arguments(Map.of()));
-        assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("```mermaid");
+        assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("```mermaid", AiChartMarkers.PREFIX);
+        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of()), false)), mcp()).charts()).isEmpty();
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final ToolResult chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("timeZone", "UTC", "view", "both")), false)), ToolCalls.inChat(CHAT,
-                files.workspace())).text();
+                files.workspace()));
+        final String text = chat.text();
 
-        assertThat(text).contains("the chart of " + FOLDER + "activity-levels.csv is drawn at the end of this result, "
-                                  + "ready for your reply; draw the other in the chat with gantt_chart: path "
-                                  + FOLDER + "spans.csv, start start, end end, label label, lane lane, startEvent "
-                                  + "start_event, endEvent end_event, title")
+        assertThat(text).contains("the chart of " + FOLDER + "activity-levels.csv is drawn ready for your reply, its "
+                                  + "marker at the end of this result; draw the other in the chat with gantt_chart: "
+                                  + "path " + FOLDER + "spans.csv, start start, end end, label label, lane lane, "
+                                  + "startEvent start_event, endEvent end_event, title")
                 .contains("The chart of " + FOLDER + "activity-levels.csv:\n");
-        assertThat(text).containsOnlyOnce("```mermaid");
+        assertThat(onlyChart(chat)).startsWith("gantt\n");
+        assertThat(text).containsOnlyOnce(AiChartMarkers.PREFIX).doesNotContain("```mermaid");
     }
 
     @Test
@@ -849,6 +858,14 @@ class TestActivityTimelineTool {
             return list.stream().map(TestActivityTimelineTool::longs).toList();
         }
         return value;
+    }
+
+    // The one chart a result keeps for the chat, its marker in the result's text.
+    private static String onlyChart(final ToolResult result) {
+        assertThat(result.charts()).as(result.text()).hasSize(1);
+        final Map.Entry<String, String> chart = result.charts().entrySet().iterator().next();
+        assertThat(result.text()).containsOnlyOnce(AiChartMarkers.marker(chart.getKey()));
+        return chart.getValue();
     }
 
     private static long at(final String time) {

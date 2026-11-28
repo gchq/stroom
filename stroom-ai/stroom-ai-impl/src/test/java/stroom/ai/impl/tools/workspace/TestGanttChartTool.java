@@ -18,8 +18,10 @@ package stroom.ai.impl.tools.workspace;
 
 import stroom.ai.impl.FakeTabWorkspace;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.MermaidGanttParser;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -27,11 +29,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// gantt_chart on a workspace table: the block to place in the reply, what was folded, the zone its times are in,
-/// and that the chat draws only timelines.
+/// gantt_chart on a workspace table: the marker to place in the reply (the chart's block kept with the result, for the
+/// chat to draw there), what was folded, the zone its times are in, and that the chat draws only timelines.
 class TestGanttChartTool {
 
     private static final int CHAT = 1;
@@ -59,15 +62,21 @@ class TestGanttChartTool {
     }
 
     @Test
-    void aTableIsDrawnAsABlockForTheReplySayingWhatWasFoldedAndTheZone() {
-        final String result = run("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"end\":\"End\","
-                                  + "\"label\":\"Application\",\"lane\":\"host\",\"title\":\"alice's day\","
-                                  + "\"timeZone\":\"Europe/London\"}");
+    void aTableIsDrawnAsAMarkerForTheReplyItsChartKeptWithTheResultSayingWhatWasFoldedAndTheZone() {
+        final ToolResult drawn = call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"end\":\"End\","
+                                      + "\"label\":\"Application\",\"lane\":\"host\",\"title\":\"alice's day\","
+                                      + "\"timeZone\":\"Europe/London\"}");
+        final String result = drawn.text();
 
+        // Chat 197: the model retyped a 46,000-character block; it is given a marker of it instead, the block kept
+        // with the result for the chat to draw where the marker is put.
+        assertThat(drawn.charts()).hasSize(1);
+        final Map.Entry<String, String> chart = drawn.charts().entrySet().iterator().next();
+        assertThat(chart.getKey()).matches("[0-9a-f]{" + GanttChartTool.CHART_ID_LENGTH + "}");
         assertThat(result)
-                .startsWith("Put this block in your reply exactly as it is: the chat draws it as a chart")
-                .contains("""
-                        ```mermaid
+                .startsWith("Put " + AiChartMarkers.marker(chart.getKey()) + GanttChartTool.PLACE_MARKER + "\n\n")
+                .doesNotContain("```", "gantt\n", "section host-1");
+        assertThat(chart.getValue()).isEqualTo("""
                         gantt
                             title alices day (times in Europe/London)
                             dateFormat YYYY-MM-DD HH:mm:ss
@@ -77,8 +86,8 @@ class TestGanttChartTool {
                             USB copy :active, 2026-11-23 09:45:00, 2026-11-23 10:21:00
                             section host-2
                             Word :2026-11-23 10:00:00, 2026-11-23 10:21:00
-                        ```
-                        """)
+                        """);
+        assertThat(result)
                 // A row with no end, still open: drawn to the end of the data's time (Word's end), tagged active
                 // (decided by the user 2026-11-27, as the dashboard's chart draws it).
                 .contains("- Drew 1 row(s) with no end in End to the end of the data's time, marked active (still "
@@ -90,20 +99,33 @@ class TestGanttChartTool {
                 .contains("- Merged 1 bar(s) into the bar before of the same label in the same lane")
                 .contains("Times are in Europe/London (")
                 .endsWith(GanttChartTool.CHAT_DRAWS);
-        final String block = result.substring(result.indexOf("```mermaid\n") + 11, result.indexOf("```\n\n"));
-        assertThat(MermaidGanttParser.parse(block).taskCount()).isEqualTo(3);
+        assertThat(MermaidGanttParser.parse(chart.getValue()).taskCount()).isEqualTo(3);
+        // The same chart drawn again has the same id; another chart another.
+        assertThat(call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"end\":\"End\","
+                        + "\"label\":\"Application\",\"lane\":\"host\",\"title\":\"alice's day\","
+                        + "\"timeZone\":\"Europe/London\"}").charts()).isEqualTo(drawn.charts());
+        assertThat(call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"label\":\"Application\"}").charts())
+                .doesNotContainKey(chart.getKey());
+    }
+
+    @Test
+    void aFailedCallHasNoChart() {
+        final ToolResult refused = call("{\"path\":\"" + TABLE + "\",\"start\":\"Begin\",\"label\":\"Application\"}");
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.charts()).isEmpty();
     }
 
     @Test
     void withoutAZoneTheUsersDeviceZoneIsUsedOrUtcSayingSo() {
-        final String result = run("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"label\":\"Application\"}");
+        final ToolResult drawn = call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"label\":\"Application\"}");
 
-        assertThat(result)
+        assertThat(chart(drawn))
                 .contains("title Timeline (times in UTC)")
                 .contains("section 2026-11-23 Mon")
                 // No end column: every row is a marker.
-                .contains("Chrome :milestone, 2026-11-23 09:00:00, 0d")
-                .contains(UserTimeZones.DEVICE_NOT_KNOWN);
+                .contains("Chrome :milestone, 2026-11-23 09:00:00, 0d");
+        assertThat(drawn.text()).contains(UserTimeZones.DEVICE_NOT_KNOWN);
     }
 
     @Test
@@ -133,15 +155,14 @@ class TestGanttChartTool {
                 2026-11-23T10:00:00Z,2026-11-23T10:30:00Z,Word,host-1,,
                 """, null);
 
-        final String result = run("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":\"end\","
-                                  + "\"label\":\"label\",\"lane\":\"lane\",\"startEvent\":\"start_event\","
-                                  + "\"endEvent\":\"end_event\",\"timeZone\":\"UTC\"}");
+        final String chart = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":\"end\","
+                                        + "\"label\":\"label\",\"lane\":\"lane\",\"startEvent\":\"start_event\","
+                                        + "\"endEvent\":\"end_event\",\"timeZone\":\"UTC\"}"));
 
-        assertThat(result).contains("""
+        assertThat(chart).endsWith("""
                     logged on :2026-11-23 09:00:00, 2026-11-23 17:00:00
                     %% events Logon-User | Logoff-User
                     Word :2026-11-23 10:00:00, 2026-11-23 10:30:00
-                ```
                 """);
         assertThat(run("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"label\":\"label\","
                        + "\"startEvent\":\"first\"}"))
@@ -160,16 +181,15 @@ class TestGanttChartTool {
                 s4,3,m1,2026-11-23T09:20:00Z,2026-11-23T09:30:00Z,Other,day,,n/a,,,
                 """, null);
 
-        final String result = run("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":\"end\","
-                                  + "\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":\"UTC\"}");
+        final String result = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":\"end\","
+                                         + "\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":\"UTC\"}"));
 
         assertThat(result).contains("%% level 1 |\n    %% about month-end work | 20 |  |\n",
                 "%% level 2 | a1\n    %% about the same domain: search.example | 12 |  |\n",
                 "%% level 3 | m1\n    %% about pair | 2 | Q3 report.docx | Q3 - Word\n");
         // A count that isn't one, and no text, say nothing.
-        assertThat(result).contains("%% level 3 | m1\n```");
-        final String block = result.substring(result.indexOf("```mermaid\n") + 11, result.indexOf("```\n\n"));
-        assertThat(MermaidGanttParser.parse(block).taskCount()).isEqualTo(4);
+        assertThat(result).endsWith("%% level 3 | m1\n");
+        assertThat(MermaidGanttParser.parse(result).taskCount()).isEqualTo(4);
     }
 
     @Test
@@ -182,25 +202,27 @@ class TestGanttChartTool {
                 Mail,2026-10-27,2026-10-27T21:50:00Z,2026-10-27T23:00:00Z
                 """, null);
 
-        final String result = run("{\"path\":\"/outputs/activities.csv\",\"start\":\"start\",\"end\":\"end\","
-                                  + "\"label\":\"activity_label\",\"lane\":\"day\","
-                                  + "\"timeZone\":\"Australia/Sydney\"}");
+        final ToolResult drawn = call("{\"path\":\"/outputs/activities.csv\",\"start\":\"start\",\"end\":\"end\","
+                                      + "\"label\":\"activity_label\",\"lane\":\"day\","
+                                      + "\"timeZone\":\"Australia/Sydney\"}");
 
-        assertThat(result)
+        assertThat(chart(drawn))
                 .contains("""
                             section 2026-10-27 Tue
                             Forecast :2026-10-27 08:40:00, 2026-10-27 16:20:00
                             section 2026-10-28 Wed
                             Mail :2026-10-28 08:50:00, 2026-10-28 10:00:00
                         """)
-                .doesNotContain("section 2026-10-26")
+                .doesNotContain("section 2026-10-26");
+        assertThat(drawn.text())
                 .contains("- The lane day holds dates, so its sections are the days in Australia/Sydney, as the "
                           + "bars' times are.");
         // A lane of anything else is kept as it is.
-        assertThat(run("{\"path\":\"/outputs/activities.csv\",\"start\":\"start\",\"end\":\"end\","
-                       + "\"label\":\"day\",\"lane\":\"activity_label\",\"timeZone\":\"Australia/Sydney\"}"))
-                .contains("section Forecast")
-                .doesNotContain("holds dates");
+        final ToolResult kept = call("{\"path\":\"/outputs/activities.csv\",\"start\":\"start\",\"end\":\"end\","
+                                     + "\"label\":\"day\",\"lane\":\"activity_label\","
+                                     + "\"timeZone\":\"Australia/Sydney\"}");
+        assertThat(chart(kept)).contains("section Forecast");
+        assertThat(kept.text()).doesNotContain("holds dates");
     }
 
     @Test
@@ -216,7 +238,19 @@ class TestGanttChartTool {
     }
 
     private String run(final String arguments) {
+        return call(arguments).text();
+    }
+
+    private ToolResult call(final String arguments) {
         return tool.execute(ToolCalls.call(GanttChartTool.NAME, arguments), ToolCalls.inChat(CHAT,
-                files.workspace())).text();
+                files.workspace()));
+    }
+
+    // The one chart a result keeps, its marker in its text.
+    private static String chart(final ToolResult result) {
+        assertThat(result.charts()).hasSize(1);
+        final Map.Entry<String, String> chart = result.charts().entrySet().iterator().next();
+        assertThat(result.text()).contains(AiChartMarkers.marker(chart.getKey()));
+        return chart.getValue();
     }
 }

@@ -1036,8 +1036,8 @@ final class TimelineResult {
                 .toList();
         sb.append("View '").append(run.view().argName()).append("': ");
         if (readyChart != null) {
-            sb.append("the chart of ").append(ready.get("path")).append(" is drawn at the end of this result, ready "
-                                                                        + "for your reply");
+            sb.append("the chart of ").append(ready.get("path")).append(" is drawn ready for your reply, its marker "
+                                                                        + "at the end of this result");
             sb.append(charts.isEmpty()
                     ? ""
                     : "; draw the other in the chat with gantt_chart:");

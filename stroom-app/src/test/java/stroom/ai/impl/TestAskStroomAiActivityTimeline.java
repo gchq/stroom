@@ -20,11 +20,13 @@ import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.FakeModelServer.Reply;
 import stroom.ai.impl.tools.timeline.TimelineDashboardConfig;
 import stroom.ai.impl.tools.timeline.TimelineDataConnection;
 import stroom.ai.impl.vis.ChartCheck;
 import stroom.ai.impl.vis.ChartKind;
 import stroom.ai.shared.AiAgentMode;
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
@@ -83,6 +85,8 @@ import stroom.test.AbstractAiIntegrationTest;
 import stroom.test.ConfigMapperSpy;
 import stroom.util.config.AbstractConfigUtil;
 import stroom.util.json.JsonUtil;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.DocPath;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PropertyPath;
@@ -107,6 +111,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -114,7 +119,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// Elasticsearch, with only the chat model replaced by a scripted model server ([FakeModelServer]): the timelines
 /// group turned on, the timeline built and characterised, its loose items classified in side calls to the chat's
 /// model (answered by the server as the model would, outside the agent's turns), then the activities drawn by
-/// gantt_chart as a block the chat's renderer reads, a section an activity. The agent's turns never hold the
+/// gantt_chart as a block the chat's renderer reads, a section an activity, kept with the result and the model given a
+/// marker of it to put in its answer. The agent's turns never hold the
 /// messages' text; the side calls hold it as data, capped.
 ///
 /// Skipped without an Elasticsearch node ([ElasticTestNode]) unless `STROOM_TEST_ELASTIC_REQUIRED=true`.
@@ -123,6 +129,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
 
     private static final String DATA = "/stroom/mcp/impl/e2e/aggregated/activity-timeline/activity-timeline.csv";
     private static final String MESSAGE = "lunch on Friday?";
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestAskStroomAiActivityTimeline.class);
+
     // Stands in for an ECharts build: Stroom only recognises it by its content, the browser runs it.
     private static final String ECHARTS = "/* Apache ECharts */ !function(t){t.echarts={}}(this);"
                                           + "t.dependencies={zrender:\"6.1.0\"},t.version=\"6.1.0\";";
@@ -224,15 +232,23 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     @Test
     void theTimelineIsCharacterisedInSideCallsAndItsActivitiesDrawnAsAGanttBlock() {
         final DocRef modelRef = asUser(user, this::fakeModel);
-        model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
-                .callTool("activate_timelines", "{}")
-                .callTool("activity_timeline", JsonUtil.writeValueAsString(timeline(), false))
-                .callTool("activate_dashboards", "{}")
-                .callTool("gantt_chart", JsonUtil.writeValueAsString(Map.of(
+        final List<Reply> script = List.of(
+                Reply.called("activate_timelines", "{}"),
+                Reply.called("activity_timeline", JsonUtil.writeValueAsString(timeline(), false)),
+                Reply.called("activate_dashboards", "{}"),
+                Reply.called("gantt_chart", JsonUtil.writeValueAsString(Map.of(
                         "path", "/outputs/timelines/jsmith/activities.csv", "start", "start", "end", "end",
                         "label", "activity_label", "lane", "activity_label", "title", "What jsmith was working on",
-                        "timeZone", "UTC"), false))
-                .answer("Here is what jsmith was working on.");
+                        "timeZone", "UTC"), false)));
+        final AtomicInteger turn = new AtomicInteger();
+        // The model puts the marker it was last given in its answer, as it is told to.
+        model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
+                .answeringAgentTurns(request -> {
+                    final int at = turn.getAndIncrement();
+                    return at < script.size()
+                            ? script.get(at)
+                            : Reply.answered("Here is what jsmith was working on.\n\n" + markerIn(request));
+                });
 
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
         asUser(user, () -> askStroomAIService.askStroomAi(new AskStroomAiRequest(chat,
@@ -246,13 +262,36 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 .contains("sent to the model in", "call(s) outside this conversation")
                 .contains("\"Q3 finance proposal\"")
                 .doesNotContain(MESSAGE);
+        // Chat 197: the timeline's chart ready for the reply, and gantt_chart's, are each a marker for the model,
+        // the block kept with the result, never given to the model to retype.
+        final String readyId = onlyChart(timeline);
+        assertThat(timeline.text()).doesNotContain("```mermaid");
+        assertThat(MermaidGanttParser.parse(timeline.charts().get(readyId)).taskCount()).isPositive();
         final ToolResultRecord chart = result(messages, "gantt_chart");
         assertThat(chart.error()).as(chart.text()).isFalse();
-        final String block = chart.text().substring(chart.text().indexOf("```mermaid\n") + 11,
-                chart.text().indexOf("```\n\n"));
+        final String id = onlyChart(chart);
+        final String block = chart.charts().get(id);
         final MermaidGantt gantt = MermaidGanttParser.parse(block);
         assertThat(gantt.taskCount()).isPositive();
         assertThat(block).contains("title What jsmith was working on (times in UTC)", "section Q3 finance proposal");
+        assertThat(chart.text()).doesNotContain("```mermaid", "section Q3 finance proposal");
+
+        // The answer, as stored, holds the marker; the chart is drawn from the stored result.
+        final String answer = messages.stream()
+                .filter(message -> message.getMessageType() == AiMessageType.AI_RESPONSE)
+                .findFirst().orElseThrow().getMessage();
+        assertThat(answer).contains(AiChartMarkers.marker(id)).doesNotContain("```");
+        final String drawn = AiActivityExport.answer(answer, AiActivityExport.charts(messages));
+        assertThat(drawn).contains("```mermaid\n" + block + "```");
+        assertThat(JsonUtil.writeValueAsString(model.agentRequests(), false)).doesNotContain("```mermaid");
+        // What the model no longer retypes: the answer as it would have been, with the block, against the marker.
+        final String readyBlock = timeline.charts().get(readyId);
+        LOGGER.info("Answer of the timeline's ready chart: {} characters with its block, {} with its marker; "
+                    + "gantt_chart's: {} with its block, {} as stored ({} tasks, {} in the ready chart)",
+                AiChartMarkers.expand(AiChartMarkers.marker(readyId), timeline.charts()::get).strip().length(),
+                AiChartMarkers.marker(readyId).length(), drawn.length(), answer.length(), gantt.taskCount(),
+                MermaidGanttParser.parse(readyBlock).taskCount());
+        assertThat(answer.length()).isLessThan(block.length());
 
         // The side calls held the items, as data; the agent's turns never did.
         final String side = JsonUtil.writeValueAsString(model.sideRequests(), false);
@@ -672,6 +711,22 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                     .timeField("EventTime")
                     .build());
         });
+    }
+
+    // The one chart a result keeps, its marker in its text: its id.
+    private static String onlyChart(final ToolResultRecord result) {
+        assertThat(result.charts()).as(result.text()).hasSize(1);
+        final String id = result.charts().keySet().iterator().next();
+        assertThat(result.text()).containsOnlyOnce(AiChartMarkers.marker(id));
+        return id;
+    }
+
+    // The last chart marker the model was given in a request.
+    private static String markerIn(final Map<String, Object> request) {
+        final String sent = JsonUtil.writeValueAsString(request.get("messages"), false);
+        final int at = sent.lastIndexOf(AiChartMarkers.PREFIX);
+        assertThat(at).as("no marker in %s", sent).isNotNegative();
+        return sent.substring(at, sent.indexOf(AiChartMarkers.SUFFIX, at) + 1);
     }
 
     private static ToolResultRecord result(final List<AiChatMessage> messages, final String tool) {

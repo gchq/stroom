@@ -816,6 +816,8 @@ class McpAgentChat {
                 ? ToolOutputs.stub(saved, path, toolResult.chatOutline())
                 : result;
         final boolean error = isError(result);
+        // The charts the result gives the model markers of are kept with it, for the chat to draw where the model
+        // puts each marker in its answer (AiChartMarkers): the model never retypes them.
         // Steps that are the user's, checked, to show as buttons. The model is not told about them: the steps are
         // in the result's text too.
         // Stroom's own tools offer theirs with their result.
@@ -828,7 +830,9 @@ class McpAgentChat {
                 JsonUtil.writeValueAsString(new ToolResultRecord(toolRequest.id(), toolRequest.name(),
                         error, forModel, path, result.length(), durationMs, actions.isEmpty()
                         ? null
-                        : actions), false));
+                        : actions, toolResult.charts().isEmpty()
+                        ? null
+                        : toolResult.charts()), false));
         // The arguments as the model wrote them, with the size of those sent if workspace files were put in.
         final Long expandedArgumentChars = expansion.isExpanded()
                 ? (long) expansion.arguments().length()

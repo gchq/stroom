@@ -36,7 +36,9 @@ import java.util.Objects;
 ///   card, and which the text describes too;
 /// * for Stroom AI's chat, the tool's outline of a result too large to give its model whole
 ///   ([LargeResults#chatOutline]), which the chat gives the model in the result's stub, the text kept whole in the
-///   chat's workspace.
+///   chat's workspace;
+/// * for Stroom AI's chat, the charts the text gives the model markers of ([stroom.ai.shared.AiChartMarkers]),
+///   each chart's Mermaid block by its id, which the chat draws where the model puts the marker in its answer.
 ///
 /// A result is immutable: the `with…` methods give a new result with a part added.
 public final class ToolResult {
@@ -49,6 +51,7 @@ public final class ToolResult {
     private final List<ToolResource> resources;
     private final List<ToolUserAction> userActions;
     private final Map<String, Object> chatOutline;
+    private final Map<String, String> charts;
 
     private ToolResult(final String text,
                        final boolean error,
@@ -56,12 +59,23 @@ public final class ToolResult {
                        final List<ToolResource> resources,
                        final List<ToolUserAction> userActions,
                        final Map<String, Object> chatOutline) {
+        this(text, error, structuredContent, resources, userActions, chatOutline, Map.of());
+    }
+
+    private ToolResult(final String text,
+                       final boolean error,
+                       final Map<String, Object> structuredContent,
+                       final List<ToolResource> resources,
+                       final List<ToolUserAction> userActions,
+                       final Map<String, Object> chatOutline,
+                       final Map<String, String> charts) {
         this.text = NullSafe.string(text);
         this.error = error;
         this.structuredContent = structuredContent;
         this.resources = resources;
         this.userActions = userActions;
         this.chatOutline = chatOutline;
+        this.charts = charts;
     }
 
     /// @param text The result's text, as the chat's model is given it. Null is taken as empty.
@@ -109,7 +123,7 @@ public final class ToolResult {
         final Map<String, Object> copy = content == null
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(content));
-        return new ToolResult(text, error, copy, resources, userActions, chatOutline);
+        return new ToolResult(text, error, copy, resources, userActions, chatOutline, charts);
     }
 
     /// @param resource A workspace file the call wrote or points to, or null for none.
@@ -118,7 +132,8 @@ public final class ToolResult {
         if (resource == null) {
             return this;
         }
-        return new ToolResult(text, error, structuredContent, plus(resources, resource), userActions, chatOutline);
+        return new ToolResult(text, error, structuredContent, plus(resources, resource), userActions, chatOutline,
+                charts);
     }
 
     /// @param resources Workspace files the call wrote or points to.
@@ -135,7 +150,8 @@ public final class ToolResult {
     /// @return This result with the step added to its user actions.
     public ToolResult withUserAction(final ToolUserAction action) {
         Objects.requireNonNull(action, "action");
-        return new ToolResult(text, error, structuredContent, resources, plus(userActions, action), chatOutline);
+        return new ToolResult(text, error, structuredContent, resources, plus(userActions, action), chatOutline,
+                charts);
     }
 
     /// @return For Stroom AI's chat, the tool's outline of a result too large to give the chat's model whole, or
@@ -151,7 +167,26 @@ public final class ToolResult {
         final Map<String, Object> copy = outline == null
                 ? null
                 : Collections.unmodifiableMap(new LinkedHashMap<>(outline));
-        return new ToolResult(text, error, structuredContent, resources, userActions, copy);
+        return new ToolResult(text, error, structuredContent, resources, userActions, copy, charts);
+    }
+
+    /// @return For Stroom AI's chat, the Mermaid block of each chart the text gives a marker of, by the chart's id
+    /// ([stroom.ai.shared.AiChartMarkers]); empty if none.
+    public Map<String, String> charts() {
+        return charts;
+    }
+
+    /// @param id      The chart's id, as its marker in the text gives it
+    ///                ([stroom.ai.shared.AiChartMarkers#marker]).
+    /// @param mermaid The chart's Mermaid block, without its fence.
+    /// @return This result with the chart added to its charts.
+    public ToolResult withChart(final String id, final String mermaid) {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(mermaid, "mermaid");
+        final Map<String, String> copy = new LinkedHashMap<>(charts);
+        copy.put(id, mermaid);
+        return new ToolResult(text, error, structuredContent, resources, userActions, chatOutline,
+                Collections.unmodifiableMap(copy));
     }
 
     private static <T> List<T> plus(final List<T> list, final T item) {
@@ -173,12 +208,13 @@ public final class ToolResult {
                && structuredContent.equals(that.structuredContent)
                && resources.equals(that.resources)
                && userActions.equals(that.userActions)
-               && Objects.equals(chatOutline, that.chatOutline);
+               && Objects.equals(chatOutline, that.chatOutline)
+               && charts.equals(that.charts);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(text, error, structuredContent, resources, userActions, chatOutline);
+        return Objects.hash(text, error, structuredContent, resources, userActions, chatOutline, charts);
     }
 
     @Override

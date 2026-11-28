@@ -2710,6 +2710,8 @@ public class AskStroomAIService {
             writer.write(timestamp);
             writer.write("_\n\n---\n\n");
 
+            // The charts the chat drew at the markers in its answers, so a download holds them too.
+            final Map<String, String> charts = AiActivityExport.charts(messages);
             for (final AiChatMessage msg : messages) {
                 final String label;
                 switch (msg.getMessageType()) {
@@ -2769,6 +2771,9 @@ public class AskStroomAIService {
                         body = AiFormExport.body(msg.getMessage());
                     } else if (AiActivityExport.isActivity(msg.getMessageType())) {
                         body = AiActivityExport.body(msg);
+                    } else if (msg.getMessageType() == AiMessageType.AI_RESPONSE
+                               || msg.getMessageType() == AiMessageType.INTERIM_RESPONSE) {
+                        body = AiActivityExport.answer(msg.getMessage(), charts);
                     } else {
                         body = NullSafe.string(msg.getMessage());
                     }

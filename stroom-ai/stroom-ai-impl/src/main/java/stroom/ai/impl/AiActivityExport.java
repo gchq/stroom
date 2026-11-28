@@ -16,10 +16,15 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /// Writes a chat's reasoning and tool activity as markdown, for downloading the chat's history.
 final class AiActivityExport {
@@ -77,6 +82,30 @@ final class AiActivityExport {
             }
         }
         return NullSafe.string(json);
+    }
+
+    /// @param messages A chat's messages.
+    /// @return The charts its tool results keep for the chat to draw at their markers, by id.
+    static Map<String, String> charts(final List<AiChatMessage> messages) {
+        final Map<String, String> charts = new HashMap<>();
+        for (final AiChatMessage msg : NullSafe.list(messages)) {
+            if (msg.getMessageType() == AiMessageType.TOOL_RESULT
+                && NullSafe.string(msg.getMessage()).contains("\"charts\"")) {
+                final ToolResultRecord result = read(msg.getMessage(), ToolResultRecord.class);
+                if (result != null && result.charts() != null) {
+                    charts.putAll(result.charts());
+                }
+            }
+        }
+        return charts;
+    }
+
+    /// @param answer An answer's Markdown, as stored.
+    /// @param charts The chat's charts ([#charts]).
+    /// @return The answer as it is downloaded: each chart marker in it as its chart's Mermaid block, as the chat
+    /// draws it, or a note where its chart isn't known ([AiChartMarkers#expand]).
+    static String answer(final String answer, final Map<String, String> charts) {
+        return AiChartMarkers.expand(NullSafe.string(answer), charts::get);
     }
 
     // A long fence, so text holding a shorter one can't end the block early.

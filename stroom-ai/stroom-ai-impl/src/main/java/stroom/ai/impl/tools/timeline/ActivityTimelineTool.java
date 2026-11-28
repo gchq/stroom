@@ -986,14 +986,19 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (!context.session().isChat()) {
             return ToolResult.text(JsonUtil.writeValueAsString(structured, false)).withStructuredContent(structured);
         }
-        // In the chat, the view's chart drawn ready for the reply (as gantt_chart gives it), so it comes with the
-        // answer; gantt_chart draws the others.
+        // In the chat, the view's chart drawn ready for the reply (as gantt_chart gives it: a marker for the reply,
+        // the chart kept with the result), so it comes with the answer; gantt_chart draws the others.
         context.progress().report("Drawing the timeline's chart");
         final Map<String, Object> ready = TimelineResult.readyChart(run, files);
-        final String chart = ready == null
+        final GanttChartTool.Drawn chart = ready == null
                 ? null
                 : readyChart(workspace, ready, zone);
-        return ToolResult.text(TimelineResult.markdown(run, files, ready, chart)).withStructuredContent(structured);
+        final ToolResult result = ToolResult.text(TimelineResult.markdown(run, files, ready, chart == null
+                ? null
+                : chart.text())).withStructuredContent(structured);
+        return chart == null
+                ? result
+                : result.withChart(chart.id(), chart.mermaid());
     }
 
     // What the result says of lanes by a field some event holds several values of: each span drawn in each of its
@@ -1096,9 +1101,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     // A chart drawn as gantt_chart draws it, or null if it can't be (gantt_chart then says why).
-    private static String readyChart(final SessionWorkspace workspace,
-                                     final Map<String, Object> args,
-                                     final ToolTimeZone zone) {
+    private static GanttChartTool.Drawn readyChart(final SessionWorkspace workspace,
+                                                   final Map<String, Object> args,
+                                                   final ToolTimeZone zone) {
         try {
             return GanttChartTool.draw(workspace, WorkspacePath.parse((String) args.get("path")),
                     new GanttChartTool.Spec((String) args.get("start"), (String) args.get("end"),

@@ -38,6 +38,7 @@ import stroom.ai.impl.workspace.TableEngine.Result;
 import stroom.ai.impl.workspace.TableJoin;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiToolCategory;
 import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGanttParser;
@@ -45,14 +46,20 @@ import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
 /// `gantt_chart`: draws a workspace table of times as a timeline in the chat, as a ```` ```mermaid ```` `gantt`
-/// block ([GanttCharts]) for the agent to place in its reply, which the chat draws with its own renderer. The
-/// chat draws only this kind of chart: for any other the agent offers a dashboard.
+/// block ([GanttCharts]) kept with the result, the agent given only a marker of it ([AiChartMarkers]) to place in
+/// its reply, where the chat draws the block with its own renderer: the agent never retypes it (seen in chat 197:
+/// 46,000 characters, 200 bars, most of the time the answer took). The chat draws only this kind of chart: for any
+/// other the agent offers a dashboard.
 public class GanttChartTool extends AbstractWorkspaceTool {
 
     public static final String NAME = "gantt_chart";
@@ -90,6 +97,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                                             + "chart (a heat map, network, pie, bars or lines, a map) offer only a "
                                             + "dashboard (propose_dashboard, or propose_visualisation for the "
                                             + "attached one), never a chat chart that approximates it.";
+    /// What the result tells the agent to do with the chart's marker, after the marker.
+    public static final String PLACE_MARKER = " on a line of its own in your reply where the chart is to go: the "
+                                              + "chat draws the chart there (it is kept with this result). Don't "
+                                              + "retype or describe the chart, or write chart code.";
+    /// The hex digits of a chart's id: of a hash of its block, so the same chart has the same id.
+    static final int CHART_ID_LENGTH = 12;
     // A date as a lane holds it, e.g. a table's day column.
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
@@ -115,8 +128,8 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         return ToolDefinition.builder()
                 .name(NAME)
                 .description(ToolDescription.builder()
-                        .general("Draws a table of times as a timeline in the chat: gives a ```mermaid gantt "
-                                 + "block to put in your reply as it is, which the chat draws (a bar from each "
+                        .general("Draws a table of times as a timeline in the chat: gives a marker to put in "
+                                 + "your reply, where the chat draws the chart (a bar from each "
                                  + "row's start to its end, a marker where it has no end, a section per lane or "
                                  + "per day, a colour per label). Large tables are folded to stay readable (bars "
                                  + "of a label merged, short ones left out, the top labels kept and the rest as "
@@ -166,19 +179,21 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                 required(request, LABEL_ARG), stringArg(request, LANE_ARG), stringArg(request, START_EVENT_ARG),
                 stringArg(request, END_EVENT_ARG), stringArg(request, TITLE_ARG), intArg(request, TOP_ARG),
                 intArg(request, MIN_SECONDS_ARG), intArg(request, MERGE_SECONDS_ARG));
-        return ToolResult.text(draw(sessionWorkspace(context), path, spec, zone));
+        final Drawn drawn = draw(sessionWorkspace(context), path, spec, zone);
+        return ToolResult.text(drawn.text()).withChart(drawn.id(), drawn.mermaid());
     }
 
-    /// Draws a workspace table as gantt_chart does: its result, the block to put in the reply, and what was
-    /// folded.
+    /// Draws a workspace table as gantt_chart does: its result, with the marker to put in the reply and what was
+    /// folded, and the chart.
     ///
     /// @param workspace The chat's workspace.
     /// @param path      The table.
     /// @param spec      Its columns and how to draw them.
     /// @param zone      The time zone to draw its times in.
-    /// @return The result, as gantt_chart gives it.
+    /// @return The result, as gantt_chart gives it, and the chart its marker is of, to keep with the result
+    /// ([ToolResult#withChart]).
     /// @throws WorkspaceException if the table, or a column, isn't there, or it has no row to draw.
-    public static String draw(final SessionWorkspace workspace,
+    public static Drawn draw(final SessionWorkspace workspace,
                               final WorkspacePath path,
                               final Spec spec,
                               final ToolTimeZone zone) {
@@ -224,7 +239,22 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                 Math.max(0, orDefault(spec.mergeSeconds(), DEFAULT_MERGE_SECONDS)));
         final Chart chart = GanttCharts.write(rows, options);
         folded.addAll(chart.folded());
-        return result(chart, folded, path, table.rows().size(), zone);
+        final String id = chartId(chart.mermaid());
+        return new Drawn(result(chart, AiChartMarkers.marker(id), folded, path, table.rows().size(), zone), id,
+                chart.mermaid());
+    }
+
+    /// @param mermaid A chart's Mermaid block.
+    /// @return Its id: the first [#CHART_ID_LENGTH] hex digits of its SHA-256 hash, so the same chart has the same
+    /// id and two charts in a chat (almost) never do.
+    static String chartId(final String mermaid) {
+        try {
+            final byte[] hash = MessageDigest.getInstance("SHA-256").digest(mermaid.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash).substring(0, CHART_ID_LENGTH);
+        } catch (final NoSuchAlgorithmException e) {
+            // Every Java has SHA-256.
+            throw new IllegalStateException(e);
+        }
     }
 
     // The rows with a start time, each row without one, or ending before it starts, counted as left out.
@@ -296,13 +326,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     }
 
     private static String result(final Chart chart,
+                                 final String marker,
                                  final List<String> folded,
                                  final WorkspacePath path,
                                  final int rowCount,
                                  final ToolTimeZone zone) {
-        final StringBuilder sb = new StringBuilder("Put this block in your reply exactly as it is: the chat draws "
-                                                   + "it as a chart (other apps that draw Mermaid do too).\n\n");
-        sb.append("```mermaid\n").append(chart.mermaid()).append("```\n\n");
+        final StringBuilder sb = new StringBuilder("Put ").append(marker).append(PLACE_MARKER).append("\n\n");
         sb.append(chart.bars()).append(" bar(s) and ").append(chart.markers()).append(" marker(s) in ")
                 .append(chart.sections()).append(" section(s), from ").append(rowCount).append(" row(s) of ")
                 .append(path).append(", the whole table.");
@@ -382,6 +411,19 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         return value == null
                 ? other
                 : value;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A table drawn as gantt_chart draws it.
+    ///
+    /// @param text    The result, as gantt_chart gives it, with the chart's marker in it.
+    /// @param id      The chart's id, as its marker gives it.
+    /// @param mermaid The chart's Mermaid block, without its fence.
+    public record Drawn(String text, String id, String mermaid) {
+
     }
 
 
