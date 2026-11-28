@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.api.ElasticEql;
 import stroom.ai.api.ElasticEsql;
+import stroom.ai.api.ElasticIndexResolver;
 import stroom.ai.api.ElasticKeyStreams;
 import stroom.ai.api.ElasticKeyStreams.Refusal;
 import stroom.ai.api.ElasticKeyStreams.Transform;
@@ -55,6 +56,7 @@ import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
 import stroom.ai.impl.tools.query.IndexDataCheck;
 import stroom.ai.impl.tools.query.ObjectArrays;
+import stroom.ai.impl.tools.query.OverlappingIndexes;
 import stroom.ai.impl.tools.query.StroomQlDatePoints;
 import stroom.ai.impl.tools.sequence.EqlQueryWriter.Filter;
 import stroom.ai.impl.tools.sequence.EqlSequenceResults;
@@ -356,6 +358,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // Reads an identity source; unbound in a test's wiring (none read).
     private IdentitySources identitySources;
     private Provider<ElasticDocumentPages> documentPagesProvider;
+    // Resolves each source's index name, to read docs over the same indices once; unbound in a test's wiring.
+    private Provider<ElasticIndexResolver> indexResolverProvider;
 
     /// @param workspace              The chats' workspaces.
     /// @param keyStreamsProvider     Reads each source's events for the entity, in time order.
@@ -411,6 +415,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     @com.google.inject.Inject(optional = true)
     void setDocumentPages(final Provider<ElasticDocumentPages> documentPagesProvider) {
         this.documentPagesProvider = documentPagesProvider;
+    }
+
+    /// @param indexResolverProvider Resolves each source's index name to its concrete indices, so a doc whose
+    ///                              indices are all within another's is read once.
+    @com.google.inject.Inject(optional = true)
+    void setIndexResolver(final Provider<ElasticIndexResolver> indexResolverProvider) {
+        this.indexResolverProvider = indexResolverProvider;
     }
 
     /// @param identitySources Reads the identity source a call uses, where one is named.
@@ -1351,6 +1362,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final List<Prepared> prepared = new ArrayList<>();
         final List<Automatic> noneOfTheirs = new ArrayList<>();
         final Map<Integer, String> sessions = new LinkedHashMap<>();
+        readOnce(specs, notes);
         for (int i = 0; i < specs.size(); i++) {
             final Map<?, ?> spec = specs.get(i);
             final String what = "Source " + (i + 1);
@@ -1493,6 +1505,31 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         });
         return new Plan(sources, notes, chosen, fields, pairsOf(kept, sources, skill), overridesOf(kept, sources,
                 skill), keys, noneOfTheirs);
+    }
+
+    // Of the sources given by their index alone, a doc whose indices are all within another's on the same cluster, or
+    // the same as an earlier one's, is left out, said in the notes: the same events aren't read twice.
+    private void readOnce(final List<Map<?, ?>> specs, final List<SourceNote> notes) {
+        final Map<DocRef, Map<?, ?>> plain = new LinkedHashMap<>();
+        for (final Map<?, ?> spec : specs) {
+            final String index = text(spec.get(INDEX_KEY));
+            if (index != null && spec.size() == 1) {
+                try {
+                    plain.putIfAbsent(dataSource(index), spec);
+                } catch (final RuntimeException e) {
+                    // Said when the source is prepared.
+                }
+            }
+        }
+        if (plain.size() < 2) {
+            return;
+        }
+        for (final OverlappingIndexes.Skipped skipped : OverlappingIndexes.reduce(indexResolverProvider,
+                List.copyOf(plain.keySet())).skipped()) {
+            specs.remove(plain.get(skipped.doc()));
+            notes.add(new SourceNote(skipped.doc().getName(), skipped.doc().getName(), null, null, null,
+                    skipped.why(), null, null, List.of()));
+        }
     }
 
     // An automatic source's index, its fields, and its user field found (or not yet).

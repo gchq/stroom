@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.api.ElasticIndexResolver;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.FakeTabWorkspace;
@@ -327,6 +328,23 @@ class TestCompareActivityScreen {
         final List<Map<String, Object>> sources = (List<Map<String, Object>>) json.get("sources");
         assertThat(sources).extracting(source -> source.get("left_out"))
                 .containsExactly(null, IndexDataCheck.NO_DOCUMENTS_IN_PERIOD, IndexDataCheck.NO_SHARDS);
+    }
+
+    @Test
+    void theScreenReadsIndexesOverTheSameIndicesOnce() {
+        final DocRef same = new DocRef(ElasticIndexDoc.TYPE, "same-uuid", "Proxy again");
+        Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(CompareFixtures.PROXY, same));
+        final ElasticIndexResolver resolver = Mockito.mock(ElasticIndexResolver.class);
+        Mockito.when(resolver.resolve(Mockito.any())).thenReturn(ElasticIndexResolver.Resolved.of("c1",
+                List.of("proxy-1")));
+        tool.setIndexResolver(() -> resolver);
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        assertThat(people(json)).containsExactlyInAnyOrder("riser", "nightowl");
+        final List<Map<String, Object>> sources = (List<Map<String, Object>>) json.get("sources");
+        assertThat(sources).extracting(source -> source.get("left_out"))
+                .containsExactly(null, "the same indices as Proxy, read once there");
     }
 
     @Test

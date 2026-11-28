@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.api.ElasticIndexResolver;
 import stroom.ai.api.ElasticKeyStreams;
 import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.AiAuditLog;
@@ -60,6 +61,7 @@ import stroom.ai.impl.tools.instructions.ScoringPolicy;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
 import stroom.ai.impl.tools.query.IndexDataCheck;
+import stroom.ai.impl.tools.query.OverlappingIndexes;
 import stroom.ai.impl.tools.query.StroomQlDatePoints;
 import stroom.ai.impl.tools.sequence.EqlSequenceResults;
 import stroom.ai.impl.tools.skills.SkillCatalogue;
@@ -239,6 +241,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private ScoringProfile.Skills skills = ScoringProfile.Skills.NONE;
     // Reads an Elastic Index's events for a skill's chain counts; unbound in a test's wiring (none counted).
     private Provider<ElasticKeyStreams> keyStreams;
+    // Resolves each index's name, to read docs over the same indices once; unbound in a test's wiring.
+    private Provider<ElasticIndexResolver> indexResolverProvider;
 
     /// @param workspace            The chats' workspaces.
     /// @param dataSourceAccess     Finds the indexes the user can use.
@@ -308,6 +312,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     @com.google.inject.Inject(optional = true)
     void setIdentitySources(final IdentitySources identitySources) {
         this.identitySources = identitySources;
+    }
+
+    /// @param indexResolverProvider Resolves each Elastic Index's name to its concrete indices, so a doc whose
+    ///                              indices are all within another's is read once.
+    @com.google.inject.Inject(optional = true)
+    void setIndexResolver(final Provider<ElasticIndexResolver> indexResolverProvider) {
+        this.indexResolverProvider = indexResolverProvider;
     }
 
     /// @param keyStreams Reads an Elastic Index's events in person order, for a skill's chain counts in a screen.
@@ -2026,7 +2037,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     }
 
     // The indexes given, else every Elastic and Lucene index the user can use, those holding no documents in the
-    // period to be left out, with why (and those that couldn't be checked said in the notes).
+    // period to be left out, with why (and those that couldn't be checked said in the notes); of Elastic Indexes
+    // over the same indices, only the widest read, the others left out saying so.
     private Defaults sourceDocs(final ToolCall request, final ToolCallContext context, final Sources period) {
         final List<String> given = NullSafe.list(stringListArg(request, SOURCES_ARG));
         final List<DocRef> docs = new ArrayList<>();
@@ -2066,6 +2078,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     .map(entry -> entry.getKey().getName() + " (" + entry.getValue() + ")")
                     .toList()) + ".");
         }
+        OverlappingIndexes.reduce(indexResolverProvider, docs.stream().filter(doc -> !empty.containsKey(doc))
+                .toList()).skipped().forEach(skipped -> empty.put(skipped.doc(), skipped.why()));
         return new Defaults(docs, empty);
     }
 
@@ -3335,7 +3349,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// The sources to read.
     ///
     /// @param docs  The indexes given, else the defaults.
-    /// @param empty Those of the defaults holding no documents in the period, each with why, to be left out.
+    /// @param empty Those of the defaults holding no documents in the period, and those whose indices another reads,
+    ///              each with why, to be left out.
     record Defaults(List<DocRef> docs, Map<DocRef, String> empty) {
 
     }

@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.api.ElasticDocumentPages;
 import stroom.ai.api.ElasticEsql;
+import stroom.ai.api.ElasticIndexResolver;
 import stroom.ai.api.ElasticKeyStreams;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
@@ -1613,6 +1614,46 @@ class TestActivityTimelineAnySource {
         tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)), mcp());
 
         assertThat(checkedPeriods).hasSize(2).allSatisfy(period -> assertThat(period).containsOnlyNulls());
+    }
+
+    @Test
+    void aSupportedIndexWhoseIndicesAreAllWithinAnothersIsReadOnceInTheWiderOne() {
+        // e.g. an Exchange Online doc and a combined Email doc whose pattern covers Exchange's index (the user,
+        // 2026-11-28).
+        week();
+        final ElasticIndexResolver resolver = Mockito.mock(ElasticIndexResolver.class);
+        Mockito.when(resolver.resolve(EVENTS)).thenReturn(ElasticIndexResolver.Resolved.of("c1",
+                List.of("x-codes", "x-events")));
+        Mockito.when(resolver.resolve(CODES)).thenReturn(ElasticIndexResolver.Resolved.of("c1",
+                List.of("x-codes")));
+        tool.setIndexResolver(() -> resolver);
+        final Map<String, Object> arguments = arguments(Map.of());
+        arguments.remove("sources");
+
+        final Map<String, Object> result = json(mcp(), arguments);
+
+        assertThat((List<Map<String, Object>>) result.get("sources")).extracting(source -> source.get("index"))
+                .containsExactly("Events");
+        assertThat((List<Map<String, Object>>) result.get("left_out")).singleElement().satisfies(left ->
+                assertThat(left).containsEntry("index", "Codes").containsEntry("why", "its indices are all among "
+                                                                                      + "those of Events, read once "
+                                                                                      + "there"));
+    }
+
+    @Test
+    void aSourceGivenWithMoreThanItsIndexIsReadWhateverItsIndicesOverlap() {
+        week();
+        final ElasticIndexResolver resolver = Mockito.mock(ElasticIndexResolver.class);
+        Mockito.when(resolver.resolve(Mockito.any())).thenReturn(ElasticIndexResolver.Resolved.of("c1",
+                List.of("x-events")));
+        tool.setIndexResolver(() -> resolver);
+        final Map<String, Object> arguments = arguments(Map.of());
+        arguments.put("sources", List.of(Map.of("index", "Events", "host", "HostName"), Map.of("index", "Codes",
+                "user", "user")));
+
+        json(mcp(), arguments);
+
+        Mockito.verifyNoInteractions(resolver);
     }
 
     @Test

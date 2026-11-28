@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.api.ElasticIndexResolver;
 import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
@@ -216,6 +217,29 @@ class TestCompareActivityTool {
         assertThat(sources(json).get(2)).doesNotContainKey("left_out");
         Mockito.verify(queryService, Mockito.never()).findFields(Mockito.argThat(criteria ->
                 emptyElastic.equals(criteria.getDataSourceRef()) || emptyLucene.equals(criteria.getDataSourceRef())));
+    }
+
+    @Test
+    void ofIndexesOverTheSameIndicesOnlyTheWiderIsComparedTheOtherSaying() {
+        // e.g. an Exchange Online doc and a combined Email doc whose pattern covers Exchange's index (the user,
+        // 2026-11-28).
+        final DocRef narrower = new DocRef(ElasticIndexDoc.TYPE, "narrower-uuid", "Proxy part");
+        Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(narrower, CompareFixtures.PROXY));
+        final ElasticIndexResolver resolver = Mockito.mock(ElasticIndexResolver.class);
+        Mockito.when(resolver.resolve(narrower)).thenReturn(ElasticIndexResolver.Resolved.of("c1",
+                List.of("proxy-1")));
+        Mockito.when(resolver.resolve(CompareFixtures.PROXY)).thenReturn(ElasticIndexResolver.Resolved.of("c1",
+                List.of("proxy-1", "proxy-2")));
+        tool.setIndexResolver(() -> resolver);
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        assertThat(sources(json)).extracting(source -> source.get("index")).containsExactly("Proxy part", "Proxy");
+        assertThat(sources(json).get(0)).containsEntry("left_out", "its indices are all among those of Proxy, read "
+                                                                   + "once there");
+        assertThat(sources(json).get(1)).doesNotContainKey("left_out");
+        Mockito.verify(queryService, Mockito.never()).findFields(Mockito.argThat(criteria ->
+                narrower.equals(criteria.getDataSourceRef())));
     }
 
     @Test
