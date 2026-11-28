@@ -1706,6 +1706,17 @@ is the user's choice.
   grouping keys and what the model is given are unchanged. A focus (where attention was, not something done) leads
   a span's label only where the span has nothing else done. EventCodes asks an action's kind as a verb phrase
   ("download file"), so code-classified events read as actions too; periods (states) keep noun phrases.
+* **Parked label decisions (decided by the user 2026-11-29)**: an event's action is a `by event type` action
+  field's value, else the model's kind (an event code classified by the model, a verb phrase such as "Download
+  file"), else its Events Action, element, kind, TypeId or role; a kind derived in code from the schema is never the
+  model's, so schema-routed events still lead with their Events Action ("ScreenLock", "Logon"). Themes grouped in
+  code by a shared value (spans merged by a document, domain, category or terms; a run of one repeated text; a span
+  bounded by a key) are named in the activities' existing naming call as activity phrases (at most 30, most events
+  first, ids `theme <id>`, no call of their own); a key span shows "<name> (N events)" with its grouping key
+  unchanged, and without naming (Quick, budget spent, unreadable answer) they keep the shared value. The period
+  roles' `by <field>, <field>` key syntax is a fact in the joins guide, not the `typeRoles` description (eval case
+  113; avoid tool bloat). The dashboard timeline colours by `activity_label` or `kind`, never a label with a count,
+  so it needed no change.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
