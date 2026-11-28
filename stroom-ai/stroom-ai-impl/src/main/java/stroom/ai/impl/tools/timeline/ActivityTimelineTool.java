@@ -778,6 +778,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // Where each event came from, by its stream (one batched lookup of the distinct streams read): its own
         // pipeline's fields where the pipelines feeding an index differ, and its translation's catalogue.
         final Provenance provenance = provenance(context, sources, scanned);
+        context.progress().report("Removing duplicates among " + scanned.events().size() + " event(s)");
         // Each event once: the same event in two sources, or a reprocessed event's old and new documents, by its raw
         // parent stream and record.
         final EventDedupe.Deduped deduped = EventDedupe.dedupe(scanned.events(), sources,
@@ -800,9 +801,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final XmlOutcome xml = readXml(context, config, sources, read, plan.fields(), roles, characterising,
                 fieldXml, eventsXml);
         final Map<Integer, Map<String, CodeRole>> classifiedNow = new LinkedHashMap<>();
+        // Said after the XML read, so its last count isn't left on screen while the events are classified (chat 197).
+        final String classifying = "Classifying the types of " + read.events().size() + " event(s)";
+        context.progress().report(classifying);
         final Map<Integer, Map<String, CodeRole>> codes = codes(request, context, sources, read, plan.fields(),
                 xml.xml(), roles, classifiedNow);
         final Read keyed = withPeriodKeys(context, sources, read, plan.fields(), codes, period, deadline, config);
+        context.progress().report(classifying);
         final TimelineClassification.Result classification = TimelineClassification.classify(keyed.events(),
                 sources, keyed.extras(), plan.fields(), xml.xml(), codes, roles);
         final TimelineReading reading = new TimelineReading(read.scans(), resolved.read(), xml.paths(),
@@ -820,17 +825,25 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Options options = new Options(capMs, period.toMs(), now, zone.zone(), names, withOpen);
         // Noise found in code before anything else is worked out, proposed to the user, and the exclusions they
         // agreed to (now or on an earlier run) applied in both views, before any span or model call.
+        context.progress().report("Looking for background noise among " + classification.events().size()
+                                  + " event(s)");
         final TimelineNoise.Outcome noise = noise(request, context, workspace, classification, names, capMs,
                 writtenExclusions(context, sources, skill, zone.zone()));
         final List<Event> kept = noise.applied().kept();
+        context.progress().report("Building sessions from " + kept.size() + " event(s)");
         final Timeline timeline = TimelineSessions.build(kept, options);
         // Each silence told apart by one count of its source's events from other hosts: silent there only (a
         // finding), or everywhere (an outage).
+        if (!timeline.silences().isEmpty()) {
+            context.progress().report("Checking " + timeline.silences().size() + " silence(s) against other hosts' "
+                                      + "events");
+        }
         final List<TimelineSilences.Checked> silences = TimelineSilences.check(timeline.silences(), sources, options,
                 reach(context, deadline));
         final Map<String, Event> byId = new LinkedHashMap<>();
         kept.forEach(event -> byId.put(event.id(), event));
 
+        context.progress().report("Working out the spans and periods of " + kept.size() + " event(s)");
         final List<PairRule> pairs = new ArrayList<>(plan.pairs());
         pairs.addAll(PairRule.SCHEMA);
         final List<Typed> typed = typed(classification, byId, options);
@@ -871,16 +884,24 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         .toList(), skill, skill == null || skill.listed() == null
                         ? createIn(context, sources)
                         : null, workspace, folder);
+        if (read.events().isEmpty()) {
+            context.progress().report("Finding when the sources' events for " + entity + " start and end");
+        }
         final List<EventRange> ranges = read.events().isEmpty()
                 ? accountsDecided.sources().stream().map(source -> range(context, source.name(), source.doc(),
                 source.userField(), source.values(), deadline)).toList()
                 : List.of();
+        context.progress().report("Working out the timeline's lanes");
         final String hostLanes = TimelineLaneTitles.hosts(sources, (source, field) -> fieldDescription(context,
                 source.doc(), field));
         // Each event's values of the lanes' parts (and of the choices a recommendation is made from).
         final Map<String, Map<String, String>> xmlLanes = lanes == null || !lanes.readsXml()
                 ? Map.of()
                 : xmlLaneValues(context, config, lanes, kept, xml.xml(), fieldXml, laneNotes);
+        if (!xmlLanes.isEmpty()) {
+            // After the lanes' XML read, so its last count isn't left on screen.
+            context.progress().report("Working out the timeline's lanes");
+        }
         final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, read.accountOf(),
                 accountsDecided.linked(), read.extras(), xmlLanes, read.multi());
         multiLaneNote(lanes, laneValues, built, byId, names).ifPresent(laneNotes::add);
@@ -908,6 +929,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 levels, keptWithWhole, silences, skill == null
                         ? null
                         : skill.name(), accountsDecided, laneChoice);
+        context.progress().report("Writing the timeline's tables");
         final Files files = TimelineTables.write(workspace, folder, run);
         writeWhole(workspace, folder, whole, accountsDecided.sources());
         // So its tables can be written elsewhere later, as they are (propose_timeline_dashboard).
@@ -918,6 +940,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         // In the chat, the view's chart drawn ready for the reply (as gantt_chart gives it), so it comes with the
         // answer; gantt_chart draws the others.
+        context.progress().report("Drawing the timeline's chart");
         final Map<String, Object> ready = TimelineResult.readyChart(run, files);
         final String chart = ready == null
                 ? null
@@ -2671,6 +2694,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     .filter(entry -> !kept.containsKey(entry.getKey()))
                     .forEach(entry -> unknown.put(entry.getKey(), entry.getValue()));
             if (!unknown.isEmpty()) {
+                context.progress().report("Asking the model what " + unknown.size() + " event code(s) of "
+                                          + sources.get(source.getKey()).name() + " mean");
                 EventCodes.ask(context.sideCalls(), doc.getName(), unknown, keywordFields(doc)).ifPresent(asked -> {
                     final Boolean confirmed = confirmCodes(request, context, doc, asked);
                     if (confirmed == null) {
@@ -2720,7 +2745,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final ThematicSpans.Levels levels = ThematicSpans.build(built.spans(), titles, events, classification.byId(),
                 names, capMs, characterised.modelAgreed()
                         ? context.sideCalls()
-                        : ModelSideCalls.NONE, cache);
+                        : ModelSideCalls.NONE, cache, context.progress());
         if (cache.size() > before) {
             workspace.write(cachePath, JsonUtil.writeValueAsString(cache, false), null);
         }
@@ -3776,7 +3801,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 Math.max(1, config.getCharacteriseExcerptChars()), Math.max(1, config.getCharacteriseBatchItems()),
                 Math.max(0, config.getCharacteriseMaxItems()), runAnyway, Math.max(1, config.getCharacteriseWorkers()),
                 zone.zone(), corrections, readCache(workspace, cachePath),
-                (items, budget, calls) -> askClassify(request, context, items, budget, calls, runAnyway), periods);
+                (items, budget, calls) -> askClassify(request, context, items, budget, calls, runAnyway), periods,
+                context.progress());
         final Characterised characterised = ActivityCharacterisation.characterise(timeline, byId, names,
                 built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings, context.sideCalls());
         if (!characterised.cache().isEmpty()) {

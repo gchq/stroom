@@ -140,6 +140,45 @@ class TestThematicSpans {
     }
 
     @Test
+    void eachModelCallsEndIsSaidAsItEndsAndNoneWhereTheAnswersAreCached() {
+        for (int i = 0; i < 4; i++) {
+            command("10:0" + i, "pid-7", i < 2
+                    ? "Get-ADUser -Filter * | Select Name"
+                    : "Copy-Item users.csv E:\\");
+        }
+        web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
+        web("09:06", "09:10", "https://homes.example.net/", Map.of());
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+        final ModelSideCalls model = model(question -> JsonUtil.writeValueAsString(List.of(
+                Map.of("id", "c1", "answer", "one", "description", "viewed real-estate websites", "confidence",
+                        "high", "evidence", List.of("realestate.example.com.au", "homes.example.net")),
+                Map.of("id", "r1", "description", "listed directory users", "confidence", "high", "evidence",
+                        List.of("e1"), "parts", List.of(
+                                Map.of("from", "e1", "description", "listed directory users", "evidence",
+                                        List.of("e1", "e2")),
+                                Map.of("from", "e3", "description", "copied the users file to E:", "evidence",
+                                        List.of("e3")))),
+                // An id never given is no answer.
+                Map.of("id", "c9", "answer", "one", "description", "x", "confidence", "high", "evidence",
+                        List.of("x"))), false));
+
+        final List<String> said = new ArrayList<>();
+        ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model, cache, said::add);
+
+        // Chat 197: its model calls ran for minutes with "Characterising 3301 session(s)" still shown.
+        assertThat(said).hasSize(3);
+        assertThat(said.getFirst()).matches("Grouping \\d+ span\\(s\\) into themes");
+        assertThat(said.get(1)).matches("Grouping into themes: \\d+ question\\(s\\) for the model in 1 "
+                                        + "call\\(s\\)");
+        assertThat(said.get(2)).isEqualTo("Grouping into themes: 1 of 1 model call(s) done");
+
+        // Cached: no model call to count.
+        said.clear();
+        ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model, cache, said::add);
+        assertThat(said).singleElement().asString().endsWith(" into themes");
+    }
+
+    @Test
     void theModelsOneLineReasonIsKeptWithWhatItDescribedAndCodesUnitsHaveNone() {
         for (int i = 0; i < 4; i++) {
             command("10:0" + i, "pid-7", i < 2

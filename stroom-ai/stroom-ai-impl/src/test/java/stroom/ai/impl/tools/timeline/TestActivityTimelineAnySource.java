@@ -86,6 +86,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntConsumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -253,6 +254,41 @@ class TestActivityTimelineAnySource {
         // The XML of the user's events alone was read, by stream and event id.
         Mockito.verify(eventXml).read(Mockito.any(), Mockito.eq(Map.of(STREAM, List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L,
                 8L, 9L, 10L, 11L))), Mockito.anyInt(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void afterTheEventsXmlIsReadEachStepThatFollowsSaysWhatItIsDoing() {
+        // Chat 197: "Read the Events XML of 40616 of 40616 event(s)" stayed on screen for seconds while the steps
+        // after it ran, as none of them said anything.
+        week();
+        Mockito.doAnswer(invocation -> {
+            final Map<Long, List<Long>> ids = invocation.getArgument(1);
+            final IntConsumer counted = invocation.getArgument(4);
+            final Map<String, String> read = new LinkedHashMap<>();
+            ids.forEach((stream, events) -> events.forEach(id -> NullSafe.consume(xml.get(stream + ":" + id),
+                    text -> read.put(stream + ":" + id, text))));
+            counted.accept(read.size());
+            return new TimelineEventXml.Read(read, 0, 0, 0, true);
+        }).when(eventXml).read(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.any(), Mockito.any());
+        final List<String> said = new ArrayList<>();
+        final ToolCallContext context = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A client")))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(UserQuestions.NONE)
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .progress(said::add)
+                .build();
+
+        json(context, arguments(Map.of()));
+
+        final int read = said.indexOf("Read the Events XML of 11 of 11 event(s)");
+        assertThat(read).as(String.join("\n", said)).isNotNegative();
+        final List<String> after = said.subList(read + 1, said.size());
+        assertThat(after).as(String.join("\n", said))
+                .startsWith("Classifying the types of 11 event(s)")
+                .contains("Building sessions from 11 event(s)", "Working out the spans and periods of 11 event(s)",
+                        "Writing the timeline's tables")
+                .doesNotContain("Read the Events XML of 11 of 11 event(s)");
     }
 
     @Test

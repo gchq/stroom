@@ -505,6 +505,61 @@ class TestActivityTimelineTool {
     }
 
     @Test
+    void characterisingSaysWhatItIsDoingAndEachModelCallAsItEnds() {
+        // Chat 197: "Characterising 3301 session(s)" stayed on screen through about 189 model calls.
+        endpoint("jsmith", "11:05", "message", "Teams.exe", null, null, null);
+        endpoint.getLast().put("Text", "lunch at one?");
+        final ModelSideCalls model = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                if (!question.user().contains("Items:\n")) {
+                    return new Answer("{}", 1, 1);
+                }
+                final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
+                final List<Map<String, Object>> answers = new ArrayList<>();
+                for (final Object item : JsonUtil.readValue(items, List.class)) {
+                    answers.add(Map.of("item", ((Map<?, ?>) item).get("item"), "activity", "not_work",
+                            "confidence", "high", "reason", "personal"));
+                }
+                return new Answer(JsonUtil.writeValueAsString(answers, false), 1, 1);
+            }
+        };
+        final Map<String, Object> withText = new LinkedHashMap<>(arguments(Map.of("characterise", true)));
+        ((List<Map<String, Object>>) withText.get("sources")).set(0, endpointSource(true));
+        final List<String> said = new ArrayList<>();
+        final ToolCallContext context = ToolCallContext.builder(ToolSession.chat(CHAT))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
+                        ActivityTimelineTool.CLASSIFY)))
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .sideCalls(model)
+                .progress(said::add)
+                .build();
+
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText, false)),
+                context);
+
+        final int characterising = said.indexOf("Characterising 4 session(s)");
+        assertThat(characterising).as(String.join("\n", said)).isNotNegative();
+        assertThat(said.subList(characterising, said.size())).as(String.join("\n", said))
+                .containsSubsequence("Characterising: linking 4 session(s) by their words",
+                        "Characterising: classifying 2 loose item(s) in 1 model call(s)",
+                        "Characterising: 1 of 1 model call(s) done",
+                        "Writing the timeline's tables");
+        assertThat(said).anyMatch(line -> line.startsWith("Grouping ") && line.endsWith(" into themes"));
+    }
+
+    @Test
     void aSourceThatIsntAnElasticIndexOrNamesAFieldOrRoleItHasntIsRefused() {
         final Map<String, Object> lucene = new LinkedHashMap<>(endpointSource(false));
         lucene.put("index", LUCENE.getName());

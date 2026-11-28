@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Activity;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Characterised;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Choice;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -440,6 +442,31 @@ class TestActivityCharacterisation {
         assertThat(declined.notes()).anyMatch(note -> note.startsWith("The user chose not to have the 4 loose "
                                                                       + "item(s) classified by the model (about 2 "
                                                                       + "model call(s))"));
+    }
+
+    @Test
+    void eachModelCallsEndIsSaidAsItEndsWithTheWorkersInParallel() {
+        // Chat 197: "Characterising 3301 session(s)" stayed on screen through about 189 model calls.
+        final List<String> said = Collections.synchronizedList(new ArrayList<>());
+        final Characterised result = characterise(new Settings(500, 1, 1_000, false, 3, ZoneOffset.UTC, List.of(),
+                Map.of(), (items, budget, calls) -> Choice.ALL, List.of(), said::add), model(this::answers));
+
+        assertThat(result.calls()).isEqualTo(4);
+        assertThat(said).containsSubsequence("Characterising: linking 6 session(s) by their words",
+                "Characterising: classifying 4 loose item(s) in 4 model call(s)");
+        // Each end said once, the count rising whatever order the workers end in.
+        assertThat(said).filteredOn(line -> line.endsWith("model call(s) done")).containsExactly(
+                "Characterising: 1 of 4 model call(s) done", "Characterising: 2 of 4 model call(s) done",
+                "Characterising: 3 of 4 model call(s) done", "Characterising: 4 of 4 model call(s) done");
+        assertThat(said).anyMatch(line -> line.startsWith("Characterising: naming ")
+                                          && line.endsWith(" with the model"));
+    }
+
+    @Test
+    void settingsWithNoProgressReportNowhere() {
+        assertThat(new Settings(500, 1, 1_000, false, 1, ZoneOffset.UTC, List.of(), Map.of(), null, List.of(),
+                null).progress()).isSameAs(ToolProgress.NONE);
+        assertThat(settings(50, 500, List.of()).progress()).isSameAs(ToolProgress.NONE);
     }
 
     @Test

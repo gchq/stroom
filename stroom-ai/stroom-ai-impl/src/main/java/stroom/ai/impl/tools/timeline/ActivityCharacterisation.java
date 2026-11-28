@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Answer;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
+import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.Leiden.Link;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Session;
@@ -52,6 +53,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -201,6 +203,8 @@ final class ActivityCharacterisation {
                                       final Settings settings,
                                       final ModelSideCalls sideCalls) {
         final List<Session> sessions = timeline.sessions();
+        final ToolProgress progress = settings.progress();
+        progress.report("Characterising: linking " + sessions.size() + " session(s) by their words");
         final Map<String, SessionWords> words = new LinkedHashMap<>();
         final Map<String, String> suffixes = titleSuffixes(sessions);
         for (final Session session : sessions) {
@@ -253,6 +257,8 @@ final class ActivityCharacterisation {
         }
 
         // Items: free text, and sessions with words the graph left out.
+        progress.report("Characterising: placing the messages, prompts and loose sessions in "
+                        + activityCount(activities.size()));
         final List<Item> items = items(timeline, events, sourceNames, words, placements, settings);
         items.addAll(spanItems(timeline, events, spans, settings));
         items.sort(Comparator.comparingLong(Item::time).thenComparing(Item::id));
@@ -282,6 +288,9 @@ final class ActivityCharacterisation {
         final Map<String, Placement> placedSoFar = new LinkedHashMap<>(placements);
         placedSoFar.putAll(classified.placements());
         final Map<String, String> reasons = new LinkedHashMap<>();
+        if (modelAsked && sideCalls.available() && !activities.isEmpty()) {
+            progress.report("Characterising: naming " + activityCount(activities.size()) + " with the model");
+        }
         final Map<String, String> labels = labels(activities, during(placedSoFar, sessions, settings.periods()),
                 classified.cache(), modelAsked
                         ? sideCalls
@@ -289,7 +298,7 @@ final class ActivityCharacterisation {
         // The periods worded by the model, under the same choice; their plain labels otherwise.
         final PeriodWording.Worded worded = PeriodWording.word(settings.periods(), modelAsked
                 ? sideCalls
-                : ModelSideCalls.NONE, classified.cache());
+                : ModelSideCalls.NONE, classified.cache(), progress);
         NullSafe.consume(worded.note(), notes::add);
         if ((choice == Choice.NONE || choice == Choice.UNASKED) && !activities.isEmpty()) {
             notes.add("The activities are labelled from their evidence (their main artifacts and terms), not named "
@@ -854,17 +863,23 @@ final class ActivityCharacterisation {
         final int workers = Math.clamp(settings.workers(), 1, batches.size());
         final List<Map<String, Map<String, Object>>> results = new ArrayList<>();
         final List<String> problems = Collections.synchronizedList(new ArrayList<>());
+        // Each batch's end said, in whatever order the workers end them (seen in chat 197: 3,301 sessions, about
+        // 189 model calls, with nothing said while they ran).
+        final AtomicInteger done = new AtomicInteger();
+        settings.progress().report("Characterising: classifying " + batches.stream().mapToInt(List::size).sum()
+                                   + " loose item(s) in " + batches.size() + " model call(s)");
         if (workers == 1) {
             for (final List<Item> batch : batches) {
-                results.add(batch(batch, ids, profiles, settings, sideCalls, problems));
+                results.add(counted(batch(batch, ids, profiles, settings, sideCalls, problems), done, batches.size(),
+                        settings.progress()));
             }
         } else {
             try (final ExecutorService executor = Executors.newFixedThreadPool(workers,
                     Thread.ofVirtual().name("ai-characterise-", 1).factory())) {
                 final List<Future<Map<String, Map<String, Object>>>> futures = new ArrayList<>();
                 for (final List<Item> batch : batches) {
-                    futures.add(executor.submit(ToolDeadline.carried(() -> batch(batch, ids, profiles, settings,
-                            sideCalls, problems))));
+                    futures.add(executor.submit(ToolDeadline.carried(() -> counted(batch(batch, ids, profiles,
+                            settings, sideCalls, problems), done, batches.size(), settings.progress()))));
                 }
                 for (final Future<Map<String, Map<String, Object>>> future : futures) {
                     results.add(await(future));
@@ -876,6 +891,25 @@ final class ActivityCharacterisation {
                       + problems.getFirst());
         }
         return results;
+    }
+
+    // How many activities, in words.
+    private static String activityCount(final int count) {
+        return count + (count == 1
+                ? " activity"
+                : " activities");
+    }
+
+    // A batch's answers, its end said as one more of the model calls done: counted and said together, so the
+    // counts said rise whatever order the workers end in.
+    private static Map<String, Map<String, Object>> counted(final Map<String, Map<String, Object>> answers,
+                                                            final AtomicInteger done,
+                                                            final int of,
+                                                            final ToolProgress progress) {
+        synchronized (done) {
+            progress.report("Characterising: " + done.incrementAndGet() + " of " + of + " model call(s) done");
+        }
+        return answers;
     }
 
     private static Map<String, Map<String, Object>> await(final Future<Map<String, Map<String, Object>>> future) {
@@ -1446,6 +1480,8 @@ final class ActivityCharacterisation {
     /// @param ask          Asks the user before any item goes to the model: all, up to the budget, or none.
     /// @param periods      The timeline's periods ([TimelinePeriods]): context for the items and the names, and
     ///                     worded by the model where it is asked.
+    /// @param progress     Where the characterisation says what it is doing, e.g. how many of its model calls are
+    ///                     done; [ToolProgress#NONE] for nowhere.
     record Settings(int excerptChars,
                     int batchItems,
                     int maxItems,
@@ -1455,9 +1491,11 @@ final class ActivityCharacterisation {
                     List<Map<String, Object>> corrections,
                     Map<String, Map<String, Object>> cache,
                     Ask ask,
-                    List<TimelinePeriods.Period> periods) {
+                    List<TimelinePeriods.Period> periods,
+                    ToolProgress progress) {
 
-        /// Copies the collections; a null `ask` chooses all where `beyondBudget`, else up to the budget.
+        /// Copies the collections; a null `ask` chooses all where `beyondBudget`, else up to the budget; a null
+        /// `progress` reports nowhere.
         Settings {
             if (ask == null) {
                 final Choice given = beyondBudget
@@ -1474,6 +1512,33 @@ final class ActivityCharacterisation {
             periods = periods == null
                     ? List.of()
                     : List.copyOf(periods);
+            progress = Objects.requireNonNullElse(progress, ToolProgress.NONE);
+        }
+
+        /// Settings that report nowhere.
+        ///
+        /// @param excerptChars The most characters of an item's text sent.
+        /// @param batchItems   The items a call.
+        /// @param maxItems     The most items asked about in a run without the user agreeing.
+        /// @param beyondBudget True if the user agreed to classify past the budget.
+        /// @param workers      The batches run at once.
+        /// @param zone         The user's zone.
+        /// @param corrections  The analyst's corrections.
+        /// @param cache        Answers from earlier runs.
+        /// @param ask          Asks the user before any item goes to the model.
+        /// @param periods      The timeline's periods.
+        Settings(final int excerptChars,
+                 final int batchItems,
+                 final int maxItems,
+                 final boolean beyondBudget,
+                 final int workers,
+                 final ZoneId zone,
+                 final List<Map<String, Object>> corrections,
+                 final Map<String, Map<String, Object>> cache,
+                 final Ask ask,
+                 final List<TimelinePeriods.Period> periods) {
+            this(excerptChars, batchItems, maxItems, beyondBudget, workers, zone, corrections, cache, ask, periods,
+                    ToolProgress.NONE);
         }
 
         /// Settings with no periods.
@@ -1497,7 +1562,7 @@ final class ActivityCharacterisation {
                  final Map<String, Map<String, Object>> cache,
                  final Ask ask) {
             this(excerptChars, batchItems, maxItems, beyondBudget, workers, zone, corrections, cache, ask,
-                    List.of());
+                    List.of(), ToolProgress.NONE);
         }
     }
 

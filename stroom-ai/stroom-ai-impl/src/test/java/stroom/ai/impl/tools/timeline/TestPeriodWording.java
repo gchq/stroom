@@ -79,6 +79,22 @@ class TestPeriodWording {
     }
 
     @Test
+    void eachModelCallsEndIsSaidAndNoneWhereTheAnswersAreCached() {
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+        final ModelSideCalls model = model("{\"pr1\": \"remote session on host01 via VPN\"}");
+        final List<String> said = new ArrayList<>();
+
+        PeriodWording.word(List.of(REMOTE), model, cache, said::add);
+        assertThat(said).containsExactly("Characterising: describing 1 period(s) in 1 model call(s)",
+                "Characterising: 1 of 1 period description call(s) done");
+
+        said.clear();
+        PeriodWording.word(List.of(REMOTE), model, cache, said::add);
+        PeriodWording.word(List.of(REMOTE), ModelSideCalls.NONE, new LinkedHashMap<>(), said::add);
+        assertThat(said).isEmpty();
+    }
+
+    @Test
     void noModelOrAnAnswerThatCantBeReadKeepsTheLabels() {
         assertThat(PeriodWording.word(List.of(REMOTE), ModelSideCalls.NONE, new LinkedHashMap<>()).descriptions())
                 .isEmpty();

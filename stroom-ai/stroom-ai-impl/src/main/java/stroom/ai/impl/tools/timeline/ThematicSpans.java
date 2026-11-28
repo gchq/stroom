@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
+import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
@@ -138,10 +139,36 @@ final class ThematicSpans {
                         final long capMs,
                         final ModelSideCalls sideCalls,
                         final Map<String, Map<String, Object>> cache) {
+        return build(spans, titles, events, classified, names, capMs, sideCalls, cache, ToolProgress.NONE);
+    }
+
+    /// Works out the middle level, saying what it is doing: its start, and how many of the model calls are done as
+    /// each ends (seen in chat 197: its calls ran for minutes with "Characterising 3301 session(s)" still shown).
+    ///
+    /// @param spans      The finest spans (the detail view's).
+    /// @param titles     Each focus session's window titles, by span id.
+    /// @param events     Every event of the timeline, by id.
+    /// @param classified The events' classifications, by event id: their keys.
+    /// @param names      Each source's name, by its place.
+    /// @param capMs      The idle cap.
+    /// @param sideCalls  The model, for what code couldn't decide; [ModelSideCalls#NONE] for none.
+    /// @param cache      The cache of the model's answers, read and added to.
+    /// @param progress   Where it says what it is doing.
+    /// @return The thematic spans and runs, in time order, and what the model did.
+    static Levels build(final List<Span> spans,
+                        final Map<String, List<String>> titles,
+                        final Map<String, Event> events,
+                        final Map<String, Classified> classified,
+                        final List<String> names,
+                        final long capMs,
+                        final ModelSideCalls sideCalls,
+                        final Map<String, Map<String, Object>> cache,
+                        final ToolProgress progress) {
         final List<Span> finest = spans.stream().filter(ThematicSpans::isFinest).toList();
+        progress.report("Grouping " + finest.size() + " span(s) into themes");
         final List<Unit> merged = merged(finest, titles, events, classified, capMs);
         final List<Unit> runs = runs(events.values(), classified, names, capMs);
-        final Asked asked = ask(finest, merged, runs, events, capMs, sideCalls, cache);
+        final Asked asked = ask(finest, merged, runs, events, capMs, sideCalls, cache, progress);
         final List<Unit> units = new ArrayList<>(asked.units());
         units.sort(Comparator.comparingLong(Unit::start).thenComparing(Unit::id));
         return new Levels(units, asked.calls(), asked.rejected(), asked.note());
@@ -379,7 +406,8 @@ final class ThematicSpans {
                              final Map<String, Event> events,
                              final long capMs,
                              final ModelSideCalls sideCalls,
-                             final Map<String, Map<String, Object>> cache) {
+                             final Map<String, Map<String, Object>> cache,
+                             final ToolProgress progress) {
         // The chains: neighbouring units on a lane (a code group, or a span in none), each within the cap of the
         // last, at most MAX_UNITS.
         final Map<String, Unit> unitOfSpan = new HashMap<>();
@@ -426,14 +454,25 @@ final class ThematicSpans {
         final Map<String, Map<String, Object>> answers = new LinkedHashMap<>();
         int calls = 0;
         String note = null;
+        // Each batch's question text, and the calls those with no answer cached take.
+        final List<String> batches = new ArrayList<>();
         for (int from = 0; from < questions.size(); from += BATCH) {
+            batches.add(JsonUtil.writeValueAsString(questions.subList(from, Math.min(questions.size(),
+                    from + BATCH)), false));
+        }
+        final boolean asking = sideCalls != null && sideCalls.available();
+        final long toCall = asking
+                ? batches.stream().filter(data -> !cache.containsKey(CACHE_PREFIX + hash(data))).count()
+                : 0;
+        if (toCall > 0) {
+            progress.report("Grouping into themes: " + questions.size() + " question(s) for the model in " + toCall
+                            + " call(s)");
+        }
+        for (final String data : batches) {
             ToolDeadline.checkStop();
-            final List<Map<String, Object>> batch = questions.subList(from, Math.min(questions.size(),
-                    from + BATCH));
-            final String data = JsonUtil.writeValueAsString(batch, false);
             final String key = CACHE_PREFIX + hash(data);
             Map<String, Object> cached = cache.get(key);
-            if (cached == null && sideCalls != null && sideCalls.available()) {
+            if (cached == null && asking) {
                 try {
                     calls++;
                     cached = read(sideCalls.ask(new Question(SYSTEM, "Questions:\n" + data, ANSWER_TOKENS))
@@ -449,6 +488,8 @@ final class ThematicSpans {
                     // Kept as no answer, so a re-run of the same spans doesn't ask again.
                     cached = Map.of();
                     cache.put(key, cached);
+                } finally {
+                    progress.report("Grouping into themes: " + calls + " of " + toCall + " model call(s) done");
                 }
             }
             if (cached != null) {

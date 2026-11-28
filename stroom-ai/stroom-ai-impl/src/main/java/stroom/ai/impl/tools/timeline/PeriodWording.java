@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
+import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.TimelinePeriods.Period;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
@@ -84,6 +85,20 @@ final class PeriodWording {
     static Worded word(final List<Period> periods,
                        final ModelSideCalls sideCalls,
                        final Map<String, Map<String, Object>> cache) {
+        return word(periods, sideCalls, cache, ToolProgress.NONE);
+    }
+
+    /// Words the periods, saying how many of the model calls are done as each ends.
+    ///
+    /// @param periods   The periods.
+    /// @param sideCalls The model; one not available leaves every period its label.
+    /// @param cache     The characterisation's cache, read and added to.
+    /// @param progress  Where it says what it is doing.
+    /// @return Each period's description by its id (those checked), and how many were rejected.
+    static Worded word(final List<Period> periods,
+                       final ModelSideCalls sideCalls,
+                       final Map<String, Map<String, Object>> cache,
+                       final ToolProgress progress) {
         final Map<String, String> out = new LinkedHashMap<>();
         if (periods.isEmpty()) {
             return new Worded(out, 0, 0, null);
@@ -91,6 +106,13 @@ final class PeriodWording {
         int rejected = 0;
         int calls = 0;
         String failed = null;
+        final int toCall = sideCalls == null || !sideCalls.available()
+                ? 0
+                : uncached(periods, cache);
+        if (toCall > 0) {
+            progress.report("Characterising: describing " + periods.size() + " period(s) in " + toCall
+                            + " model call(s)");
+        }
         for (int from = 0; from < periods.size(); from += BATCH) {
             final List<Period> batch = periods.subList(from, Math.min(periods.size(), from + BATCH));
             final String facts = factsJson(batch);
@@ -112,6 +134,9 @@ final class PeriodWording {
                 } catch (final RuntimeException e) {
                     failed = "the model's answer couldn't be read";
                     continue;
+                } finally {
+                    progress.report("Characterising: " + calls + " of " + toCall + " period description call(s) "
+                                    + "done");
                 }
                 cache.put(key, new LinkedHashMap<>(answers));
             }
@@ -217,6 +242,17 @@ final class PeriodWording {
         } catch (final NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    // How many of the periods' batches have no answer in the cache: the model calls wording them takes.
+    private static int uncached(final List<Period> periods, final Map<String, Map<String, Object>> cache) {
+        int count = 0;
+        for (int from = 0; from < periods.size(); from += BATCH) {
+            if (!cache.containsKey(cacheKey(periods.subList(from, Math.min(periods.size(), from + BATCH))))) {
+                count++;
+            }
+        }
+        return count;
     }
 
 
