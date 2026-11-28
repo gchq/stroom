@@ -174,6 +174,8 @@ public class MarkdownConverter {
             strikethrough: true,
             tables: true,
             tasklists: true,
+            // As CommonMark: an underscore inside a word (e.g. a snake_case name) is a literal one, not emphasis.
+            literalMidWordUnderscores: true,
         });
 
         return converter;
