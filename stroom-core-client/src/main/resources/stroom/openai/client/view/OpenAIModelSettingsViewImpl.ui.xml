@@ -20,10 +20,11 @@
         </form:FormGroup>
         <form:FormGroup identity="openAIModelId"
                         label="Model ID"
-                        helpText="Specify the model identity to use">
-            <g:TextBox ui:field="modelId" width="400px"
-                       title="ID of the model to use to generate embeddings.&#10;Example: intfloat/e5-mistral-7b-instruct"/>
+                        helpText="Specify the model identity to use. The models the endpoint lists are suggested; any ID may be entered.">
+            <g:SuggestBox ui:field="modelId" width="400px"
+                          title="ID of the model to use.&#10;Example: intfloat/e5-mistral-7b-instruct"/>
         </form:FormGroup>
+        <g:Label ui:field="modelIdMessage" styleName="openAIModelSettings-modelIdMessage" visible="false"/>
         <form:FormGroup identity="openAIMaxContextWindowTokens"
                         label="Maximum context window tokens"
                         helpText="Specify the maximum number of tokens to be used for the context window">

@@ -1713,6 +1713,15 @@
 
 /* ---- Edit MCP Tool Server dialog ---- */
 
+/* Why the model IDs couldn't be suggested, under the model ID field. */
+.openAIModelSettings-modelIdMessage {
+    margin-top: -6px;
+    margin-bottom: 10px;
+    max-width: 400px;
+    color: var(--control__text-color--disabled);
+    word-wrap: break-word;
+}
+
 .mcpToolServer-content {
     overflow: auto;
 }
