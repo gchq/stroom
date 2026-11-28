@@ -2051,7 +2051,9 @@ progress is shown at most every 500 ms, the latest report held and shown once th
   title's parts, its application's suffix such as " - Word" dropped where every title of the application has it; a
   file's name; a URL's domain and first path segment; normalised so "Report v2.docx" and "Report.docx" are one), by
   significant terms they share (in 2 or more spans and at most half), and by being close in time (2 minutes, each
-  next span to start); its clusters by `Leiden` (the chart analytics' algorithm, ported from the generic
+  next span to start; built from an index of each shared artifact and significant term to the sessions holding it,
+  never by comparing every pair: `SessionGraph`, 2026-11-28, the same links, weights and clusters); its clusters by
+  `Leiden` (the chart analytics' algorithm, ported from the generic
   visualisations, deterministic) of 2 or more spans with an artifact or term link are the anchor activities, with a
   profile (top artifacts, key terms, applications) and a label from it. Pass 2, the model: free-text items (an
   action's `text`) and spans the graph left out with words, unless they name an anchor's artifact or two of its
@@ -2084,7 +2086,15 @@ progress is shown at most every 500 ms, the latest report held and shown once th
   permissions without a current user"); over `/mcp`, the client's model by MCP sampling (`McpSampling`, where the client says
   it can; the wait not counted against the call's time limit, at most the form timeout); otherwise none, and the
   loose items are left unclassified (and event codes unasked), the result saying so. The chat's model sees only the
-  outcome.
+  outcome. Tools' side calls in a chat (characterising, naming, themes and period wording; compare_activity's categories;
+  event-code classification; run_skill's judgements) go to the side-call model, `stroom.ai.sideCalls.modelRef` (an
+  OpenAI Model doc the run's user can Use), or the chat's own model where it is empty or can't be read (decided by
+  the user 2026-11-28; not chat titles, follow-ups or compaction; over `/mcp` sampling stays with the client's model).
+  Each call asks for `stroom.ai.sideCalls.reasoningEffort` (default `low`; empty for the doc's own) only where the
+  model doc has a reasoning effort, else temperature 0, and for its answer's JSON schema; a model refusing that is
+  asked plainly, and plainly from then on for the node's life. Answers are compact (arrays of values in a fixed
+  order, not repeated keys), reasons at most 8 words cut in code (run_skill's `why` one line, uncut); the keyed form
+  is still read, and every answer checked in code.
 * **Corrections**: `{move, to}`, `{merge: [...]}`, `{rename, label}`, applied last and kept in the workspace
   (`corrections.json` beside the tables), so a re-run keeps them; one naming what isn't there is said and left out.
 * **Views**: `view` `detail` (the default: `spans.csv`, label `label`, lane `lane`, or `source` with `lanes`

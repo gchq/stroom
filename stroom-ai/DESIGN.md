@@ -1272,7 +1272,20 @@ data and, when a question or a skill asks, the backing Event XML.
   insider dataset at Thorough: a week's 162 loose items became 14 distinct texts, characterising's calls 4 to 1 and
   its payload 94k to 14k characters, all model calls 8 to 5 (three weeks: 387 to 38, 8 to 1, 14 to 7). Answers
   checked in code, low confidence `unclear` with its reason, a batch asked once more if its answer can't be read; one
-  more call names the activities; answers cached per question (signature plus the activities offered).
+  more call names the activities; answers cached per question (signature plus the activities offered). Tools' side calls in a chat (characterising, naming, themes and period wording; compare_activity's categories;
+  event-code classification; run_skill's judgements) go to the side-call model, `stroom.ai.sideCalls.modelRef` (an
+  OpenAI Model doc the run's user can Use), or the chat's own model where it is empty or can't be read (decided by
+  the user 2026-11-28; not chat titles, follow-ups or compaction; over `/mcp` sampling stays with the client's model).
+  Each call asks for `stroom.ai.sideCalls.reasoningEffort` (default `low`; empty for the doc's own) only where the
+  model doc has a reasoning effort, else temperature 0, and for its answer's JSON schema; a model refusing that is
+  asked plainly, and plainly from then on for the node's life. Answers are compact (arrays of values in a fixed
+  order, not repeated keys), reasons at most 8 words cut in code (run_skill's `why` one line, uncut); the keyed form
+  is still read, and every answer checked in code.
+  Pass 1's graph (2026-11-28, `SessionGraph`): sessions link only through an index of each shared artifact and
+  significant term (held by at most half the sessions) and each session's next to start, never every pair (20,000
+  sessions: over 586 s before, about 6 s after), with the links, weights and clusters comparing every pair gave;
+  placing items finds the session before by binary search and the strong links by an index, not every session or
+  anchor.
 * **Corrections** kept per investigation: in the chat's workspace beside the timeline's tables
   (`corrections.json`), applied last on every re-run; `move`, `merge`, `rename`. A skill isn't updated from them
   (that stays `propose_skill`'s, when the analyst asks).
