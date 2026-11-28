@@ -16,9 +16,12 @@
 
 package stroom.ai.client;
 
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.MermaidGantt;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -171,6 +174,34 @@ class TestAiMermaidCharts {
         assertThat(AiMermaidCharts.chart("gantt\n" + AiMermaidCharts.unescape("t &#35;35; :2026-11-23, 1d")))
                 .isNull();
         assertThat(AiMermaidCharts.drawCharts(null)).isNull();
+    }
+
+    @Test
+    void aChartPutBackAtItsMarkerIsDrawnAsABlockTheModelWroteIs() {
+        // Chat 197: the model is given a marker of gantt_chart's block, not the block; the chat puts the block the
+        // result kept back at the marker, as a Mermaid code block, before the converter renders the answer.
+        // GANTT_BLOCK's text.
+        final String chart = """
+                gantt
+                    title R&D (times in UTC)
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section host-1
+                    Chrome :2026-11-23 09:00:00, 2026-11-23 09:30:00
+                """;
+        final String markdown = AiChartMarkers.expand("Alice's morning:\n\n[chart:ab12]\n\n[chart:gone]",
+                Map.of("ab12", chart)::get);
+        final String fenced = markdown.substring(markdown.indexOf("```mermaid\n") + 11,
+                markdown.lastIndexOf("```"));
+        assertThat(fenced).isEqualTo(chart);
+        assertThat(markdown).endsWith(AiChartMarkers.NOT_AVAILABLE).doesNotContain("[chart:");
+
+        // As showdown renders the block put back: drawn as the block the model wrote is.
+        final String drawn = AiMermaidCharts.drawCharts("<p>Alice's morning:</p>\n" + GANTT_BLOCK
+                                                        + "\n<p><em>(Chart not available.)</em></p>");
+        assertThat(drawn).contains("<div class=\"ai-gantt\" data-gantt=\"gantt&#10;")
+                .contains(">R&amp;D (times in UTC)</text>")
+                .endsWith("<p><em>(Chart not available.)</em></p>");
+        assertThat(AiMermaidCharts.chart(fenced)).isEqualTo(AiMermaidCharts.chart(chart)).isNotNull();
     }
 
     // The chart's plot: its SVG, after its source and buttons.

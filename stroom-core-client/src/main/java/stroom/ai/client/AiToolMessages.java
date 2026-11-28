@@ -39,6 +39,8 @@ final class AiToolMessages {
     // dev_tools) is shown by the chat itself.
     static final String NEEDS_REVIEW = "needs_review";
     static final String DEV_TOOLS = "dev_tools";
+    // The charts a tool result keeps for the chat to draw at their markers in an answer, by id.
+    static final String CHARTS = "charts";
 
     private AiToolMessages() {
         // Static only.
@@ -374,6 +376,28 @@ final class AiToolMessages {
             // Not a JSON result.
             return null;
         }
+    }
+
+    /// @param resultJson A tool result message's JSON.
+    /// @param id         A chart's id, as its marker in an answer gives it ([stroom.ai.shared.AiChartMarkers]).
+    /// @return The Mermaid block of that chart if the result keeps it (its `charts`), else null.
+    static String chart(final String resultJson, final String id) {
+        if (resultJson == null || id == null || !resultJson.contains(id)) {
+            return null;
+        }
+        final JSONValue charts = getValue(resultJson, CHARTS);
+        final JSONObject object = charts != null
+                ? charts.isObject()
+                : null;
+        final JSONValue chart = object != null && object.containsKey(id)
+                ? object.get(id)
+                : null;
+        final JSONString text = chart != null
+                ? chart.isString()
+                : null;
+        return text != null
+                ? text.stringValue()
+                : null;
     }
 
     /// @param devTools    An index template under review, as the Dev Tools request that commits it, or null.

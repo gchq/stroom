@@ -21,6 +21,7 @@ import stroom.ai.client.AskStroomAiPresenter.AskStroomAiView;
 import stroom.ai.shared.AiAgentMode;
 import stroom.ai.shared.AiApprovalScope;
 import stroom.ai.shared.AiChangeExtraction;
+import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatAttachment;
 import stroom.ai.shared.AiChatMessage;
@@ -5422,13 +5423,13 @@ public class AskStroomAiPresenter
                         timeMs, nowMs, true, messageId, deletable, 0, true);
                 break;
             case AI_RESPONSE:
-                appendMessageHtml(hb, "ai-message ai-message--assistant", msg.getMessage(),
+                appendMessageHtml(hb, "ai-message ai-message--assistant", withCharts(msg.getMessage()),
                         timeMs, nowMs, true, messageId, false, msg.getTurnId(), false);
                 break;
             case INTERIM_RESPONSE:
                 // What the model said while working: no retry, as the turn's answer is still to come.
-                appendMessageHtml(hb, "ai-message ai-message--assistant ai-message--interim", msg.getMessage(),
-                        timeMs, nowMs, true, messageId, false, 0, false);
+                appendMessageHtml(hb, "ai-message ai-message--assistant ai-message--interim",
+                        withCharts(msg.getMessage()), timeMs, nowMs, true, messageId, false, 0, false);
                 break;
             case ERROR:
                 // An error given as JSON is shown as a heading and its details. One that stopped a question
@@ -5504,6 +5505,30 @@ public class AskStroomAiPresenter
                 appendMessageHtml(hb, "ai-message", msg.getMessage(), timeMs, nowMs, false, 0, false);
                 break;
         }
+    }
+
+    // An answer with each chart marker in it as the chart a tool result kept for it (gantt_chart's, as a Mermaid
+    // block, drawn as one the model wrote would be, and copied whole), or a short note where no result shown keeps
+    // it: the model never retypes a chart (seen in chat 197: 46,000 characters).
+    private String withCharts(final String answer) {
+        if (!AiChartMarkers.hasMarker(answer)) {
+            return answer;
+        }
+        return AiChartMarkers.expand(answer, this::chartOf);
+    }
+
+    // The Mermaid block of a chart a tool result shown in the chat keeps, or null if none does. The results came with
+    // the chat's messages, which are the user's to read.
+    private String chartOf(final String id) {
+        for (final AiChatMessage msg : renderedMessages.values()) {
+            if (msg.getMessageType() == AiMessageType.TOOL_RESULT) {
+                final String chart = AiToolMessages.chart(msg.getMessage(), id);
+                if (chart != null) {
+                    return chart;
+                }
+            }
+        }
+        return null;
     }
 
     /**
