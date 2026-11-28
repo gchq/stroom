@@ -261,8 +261,8 @@ final class ActivityCharacterisation {
 
         // Pass 1: the graph and its clusters.
         final List<String> ids = new ArrayList<>(words.keySet());
-        final Map<String, LinkWhy> why = new HashMap<>();
-        final List<Link> links = links(sessions, words, idf, artifactsKept, why);
+        final SessionGraph graph = SessionGraph.of(sessions, words, idf, artifactsKept);
+        final List<Link> links = graph.links();
         final Map<String, Long> activeMs = new HashMap<>();
         sessions.forEach(session -> activeMs.put(session.id(), session.activeMs()));
         final int[] clusters = Leiden.clusters(ids, links);
@@ -276,7 +276,7 @@ final class ActivityCharacterisation {
         sessions.forEach(session -> sessionsById.put(session.id(), session));
         final Map<String, List<Session>> byActivity = new LinkedHashMap<>();
         for (final List<String> members : byCluster.values()) {
-            final String how = strongest(members, why);
+            final String how = strongest(members, graph, clusters);
             if (members.size() < 2 || how == null) {
                 continue;
             }
@@ -284,7 +284,7 @@ final class ActivityCharacterisation {
             activities.add(profile(id, members, words, idf, artifactsKept, activeMs));
             byActivity.put(id, members.stream().map(sessionsById::get).toList());
             for (final String member : members) {
-                placements.put(member, new Placement(member, id, strongestFor(member, members, why), null, null));
+                placements.put(member, new Placement(member, id, graph.strongestFor(member, clusters), null, null));
             }
         }
 
@@ -296,8 +296,9 @@ final class ActivityCharacterisation {
         items.sort(Comparator.comparingLong(Item::time).thenComparing(Item::id));
         final Map<String, Placement> itemPlacements = new LinkedHashMap<>();
         final List<Item> loose = new ArrayList<>();
+        final StrongLinks strongLinks = new StrongLinks(activities, idf);
         for (final Item item : items) {
-            final String anchor = strongLink(item, activities, idf);
+            final String anchor = strongLinks.anchor(item.text());
             if (anchor != null) {
                 itemPlacements.put(item.id(), new Placement(item.id(), anchor, BY_TERMS, null, null));
             } else {
@@ -409,82 +410,17 @@ final class ActivityCharacterisation {
         return suffixes;
     }
 
-    // The graph's links: shared artifacts and significant terms, and sessions close in time.
-    private static List<Link> links(final List<Session> sessions,
-                                    final Map<String, SessionWords> words,
-                                    final Map<String, Double> idf,
-                                    final Set<String> artifactsKept,
-                                    final Map<String, LinkWhy> why) {
-        final Map<String, Double> weights = new LinkedHashMap<>();
-        for (int i = 0; i < sessions.size(); i++) {
-            final SessionWords a = words.get(sessions.get(i).id());
-            for (int j = i + 1; j < sessions.size(); j++) {
-                final SessionWords b = words.get(sessions.get(j).id());
-                double weight = 0;
-                final Set<String> artifacts = new LinkedHashSet<>(a.artifacts().keySet());
-                artifacts.retainAll(b.artifacts().keySet());
-                artifacts.retainAll(artifactsKept);
-                if (!artifacts.isEmpty()) {
-                    weight += ARTIFACT_WEIGHT * Math.min(2, artifacts.size());
-                    note(why, a.id(), b.id(), BY_ARTIFACT);
-                }
-                double terms = 0;
-                for (final String term : a.terms()) {
-                    if (b.terms().contains(term) && idf.containsKey(term)) {
-                        terms += idf.get(term) / 2;
-                    }
-                }
-                if (terms > 0) {
-                    weight += Math.min(MAX_TERMS_WEIGHT, terms);
-                    note(why, a.id(), b.id(), BY_TERMS);
-                }
-                if (weight > 0) {
-                    weights.merge(a.id() + "\u0000" + b.id(), weight, Double::sum);
-                }
-            }
-        }
-        // Close in time: each session and the next to start (any host), so switching back and forth adds up.
-        final List<Session> byStart = new ArrayList<>(sessions);
-        byStart.sort(Comparator.comparingLong(Session::start));
-        for (int i = 0; i + 1 < byStart.size(); i++) {
-            final Session a = byStart.get(i);
-            final Session b = byStart.get(i + 1);
-            if (b.start() - a.end() <= CLOSE_MS) {
-                final String first = a.id().compareTo(b.id()) < 0
-                        ? a.id()
-                        : b.id();
-                final String second = first.equals(a.id())
-                        ? b.id()
-                        : a.id();
-                final String key = number(first) < number(second)
-                        ? first + "\u0000" + second
-                        : second + "\u0000" + first;
-                weights.merge(key, TIME_WEIGHT, Double::sum);
-                note(why, first, second, BY_TIME);
-            }
-        }
-        final List<Link> links = new ArrayList<>();
-        weights.forEach((key, weight) -> {
-            final String[] ends = key.split("\u0000");
-            links.add(new Link(ends[0], ends[1], weight));
-        });
-        return links;
-    }
-
-    private static int number(final String id) {
+    /// @param id A session's or an activity's id, e.g. `s12`.
+    /// @return Its number.
+    static int number(final String id) {
         return Integer.parseInt(id.substring(1));
     }
 
-    private static void note(final Map<String, LinkWhy> why, final String a, final String b, final String how) {
-        why.computeIfAbsent(a, id -> new LinkWhy()).add(b, how);
-        why.computeIfAbsent(b, id -> new LinkWhy()).add(a, how);
-    }
-
     // A cluster's strongest kind of link inside it: an artifact, else terms; null if only time links it.
-    private static String strongest(final List<String> members, final Map<String, LinkWhy> why) {
+    private static String strongest(final List<String> members, final SessionGraph graph, final int[] clusters) {
         String best = null;
         for (final String member : members) {
-            final String how = strongestFor(member, members, why);
+            final String how = graph.strongestFor(member, clusters);
             if (BY_ARTIFACT.equals(how)) {
                 return BY_ARTIFACT;
             } else if (BY_TERMS.equals(how)) {
@@ -492,26 +428,6 @@ final class ActivityCharacterisation {
             }
         }
         return best;
-    }
-
-    private static String strongestFor(final String member, final List<String> members,
-                                       final Map<String, LinkWhy> why) {
-        final LinkWhy links = why.get(member);
-        if (links == null) {
-            return BY_TIME;
-        }
-        String best = null;
-        for (final String other : members) {
-            final Set<String> hows = links.with(other);
-            if (hows.contains(BY_ARTIFACT)) {
-                return BY_ARTIFACT;
-            } else if (hows.contains(BY_TERMS)) {
-                best = BY_TERMS;
-            } else if (hows.contains(BY_TIME) && best == null) {
-                best = BY_TIME;
-            }
-        }
-        return Objects.requireNonNullElse(best, BY_TIME);
     }
 
     // An anchor's profile, labelled by code from its top artifact (else its key terms): an inference.
@@ -599,7 +515,7 @@ final class ActivityCharacterisation {
                                     final Settings settings) {
         final Map<Integer, Session> byNumber = new HashMap<>();
         timeline.sessions().forEach(session -> byNumber.put(session.number(), session));
-        final List<Session> byStart = new ArrayList<>(timeline.sessions());
+        final Preceding preceding = new Preceding(timeline.sessions());
         final List<Item> items = new ArrayList<>();
         for (final TimelineSessions.Action action : timeline.actions()) {
             final Event event = action.event();
@@ -608,7 +524,7 @@ final class ActivityCharacterisation {
             }
             final Session session = byNumber.get(action.session());
             items.add(new Item(event.id(), excerpt(event.text(), settings.excerptChars()), event.time(),
-                    event.host(), source(sourceNames, event.source()), session, before(byStart, session,
+                    event.host(), source(sourceNames, event.source()), session, preceding.before(session,
                     event.time()), TextSignature.of(event.text()), sessionSource(session, events, sourceNames)));
         }
         // What the user started with words of its own (a command line), as runs take it (ThematicSpans#isPoint): an
@@ -620,7 +536,7 @@ final class ActivityCharacterisation {
             if (event.role() == TimelineSessions.Role.OPEN && !NullSafe.isBlankString(event.text())
                 && asItems.add(event.id())) {
                 items.add(new Item(event.id(), excerpt(event.text(), settings.excerptChars()), event.time(),
-                        event.host(), source(sourceNames, event.source()), null, before(byStart, null,
+                        event.host(), source(sourceNames, event.source()), null, preceding.before(null,
                         event.time()), TextSignature.of(event.text()), null));
             }
         }
@@ -629,7 +545,7 @@ final class ActivityCharacterisation {
             final SessionWords sessionWords = words.get(session.id());
             if (!placed.containsKey(session.id()) && !sessionWords.text().isBlank()) {
                 items.add(new Item(session.id(), excerpt(sessionWords.text(), settings.excerptChars()),
-                        session.start(), session.host(), "session", session, before(byStart, session,
+                        session.start(), session.host(), "session", session, preceding.before(session,
                         session.start()), TextSignature.of(session.process() + " " + sessionWords.text()), null));
             }
         }
@@ -643,7 +559,7 @@ final class ActivityCharacterisation {
                                         final List<TimelineSpans.Span> spans,
                                         final Settings settings) {
         final List<Item> items = new ArrayList<>();
-        final List<Session> byStart = new ArrayList<>(timeline.sessions());
+        final Preceding preceding = new Preceding(timeline.sessions());
         for (final TimelineSpans.Span span : spans) {
             if (!span.isItem()) {
                 continue;
@@ -656,7 +572,7 @@ final class ActivityCharacterisation {
                 continue;
             }
             items.add(new Item(span.itemId(), excerpt(text, settings.excerptChars()), span.start(), span.host(),
-                    span.sources(), null, before(byStart, null, span.start()), TextSignature.of(text), null));
+                    span.sources(), null, preceding.before(null, span.start()), TextSignature.of(text), null));
         }
         return items;
     }
@@ -682,22 +598,6 @@ final class ActivityCharacterisation {
                 : "source " + (source + 1);
     }
 
-    // The session before the one an item fell in (or before its time, if it fell in none).
-    private static Session before(final List<Session> sessions, final Session session, final long time) {
-        Session found = null;
-        for (final Session other : sessions) {
-            if (other == session) {
-                continue;
-            }
-            if (other.end() <= (session == null
-                    ? time
-                    : session.start()) && (found == null || other.end() > found.end())) {
-                found = other;
-            }
-        }
-        return found;
-    }
-
     /// @param text  An item's text.
     /// @param chars The most characters.
     /// @return Its first characters, with whitespace runs made one space, cut at the last word that fits (at a
@@ -712,27 +612,6 @@ final class ActivityCharacterisation {
         return (space > chars / 2
                 ? cut.substring(0, space)
                 : cut).stripTrailing() + "…";
-    }
-
-    // An item linked strongly to an anchor in code: it names one of its artifacts, or two of its key terms.
-    private static String strongLink(final Item item, final List<Activity> anchors, final Map<String, Double> idf) {
-        final String normalised = " " + normalise(item.text()) + " ";
-        final Set<String> terms = terms(item.text());
-        for (final Activity anchor : anchors) {
-            for (final String artifact : anchor.artifacts()) {
-                final String name = normalise(artifact);
-                if (name.length() >= 4 && normalised.contains(" " + name + " ")) {
-                    return anchor.id();
-                }
-            }
-            final long shared = anchor.terms().stream()
-                    .filter(term -> terms.contains(term) && idf.containsKey(term))
-                    .count();
-            if (shared >= 2) {
-                return anchor.id();
-            }
-        }
-        return null;
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -1632,16 +1511,19 @@ final class ActivityCharacterisation {
             byId.put(session.id(), session);
             activeMs.put(session.id(), session.activeMs());
         });
+        // Each activity's sessions and its count of items, gathered once rather than for each activity.
+        final Map<String, List<String>> sessionsOf = new HashMap<>();
+        sessionPlacements.values().forEach(placement -> NullSafe.consume(placement.activity(), activity ->
+                sessionsOf.computeIfAbsent(activity, a -> new ArrayList<>()).add(placement.id())));
+        final Map<String, Long> itemsOf = new HashMap<>();
+        itemPlacements.values().forEach(placement -> NullSafe.consume(placement.activity(), activity ->
+                itemsOf.merge(activity, 1L, Long::sum)));
         final List<Activity> result = new ArrayList<>();
         for (final Activity activity : activities) {
-            final List<String> members = sessionPlacements.values().stream()
-                    .filter(placement -> activity.id().equals(placement.activity()))
-                    .map(Placement::id)
+            final List<String> members = sessionsOf.getOrDefault(activity.id(), List.of()).stream()
                     .sorted(Comparator.comparingInt(ActivityCharacterisation::number))
                     .toList();
-            final long items = itemPlacements.values().stream()
-                    .filter(placement -> activity.id().equals(placement.activity()))
-                    .count();
+            final long items = itemsOf.getOrDefault(activity.id(), 0L);
             long ms = 0;
             final Set<String> applications = new LinkedHashSet<>(activity.applications());
             for (final String member : members) {
@@ -2288,10 +2170,20 @@ final class ActivityCharacterisation {
     // --------------------------------------------------------------------------------
 
 
-    // A session's words: its artifacts (titles, objects) and terms.
-    private record SessionWords(String id, String process, Map<String, String> artifacts, Set<String> terms,
-                                String text) {
+    /// A session's words: its artifacts (titles, objects) and terms.
+    ///
+    /// @param id        Its id.
+    /// @param process   Its application.
+    /// @param artifacts Its artifacts normalised, with the value each came from.
+    /// @param terms     Its terms.
+    /// @param text      Its titles and objects, joined.
+    record SessionWords(String id, String process, Map<String, String> artifacts, Set<String> terms,
+                        String text) {
 
+        /// @param session A session.
+        /// @param events  The events, by id, for the objects its actions and events name.
+        /// @param suffix  Its application's title suffix, left out of its titles; null for none.
+        /// @return Its words.
         static SessionWords of(final Session session, final Map<String, Event> events, final String suffix) {
             final Map<String, String> artifacts = new LinkedHashMap<>();
             final Set<String> terms = new LinkedHashSet<>();
@@ -2330,24 +2222,6 @@ final class ActivityCharacterisation {
             return last.find()
                     ? title.strip().substring(0, last.start())
                     : title;
-        }
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    // How a session is linked to each other.
-    private static final class LinkWhy {
-
-        private final Map<String, Set<String>> byOther = new HashMap<>();
-
-        void add(final String other, final String how) {
-            byOther.computeIfAbsent(other, id -> new LinkedHashSet<>()).add(how);
-        }
-
-        Set<String> with(final String other) {
-            return byOther.getOrDefault(other, Set.of());
         }
     }
 
@@ -2556,5 +2430,155 @@ final class ActivityCharacterisation {
     // A question as the budget is spent: characterising's or the themes', on a flagged day, and when.
     private record Ranked(String key, boolean characterising, boolean flagged, long time) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An item linked strongly to an anchor in code: it names one of its artifacts (normalised, of four characters
+    /// or more, as whole words), or two of its key terms (significant ones). The first anchor so linked is taken.
+    /// Found from the anchors' words, so placing every item doesn't go through every anchor (found 2026-11-28: the
+    /// loose sessions are items too, and the anchors grow with the sessions).
+    static final class StrongLinks {
+
+        private final List<Activity> anchors;
+        // Each artifact's words, by its first word.
+        private final Map<String, List<Name>> namesByFirst = new HashMap<>();
+        // The anchors (by place, once for each time it lists the term) with each significant term.
+        private final Map<String, List<Integer>> anchorsByTerm = new HashMap<>();
+
+        /// @param anchors The anchors, in the order that settles which of several linked is taken.
+        /// @param idf     Each significant term's inverse document frequency.
+        StrongLinks(final List<Activity> anchors, final Map<String, Double> idf) {
+            this.anchors = List.copyOf(anchors);
+            for (int i = 0; i < this.anchors.size(); i++) {
+                final Activity anchor = this.anchors.get(i);
+                for (final String artifact : anchor.artifacts()) {
+                    final String name = normalise(artifact);
+                    if (name.length() >= 4) {
+                        final String[] words = name.split(" ");
+                        namesByFirst.computeIfAbsent(words[0], w -> new ArrayList<>()).add(new Name(i, words));
+                    }
+                }
+                for (final String term : anchor.terms()) {
+                    if (idf.containsKey(term)) {
+                        anchorsByTerm.computeIfAbsent(term, t -> new ArrayList<>()).add(i);
+                    }
+                }
+            }
+        }
+
+        /// @param text An item's text.
+        /// @return The id of the first anchor it is strongly linked to; null for none.
+        String anchor(final String text) {
+            int first = Integer.MAX_VALUE;
+            final String normalised = normalise(text);
+            if (!normalised.isEmpty()) {
+                final String[] words = normalised.split(" ");
+                for (int at = 0; at < words.length; at++) {
+                    for (final Name name : namesByFirst.getOrDefault(words[at], List.of())) {
+                        if (name.anchor() < first && name.isAt(words, at)) {
+                            first = name.anchor();
+                        }
+                    }
+                }
+            }
+            final Map<Integer, Integer> shared = new HashMap<>();
+            for (final String term : terms(text)) {
+                for (final int anchor : anchorsByTerm.getOrDefault(term, List.of())) {
+                    if (shared.merge(anchor, 1, Integer::sum) >= 2) {
+                        first = Math.min(first, anchor);
+                    }
+                }
+            }
+            return first == Integer.MAX_VALUE
+                    ? null
+                    : anchors.get(first).id();
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        // An anchor's artifact's words.
+        private record Name(int anchor, String[] words) {
+
+            // True if the words are these, from the place given.
+            boolean isAt(final String[] text, final int at) {
+                if (at + words.length > text.length) {
+                    return false;
+                }
+                for (int i = 0; i < words.length; i++) {
+                    if (!words[i].equals(text[at + i])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The session before the one an item fell in (or before its time, if it fell in none): the latest to end by
+    /// then, the first in the sessions' order where several end alike. Found from the sessions by end, so placing
+    /// every item doesn't go through every session (found 2026-11-28: the loose sessions are items too, so that was
+    /// the square of the sessions).
+    static final class Preceding {
+
+        private final Session[] byEnd;
+        private final long[] ends;
+
+        /// @param sessions The sessions, in the order that settles which of several ending alike is taken.
+        Preceding(final List<Session> sessions) {
+            final List<Session> sorted = new ArrayList<>(sessions);
+            // A stable sort: those ending alike stay in the sessions' order.
+            sorted.sort(Comparator.comparingLong(Session::end));
+            byEnd = sorted.toArray(new Session[0]);
+            ends = new long[byEnd.length];
+            for (int i = 0; i < byEnd.length; i++) {
+                ends[i] = byEnd[i].end();
+            }
+        }
+
+        /// @param session The session an item fell in; null for none.
+        /// @param time    The item's time, where it fell in none.
+        /// @return The latest other session to end by the session's start (else by the time); null for none.
+        Session before(final Session session, final long time) {
+            final long bound = session == null
+                    ? time
+                    : session.start();
+            // The last to end by then.
+            int last = lastAtOrBefore(bound);
+            while (last >= 0) {
+                // The first of those ending alike, other than the session itself.
+                final int first = lastAtOrBefore(ends[last] - 1) + 1;
+                for (int i = first; i <= last; i++) {
+                    if (byEnd[i] != session) {
+                        return byEnd[i];
+                    }
+                }
+                last = first - 1;
+            }
+            return null;
+        }
+
+        // The place of the last session ending at or before a time; -1 for none.
+        private int lastAtOrBefore(final long time) {
+            int low = 0;
+            int high = ends.length;
+            while (low < high) {
+                final int middle = (low + high) >>> 1;
+                if (ends[middle] <= time) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            return low - 1;
+        }
     }
 }

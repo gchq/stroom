@@ -37,6 +37,7 @@ import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -45,6 +46,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -787,6 +789,23 @@ class TestActivityCharacterisation {
         assertThat(result.spend().questionsLeft()).isEqualTo(3);
         assertThat(result.calls()).isEqualTo(1);
         assertThat(result.items()).containsKey("numbers").doesNotContainKeys("prompt", "flights");
+    }
+
+    @Test
+    @Timeout(120)
+    void manyThousandsOfSessionsAreCharacterisedWithoutComparingEveryPair() {
+        // One full-scale week of the insider dataset ran out of heap, and a year of one person's endpoint events
+        // had 3,301 sessions (chat 197): the graph's links are found only between sessions sharing an artifact or a
+        // significant term, and those close in time.
+        final List<TimelineSessions.Session> many = SessionGraphInputs.sessions(new Random(20_000),
+                20_000, 4_000, 20_000, 1);
+        final Timeline large = new Timeline(many, List.of(), List.of(), List.of(), List.of(), List.of());
+
+        final Characterised result = ActivityCharacterisation.characterise(large, Map.of(),
+                List.of("Endpoint"), settings(20, 200, List.of()), ModelSideCalls.NONE);
+
+        assertThat(result.activities()).isNotEmpty();
+        assertThat(result.sessions()).hasSizeGreaterThan(10_000);
     }
 
     // ------------------------------------------------------------------------------------------------
