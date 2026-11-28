@@ -37,14 +37,34 @@ import java.util.Set;
 /// sessions, and a full-scale week of the insider dataset ran out of heap): those in one posting list of an artifact
 /// held by two sessions or more, or of a significant term (one with an idf; a term in more than
 /// [ActivityCharacterisation#COMMON_SHARE] of the sessions has none, so is never a key), and each session and the
-/// next to start. The links, their weights and their order are those every pair's comparison gave: by the first
-/// session's place, then the second's, each pair's weight summed in the first session's order of its terms; then the
-/// links of time alone in start order.
+/// next to start.
+///
+/// The links are bounded (decided 2026-11-28: a term in just under half the sessions linked them all, tens of
+/// millions of links for 20,000 sessions):
+///
+/// - Shared terms link two sessions only where their starts are within [#TERM_WINDOW_MS] of each other; the terms'
+///   posting lists are in start order, so pairs further apart are never visited. Shared artifacts and closeness in
+///   time are not bounded by it.
+/// - Each session's [#TOP_K] strongest links are kept (by weight, time included, then by the partner's id number,
+///   lower first, so the result is repeatable), a link kept where it is in either end's top; a link by a shared
+///   artifact or by time is always kept, whatever its rank. Each session keeps a heap of its top while the pairs are
+///   weighed, so the links dropped are never held.
+///
+/// The links kept, their weights and their order are those every pair's comparison gave: by the first session's
+/// place, then the second's, each pair's weight summed in the first session's order of its terms; then the links of
+/// time alone in start order.
 final class SessionGraph {
+
+    /// The strongest links each session keeps (links by a shared artifact or by time are kept besides).
+    static final int TOP_K = 20;
+    /// The furthest apart two sessions' starts may be for shared terms to link them: 7 days.
+    static final long TERM_WINDOW_MS = 7L * 24 * 60 * 60 * 1000;
 
     private static final byte ARTIFACT = 1;
     private static final byte TERMS = 2;
     private static final byte TIME = 4;
+    // A ranked link kept whatever its rank (by an artifact or by time), so not taken from the tops.
+    private static final byte ALWAYS = 8;
 
     private final Map<String, Integer> index;
     private final List<Link> links;
@@ -79,72 +99,123 @@ final class SessionGraph {
         final int count = sessions.size();
         final Map<String, Integer> index = new HashMap<>();
         final SessionWords[] sessionWords = new SessionWords[count];
+        final long[] starts = new long[count];
+        final int[] numbers = new int[count];
         for (int i = 0; i < count; i++) {
-            index.put(sessions.get(i).id(), i);
-            sessionWords[i] = words.get(sessions.get(i).id());
+            final Session session = sessions.get(i);
+            index.put(session.id(), i);
+            sessionWords[i] = words.get(session.id());
+            starts[i] = session.start();
+            numbers[i] = ActivityCharacterisation.number(session.id());
         }
-        final Map<String, Postings> postings = postings(sessionWords, idf, artifactsKept);
-        final Edges edges = new Edges();
+        final int[] byStart = byStart(starts);
+        final TimePairs timePairs = TimePairs.of(sessions, index, byStart);
+        final Map<String, Postings> postings = postings(sessionWords, idf, artifactsKept, byStart);
+        final Edges always = new Edges();
+        final Tops tops = new Tops(count, numbers);
 
-        // Shared artifacts and terms: each session's partners later in the order, from its keys' posting lists.
+        // Shared artifacts and terms: each session's partners later in the order, from its keys' posting lists, the
+        // terms' within the window of its start.
         final int[] seen = new int[count];
+        final int[] sharedArtifacts = new int[count];
+        final double[] sharedTerms = new double[count];
         final Postings partners = new Postings();
         for (int i = 0; i < count; i++) {
             ToolDeadline.checkStop();
             partners.clear();
-            for (final String key : keys(sessionWords[i], idf, artifactsKept)) {
-                final Postings with = postings.get(key);
-                for (int at = with.after(i); at < with.size(); at++) {
-                    final int j = with.get(at);
-                    if (seen[j] != i + 1) {
-                        seen[j] = i + 1;
-                        partners.add(j);
+            final SessionWords session = sessionWords[i];
+            for (final String artifact : session.artifacts().keySet()) {
+                if (artifactsKept.contains(artifact)) {
+                    final Postings with = postings.get(artifactKey(artifact));
+                    for (int at = with.after(i); at < with.size(); at++) {
+                        final int j = with.get(at);
+                        see(i, j, seen, sharedArtifacts, sharedTerms, partners);
+                        sharedArtifacts[j]++;
                     }
                 }
             }
-            partners.sort();
+            for (final String term : session.terms()) {
+                final Double termIdf = idf.get(term);
+                if (termIdf != null) {
+                    final Postings with = postings.get(termKey(term));
+                    final long last = starts[i] + TERM_WINDOW_MS;
+                    for (int at = with.from(starts[i] - TERM_WINDOW_MS, starts);
+                         at < with.size() && starts[with.get(at)] <= last;
+                         at++) {
+                        final int j = with.get(at);
+                        if (j > i) {
+                            see(i, j, seen, sharedArtifacts, sharedTerms, partners);
+                            sharedTerms[j] += termIdf / 2;
+                        }
+                    }
+                }
+            }
+            inOrder(partners, i, count, seen);
             for (int at = 0; at < partners.size(); at++) {
                 final int j = partners.get(at);
-                edges.content(i, j, sessionWords[i], sessionWords[j], idf, artifactsKept);
+                double value = 0;
+                byte how = 0;
+                if (sharedArtifacts[j] > 0) {
+                    value += ActivityCharacterisation.ARTIFACT_WEIGHT * Math.min(2, sharedArtifacts[j]);
+                    how |= ARTIFACT;
+                }
+                if (sharedTerms[j] > 0) {
+                    value += Math.min(ActivityCharacterisation.MAX_TERMS_WEIGHT, sharedTerms[j]);
+                    how |= TERMS;
+                }
+                if (value > 0) {
+                    final int times = timePairs.times(i, j);
+                    if ((how & ARTIFACT) != 0 || times > 0) {
+                        always.add(i, j, value, how);
+                        tops.offer(i, j, value + times * ActivityCharacterisation.TIME_WEIGHT, ALWAYS);
+                    } else {
+                        tops.offer(i, j, value, how);
+                    }
+                }
+            }
+        }
+        // The links of time alone rank too.
+        for (int p = 0; p < timePairs.size(); p++) {
+            final int from = timePairs.from(p);
+            final int to = timePairs.to(p);
+            if (always.find(key(from, to), always.size()) < 0) {
+                tops.offer(from, to, ActivityCharacterisation.TIME_WEIGHT, ALWAYS);
+            }
+        }
+
+        // The shared artifacts' and terms' links kept, in order: those always kept, and those in either end's top.
+        final Edges edges = new Edges();
+        final Tops.Kept kept = tops.kept();
+        int next = 0;
+        for (int i = 0; i < count; i++) {
+            for (int at = kept.offset(i); at < kept.offset(i + 1); at++) {
+                final int j = kept.partner(at);
+                while (next < always.size() && always.keyAt(next) < key(i, j)) {
+                    edges.copy(always, next++);
+                }
+                edges.add(i, j, kept.weight(at), TERMS);
+            }
+            while (next < always.size() && always.from(next) == i) {
+                edges.copy(always, next++);
             }
         }
 
         // Close in time: each session and the next to start (any host), so switching back and forth adds up. A pair
         // is keyed by its ids' numbers, smaller first, so it adds to the pair's link where that's its order too.
-        final List<Session> byStart = new ArrayList<>(sessions);
-        byStart.sort(Comparator.comparingLong(Session::start));
         final int contentEdges = edges.size();
         final Map<Long, Integer> timeOnly = new LinkedHashMap<>();
-        for (int i = 0; i + 1 < byStart.size(); i++) {
-            final Session a = byStart.get(i);
-            final Session b = byStart.get(i + 1);
-            if (b.start() - a.end() <= ActivityCharacterisation.CLOSE_MS) {
-                final String first = a.id().compareTo(b.id()) < 0
-                        ? a.id()
-                        : b.id();
-                final String second = first.equals(a.id())
-                        ? b.id()
-                        : a.id();
-                final boolean firstSmaller = ActivityCharacterisation.number(first)
-                                             < ActivityCharacterisation.number(second);
-                final int from = index.get(firstSmaller
-                        ? first
-                        : second);
-                final int to = index.get(firstSmaller
-                        ? second
-                        : first);
-                final long key = key(from, to);
-                final int found = edges.find(key, contentEdges);
-                if (found >= 0) {
-                    edges.time(found);
+        for (int p = 0; p < timePairs.size(); p++) {
+            final long key = key(timePairs.from(p), timePairs.to(p));
+            final int found = edges.find(key, contentEdges);
+            if (found >= 0) {
+                edges.time(found);
+            } else {
+                final Integer added = timeOnly.get(key);
+                if (added != null) {
+                    edges.time(added);
                 } else {
-                    final Integer added = timeOnly.get(key);
-                    if (added != null) {
-                        edges.time(added);
-                    } else {
-                        timeOnly.put(key, edges.size());
-                        edges.add(from, to, ActivityCharacterisation.TIME_WEIGHT, TIME);
-                    }
+                    timeOnly.put(key, edges.size());
+                    edges.add(timePairs.from(p), timePairs.to(p), ActivityCharacterisation.TIME_WEIGHT, TIME);
                 }
             }
         }
@@ -207,36 +278,81 @@ final class SessionGraph {
         return ActivityCharacterisation.BY_TIME;
     }
 
-    // Each key (an artifact kept, a significant term) and the sessions holding it, in their order.
+    // The sessions' places in start order, those starting alike in their order.
+    private static int[] byStart(final long[] starts) {
+        final Integer[] order = new Integer[starts.length];
+        for (int i = 0; i < starts.length; i++) {
+            order[i] = i;
+        }
+        Arrays.sort(order, Comparator.comparingLong(i -> starts[i]));
+        final int[] sorted = new int[starts.length];
+        for (int i = 0; i < starts.length; i++) {
+            sorted[i] = order[i];
+        }
+        return sorted;
+    }
+
+    // Each key and the sessions holding it: an artifact kept's in the sessions' order, a significant term's in start
+    // order (so a window of starts is a run of it).
     private static Map<String, Postings> postings(final SessionWords[] sessions,
                                                   final Map<String, Double> idf,
-                                                  final Set<String> artifactsKept) {
+                                                  final Set<String> artifactsKept,
+                                                  final int[] byStart) {
         final Map<String, Postings> postings = new HashMap<>();
         for (int i = 0; i < sessions.length; i++) {
-            for (final String key : keys(sessions[i], idf, artifactsKept)) {
-                postings.computeIfAbsent(key, k -> new Postings()).addOnce(i);
+            for (final String artifact : sessions[i].artifacts().keySet()) {
+                if (artifactsKept.contains(artifact)) {
+                    postings.computeIfAbsent(artifactKey(artifact), k -> new Postings()).addOnce(i);
+                }
+            }
+        }
+        for (final int i : byStart) {
+            for (final String term : sessions[i].terms()) {
+                if (idf.containsKey(term)) {
+                    postings.computeIfAbsent(termKey(term), k -> new Postings()).addOnce(i);
+                }
             }
         }
         return postings;
     }
 
-    // A session's keys: its artifacts kept, as "a:" keys, and its significant terms, as "t:" keys, so an artifact
-    // and a term written alike stay apart.
-    private static List<String> keys(final SessionWords session,
-                                     final Map<String, Double> idf,
-                                     final Set<String> artifactsKept) {
-        final List<String> keys = new ArrayList<>();
-        for (final String artifact : session.artifacts().keySet()) {
-            if (artifactsKept.contains(artifact)) {
-                keys.add("a:" + artifact);
+    // An artifact's and a term's keys, apart so an artifact and a term written alike stay apart.
+    private static String artifactKey(final String artifact) {
+        return "a:" + artifact;
+    }
+
+    private static String termKey(final String term) {
+        return "t:" + term;
+    }
+
+    // Notes a partner of the session at i, the first time it's seen for it.
+    private static void see(final int i,
+                            final int j,
+                            final int[] seen,
+                            final int[] sharedArtifacts,
+                            final double[] sharedTerms,
+                            final Postings partners) {
+        if (seen[j] != i + 1) {
+            seen[j] = i + 1;
+            sharedArtifacts[j] = 0;
+            sharedTerms[j] = 0;
+            partners.add(j);
+        }
+    }
+
+    // Puts the partners of the session at i in order: sorted where they're few, else found again by going through
+    // those after it (cheaper than sorting where most of them are partners).
+    private static void inOrder(final Postings partners, final int i, final int count, final int[] seen) {
+        if (partners.size() <= (count - i) / 8) {
+            partners.sort();
+        } else {
+            partners.clear();
+            for (int j = i + 1; j < count; j++) {
+                if (seen[j] == i + 1) {
+                    partners.add(j);
+                }
             }
         }
-        for (final String term : session.terms()) {
-            if (idf.containsKey(term)) {
-                keys.add("t:" + term);
-            }
-        }
-        return keys;
     }
 
     private static long key(final int from, final int to) {
@@ -283,6 +399,21 @@ final class SessionGraph {
             Arrays.sort(values, 0, size);
         }
 
+        // The place of the first value whose start is at the given time or later, the values being in start order.
+        int from(final long time, final long[] starts) {
+            int low = 0;
+            int high = size;
+            while (low < high) {
+                final int middle = (low + high) >>> 1;
+                if (starts[values[middle]] < time) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            return low;
+        }
+
         // The place of the first value after the given one, the values being in order.
         int after(final int value) {
             final int found = Arrays.binarySearch(values, 0, size, value);
@@ -324,43 +455,21 @@ final class SessionGraph {
             to[size] = b;
             weight[size] = value;
             hows[size] = how;
-            keys[size] = key(a, b);
+            keys[size] = SessionGraph.key(a, b);
             size++;
         }
 
-        // The link of two sessions sharing an artifact or a significant term, weighted as every pair's
-        // comparison weighted it.
-        void content(final int a,
-                     final int b,
-                     final SessionWords first,
-                     final SessionWords second,
-                     final Map<String, Double> idf,
-                     final Set<String> artifactsKept) {
-            double value = 0;
-            byte how = 0;
-            int artifacts = 0;
-            for (final String artifact : first.artifacts().keySet()) {
-                if (second.artifacts().containsKey(artifact) && artifactsKept.contains(artifact)) {
-                    artifacts++;
-                }
-            }
-            if (artifacts > 0) {
-                value += ActivityCharacterisation.ARTIFACT_WEIGHT * Math.min(2, artifacts);
-                how |= ARTIFACT;
-            }
-            double terms = 0;
-            for (final String term : first.terms()) {
-                if (second.terms().contains(term) && idf.containsKey(term)) {
-                    terms += idf.get(term) / 2;
-                }
-            }
-            if (terms > 0) {
-                value += Math.min(ActivityCharacterisation.MAX_TERMS_WEIGHT, terms);
-                how |= TERMS;
-            }
-            if (value > 0) {
-                add(a, b, value, how);
-            }
+        // Adds another's link.
+        void copy(final Edges other, final int at) {
+            add(other.from[at], other.to[at], other.weight[at], other.hows[at]);
+        }
+
+        int from(final int at) {
+            return from[at];
+        }
+
+        long keyAt(final int at) {
+            return keys[at];
         }
 
         // The place of a shared artifacts' or terms' link, among the first ones; negative if none.
@@ -375,6 +484,243 @@ final class SessionGraph {
         void time(final int at) {
             weight[at] += ActivityCharacterisation.TIME_WEIGHT;
             hows[at] |= TIME;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The pairs close in time: each session and the next to start, in start order, keyed by their ids' numbers,
+    // smaller first. A session is in two pairs at most.
+    private static final class TimePairs {
+
+        private final int[] from;
+        private final int[] to;
+        private final int size;
+        // Each session's pairs (two slots, -1 for none).
+        private final int[] pairs;
+
+        private TimePairs(final int[] from, final int[] to, final int size, final int[] pairs) {
+            this.from = from;
+            this.to = to;
+            this.size = size;
+            this.pairs = pairs;
+        }
+
+        static TimePairs of(final List<Session> sessions, final Map<String, Integer> index, final int[] byStart) {
+            final int count = sessions.size();
+            final int[] from = new int[Math.max(0, count - 1)];
+            final int[] to = new int[from.length];
+            final int[] pairs = new int[2 * count];
+            Arrays.fill(pairs, -1);
+            int size = 0;
+            for (int i = 0; i + 1 < count; i++) {
+                final Session a = sessions.get(byStart[i]);
+                final Session b = sessions.get(byStart[i + 1]);
+                if (b.start() - a.end() <= ActivityCharacterisation.CLOSE_MS) {
+                    final String first = a.id().compareTo(b.id()) < 0
+                            ? a.id()
+                            : b.id();
+                    final String second = first.equals(a.id())
+                            ? b.id()
+                            : a.id();
+                    final boolean firstSmaller = ActivityCharacterisation.number(first)
+                                                 < ActivityCharacterisation.number(second);
+                    from[size] = index.get(firstSmaller
+                            ? first
+                            : second);
+                    to[size] = index.get(firstSmaller
+                            ? second
+                            : first);
+                    note(pairs, from[size], size);
+                    note(pairs, to[size], size);
+                    size++;
+                }
+            }
+            return new TimePairs(from, to, size, pairs);
+        }
+
+        private static void note(final int[] pairs, final int session, final int pair) {
+            if (pairs[2 * session] < 0) {
+                pairs[2 * session] = pair;
+            } else {
+                pairs[2 * session + 1] = pair;
+            }
+        }
+
+        int size() {
+            return size;
+        }
+
+        int from(final int pair) {
+            return from[pair];
+        }
+
+        int to(final int pair) {
+            return to[pair];
+        }
+
+        // The pairs from the session at a to the one at b, that way round.
+        int times(final int a, final int b) {
+            int times = 0;
+            for (int slot = 2 * a; slot < 2 * a + 2; slot++) {
+                final int pair = pairs[slot];
+                if (pair >= 0 && from[pair] == a && to[pair] == b) {
+                    times++;
+                }
+            }
+            return times;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Each session's strongest links so far: a heap of TOP_K, the weakest first, a link weaker where its weight is
+    // less, or alike where its partner's id number is greater.
+    private static final class Tops {
+
+        private final int[] numbers;
+        private final int[] partners;
+        private final double[] weights;
+        private final byte[] hows;
+        private final int[] sizes;
+
+        Tops(final int count, final int[] numbers) {
+            this.numbers = numbers;
+            final int slots = Math.multiplyExact(count, TOP_K);
+            this.partners = new int[slots];
+            this.weights = new double[slots];
+            this.hows = new byte[slots];
+            this.sizes = new int[count];
+        }
+
+        // Offers a link to both its ends' tops.
+        void offer(final int a, final int b, final double weight, final byte how) {
+            offerTo(a, b, weight, how);
+            offerTo(b, a, weight, how);
+        }
+
+        private void offerTo(final int session, final int partner, final double weight, final byte how) {
+            final int base = session * TOP_K;
+            final int size = sizes[session];
+            if (size < TOP_K) {
+                // Up from the end.
+                int at = size;
+                while (at > 0) {
+                    final int parent = (at - 1) / 2;
+                    if (!weaker(weight, partner, weights[base + parent], partners[base + parent])) {
+                        break;
+                    }
+                    put(base + at, base + parent);
+                    at = parent;
+                }
+                set(base + at, partner, weight, how);
+                sizes[session] = size + 1;
+            } else if (weaker(weights[base], partners[base], weight, partner)) {
+                // In place of the weakest, down from the top.
+                int at = 0;
+                while (true) {
+                    final int left = 2 * at + 1;
+                    if (left >= TOP_K) {
+                        break;
+                    }
+                    final int right = left + 1;
+                    final int child = right < TOP_K
+                                      && weaker(weights[base + right], partners[base + right],
+                                              weights[base + left], partners[base + left])
+                            ? right
+                            : left;
+                    if (!weaker(weights[base + child], partners[base + child], weight, partner)) {
+                        break;
+                    }
+                    put(base + at, base + child);
+                    at = child;
+                }
+                set(base + at, partner, weight, how);
+            }
+        }
+
+        private boolean weaker(final double weight, final int partner, final double other, final int otherPartner) {
+            return weight < other || (weight == other && numbers[partner] > numbers[otherPartner]);
+        }
+
+        private void put(final int to, final int from) {
+            partners[to] = partners[from];
+            weights[to] = weights[from];
+            hows[to] = hows[from];
+        }
+
+        private void set(final int at, final int partner, final double weight, final byte how) {
+            partners[at] = partner;
+            weights[at] = weight;
+            hows[at] = how;
+        }
+
+        // The links in a top not always kept, under their first end (by place), each once, partners in order.
+        Kept kept() {
+            final int count = sizes.length;
+            final int[] offsets = new int[count + 1];
+            for (int s = 0; s < count; s++) {
+                for (int at = s * TOP_K; at < s * TOP_K + sizes[s]; at++) {
+                    if ((hows[at] & ALWAYS) == 0) {
+                        offsets[Math.min(s, partners[at]) + 1]++;
+                    }
+                }
+            }
+            for (int s = 0; s < count; s++) {
+                offsets[s + 1] += offsets[s];
+            }
+            // Each as its partner (the second end) and the slot holding its weight.
+            final long[] entries = new long[offsets[count]];
+            final int[] fill = Arrays.copyOf(offsets, count);
+            for (int s = 0; s < count; s++) {
+                for (int at = s * TOP_K; at < s * TOP_K + sizes[s]; at++) {
+                    if ((hows[at] & ALWAYS) == 0) {
+                        final int first = Math.min(s, partners[at]);
+                        final int second = Math.max(s, partners[at]);
+                        entries[fill[first]++] = ((long) second << 32) | at;
+                    }
+                }
+            }
+            final int[] keptOffsets = new int[count + 1];
+            final int[] keptPartners = new int[entries.length];
+            final double[] keptWeights = new double[entries.length];
+            int size = 0;
+            for (int s = 0; s < count; s++) {
+                Arrays.sort(entries, offsets[s], offsets[s + 1]);
+                for (int e = offsets[s]; e < offsets[s + 1]; e++) {
+                    final int second = (int) (entries[e] >>> 32);
+                    if (size == keptOffsets[s] || keptPartners[size - 1] != second) {
+                        keptPartners[size] = second;
+                        keptWeights[size++] = weights[(int) entries[e]];
+                    }
+                }
+                keptOffsets[s + 1] = size;
+            }
+            return new Kept(keptOffsets, keptPartners, keptWeights);
+        }
+
+
+        // --------------------------------------------------------------------------------
+
+
+        // The links taken from the tops: each first end's from offsets[i] to offsets[i + 1].
+        record Kept(int[] offsets, int[] partners, double[] weights) {
+
+            int offset(final int session) {
+                return offsets[session];
+            }
+
+            int partner(final int at) {
+                return partners[at];
+            }
+
+            double weight(final int at) {
+                return weights[at];
+            }
         }
     }
 }

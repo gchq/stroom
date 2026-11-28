@@ -65,10 +65,12 @@ import java.util.regex.Pattern;
 /// threads of sessions across applications and sources tied together by what they touched. Two passes:
 ///
 /// - **Anchors, in code**: a graph of the sessions, linked by an artifact they share (a document, a page, a
-///   subject, normalised so "Report v2.docx" and "Report.docx" are one), by significant terms they share, and by
-///   being close in time (quick switching between applications most of all); its clusters ([Leiden], as the chart
-///   analytics' network clusters) of two or more sessions with a shared artifact or term are the anchor
-///   activities, each with a profile (artifacts, key terms, applications, time). Deterministic and repeatable.
+///   subject, normalised so "Report v2.docx" and "Report.docx" are one), by significant terms they share (starting
+///   within a week of each other), and by being close in time (quick switching between applications most of all),
+///   each session keeping its strongest links and every artifact and time link ([SessionGraph]); its clusters
+///   ([Leiden], as the chart analytics' network clusters) of two or more sessions with a shared artifact or term are
+///   the anchor activities, each with a profile (artifacts, key terms, applications, time). Deterministic and
+///   repeatable.
 /// - **Loose links, by the model**: free-text items (messages, AI chat prompts) and sessions the graph left out,
 ///   whose words needn't match an anchor's, are classified by the model in batches ([ModelSideCalls], outside the
 ///   chat's conversation): an anchor, a new activity (where several items share a theme no anchor has), not
