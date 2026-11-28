@@ -793,17 +793,34 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
 
     // The chat's messages once the run has answered (or failed) and has ended, the user agreeing to characterise
     // with the model when asked (decided by the user, 2026-11-26: always asked first), at the Standard level.
+    // A form's answers: Standard for the model effort; every other field (the lanes, where all of the person's
+    // activity is on one host) its default, the recommendation.
+    @SuppressWarnings("unchecked")
+    private static Map<String, String> answers(final ElicitationRecord form) {
+        final Map<String, String> answers = new LinkedHashMap<>();
+        final Map<String, Object> properties = (Map<String, Object>) form.schema().getOrDefault("properties",
+                Map.of());
+        properties.forEach((key, field) -> answers.put(key, "classify".equals(key)
+                ? "Standard (recommended)"
+                : String.valueOf(((Map<String, Object>) field).get("default"))));
+        if (answers.isEmpty()) {
+            answers.put("classify", "Standard (recommended)");
+        }
+        return answers;
+    }
+
     private List<AiChatMessage> answered(final AiChat chat) {
         final int chatId = chat.getId();
         final Instant until = Instant.now().plus(Duration.ofMinutes(3));
         while (Instant.now().isBefore(until)) {
             final List<AiChatMessage> messages = aiService.getMessages(chatId);
             for (final AiChatMessage message : messages) {
-                if (message.getMessageType() == AiMessageType.ELICITATION
-                    && JsonUtil.readValue(message.getMessage(), ElicitationRecord.class).status()
-                       == ElicitationRecord.Status.PENDING) {
+                final ElicitationRecord form = message.getMessageType() == AiMessageType.ELICITATION
+                        ? JsonUtil.readValue(message.getMessage(), ElicitationRecord.class)
+                        : null;
+                if (form != null && form.status() == ElicitationRecord.Status.PENDING) {
                     askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(chat, message.getId(),
-                            "ACCEPT", Map.of("classify", "Standard (recommended)")));
+                            "ACCEPT", answers(form)));
                 }
             }
             final Optional<AiChatMessage> last = messages.stream()

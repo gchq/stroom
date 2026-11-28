@@ -413,6 +413,19 @@ class TestActivityTimelineAccounts {
         assertThat(spanColumn("lane")).containsExactlyInAnyOrder("ws-01", "ws-01 (jsmith_a)", "srv-01 (ops7)");
     }
 
+    @Test
+    void linkedAccountsAreRecommendedFirstWhileTheLanesStayByHost() {
+        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+
+        final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) result.get("view"))
+                .get("lanes");
+        assertThat(lanes).containsEntry("by", "host");
+        assertThat((List<String>) lanes.get("recommended")).first().isEqualTo("account");
+        assertThat(String.valueOf(lanes.get("said"))).startsWith("Lanes by host (3 lanes). Recommended: account (3 "
+                                                                 + "accounts: jsmith, jsmith_a, ops7)");
+        assertThat(spanColumn("lane")).containsExactlyInAnyOrder("ws-01", "ws-01 (jsmith_a)", "srv-01 (ops7)");
+    }
+
     // The distinct values of a column of the person's own focus spans in spans.csv.
     private List<String> spanColumn(final String column) {
         final List<String> lines = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow().lines()

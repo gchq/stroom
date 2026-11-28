@@ -83,8 +83,8 @@ final class TimelineResult {
                                         + "reason; show them only when the user asks.";
     /// How the detail view's lanes are chosen.
     static final String LANES_CHOOSE = "Other lanes (lanes: account, combined, a pair, any field) are the user's "
-                                       + "choice: recommend one fitting their question, few values and most events "
-                                       + "covered; keepFields counts more fields.";
+                                       + "choice: offer the recommendation, or one fitting their question; "
+                                       + "keepFields counts more fields.";
     /// How a linked account's events are shown.
     static final String ACCOUNT_LANES = "a linked account's events are in lanes of their own, its host and the "
                                         + "account; the others' are left out";
@@ -589,6 +589,15 @@ final class TimelineResult {
                 ? TimelineLanes.HOST
                 : choice.text());
         map.put("title", run.spanLaneTitle());
+        map.put("lanes_drawn", lanesDrawn(run));
+        if (run.laneChoice().inForm()) {
+            map.put("chosen_in_form", true);
+        }
+        final LaneLine line = laneLine(run);
+        if (!line.recommended().isEmpty()) {
+            map.put("recommended", line.recommended().stream().map(TimelineLaneAdvice.Option::lanes).toList());
+        }
+        map.put("said", line.text());
         if (!run.laneChoice().notes().isEmpty()) {
             map.put("notes", run.laneChoice().notes());
         }
@@ -606,24 +615,61 @@ final class TimelineResult {
         return map;
     }
 
-    // The detail view's lanes in the chat: as chosen, what was said of them, and the best candidates, in a line.
+    // The detail view's lanes in the chat: the line naming them and what is recommended, and what was said of them.
     private static String lanesText(final TimelineRun run) {
-        final TimelineLanes.Choice choice = run.laneChoice().choice();
-        final StringBuilder sb = new StringBuilder("Lanes by ").append(choice == null || choice.isDefault()
-                ? TimelineLanes.HOST
-                : choice.text());
-        final List<String> others = run.laneChoice().candidates().stream()
-                .filter(TimelineLanes.Candidate::fits)
-                .filter(candidate -> choice == null || !candidate.lanes().equals(choice.text()))
-                .limit(TimelineLanes.CANDIDATES_SHOWN)
-                .map(TimelineLanes.Candidate::said)
-                .toList();
-        if (!others.isEmpty()) {
-            sb.append("; also possible: ").append(String.join(", ", others));
-        }
-        sb.append(". ").append(LANES_CHOOSE).append('\n');
+        final StringBuilder sb = new StringBuilder(laneLine(run).text()).append(' ').append(LANES_CHOOSE)
+                .append('\n');
         run.laneChoice().notes().forEach(note -> sb.append("- ").append(note).append('\n'));
         return sb.toString();
+    }
+
+    // The detail view's lanes as drawn and what is recommended (decided by the user 2026-11-28), e.g. "Lanes by host
+    // (1 lane). Recommended: application (4 values, 98% of events), or account (2 accounts: pat, admin adm-pat).":
+    // account first where the person has linked accounts; where the default (by host) collapses, the best candidate
+    // too; the other candidates that fit one chart as also possible.
+    private static LaneLine laneLine(final TimelineRun run) {
+        final TimelineLanes.Choice choice = run.laneChoice().choice();
+        final TimelineLaneAdvice.Advice advice = run.laneChoice().advice();
+        final boolean byDefault = choice == null || choice.isDefault();
+        final String by = byDefault
+                ? TimelineLanes.HOST
+                : choice.text();
+        final int drawn = lanesDrawn(run);
+        final StringBuilder sb = new StringBuilder("Lanes by ").append(by).append(" (").append(drawn)
+                .append(" lane").append(drawn == 1
+                        ? ""
+                        : "s").append(')');
+        if (run.laneChoice().inForm()) {
+            sb.append(", as the user chose in the form");
+        }
+        final List<TimelineLaneAdvice.Option> recommended = new ArrayList<>();
+        final List<TimelineLaneAdvice.Option> others = new ArrayList<>();
+        for (final TimelineLaneAdvice.Option option : advice.recommended()) {
+            if (option.lanes().equals(by)) {
+                continue;
+            }
+            if (TimelineLanes.ACCOUNT.equals(option.lanes()) || (byDefault && advice.collapsed())) {
+                recommended.add(option);
+            } else {
+                others.add(option);
+            }
+        }
+        advice.others().stream().filter(option -> !option.lanes().equals(by)).forEach(others::add);
+        if (!recommended.isEmpty()) {
+            sb.append(". Recommended: ").append(String.join(", or ", recommended.stream()
+                    .map(TimelineLaneAdvice.Option::said).toList()));
+        }
+        final List<String> also = others.stream().limit(TimelineLanes.CANDIDATES_SHOWN)
+                .map(TimelineLaneAdvice.Option::said).toList();
+        if (!also.isEmpty()) {
+            sb.append("; also possible: ").append(String.join(", ", also));
+        }
+        return new LaneLine(sb.append('.').toString(), recommended);
+    }
+
+    // How many lanes the detail view draws for the person's own spans.
+    private static int lanesDrawn(final TimelineRun run) {
+        return (int) run.built().spans().stream().flatMap(span -> run.lanesOf(span).stream()).distinct().count();
     }
 
     /// The chart a chat's result draws ready for the reply: the view's (the activities first, for both) that has
@@ -1475,6 +1521,15 @@ final class TimelineResult {
 
     // A lane's label over the period.
     record ByApplication(String host, String process, int sessions, long activeMs) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The lanes' line and the recommendation it names.
+    private record LaneLine(String text, List<TimelineLaneAdvice.Option> recommended) {
 
     }
 }

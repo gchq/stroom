@@ -326,7 +326,8 @@ class TestActivityTimelineTool {
                         "| Field | Description |\n| --- | --- |\n| `client_host` | Device host name |\n")));
 
         final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeZone", "UTC")), false)), ToolCalls.inChat(CHAT, files.workspace()));
+                arguments(Map.of("timeZone", "UTC", "lanes", "host")), false)), ToolCalls.inChat(CHAT,
+                files.workspace()));
         final String text = result.text();
         final String block = onlyChart(result);
 
@@ -407,7 +408,8 @@ class TestActivityTimelineTool {
                 arguments(Map.of()), false)), mcp()).charts()).isEmpty();
 
         final ToolResult chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeZone", "UTC", "view", "both")), false)), ToolCalls.inChat(CHAT,
+                arguments(Map.of("timeZone", "UTC", "view", "both", "lanes", "host")), false)),
+                ToolCalls.inChat(CHAT,
                 files.workspace()));
         final String text = chat.text();
 
@@ -518,7 +520,8 @@ class TestActivityTimelineTool {
                 .isEqualTo("Characterising asks the model, outside this conversation, about 2 loose item(s) (2 "
                            + "distinct text(s)) and 1 theme question(s), and names the activities. Quick: code alone, "
                            + "no model calls. Standard (recommended): about 3 model call(s), about 1 min. Thorough: "
-                           + "about 3 model call(s), about 1 min. How much effort?");
+                           + "about 3 model call(s), about 1 min. How much effort? All 4 span(s) are on one host "
+                           + "(ws-01), so the detail view would be one lane. How should its lanes be laid out?");
 
         assertThat(first).contains("\"The Q3 proposal\"").contains("sent to the model in 1 call(s) outside this "
                                                                     + "conversation: 2 classified;");

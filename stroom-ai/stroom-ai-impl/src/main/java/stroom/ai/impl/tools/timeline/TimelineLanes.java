@@ -30,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntFunction;
 
@@ -571,15 +572,23 @@ final class TimelineLanes {
     /// @param values     Each event's values of the parts.
     /// @param candidates The choices a recommendation is made from ([#candidates]).
     /// @param notes      What the result says of them (an Events XML value not read, a choice declined).
-    record Applied(Choice choice, Values values, List<Candidate> candidates, List<String> notes) {
+    /// @param advice     What the default lanes are and what is recommended ([TimelineLaneAdvice]).
+    /// @param inForm     True if the choice is the user's answer to the timeline's form.
+    record Applied(Choice choice,
+                   Values values,
+                   List<Candidate> candidates,
+                   List<String> notes,
+                   TimelineLaneAdvice.Advice advice,
+                   boolean inForm) {
 
         /// None: the defaults, nothing counted.
-        static final Applied NONE = new Applied(null, null, List.of(), List.of());
+        static final Applied NONE = new Applied(null, null, List.of(), List.of(), TimelineLaneAdvice.NONE, false);
 
         /// Copies the lists.
         Applied {
             candidates = List.copyOf(NullSafe.list(candidates));
             notes = List.copyOf(NullSafe.list(notes));
+            advice = Objects.requireNonNullElse(advice, TimelineLaneAdvice.NONE);
         }
     }
 

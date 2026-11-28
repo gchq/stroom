@@ -109,6 +109,13 @@ class TestActivityTimelineAnySource {
     private static final DocRef FLAT = new DocRef(ElasticIndexDoc.TYPE, "flat-uuid", "Flat");
     private static final DocRef SKILLS = new DocRef(DocumentationDoc.TYPE, "skills-uuid", "SKILLS");
     private static final String FOLDER = "/outputs/timelines/pat/";
+    // The form's field asking for the detail view's lanes, and its choices where the person's events are all on one
+    // host and a kept url field has two values.
+    private static final String LANES = "lanes";
+    private static final String URL_RECOMMENDED = "url (2 values, 100% of events) (recommended)";
+    private static final List<String> URL_CHOICES = List.of(URL_RECOMMENDED, "combined (one lane, each bar naming "
+                                                                             + "its host, source and account)",
+            "keep host (1 lane)");
     // The query time limit of a call whose reading is to stop at it.
     private static final Duration QUERY_TIME_LIMIT = Duration.ofMillis(500);
     private static final String EVENTS_HINT = "If logons are written with a domain or as an email in 'Events', and "
@@ -1289,6 +1296,131 @@ class TestActivityTimelineAnySource {
         assertThat((List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>) result.get("view"))
                 .get("lanes")).get("lane_candidates")).extracting(one -> one.get("lanes"), one -> one.get("values"))
                 .contains(tuple("url", 2L));
+    }
+
+    // The week on one host, every event with a url in one of two zones.
+    private void oneHostTwoZones() {
+        docExtras.put("url", "zone-a");
+        week();
+        docExtras.put("url", "zone-b");
+        event("11:00", "View", null, null, Map.of("Resource/URL", "https://b.example.org/"),
+                "https://b.example.org/");
+        event("11:05", "View", null, null, Map.of("Resource/URL", "https://b.example.org/x"),
+                "https://b.example.org/x");
+    }
+
+    // The forms asked holding the lanes' field.
+    private static List<Map<String, Object>> lanesForms(final Questions questions) {
+        return questions.forms.stream()
+                .filter(form -> ((Map<String, Object>) form.get("properties")).containsKey(LANES))
+                .toList();
+    }
+
+    @Test
+    void oneHostsLanesAreAskedForInTheChatTheRecommendationFirstWithItsCounts() {
+        oneHostTwoZones();
+        final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("keepFields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
+                .text();
+
+        assertThat(lanesForms(questions)).singleElement().satisfies(form -> {
+            final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) form.get("properties"))
+                    .get(LANES);
+            assertThat((List<String>) field.get("enum")).containsExactlyElementsOf(URL_CHOICES);
+            assertThat(field).containsEntry("default", URL_RECOMMENDED);
+            assertThat(questions.intros.get(questions.forms.indexOf(form))).startsWith("All ")
+                    .endsWith(" span(s) are on one host (ws-09), so the detail view would be one lane. How should "
+                              + "its lanes be laid out?");
+        });
+        assertThat(text).contains("Lanes by url (2 lanes), as the user chose in the form");
+        assertThat(actorLanes()).isNotEmpty().allSatisfy(lane -> assertThat(lane).isIn("zone-a", "zone-b",
+                "zone-a + zone-b", "zone-b + zone-a")).contains("zone-b");
+    }
+
+    @Test
+    void oneHostsLanesStayByHostWhereTheUserDeclinesTheFormAndTheResultNamesTheRecommendation() {
+        oneHostTwoZones();
+        final Questions questions = new Questions(Map.of(), LANES);
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("keepFields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
+                .text();
+
+        assertThat(lanesForms(questions)).hasSize(1);
+        assertThat(text).contains("Lanes by host (1 lane). Recommended: url (2 values, 100% of events).");
+        assertThat(actorLanes()).containsOnly("ws-09");
+    }
+
+    @Test
+    void withNoFormTheLanesStayByHostAndTheResultNamesTheRecommendation() {
+        oneHostTwoZones();
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("url"))));
+
+        final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) result.get("view"))
+                .get("lanes");
+        assertThat(lanes).containsEntry("by", "host").containsEntry("lanes_drawn", 1L)
+                .containsEntry("recommended", List.of("url"));
+        assertThat(String.valueOf(lanes.get("said"))).isEqualTo("Lanes by host (1 lane). Recommended: url (2 "
+                                                                + "values, 100% of events).");
+        assertThat(actorLanes()).containsOnly("ws-09");
+    }
+
+    @Test
+    void theCallsLanesAreNeverAskedOver() {
+        oneHostTwoZones();
+        final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("keepFields", List.of("url"), "lanes", "host")), false)),
+                chat(questions, ModelSideCalls.NONE)).text();
+
+        assertThat(lanesForms(questions)).isEmpty();
+        assertThat(text).contains("Lanes by host (1 lane). Recommended: url (2 values, 100% of events).");
+        assertThat(actorLanes()).containsOnly("ws-09");
+    }
+
+    @Test
+    void severalHostsAreNotAskedAbout() {
+        docExtras.put("url", "zone-a");
+        week();
+        // A second host, its spans well over a tenth of the person's.
+        docExtras.put("HostName", "ws-10");
+        docExtras.put("url", "zone-b");
+        for (final String hour : List.of("11", "13", "15", "16")) {
+            event(hour + ":00", "Process", "Execute", null, Map.of("Command", "C:\\Windows\\calc.exe",
+                    "ProcessId", hour), null);
+            event(hour + ":10", "Process", "Terminate", null, Map.of("Command", "C:\\Windows\\calc.exe",
+                    "ProcessId", hour), null);
+        }
+        final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("keepFields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
+                .text();
+
+        assertThat(lanesForms(questions)).isEmpty();
+        assertThat(actorLanes()).containsExactlyInAnyOrder("ws-09", "ws-10");
+        assertThat(text).contains("Lanes by host (2 lanes); also possible: url (2 values, 100% of events).");
+    }
+
+    @Test
+    void whereTheModelEffortIsAskedTheLanesAreAskedInTheSameForm() {
+        oneHostTwoZones();
+        final Questions questions = new Questions(Map.of(ActivityTimelineTool.BEYOND_FORM,
+                ActivityTimelineTool.LEVEL_QUICK, LANES, URL_RECOMMENDED));
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("keepFields", List.of("url"), "view", "both")), false)), chat(questions,
+                model(new ArrayList<>(), "[]"))).text();
+
+        assertThat(lanesForms(questions)).singleElement().satisfies(form -> assertThat((Map<String, Object>) form
+                .get("properties")).containsOnlyKeys(ActivityTimelineTool.BEYOND_FORM, LANES));
+        assertThat(questions.intros.get(questions.forms.indexOf(lanesForms(questions).getFirst())))
+                .contains("How much effort?").endsWith("How should its lanes be laid out?");
+        assertThat(text).contains("Lanes by url (2 lanes), as the user chose in the form");
     }
 
     @Test

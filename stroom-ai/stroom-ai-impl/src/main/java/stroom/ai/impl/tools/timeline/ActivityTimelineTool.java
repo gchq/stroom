@@ -302,6 +302,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String LEVEL_QUICK = "Quick (code only)";
     static final String LEVEL_STANDARD = "Standard (recommended)";
     static final String LEVEL_THOROUGH = "Thorough (everything)";
+    /// The form's key asking how to lay out the detail view's lanes where the default collapses, and its field's.
+    static final String LANES_FORM = "timeline-lanes";
+    static final String LANES_FIELD = "lanes";
+    static final String LANES_TITLE = "Lanes";
     // The most days of findings asked about first.
     private static final int MAX_FINDING_DAYS = 31;
     /// The form's key for the user fields no way found.
@@ -668,9 +672,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       + "combined (one lane), a pair (host+account), an indexed "
                                                       + "field (read in the one scan) or an Events XML path below "
                                                       + "Event (each event's XML read, the user asked first). The "
-                                                      + "result's lane_candidates count each choice's values and "
-                                                      + "events covered (keepFields adds fields to them): "
-                                                      + "recommend one, the user decides.")
+                                                      + "result names the recommended lanes and lane_candidates "
+                                                      + "count each choice's values and events covered (keepFields "
+                                                      + "adds fields); where by host is one lane the chat's form "
+                                                      + "asks. Offer the recommendation, the user decides.")
                         .addBooleanProperty(INCLUDE_TARGETS_ARG, "True to also list what was done to the person "
                                                                  + "(their target fields: a group granted, a "
                                                                  + "password reset, MFA changed, failed logons "
@@ -925,6 +930,33 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final List<TimelinePeriods.Period> periods = TimelinePeriods.build(kept, classification.byId(),
                 period.fromMs(), period.toMs(), options);
 
+        // Each event's values of the lanes' parts and the choices a recommendation is made from, worked out before
+        // the model effort is asked, so where the default lanes collapse one form asks both (decided by the user
+        // 2026-11-28).
+        context.progress().report("Working out the timeline's lanes");
+        final Map<String, Map<String, String>> xmlLanes = lanes == null || !lanes.readsXml()
+                ? Map.of()
+                : xmlLaneValues(context, config, lanes, kept, xmlReads, xmlPaths, laneNotes);
+        final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, read.accountOf(),
+                accountsDecided.linked(), read.extras(), xmlLanes, read.multi());
+        final List<String> candidateFields = new ArrayList<>(keptFields.columns());
+        NullSafe.list(lanes == null
+                ? null
+                : lanes.fields()).stream().filter(field -> !candidateFields.contains(field))
+                .forEach(candidateFields::add);
+        final List<TimelineLanes.Candidate> laneCandidates = TimelineLanes.candidates(kept.stream()
+                .filter(event -> !event.role().isPeriod()).toList(), laneValues, candidateFields, i -> i >= 0
+                                                                                                 && i < names.size()
+                ? names.get(i)
+                : "");
+        final TimelineLaneAdvice.Advice laneAdvice = TimelineLaneAdvice.advise(built.spans(), laneValues,
+                laneCandidates, accountsDecided.linked());
+        // Asked only where the call names no lanes, the detail view is drawn, and a form can be shown.
+        final LaneQuestion laneQuestion = asked == null && view != View.ACTIVITIES && laneAdvice.asks()
+                                          && context.session().isChat() && context.userQuestions().canAsk()
+                ? new LaneQuestion(laneAdvice)
+                : null;
+
         final String folder = FOLDER + safe(entity) + "/";
         // The activities view's middle level worked out first (thematic spans and runs), so its questions for the
         // model are counted in the one form asking the user and spent from the same budget (decided by the user,
@@ -934,8 +966,15 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : null;
         final Characterised characterised = characterising
                 ? characterise(request, context, workspace, config, built, byId, names, folder, zone, periods,
-                themes.plan(), findingDays(silences, zone.zone()))
+                themes.plan(), findingDays(silences, zone.zone()), laneQuestion)
                 : null;
+        // The lanes asked in a form of their own where the model effort wasn't asked with them.
+        if (laneQuestion != null && !laneQuestion.asked()) {
+            askLanes(request, context, laneQuestion);
+        }
+        final TimelineLanes.Choice drawn = laneQuestion == null || laneQuestion.chosen() == null
+                ? lanes
+                : laneQuestion.chosen();
         // The model asked under the characterisation's choice.
         final ThematicSpans.Levels levels = characterised == null
                 ? ThematicSpans.Levels.NONE
@@ -963,27 +1002,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         context.progress().report("Working out the timeline's lanes");
         final String hostLanes = TimelineLaneTitles.hosts(sources, (source, field) -> fieldDescription(context,
                 source.doc(), field));
-        // Each event's values of the lanes' parts (and of the choices a recommendation is made from).
-        final Map<String, Map<String, String>> xmlLanes = lanes == null || !lanes.readsXml()
-                ? Map.of()
-                : xmlLaneValues(context, config, lanes, kept, xmlReads, xmlPaths, laneNotes);
-        if (!xmlLanes.isEmpty()) {
-            // After the lanes' XML read, so its last count isn't left on screen.
-            context.progress().report("Working out the timeline's lanes");
-        }
-        final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, read.accountOf(),
-                accountsDecided.linked(), read.extras(), xmlLanes, read.multi());
-        multiLaneNote(lanes, laneValues, built, byId, names).ifPresent(laneNotes::add);
-        final List<String> candidateFields = new ArrayList<>(keptFields.columns());
-        NullSafe.list(lanes == null
-                ? null
-                : lanes.fields()).stream().filter(field -> !candidateFields.contains(field))
-                .forEach(candidateFields::add);
-        final TimelineLanes.Applied laneChoice = new TimelineLanes.Applied(lanes, laneValues,
-                TimelineLanes.candidates(kept.stream().filter(event -> !event.role().isPeriod()).toList(),
-                        laneValues, candidateFields, i -> i >= 0 && i < names.size()
-                                ? names.get(i)
-                                : ""), laneNotes);
+        multiLaneNote(drawn, laneValues, built, byId, names).ifPresent(laneNotes::add);
+        final TimelineLanes.Applied laneChoice = new TimelineLanes.Applied(drawn, laneValues, laneCandidates,
+                laneNotes, laneAdvice, laneQuestion != null && laneQuestion.chosen() != null);
         // The objects kept whole, read by the kept events' ids, for events.jsonl.
         final TimelineWholeFields.Written whole = wholeFields(context, workspace, config, accountsDecided.sources(),
                 keptFields, kept, deadline);
@@ -992,9 +1013,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : keptFields.withWholeSaid(wholeNotes(whole));
         final TimelineRun run = new TimelineRun(entity, period, capMs, accountsDecided.sources(), plan.notes(),
                 plan.chosen(), read, classification, xml.summary(), timeline, built, byId, inferred.borderline(),
-                characterised, view, lanes == null
+                characterised, view, drawn == null
                         ? null
-                        : lanes.text(), learned, zone, ranges, targets, hostLanes, reading, described, noise,
+                        : drawn.text(), learned, zone, ranges, targets, hostLanes, reading, described, noise,
                 levels, keptWithWhole, silences, skill == null
                         ? null
                         : skill.name(), accountsDecided, laneChoice);
@@ -4046,7 +4067,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                        final ToolTimeZone zone,
                                        final List<TimelinePeriods.Period> periods,
                                        final ThematicSpans.Plan themes,
-                                       final Set<LocalDate> priorityDays) {
+                                       final Set<LocalDate> priorityDays,
+                                       final LaneQuestion laneQuestion) {
         final WorkspacePath correctionsPath = WorkspacePath.parse(folder + CORRECTIONS_FILE);
         final WorkspacePath cachePath = WorkspacePath.parse(folder + CACHE_FILE);
         final List<Map<String, Object>> corrections = new ArrayList<>(readList(workspace, correctionsPath));
@@ -4063,8 +4085,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 Math.max(1, config.getCharacteriseExcerptChars()), Math.max(1, config.getCharacteriseBatchItems()),
                 Math.max(0, config.getCharacteriseMaxCalls()), effort == ActivityCharacterisation.Level.THOROUGH,
                 Math.max(1, config.getCharacteriseWorkers()), zone.zone(), corrections,
-                readCache(workspace, cachePath), estimate -> askLevel(request, context, estimate, effort), periods,
-                context.progress()).withThemes(themes.pending(), priorityDays)
+                readCache(workspace, cachePath), estimate -> askLevel(request, context, estimate, effort,
+                laneQuestion), periods, context.progress()).withThemes(themes.pending(), priorityDays)
                 .withTopLinks(Math.max(1, config.getCharacteriseTopLinks()));
         final Characterised characterised = ActivityCharacterisation.characterise(timeline, byId, names,
                 built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings, context.sideCalls());
@@ -4088,11 +4110,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // Before anything goes to the model, the user is asked for the model effort (decided by the user, 2026-11-26 and
     // 2026-11-28): Quick, Standard (the default) or Thorough, each with its model calls and rough time, the thematic
     // spans' counted in. Where no form can be shown, the effort the call names, else Quick: the model (over /mcp the
-    // client's, by sampling) isn't spent unasked.
+    // client's, by sampling) isn't spent unasked. Where the default lanes collapse, the same form asks for the lanes.
     private ActivityCharacterisation.Chosen askLevel(final ToolCall request,
                                                      final ToolCallContext context,
                                                      final ActivityCharacterisation.Estimate estimate,
-                                                     final ActivityCharacterisation.Level effort) {
+                                                     final ActivityCharacterisation.Level effort,
+                                                     final LaneQuestion laneQuestion) {
         if (!context.session().isChat() || !context.userQuestions().canAsk()) {
             return new ActivityCharacterisation.Chosen(Objects.requireNonNullElse(effort,
                     ActivityCharacterisation.Level.QUICK), false);
@@ -4107,13 +4130,24 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             case STANDARD -> LEVEL_STANDARD;
             case THOROUGH -> LEVEL_THOROUGH;
         });
+        final boolean withLanes = laneQuestion != null && !laneQuestion.asked();
+        final Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(BEYOND_FORM, field);
+        if (withLanes) {
+            properties.put(LANES_FIELD, laneQuestion.field());
+        }
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
-        form.put("properties", Map.of(BEYOND_FORM, field));
-        form.put("required", List.of(BEYOND_FORM));
+        form.put("properties", properties);
+        form.put("required", List.copyOf(properties.keySet()));
         final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
-                BEYOND_FORM), levelQuestion(estimate), form);
+                BEYOND_FORM), withLanes
+                ? levelQuestion(estimate) + " " + laneQuestion.question()
+                : levelQuestion(estimate), form);
         McpElicitations.unlessSentInstead(answer, LEVEL_TITLE, NAME, "");
+        if (withLanes) {
+            laneQuestion.answered(answer);
+        }
         final String chosen = answer.action() == ElicitResult.Action.ACCEPT
                 ? String.valueOf(NullSafe.map(answer.content()).get(BEYOND_FORM))
                 : LEVEL_QUICK;
@@ -4150,6 +4184,19 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     private static String callsAndTime(final ActivityCharacterisation.Estimate estimate, final int calls) {
         return "about " + calls + " model call(s), about " + estimate.minutes(calls) + " min";
+    }
+
+    // Where the default lanes collapse and no model effort form asked for the lanes too: a form of its own (decided
+    // by the user 2026-11-28), its recommendation first and the default; declined, the lanes stay by host.
+    private void askLanes(final ToolCall request, final ToolCallContext context, final LaneQuestion laneQuestion) {
+        final Map<String, Object> form = new LinkedHashMap<>();
+        form.put("type", "object");
+        form.put("properties", Map.of(LANES_FIELD, laneQuestion.field()));
+        form.put("required", List.of(LANES_FIELD));
+        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+                LANES_FORM), laneQuestion.question(), form);
+        McpElicitations.unlessSentInstead(answer, LANES_TITLE, NAME, "");
+        laneQuestion.answered(answer);
     }
 
     @SuppressWarnings("unchecked")
@@ -4521,6 +4568,63 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             if (cache != null) {
                 cache.write(workspace, path, TimelineXmlCache.VERSION, maxBytes);
             }
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The question asking how to lay out the detail view's lanes where the default collapses, and its answer: asked
+    // once, in the model effort's form or one of its own.
+    private static final class LaneQuestion {
+
+        private final TimelineLaneAdvice.Advice advice;
+        private final List<TimelineLaneAdvice.Option> choices;
+        private boolean asked;
+        private TimelineLanes.Choice chosen;
+
+        private LaneQuestion(final TimelineLaneAdvice.Advice advice) {
+            this.advice = advice;
+            this.choices = advice.choices();
+        }
+
+        // The form's field: the choices as said, the recommendation first and the default.
+        private Map<String, Object> field() {
+            final Map<String, Object> field = new LinkedHashMap<>();
+            field.put("type", "string");
+            field.put("title", LANES_TITLE);
+            field.put("enum", choices.stream().map(TimelineLaneAdvice.Option::said).toList());
+            field.put("default", choices.getFirst().said());
+            return field;
+        }
+
+        private String question() {
+            final String why = advice.why();
+            return Character.toUpperCase(why.charAt(0)) + why.substring(1) + ". How should its lanes be laid out?";
+        }
+
+        // The answer's lanes: by host (null) where declined, unanswered or kept.
+        private void answered(final ElicitResult answer) {
+            asked = true;
+            if (answer.action() != ElicitResult.Action.ACCEPT) {
+                return;
+            }
+            final Object given = NullSafe.map(answer.content()).get(LANES_FIELD);
+            chosen = choices.stream()
+                    .filter(option -> option.said().equals(String.valueOf(given)))
+                    .findFirst()
+                    .filter(option -> !TimelineLanes.HOST.equals(option.lanes()))
+                    .map(option -> TimelineLanes.parse(option.lanes()))
+                    .orElse(null);
+        }
+
+        private boolean asked() {
+            return asked;
+        }
+
+        private TimelineLanes.Choice chosen() {
+            return chosen;
         }
     }
 
