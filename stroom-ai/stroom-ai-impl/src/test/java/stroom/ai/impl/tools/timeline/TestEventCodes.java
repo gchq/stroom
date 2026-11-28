@@ -89,6 +89,8 @@ class TestEventCodes {
                 .containsEntry("20", new CodeRole("period_start", "remote_session", false))
                 .containsEntry("21", new CodeRole("period_end", "call", false, "Site"));
         assertThat(EventCodes.INSTRUCTIONS).contains("[\"<role>\", \"<kind>\"]");
+        // An action's kind is asked as a verb phrase, so code-classified events read as actions too.
+        assertThat(EventCodes.INSTRUCTIONS).contains("an action its kind as a verb phrase of two or three words");
         assertThat(questions.getFirst().schema()).isNotBlank();
     }
 
