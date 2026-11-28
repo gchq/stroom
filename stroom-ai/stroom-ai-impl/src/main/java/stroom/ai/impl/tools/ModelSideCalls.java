@@ -68,8 +68,19 @@ public interface ModelSideCalls {
     /// @param system    The instructions: what to do with the data, and the form of the answer.
     /// @param user      The data.
     /// @param maxTokens The most tokens the answer may have.
-    record Question(String system, String user, int maxTokens) {
+    /// @param schema    The JSON schema of the answer the instructions ask for (its root an object), for a model
+    ///                  that takes a structured response format; null for none. The answer is still checked in
+    ///                  code: a model may ignore it, or be asked without it.
+    record Question(String system, String user, int maxTokens, String schema) {
 
+        /// A question with no schema for its answer.
+        ///
+        /// @param system    The instructions.
+        /// @param user      The data.
+        /// @param maxTokens The most tokens the answer may have.
+        public Question(final String system, final String user, final int maxTokens) {
+            this(system, user, maxTokens, null);
+        }
     }
 
 

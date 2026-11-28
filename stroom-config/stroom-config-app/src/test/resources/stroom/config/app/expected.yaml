@@ -123,6 +123,9 @@ appConfig:
       maxCharsPerStream: 2000000
       maxEventChars: 100000
     shareActiveTab: true
+    sideCalls:
+      modelRef: null
+      reasoningEffort: "low"
     suggestFollowUps: true
     toolGroupThreshold: 24
     unattendedAfter: "PT10M"

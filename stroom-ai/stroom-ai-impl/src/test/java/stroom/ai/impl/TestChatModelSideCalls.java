@@ -17,8 +17,10 @@
 package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
+import stroom.ai.api.OpenAIModelStore;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolRunContext;
+import stroom.docref.DocRef;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.security.api.SecurityContext;
 import stroom.security.api.UserIdentity;
@@ -27,14 +29,20 @@ import stroom.task.api.TaskTerminatedException;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.exception.InvalidRequestException;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.ResponseFormatType;
+import dev.langchain4j.model.chat.request.json.JsonRawSchema;
+import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -56,8 +64,10 @@ class TestChatModelSideCalls {
     private final AiService aiService = Mockito.mock(AiService.class);
     private final ModelStreamer modelStreamer = Mockito.mock(ModelStreamer.class);
     private final AiChatRunManager runManager = Mockito.mock(AiChatRunManager.class);
+    private final AiConfig aiConfig = Mockito.mock(AiConfig.class);
+    private final OpenAIModelStore modelStore = Mockito.mock(OpenAIModelStore.class);
     private final ChatModelSideCalls sideCalls = new ChatModelSideCalls(aiService, modelStreamer, () -> runManager,
-            () -> securityContext);
+            () -> securityContext, () -> aiConfig, () -> modelStore);
     private final ChatModel chatModel = Mockito.mock(ChatModel.class);
 
     @Test
@@ -164,6 +174,131 @@ class TestChatModelSideCalls {
                 Mockito.<Supplier<Object>>any());
     }
 
+    @Test
+    void theSideCallModelIsUsedWhenSetAndNamedByVia() {
+        final OpenAIModelDoc side = model("side", null);
+        sideCallsConfig(new DocRef(OpenAIModelDoc.TYPE, "side", "Model side"), null);
+        Mockito.when(modelStore.readDocument(Mockito.any())).thenReturn(side);
+        final StreamingChatModel sideStreaming = Mockito.mock(StreamingChatModel.class);
+        Mockito.when(aiService.getStreamingChatModel(side)).thenReturn(sideStreaming);
+        answers("{}");
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, model("chat", null),
+                () -> false));
+
+        calls.ask(new ModelSideCalls.Question("s", "u", 10));
+
+        assertThat(calls.via()).isEqualTo("the side-call model (Model side)");
+        Mockito.verify(modelStreamer).callUnseen(Mockito.isNull(), Mockito.same(sideStreaming), Mockito.any(),
+                Mockito.eq(7), Mockito.any());
+        // Read as the run's user, with Use enough, as a chat's model is.
+        Mockito.verify(securityContext).useAsReadResult(Mockito.any());
+    }
+
+    @Test
+    void withNoSideCallModelOrOneThatCantBeReadTheChatsModelIsUsed() {
+        final OpenAIModelDoc chat = model("chat", null);
+        final StreamingChatModel chatStreaming = Mockito.mock(StreamingChatModel.class);
+        Mockito.when(aiService.getStreamingChatModel(chat)).thenReturn(chatStreaming);
+        answers("{}");
+
+        sideCallsConfig(null, null);
+        final ModelSideCalls unset = sideCalls.forRun(7, new ToolRunContext(chatModel, chat, () -> false));
+        unset.ask(new ModelSideCalls.Question("s", "u", 10));
+        assertThat(unset.via()).isEqualTo("the chat's model (Model chat)");
+
+        sideCallsConfig(new DocRef(OpenAIModelDoc.TYPE, "denied"), null);
+        Mockito.when(modelStore.readDocument(Mockito.any())).thenThrow(new RuntimeException("no permission"));
+        final ModelSideCalls unreadable = sideCalls.forRun(7, new ToolRunContext(chatModel, chat, () -> false));
+        unreadable.ask(new ModelSideCalls.Question("s", "u", 10));
+        assertThat(unreadable.via()).isEqualTo("the chat's model (Model chat)");
+
+        Mockito.verify(modelStreamer, Mockito.times(2)).callUnseen(Mockito.same(chatModel),
+                Mockito.same(chatStreaming), Mockito.any(), Mockito.eq(7), Mockito.any());
+    }
+
+    @Test
+    void aReasoningEffortIsAskedOnlyWhereTheDocHasOneAndATemperatureOnlyWhereItHasNone() {
+        answers("{}");
+        sideCallsConfig(null, null);
+        sideCalls.forRun(7, new ToolRunContext(chatModel, model("reasons", "high"), () -> false))
+                .ask(new ModelSideCalls.Question("s", "u", 10));
+        sideCalls.forRun(7, new ToolRunContext(chatModel, model("plain", null), () -> false))
+                .ask(new ModelSideCalls.Question("s", "u", 10));
+        sideCallsConfig(null, "");
+        sideCalls.forRun(7, new ToolRunContext(chatModel, model("own", "medium"), () -> false))
+                .ask(new ModelSideCalls.Question("s", "u", 10));
+
+        final List<ChatRequest> requests = requests(3);
+        assertThat(parameters(requests.get(0)).reasoningEffort()).isEqualTo("low");
+        assertThat(parameters(requests.get(0)).temperature()).isNull();
+        assertThat(parameters(requests.get(1)).reasoningEffort()).isNull();
+        assertThat(parameters(requests.get(1)).temperature()).isEqualTo(0.0);
+        // Empty: the doc's own effort, which the model was built with.
+        assertThat(parameters(requests.get(2)).reasoningEffort()).isNull();
+        assertThat(parameters(requests.get(2)).temperature()).isNull();
+    }
+
+    @Test
+    void theAnswersSchemaIsAskedForAsItsResponseFormat() {
+        answers("{}");
+        sideCallsConfig(null, null);
+        final String schema = "{\"type\": \"object\"}";
+        sideCalls.forRun(7, new ToolRunContext(chatModel, model("m", null), () -> false))
+                .ask(new ModelSideCalls.Question("s", "u", 10, schema));
+
+        final ChatRequest request = requests(1).getFirst();
+        assertThat(request.responseFormat().type()).isEqualTo(ResponseFormatType.JSON);
+        assertThat(((JsonRawSchema) request.responseFormat().jsonSchema().rootElement()).schema()).isEqualTo(schema);
+        assertThat(request.maxOutputTokens()).isEqualTo(10);
+    }
+
+    @Test
+    void aRefusedStructuredRequestIsAskedPlainlyAndPlainlyFromThenOnForThatModel() {
+        sideCallsConfig(null, null);
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                        Mockito.any()))
+                .thenThrow(new RuntimeException(new InvalidRequestException("response_format is not supported")))
+                .thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("first")).build())
+                .thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("second")).build());
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, model("refuses", null),
+                () -> false));
+
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("first");
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("second");
+
+        final List<ChatRequest> requests = requests(3);
+        assertThat(requests.get(0).responseFormat()).isNotNull();
+        assertThat(requests.get(0).temperature()).isEqualTo(0.0);
+        for (final ChatRequest plain : requests.subList(1, 3)) {
+            assertThat(plain.responseFormat()).isNull();
+            assertThat(plain.temperature()).isNull();
+        }
+    }
+
+    @Test
+    void aRefusalIsNotRememberedWhenThePlainRequestFailsTooOrForOtherFailures() {
+        sideCallsConfig(null, null);
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                        Mockito.any()))
+                .thenThrow(new InvalidRequestException("context too long"))
+                .thenThrow(new InvalidRequestException("context too long"))
+                .thenThrow(new IllegalStateException("rate limited"))
+                .thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("ok")).build());
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, model("m", null),
+                () -> false));
+
+        assertThatThrownBy(() -> calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")))
+                .isInstanceOf(ModelSideCalls.SideCallException.class)
+                .hasMessage("context too long");
+        assertThatThrownBy(() -> calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")))
+                .isInstanceOf(ModelSideCalls.SideCallException.class)
+                .hasMessage("rate limited");
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("ok");
+
+        final List<ChatRequest> requests = requests(4);
+        assertThat(requests.get(3).responseFormat()).isNotNull();
+    }
+
     // A security context holding the user per thread, as Stroom's does: asUserResult sets it for the work.
     private SecurityContext threadLocalSecurityContext() {
         final SecurityContext context = Mockito.mock(SecurityContext.class);
@@ -177,6 +312,34 @@ class TestChatModelSideCalls {
                 current.set(before);
             }
         });
+        Mockito.when(context.useAsReadResult(Mockito.any())).thenAnswer(invocation ->
+                ((Supplier<?>) invocation.getArgument(0)).get());
         return context;
+    }
+
+    private void sideCallsConfig(final DocRef modelRef, final String reasoningEffort) {
+        Mockito.when(aiConfig.getSideCalls()).thenReturn(new AiSideCallsConfig(modelRef, reasoningEffort));
+    }
+
+    private void answers(final String text) {
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                Mockito.any())).thenReturn(ChatResponse.builder().aiMessage(AiMessage.from(text)).build());
+    }
+
+    // The requests the model was sent, in order.
+    private List<ChatRequest> requests(final int times) {
+        final ArgumentCaptor<ChatRequest> request = ArgumentCaptor.forClass(ChatRequest.class);
+        Mockito.verify(modelStreamer, Mockito.times(times)).callUnseen(Mockito.any(), Mockito.any(),
+                request.capture(), Mockito.anyInt(), Mockito.any());
+        return request.getAllValues();
+    }
+
+    private static OpenAiChatRequestParameters parameters(final ChatRequest request) {
+        return (OpenAiChatRequestParameters) request.parameters();
+    }
+
+    private static OpenAIModelDoc model(final String uuid, final String reasoningEffort) {
+        return OpenAIModelDoc.builder().uuid(uuid).name("Model " + uuid).modelId("m-" + uuid)
+                .reasoningEffort(reasoningEffort).build();
     }
 }

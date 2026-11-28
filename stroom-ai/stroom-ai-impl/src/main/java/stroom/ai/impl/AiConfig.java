@@ -73,6 +73,7 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
     private final AiSampleUploadsConfig sampleUploads;
     private final AiInstructionSuggestionsConfig instructionSuggestions;
     private final AiSamplingConfig sampling;
+    private final AiSideCallsConfig sideCalls;
 
     public AiConfig() {
         dbConfig = new AiDbConfig();
@@ -105,6 +106,7 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
         sampleUploads = new AiSampleUploadsConfig();
         instructionSuggestions = new AiInstructionSuggestionsConfig();
         sampling = new AiSamplingConfig();
+        sideCalls = new AiSideCallsConfig();
     }
 
     /// As the constructor that reads the config, with the attached tab shared and the default tab snapshot limit.
@@ -130,7 +132,7 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
                 compaction, workspaceFileRetention, chatRetention, workspace, allowApproveEverything,
                 toolGroupThreshold, elicitationTimeout, maxElicitationsPerNode,
                 askReadOnlyToolsAfterUntrustedContent, maxChatTitleWords, suggestFollowUps, maxToolIterations, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 
     @SuppressWarnings("unused")
@@ -163,7 +165,8 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
                     @JsonProperty("sampleUploads") final AiSampleUploadsConfig sampleUploads,
                     @JsonProperty("instructionSuggestions")
                     final AiInstructionSuggestionsConfig instructionSuggestions,
-                    @JsonProperty("sampling") final AiSamplingConfig sampling) {
+                    @JsonProperty("sampling") final AiSamplingConfig sampling,
+                    @JsonProperty("sideCalls") final AiSideCallsConfig sideCalls) {
         this.dbConfig = dbConfig;
         this.chatResponseCache = chatResponseCache;
         this.maxRunDuration = Objects.requireNonNullElse(maxRunDuration, DEFAULT_MAX_RUN_DURATION);
@@ -198,6 +201,43 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
         this.instructionSuggestions = Objects.requireNonNullElseGet(instructionSuggestions,
                 AiInstructionSuggestionsConfig::new);
         this.sampling = Objects.requireNonNullElseGet(sampling, AiSamplingConfig::new);
+        this.sideCalls = Objects.requireNonNullElseGet(sideCalls, AiSideCallsConfig::new);
+    }
+
+    /// As the constructor that reads the config, with the default side calls.
+    public AiConfig(final AiDbConfig dbConfig,
+                    final CacheConfig chatResponseCache,
+                    final StroomDuration maxRunDuration,
+                    final StroomDuration unattendedAfter,
+                    final Integer maxRunsPerUser,
+                    final Integer maxRunsPerNode,
+                    final AiCompactionConfig compaction,
+                    final StroomDuration workspaceFileRetention,
+                    final StroomDuration chatRetention,
+                    final AiWorkspaceConfig workspace,
+                    final Boolean allowApproveEverything,
+                    final Integer toolGroupThreshold,
+                    final StroomDuration elicitationTimeout,
+                    final Integer maxElicitationsPerNode,
+                    final Boolean askReadOnlyToolsAfterUntrustedContent,
+                    final Integer maxChatTitleWords,
+                    final Boolean suggestFollowUps,
+                    final Integer maxToolIterations,
+                    final Boolean shareActiveTab,
+                    final Long maxTabSnapshotBytes,
+                    final McpEndpointConfig mcpEndpoint,
+                    final ErrorTriageConfig errorTriage,
+                    final AiPipelineStagesConfig pipelineStages,
+                    final AiBuildsConfig builds,
+                    final AiSampleUploadsConfig sampleUploads,
+                    final AiInstructionSuggestionsConfig instructionSuggestions,
+                    final AiSamplingConfig sampling) {
+        this(dbConfig, chatResponseCache, maxRunDuration, unattendedAfter, maxRunsPerUser, maxRunsPerNode,
+                compaction, workspaceFileRetention, chatRetention, workspace, allowApproveEverything,
+                toolGroupThreshold, elicitationTimeout, maxElicitationsPerNode,
+                askReadOnlyToolsAfterUntrustedContent, maxChatTitleWords, suggestFollowUps, maxToolIterations,
+                shareActiveTab, maxTabSnapshotBytes, mcpEndpoint, errorTriage, pipelineStages, builds, sampleUploads,
+                instructionSuggestions, sampling, null);
     }
 
     /// As the constructor that reads the config, with the default instruction suggestions.
@@ -231,7 +271,7 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
                 toolGroupThreshold, elicitationTimeout, maxElicitationsPerNode,
                 askReadOnlyToolsAfterUntrustedContent, maxChatTitleWords, suggestFollowUps, maxToolIterations,
                 shareActiveTab, maxTabSnapshotBytes, mcpEndpoint, errorTriage, pipelineStages, builds, sampleUploads,
-                null, null);
+                null, null, null);
     }
 
     /// As the constructor that reads the config, with the default error triage, pipeline stages, builds and sample
@@ -261,7 +301,7 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
                 compaction, workspaceFileRetention, chatRetention, workspace, allowApproveEverything,
                 toolGroupThreshold, elicitationTimeout, maxElicitationsPerNode,
                 askReadOnlyToolsAfterUntrustedContent, maxChatTitleWords, suggestFollowUps, maxToolIterations,
-                shareActiveTab, maxTabSnapshotBytes, mcpEndpoint, null, null, null, null, null, null);
+                shareActiveTab, maxTabSnapshotBytes, mcpEndpoint, null, null, null, null, null, null, null);
     }
 
     /// @return Sample files sent from the user's machine by the commands upload_sample gives: how large, and for
@@ -276,6 +316,12 @@ public class AiConfig extends AbstractConfig implements IsStroomConfig, HasDbCon
     @JsonProperty("sampling")
     public AiSamplingConfig getSampling() {
         return sampling;
+    }
+
+    /// @return The model tools' side calls go to, and the reasoning effort they ask it for.
+    @JsonProperty("sideCalls")
+    public AiSideCallsConfig getSideCalls() {
+        return sideCalls;
     }
 
     /// @return Standing instructions the agent suggests from the user's own sessions: how far back it reads them,
