@@ -616,7 +616,8 @@ final class TimelineTables {
                             ? "period"
                             : "characterisation", String.valueOf(events), String.join("; ", row.evidence()),
                     NullSafe.string(row.startEvent()), NullSafe.string(row.endEvent()), madeOf(row.spans()),
-                    NullSafe.string(reasons.get(row.activity())), rowLabel(run, byRef, row, membership, spansById, true),
+                    NullSafe.string(reasons.get(row.activity())), rowLabel(run, byRef, row, membership, spansById,
+                            true),
                     row.marker()
                             ? ""
                             : rowLabel(run, byRef, row, membership, spansById, false), row.marker()
@@ -765,8 +766,8 @@ final class TimelineTables {
         final long time = start
                 ? row.start()
                 : row.end();
-        final String label = labelAt(run, byRef, row.spans().stream().map(spansById::get).filter(Objects::nonNull).toList(),
-                time, start);
+        final String label = labelAt(run, byRef, row.spans().stream().map(spansById::get).filter(Objects::nonNull)
+                .toList(), time, start);
         if (!label.isEmpty()) {
             return label;
         }
