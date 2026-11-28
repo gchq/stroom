@@ -151,6 +151,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -165,6 +166,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 
 /// `activity_timeline`: one user's (or entity's) activity over a period from any sources, worked out in code
 /// ([TimelineSessions], [TimelineSpans]), never by the model. Two levels: the detail spans (focus sessions of an
@@ -830,9 +832,19 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 provenance);
         final StreamFields.ToRead fieldReads = StreamFields.toRead(deduped.events(), sources, indexedBy,
                 Math.max(0, config.getTimelineMaxXmlEvents()));
-        final Map<String, String> fieldXml = fieldReads.ids().isEmpty()
-                ? Map.of()
-                : readFieldXml(context, config, fieldReads);
+        // Every read of the Events XML goes through the facts an earlier run kept, and works out each event's values
+        // at every path any step reads (its varied things', its lanes'), so a later step or run needn't read it again.
+        final XmlReads xmlReads = new XmlReads(eventXml, workspace, WorkspacePath.parse(FOLDER + safe(entity) + "/"
+                                                                                       + TimelineXmlCache.FILE),
+                Math.min(TimelineXmlCache.MAX_BYTES, config.getMaxFileBytes() / 10 * 9));
+        final Set<List<String>> xmlPaths = new LinkedHashSet<>(StreamFields.pathLists(sources));
+        if (lanes != null && lanes.readsXml()) {
+            lanes.xmlPaths().forEach(path -> xmlPaths.add(List.of(path)));
+        }
+        final EventXmlFacts fieldXml = fieldReads.ids().isEmpty()
+                ? EventXmlFacts.NONE
+                : readThrough(context, config, xmlReads, fieldReads.ids(), xmlPaths, " for their fields", null)
+                        .facts();
         final StreamFields.Resolved resolved = StreamFields.resolve(deduped.events(), sources, scanned.extras(),
                 indexedBy, fieldXml);
         final Read read = scanned.with(resolved.events(), resolved.extras());
@@ -840,7 +852,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 agentsRoles(context, sources));
         final boolean characterising = booleanArg(request, CHARACTERISE_ARG, false) || view != View.DETAIL;
         final XmlOutcome xml = readXml(context, config, sources, read, plan.fields(), roles, characterising,
-                fieldXml, eventsXml);
+                xmlReads, xmlPaths, eventsXml);
         final Map<Integer, Map<String, CodeRole>> classifiedNow = new LinkedHashMap<>();
         // Said after the XML read, so its last count isn't left on screen while the events are classified (chat 197).
         final String classifying = "Classifying the types of " + read.events().size() + " event(s)";
@@ -945,7 +957,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // Each event's values of the lanes' parts (and of the choices a recommendation is made from).
         final Map<String, Map<String, String>> xmlLanes = lanes == null || !lanes.readsXml()
                 ? Map.of()
-                : xmlLaneValues(context, config, lanes, kept, xml.xml(), fieldXml, laneNotes);
+                : xmlLaneValues(context, config, lanes, kept, xmlReads, xmlPaths, laneNotes);
         if (!xmlLanes.isEmpty()) {
             // After the lanes' XML read, so its last count isn't left on screen.
             context.progress().report("Working out the timeline's lanes");
@@ -2279,7 +2291,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                final Map<Integer, Fields> fields,
                                final TypeRoleLookup roles,
                                final boolean characterising,
-                               final Map<String, String> alreadyRead,
+                               final XmlReads reads,
+                               final Collection<List<String>> xmlPaths,
                                final EventsXml mode) {
         final List<Event> forType = new ArrayList<>();
         final Map<Integer, List<Event>> forContent = new LinkedHashMap<>();
@@ -2303,7 +2316,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             }
         }
         if (forType.isEmpty() && forContent.isEmpty() && typedToo.isEmpty()) {
-            return new XmlOutcome(Map.of(), XmlRead.none(mode), List.of());
+            return new XmlOutcome(EventXmlFacts.NONE, XmlRead.none(mode), List.of());
         }
         forType.sort(Comparator.comparingLong(Event::time));
         final List<Event> toRead = sampledByCode(forType, read, fields);
@@ -2360,27 +2373,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 unmappedTypePaths(fields.getOrDefault(i, Fields.NONE)), count)));
         contentRead.forEach((i, count) -> paths.add(new XmlPaths(sources.get(i).name(),
                 sources.get(i).doc().getName(), CONTENT_PATHS, count)));
-        // The events whose XML was read for their fields aren't read again.
-        final Map<String, String> reused = new LinkedHashMap<>();
-        final Map<Long, List<Long>> unread = new TreeMap<>();
-        ids.forEach((stream, events) -> events.forEach(id -> {
-            final String text = NullSafe.map(alreadyRead).get(stream + ":" + id);
-            if (text != null) {
-                reused.put(stream + ":" + id, text);
-            } else {
-                unread.computeIfAbsent(stream, k -> new ArrayList<>()).add(id);
-            }
-        }));
-        context.progress().report("Reading the Events XML of " + seen.size() + " event(s)");
-        final TimelineEventXml.Read xml = unread.isEmpty()
-                ? new TimelineEventXml.Read(Map.of(), 0, 0, 0, true)
-                : eventXml.read(context.session(), unread, config.getMaxEventBytes(), context.stopped(),
-                        count -> context.progress().report("Read the Events XML of " + (reused.size() + count)
-                                                           + " of " + seen.size() + " event(s)"));
-        final Map<String, String> all = new LinkedHashMap<>(reused);
-        all.putAll(xml.xml());
-        return new XmlOutcome(all, new XmlRead(seen.size() + pastCap, all.size(), xml.missing(),
-                xml.unreadable(), pastCap, xml.notAllowed(), cap, mode), paths);
+        // The events whose XML was read for their fields, or an earlier run read, aren't read again.
+        final XmlFactsRead xml = readThrough(context, config, reads, ids, xmlPaths, "", null);
+        return new XmlOutcome(xml.facts(), new XmlRead(seen.size() + pastCap, xml.facts().size(),
+                xml.read().missing(), xml.read().unreadable(), pastCap, xml.read().notAllowed(), cap, mode), paths);
     }
 
     // The events whose XML is needed for their type, in the order read: of each unsettled event code, a few events
@@ -2570,15 +2566,45 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
     }
 
-    // The Events XML of the events whose varied things no known pipeline gives, for their values at the things'
-    // paths.
-    private Map<String, String> readFieldXml(final ToolCallContext context,
-                                             final AiWorkspaceConfig config,
-                                             final StreamFields.ToRead toRead) {
-        context.progress().report("Reading the Events XML of " + toRead.size() + " event(s) for their fields");
-        return eventXml.read(context.session(), toRead.ids(), config.getMaxEventBytes(), context.stopped(),
-                count -> context.progress().report("Read the Events XML of " + count + " of " + toRead.size()
-                                                   + " event(s) for their fields")).xml();
+    // What the events' Events XML gives (their classification, their values at the paths), read only for the events
+    // neither an earlier run nor an earlier step of this one read, as the user (where they may view data), each read
+    // kept for the next run; the progress says how many were reused.
+    private XmlFactsRead readThrough(final ToolCallContext context,
+                                     final AiWorkspaceConfig config,
+                                     final XmlReads reads,
+                                     final Map<Long, List<Long>> ids,
+                                     final Collection<List<String>> xmlPaths,
+                                     final String forWhat,
+                                     final String purpose) {
+        final TimelineXmlCache cache = reads.cache();
+        final TimelineXmlCache.Lookup lookup = cache.lookup(ids, xmlPaths);
+        final int wanted = lookup.wanted();
+        final int toRead = lookup.toRead();
+        final int known = wanted - toRead;
+        if (toRead == 0 && lookup.reused() > 0) {
+            context.progress().report("Reusing what the Events XML of " + wanted + " event(s)" + forWhat + " gave "
+                                      + "on an earlier run");
+        } else if (lookup.reused() > 0) {
+            context.progress().report("Reading the Events XML of " + toRead + " of " + wanted + " event(s)" + forWhat
+                                      + "; " + lookup.reused() + " reused from an earlier run");
+        } else {
+            context.progress().report("Reading the Events XML of " + wanted + " event(s)" + forWhat);
+        }
+        final IntConsumer counted = count -> context.progress().report("Read the Events XML of " + (known + count)
+                                                                       + " of " + wanted + " event(s)" + forWhat);
+        final TimelineEventXml.Read read;
+        if (toRead == 0) {
+            read = new TimelineEventXml.Read(Map.of(), 0, 0, 0, true);
+        } else if (purpose == null) {
+            read = eventXml.read(context.session(), lookup.unread(), config.getMaxEventBytes(), context.stopped(),
+                    counted);
+        } else {
+            read = eventXml.read(context.session(), lookup.unread(), config.getMaxEventBytes(), context.stopped(),
+                    counted, purpose);
+        }
+        final EventXmlFacts facts = cache.complete(lookup, read.xml(), xmlPaths);
+        reads.keep();
+        return new XmlFactsRead(facts, read);
     }
 
     // The pipeline that produced a stream, named where the user can read it; null where it isn't known.
@@ -2761,7 +2787,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       final List<Source> sources,
                                                       final Read read,
                                                       final Map<Integer, Fields> fields,
-                                                      final Map<String, String> xml,
+                                                      final EventXmlFacts xml,
                                                       final TypeRoleLookup roles,
                                                       final Map<Integer, Map<String, CodeRole>> classifiedNow) {
         final Map<Integer, Map<String, CodeRole>> out = new LinkedHashMap<>();
@@ -2771,8 +2797,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 read.extras(), fields, xml);
         for (final Event event : read.events()) {
             final Fields found = fields.get(event.source());
-            if (found == null || found.eventType() == null || xml.containsKey(event.streamId() + ":"
-                                                                               + event.eventId())) {
+            if (found == null || found.eventType() == null || xml.has(event.streamId() + ":" + event.eventId())) {
                 continue;
             }
             final Map<String, String> extra = read.extras().getOrDefault(event.id(), Map.of());
@@ -3484,18 +3509,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                && XML_LANES_READ.equals(String.valueOf(NullSafe.map(answer.content()).get(XML_LANES_FORM)));
     }
 
-    // Each event's values at the lanes' Events XML paths, by path then event id: its XML read (the XML read already
-    // reused) in time order within the cap; what wasn't read said.
+    // Each event's values at the lanes' Events XML paths, by path then event id: its XML read (what an earlier step
+    // or run read reused) in time order within the cap, and those read already past it; what wasn't read said.
     private Map<String, Map<String, String>> xmlLaneValues(final ToolCallContext context,
                                                            final AiWorkspaceConfig config,
                                                            final TimelineLanes.Choice lanes,
                                                            final List<Event> events,
-                                                           final Map<String, String> classifiedXml,
-                                                           final Map<String, String> fieldXml,
+                                                           final XmlReads reads,
+                                                           final Collection<List<String>> xmlPaths,
                                                            final List<String> notes) {
         final int cap = Math.max(0, config.getTimelineMaxXmlEvents());
-        final Map<String, String> already = new LinkedHashMap<>(NullSafe.map(fieldXml));
-        already.putAll(NullSafe.map(classifiedXml));
         final List<Event> withIds = events.stream()
                 .filter(event -> !event.role().isPeriod() && number(event.streamId()) != null
                                  && number(event.eventId()) != null)
@@ -3503,42 +3526,30 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .toList();
         final Set<String> wanted = new LinkedHashSet<>();
         withIds.forEach(event -> wanted.add(event.streamId() + ":" + event.eventId()));
-        final Map<Long, List<Long>> unread = new TreeMap<>();
+        final Map<Long, List<Long>> ids = new TreeMap<>();
         int taken = 0;
         for (final String key : wanted) {
-            if (taken >= cap) {
-                break;
+            if (taken < cap || reads.cache().knows(key, xmlPaths)) {
+                final String[] parts = key.split(":", 2);
+                ids.computeIfAbsent(Long.parseLong(parts[0]), k -> new ArrayList<>()).add(Long.parseLong(parts[1]));
             }
             taken++;
-            if (!already.containsKey(key)) {
-                final String[] ids = key.split(":", 2);
-                unread.computeIfAbsent(Long.parseLong(ids[0]), k -> new ArrayList<>()).add(Long.parseLong(ids[1]));
-            }
         }
-        final int toRead = unread.values().stream().mapToInt(List::size).sum();
-        context.progress().report("Reading the Events XML of " + toRead + " event(s) for the lanes");
-        final TimelineEventXml.Read xml = unread.isEmpty()
-                ? new TimelineEventXml.Read(Map.of(), 0, 0, 0, true)
-                : eventXml.read(context.session(), unread, config.getMaxEventBytes(), context.stopped(),
-                        count -> context.progress().report("Read the Events XML of " + count + " of " + toRead
-                                                           + " event(s) for the lanes"),
-                        "for an activity timeline's lanes (activity_timeline)");
-        final Map<String, String> texts = new LinkedHashMap<>(already);
-        texts.putAll(xml.xml());
+        final XmlFactsRead xml = readThrough(context, config, reads, ids, xmlPaths, " for the lanes",
+                "for an activity timeline's lanes (activity_timeline)");
+        final EventXmlFacts texts = xml.facts();
         final Map<String, Map<String, String>> out = new LinkedHashMap<>();
         int read = 0;
         for (final String path : lanes.xmlPaths()) {
             final Map<String, String> values = new LinkedHashMap<>();
             for (final Event event : withIds) {
-                final String text = texts.get(event.streamId() + ":" + event.eventId());
-                if (text != null) {
-                    EventXmlPaths.value(text, List.of(path)).ifPresent(value -> values.put(event.id(), value));
-                }
+                texts.value(event.streamId() + ":" + event.eventId(), List.of(path))
+                        .ifPresent(value -> values.put(event.id(), value));
             }
             out.put(path, values);
         }
         for (final String key : wanted) {
-            if (texts.containsKey(key)) {
+            if (texts.has(key)) {
                 read++;
             }
         }
@@ -3548,8 +3559,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (pastCap > 0) {
             unreadParts.add(pastCap + " past the cap of " + cap);
         }
-        if (xml.missing() + xml.unreadable() > 0) {
-            unreadParts.add((xml.missing() + xml.unreadable()) + " whose XML is gone or too large");
+        if (xml.read().missing() + xml.read().unreadable() > 0) {
+            unreadParts.add((xml.read().missing() + xml.read().unreadable()) + " whose XML is gone or too large");
         }
         if (noIds > 0) {
             unreadParts.add(noIds + " with no StreamId and EventId");
@@ -4343,9 +4354,58 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // --------------------------------------------------------------------------------
 
 
-    // The Events XML read, and its summary.
-    private record XmlOutcome(Map<String, String> xml, XmlRead summary, List<XmlPaths> paths) {
+    // What the Events XML read gave, and its summary.
+    private record XmlOutcome(EventXmlFacts xml, XmlRead summary, List<XmlPaths> paths) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What a read of events' Events XML gave: their facts (those reused, and those read), and the read's counts.
+    private record XmlFactsRead(EventXmlFacts facts, TimelineEventXml.Read read) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A run's reads of the Events XML: through the facts the chat keeps of the events read before, loaded at the
+    // first read (and only where the user may view data; else this run's alone), kept again after each.
+    private static final class XmlReads {
+
+        private final TimelineEventXml eventXml;
+        private final SessionWorkspace workspace;
+        private final WorkspacePath path;
+        private final long maxBytes;
+        private TimelineXmlCache cache;
+
+        private XmlReads(final TimelineEventXml eventXml,
+                         final SessionWorkspace workspace,
+                         final WorkspacePath path,
+                         final long maxBytes) {
+            this.eventXml = eventXml;
+            this.workspace = workspace;
+            this.path = path;
+            this.maxBytes = maxBytes;
+        }
+
+        private TimelineXmlCache cache() {
+            if (cache == null) {
+                cache = eventXml.canViewData()
+                        ? TimelineXmlCache.load(workspace, path, TimelineXmlCache.VERSION)
+                        : TimelineXmlCache.forThisRun();
+            }
+            return cache;
+        }
+
+        private void keep() {
+            if (cache != null) {
+                cache.write(workspace, path, TimelineXmlCache.VERSION, maxBytes);
+            }
+        }
     }
 
 

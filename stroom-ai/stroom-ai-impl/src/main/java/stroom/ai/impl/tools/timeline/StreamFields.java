@@ -26,8 +26,10 @@ import stroom.util.shared.NullSafe;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
 
@@ -105,14 +107,15 @@ final class StreamFields {
     /// @param extras    The events' more fields, by event id.
     /// @param indexedBy The pipeline that indexed an Events stream into a source's index, by the source's place and
     ///                  the stream's id, and how it was known; null where it isn't known.
-    /// @param xml       The events' Events XML read for their varied things, by `streamId:eventId`.
+    /// @param xml       What the events' Events XML read for their varied things gives (their values at each varied
+    ///                  thing's paths, [#pathLists]), by `streamId:eventId`.
     /// @return The events and their more fields with each varied thing's value its own pipeline's (or its XML's),
     /// and how each source's were read.
     static Resolved resolve(final List<Event> events,
                             final List<Source> sources,
                             final Map<String, Map<String, String>> extras,
                             final BiFunction<Integer, Long, Indexed> indexedBy,
-                            final Map<String, String> xml) {
+                            final EventXmlFacts xml) {
         if (sources.stream().allMatch(source -> source.varied().isEmpty())) {
             return new Resolved(events, extras, Map.of());
         }
@@ -129,7 +132,8 @@ final class StreamFields {
             final Indexed indexed = indexedBy == null
                     ? null
                     : indexedBy.apply(event.source(), number(event.streamId()));
-            final String text = NullSafe.get(xml, map -> map.get(event.streamId() + ":" + event.eventId()));
+            final String key = event.streamId() + ":" + event.eventId();
+            final boolean xmlRead = xml != null && xml.has(key);
             final Map<String, String> values = new LinkedHashMap<>();
             final Map<String, String> moved = new LinkedHashMap<>(held);
             for (final Map.Entry<String, Varied> thing : source.varied().entrySet()) {
@@ -142,8 +146,8 @@ final class StreamFields {
                 if (field != null) {
                     value = held.get(field);
                     how = field + " (" + indexed.how() + ")";
-                } else if (text != null && !varied.paths().isEmpty()) {
-                    value = EventXmlPaths.value(text, varied.paths()).orElse(null);
+                } else if (xmlRead && !varied.paths().isEmpty()) {
+                    value = xml.value(key, varied.paths()).orElse(null);
                     how = value == null
                             ? NOT_READ
                             : String.join(" or ", varied.paths()) + " (" + BY_XML + ")";
@@ -167,6 +171,17 @@ final class StreamFields {
             out.add(with(event, values));
         }
         return new Resolved(out, outExtras, read);
+    }
+
+    /// @param sources The sources.
+    /// @return The path lists of their varied things, as [#resolve] reads each from an event's XML.
+    static Set<List<String>> pathLists(final List<Source> sources) {
+        final Set<List<String>> out = new LinkedHashSet<>();
+        sources.forEach(source -> source.varied().values().stream()
+                .map(Varied::paths)
+                .filter(paths -> !paths.isEmpty())
+                .forEach(out::add));
+        return out;
     }
 
     private static Source sourceOf(final Event event, final List<Source> sources) {

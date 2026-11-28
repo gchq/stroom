@@ -74,7 +74,7 @@ class TestStreamFields {
                                                       + "</TypeId><View/></EventDetail></Event>");
 
         final StreamFields.Resolved resolved = StreamFields.resolve(events, List.of(source), extras, indexedBy,
-                xml);
+                EventXmlFacts.of(xml, StreamFields.pathLists(List.of(source))));
 
         assertThat(resolved.events()).extracting(Event::host).containsExactly("ws-old", "ws-new", "ws-xml", null);
         // The classification reads the event type under the primary field's name, whichever field held it.
@@ -115,7 +115,7 @@ class TestStreamFields {
         final Map<String, Map<String, String>> extras = Map.of("a", Map.of("HostName", "ws-01"));
 
         final StreamFields.Resolved resolved = StreamFields.resolve(events, List.of(source(Map.of())), extras,
-                (place, streamId) -> new Indexed(OLD, StreamFields.BY_STREAM), Map.of());
+                (place, streamId) -> new Indexed(OLD, StreamFields.BY_STREAM), EventXmlFacts.NONE);
 
         assertThat(resolved.events()).isEqualTo(events);
         assertThat(resolved.read()).isEmpty();

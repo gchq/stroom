@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /// The automatic sources' events classified, each by the first way that tells (counted per source): its Events XML
@@ -56,7 +57,7 @@ final class TimelineClassification {
     /// @param sources   The sources, by their place.
     /// @param extras    The automatic sources' events' more fields, by event id.
     /// @param fields    Each automatic source's classifying fields, by its place.
-    /// @param xml       The events' XML read, by `streamId:eventId`.
+    /// @param xml       What the events' XML read gives, by `streamId:eventId`.
     /// @param codes     Each automatic source's codes' roles, by its place.
     /// @param roles     Each type's role, decided once per type: the call's or skill's, the catalogue of the stream's
     ///                  translation, an AGENTS doc's, else its own as classified ([TypeRoleLookup]).
@@ -66,7 +67,7 @@ final class TimelineClassification {
                            final List<Source> sources,
                            final Map<String, Map<String, String>> extras,
                            final Map<Integer, Fields> fields,
-                           final Map<String, String> xml,
+                           final EventXmlFacts xml,
                            final Map<Integer, Map<String, CodeRole>> codes,
                            final TypeRoleLookup roles) {
         final List<Event> out = new ArrayList<>();
@@ -107,28 +108,28 @@ final class TimelineClassification {
     /// @param events The events read.
     /// @param extras Their more fields, by event id.
     /// @param fields Each automatic source's classifying fields, by its place.
-    /// @param xml    The events' XML read, by `streamId:eventId`.
+    /// @param xml    What the events' XML read gives, by `streamId:eventId`.
     /// @return Each source's codes, by its place, with how one of their events' XML classified them.
     static Map<Integer, Map<String, Classified>> codesFromXml(final List<Event> events,
                                                               final Map<String, Map<String, String>> extras,
                                                               final Map<Integer, Fields> fields,
-                                                              final Map<String, String> xml) {
+                                                              final EventXmlFacts xml) {
         final Map<Integer, Map<String, Map<String, List<Classified>>>> found = new LinkedHashMap<>();
         if (xml.isEmpty()) {
             return Map.of();
         }
         for (final Event event : events) {
             final Fields sourceFields = fields.getOrDefault(event.source(), Fields.NONE);
-            final String text = event.streamId() == null || event.eventId() == null
-                    ? null
-                    : xml.get(event.streamId() + ":" + event.eventId());
+            final Optional<Classified> fromXml = event.streamId() == null || event.eventId() == null
+                    ? Optional.empty()
+                    : xml.classified(event.streamId() + ":" + event.eventId());
             final String code = sourceFields.eventType() == null
                     ? null
                     : extras.getOrDefault(event.id(), Map.of()).get(sourceFields.eventType());
-            if (text == null || NullSafe.isBlankString(code)) {
+            if (NullSafe.isBlankString(code)) {
                 continue;
             }
-            EventXmlClassifier.classify(text)
+            fromXml
                     .filter(classified -> classified.element() != null)
                     .ifPresent(classified -> found.computeIfAbsent(event.source(), k -> new LinkedHashMap<>())
                             .computeIfAbsent(code, k -> new LinkedHashMap<>())
@@ -153,16 +154,13 @@ final class TimelineClassification {
     private static Classified classifyOne(final Event event,
                                           final Map<String, String> extra,
                                           final Fields fields,
-                                          final Map<String, String> xml,
+                                          final EventXmlFacts xml,
                                           final Map<String, Classified> byCode,
                                           final Map<String, CodeRole> codes) {
         if (event.streamId() != null && event.eventId() != null) {
-            final String text = xml.get(event.streamId() + ":" + event.eventId());
-            if (text != null) {
-                final Classified fromXml = EventXmlClassifier.classify(text).orElse(null);
-                if (fromXml != null) {
-                    return fromXml;
-                }
+            final Classified fromXml = xml.classified(event.streamId() + ":" + event.eventId()).orElse(null);
+            if (fromXml != null) {
+                return fromXml;
             }
         }
         final String code = fields.eventType() == null

@@ -46,7 +46,7 @@ class TestTimelineClassification {
         event("4", "doc-op", null);
 
         final Map<Integer, Map<String, Classified>> codes = TimelineClassification.codesFromXml(events, extras,
-                FIELDS, xml);
+                FIELDS, EventXmlFacts.of(xml, List.of()));
 
         assertThat(codes.get(0)).containsOnlyKeys("doc-op");
         assertThat(codes.get(0).get("doc-op").element()).isEqualTo("Update");
@@ -61,12 +61,13 @@ class TestTimelineClassification {
         event("4", "odd", "<Event><EventDetail><TypeId>odd</TypeId></EventDetail></Event>");
 
         final Map<Integer, Map<String, Classified>> codes = TimelineClassification.codesFromXml(events, extras,
-                FIELDS, xml);
+                FIELDS, EventXmlFacts.of(xml, List.of()));
 
         assertThat(codes.get(0)).containsOnlyKeys("net");
         assertThat(codes.get(0).get("net").element()).isEqualTo("Network");
-        assertThat(TimelineClassification.codesFromXml(events, extras, FIELDS, Map.of())).isEmpty();
-        assertThat(TimelineClassification.codesFromXml(events, extras, Map.of(), xml)).isEmpty();
+        assertThat(TimelineClassification.codesFromXml(events, extras, FIELDS, EventXmlFacts.NONE)).isEmpty();
+        assertThat(TimelineClassification.codesFromXml(events, extras, Map.of(), EventXmlFacts.of(xml,
+                List.of()))).isEmpty();
     }
 
     private void event(final String id, final String code, final String text) {

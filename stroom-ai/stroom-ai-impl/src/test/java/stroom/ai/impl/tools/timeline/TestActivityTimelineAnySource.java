@@ -295,6 +295,102 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void aRerunReadsTheEventsXmlOfTheEventsNotSeenBeforeOnly() {
+        // Chat 197: every rerun read every event's Events XML again (321 events for a 30-day rerun after a year of
+        // 40,616). Each event's classification is kept with the chat, by StreamId and EventId.
+        Mockito.when(eventXml.canViewData()).thenReturn(true);
+        week();
+        final List<Map<Long, List<Long>>> reads = recordReads();
+
+        json(mcp(), arguments(Map.of("timeTo", "2026-11-10T09:30:00Z")));
+        final List<String> said = new ArrayList<>();
+        final Map<String, Object> day = json(saying(said), arguments(Map.of()));
+
+        // The morning's five events read once; the day's run read the other six alone.
+        assertThat(reads).containsExactly(Map.of(STREAM, List.of(1L, 2L, 3L, 4L, 5L)),
+                Map.of(STREAM, List.of(6L, 7L, 8L, 9L, 10L, 11L)));
+        assertThat(said).as(String.join("\n", said)).contains("Reading the Events XML of 6 of 11 event(s); 5 "
+                                                              + "reused from an earlier run");
+        // Classified as a run reading every event's XML is.
+        final Map<String, Object> source = ((List<Map<String, Object>>) day.get("sources")).getFirst();
+        assertThat(source).containsEntry("classified_by", Map.of("Events XML", 11L));
+        assertThat((Map<String, Object>) day.get("events_xml")).containsEntry("read", 11L);
+        final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
+        assertThat(spans).contains("2026-11-10T09:40:00Z,2026-11-10T10:00:00Z,locked,Authenticate ScreenLock to "
+                                   + "ScreenUnlock,ws-09,pair")
+                .contains("2026-11-10T10:10:00Z,2026-11-10T10:30:00Z,Process Execute · notepad.exe,Process Execute "
+                          + "to Terminate,ws-09,pair");
+        final String events = files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow();
+
+        // Run again: nothing read, the same timeline.
+        final List<String> again = new ArrayList<>();
+        json(saying(again), arguments(Map.of()));
+        assertThat(reads).hasSize(2);
+        assertThat(again).as(String.join("\n", again)).contains("Reusing what the Events XML of 11 event(s) gave "
+                                                                + "on an earlier run");
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)).contains(spans);
+        assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)).contains(events);
+    }
+
+    @Test
+    void eventsXmlClassifiedByAnotherVersionOfTheClassifierIsReadAgain() {
+        Mockito.when(eventXml.canViewData()).thenReturn(true);
+        week();
+        final List<Map<Long, List<Long>>> reads = recordReads();
+        json(mcp(), arguments(Map.of()));
+        final String path = FOLDER + "events-xml-cache.jsonl";
+        final String cached = files.content(path).orElseThrow();
+        // A first line saying what wrote it, then an event a line.
+        assertThat(cached.lines()).hasSize(12);
+        assertThat(cached.lines().findFirst().orElseThrow()).contains("\"version\":\"");
+
+        new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(path), cached.replaceFirst(
+                "\"version\":\"[^\"]*\"", "\"version\":\"another\""), null);
+        json(mcp(), arguments(Map.of()));
+
+        assertThat(reads).hasSize(2).allSatisfy(ids -> assertThat(ids).isEqualTo(Map.of(STREAM, List.of(1L, 2L,
+                3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L))));
+    }
+
+    @Test
+    void aUserWhoMayNotViewDataReusesNoEventsXmlClassifications() {
+        week();
+        final List<Map<Long, List<Long>>> reads = recordReads();
+
+        json(mcp(), arguments(Map.of()));
+        json(mcp(), arguments(Map.of()));
+
+        // Each run asks (the real reader then reads none), and nothing is kept.
+        assertThat(reads).hasSize(2);
+        assertThat(files.content(FOLDER + "events-xml-cache.jsonl")).isEmpty();
+    }
+
+    // Each read of events' Events XML, the ids asked, answered from their XML.
+    private List<Map<Long, List<Long>>> recordReads() {
+        final List<Map<Long, List<Long>>> reads = new ArrayList<>();
+        Mockito.doAnswer(invocation -> {
+            final Map<Long, List<Long>> ids = invocation.getArgument(1);
+            reads.add(ids);
+            final Map<String, String> read = new LinkedHashMap<>();
+            ids.forEach((stream, events) -> events.forEach(id -> NullSafe.consume(xml.get(stream + ":" + id),
+                    text -> read.put(stream + ":" + id, text))));
+            return new TimelineEventXml.Read(read, 0, 0, 0, true);
+        }).when(eventXml).read(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.any(), Mockito.any());
+        return reads;
+    }
+
+    // An MCP call whose progress is kept.
+    private ToolCallContext saying(final List<String> said) {
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A client")))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(UserQuestions.NONE)
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .progress(said::add)
+                .build();
+    }
+
+    @Test
     void aConnectAndDisconnectAreARemoteSessionsPeriodImplyingNoActivityAndWrittenAsItsOwnLane() {
         week();
         event("11:00", "Authenticate", "Connect", null, Map.of(), null);
