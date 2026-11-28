@@ -702,9 +702,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .filter(predecessors::containsKey)
                 .distinct()
                 .toList();
+        // A date the user gives is a day in their Stroom time zone preference (decided by the user, 2026-11-28).
+        final ToolTimeZone zone = UserTimeZones.preference(context);
         final PromotionReview.Backfill backfill = replacing.isEmpty()
                 ? null
-                : layoutReview.backfill(call, context, build);
+                : layoutReview.backfill(call, context, build, zone);
         if (backfill != null) {
             shortForm.put("new version's filter reads", backfill.said());
         }
@@ -802,7 +804,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> filters = promotionProcessing.createPromotionFilters(context.links(),
                 processing, moved, since, switchOverProvider == null
                         ? null
-                        : readBefore(processing, overlaps));
+                        : readBefore(processing, overlaps), zone);
         if (switchOverProvider != null) {
             switchOverProvider.get().handOver(context.links(), overlaps, filters);
         }

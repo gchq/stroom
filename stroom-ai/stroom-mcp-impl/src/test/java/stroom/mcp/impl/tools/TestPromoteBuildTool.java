@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -58,6 +59,7 @@ import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.UserTimeZone;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.shared.Range;
 import stroom.util.shared.ResultPage;
@@ -1791,7 +1793,7 @@ class TestPromoteBuildTool {
         Mockito.when(processing.followOns(any(), any())).thenReturn(List.of(followOn));
         Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
                 new PromotionProcessing.Entry(version, List.of("ACME"), "Raw Events", List.of())));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any())).thenAnswer(inv -> {
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
             final Map<String, Object> made = new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline",
                     "ACME-V1.1-Events", "feed", "ACME", "enabled", false, "pipeline_link",
                     StroomLinks.CHAT.documentTarget(version)));
@@ -1853,11 +1855,89 @@ class TestPromoteBuildTool {
                                                                               + "version's filter read?"));
         @SuppressWarnings("unchecked")
         final ArgumentCaptor<Map<String, Long>> since = ArgumentCaptor.forClass(Map.class);
-        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), since.capture(), any());
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), since.capture(), any(), any());
         assertThat(since.getValue()).containsOnlyKeys("ev2");
         assertThat(since.getValue().get("ev2")).isBetween(before, System.currentTimeMillis());
         assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams arriving from promotion "
                                                                                + "on", "as the user chose");
+    }
+
+    @Test
+    void aDateTheUserGivesIsADayInTheirTimeZonePreference() {
+        // Decided by the user (2026-11-28): the date is a day in the user's Stroom time zone preference, so the new
+        // filter reads from their midnight; the question and the result say the zone.
+        world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
+                world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
+        final DocRef version = world.inBuild(BUILD, PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.1",
+                "ev2");
+        world.records().update(BUILD, version, entry -> entry.put("version_of", "ev1"));
+        final Map<String, Object> listed = FakeBuildFacts.doc(PipelineDoc.TYPE, "ev2",
+                "Azure-Audit-V1.0-EVENTS Messaging V1.1", "version_of", "ev1");
+        listed.put("role", "Events");
+        docs.facts.docs.add(listed);
+        Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
+                new PromotionProcessing.Entry(version, List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events",
+                        List.of())));
+        final Map<String, Object> destinations = Map.of();
+        final Map<String, Object> shown = call(destinations, null);
+
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true, "choice",
+                "From a date: I'll give it", "answer", "2026-11-24"));
+        final Map<String, Object> promoted = docs.call(tool,
+                user.context(() -> UserTimeZone.fromId("Australia/Sydney")),
+                DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+
+        assertThat(user.shown()).anySatisfy(form -> assertThat(form).contains("From which date does the new "
+                                                                              + "version's filter read streams "
+                                                                              + "(yyyy-MM-dd, from midnight in "
+                                                                              + "Australia/Sydney (+"));
+        @SuppressWarnings("unchecked")
+        final ArgumentCaptor<Map<String, Long>> since = ArgumentCaptor.forClass(Map.class);
+        final ArgumentCaptor<ToolTimeZone> zone = ArgumentCaptor.forClass(ToolTimeZone.class);
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), since.capture(), any(),
+                zone.capture());
+        // Sydney's midnight (+11:00 in November), an exact time.
+        assertThat(since.getValue()).containsEntry("ev2", Instant.parse("2026-11-23T13:00:00Z").toEpochMilli());
+        assertThat(zone.getValue().id()).isEqualTo("Australia/Sydney");
+        assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams created from 2026-11-24 "
+                                                                               + "on, from midnight in "
+                                                                               + "Australia/Sydney (+11:00), the "
+                                                                               + "user's Stroom time zone "
+                                                                               + "preference, as the user chose");
+    }
+
+    @Test
+    void aDateGivenWhereTheUsersPreferenceIsntKnownIsADayInUtcSayingSo() {
+        world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
+                world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
+        final DocRef version = world.inBuild(BUILD, PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.1",
+                "ev2");
+        world.records().update(BUILD, version, entry -> entry.put("version_of", "ev1"));
+        final Map<String, Object> listed = FakeBuildFacts.doc(PipelineDoc.TYPE, "ev2",
+                "Azure-Audit-V1.0-EVENTS Messaging V1.1", "version_of", "ev1");
+        listed.put("role", "Events");
+        docs.facts.docs.add(listed);
+        Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
+                new PromotionProcessing.Entry(version, List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events",
+                        List.of())));
+        final Map<String, Object> destinations = Map.of();
+        final Map<String, Object> shown = call(destinations, null);
+
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true, "choice",
+                "From a date: I'll give it", "answer", "2026-11-24"));
+        final Map<String, Object> promoted = docs.call(tool, user.context(),
+                DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+
+        final String notKnown = "The user's Stroom time zone preference isn't known here, so times are in UTC.";
+        assertThat(user.shown()).anySatisfy(form -> assertThat(form).contains("(yyyy-MM-dd, from midnight in "
+                                                                              + "UTC)? " + notKnown));
+        @SuppressWarnings("unchecked")
+        final ArgumentCaptor<Map<String, Long>> since = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), since.capture(), any(), any());
+        assertThat(since.getValue()).containsEntry("ev2", Instant.parse("2026-11-24T00:00:00Z").toEpochMilli());
+        assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams created from 2026-11-24 "
+                                                                               + "on, from midnight in UTC, as "
+                                                                               + "the user chose " + notKnown);
     }
 
     @Test
@@ -1880,7 +1960,7 @@ class TestPromoteBuildTool {
                             + "of 'ACME-V1.1-Events' into the same index";
         Mockito.when(processing.withoutDoubleIndexing(any(), any(), any())).thenReturn(
                 new PromotionProcessing.Followed(List.of(), List.of(said)));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any())).thenReturn(List.of());
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any(), any())).thenReturn(List.of());
         final Map<String, Object> destinations = Map.of();
 
         final Map<String, Object> shown = call(destinations, null);

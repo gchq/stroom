@@ -20,9 +20,9 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,13 +53,16 @@ class PromotionReview {
 
     /// What a new version's filter reads, as the user chooses at its promotion: from now on (the default, and
     /// without a form), everything (a backfill: enabled, it reprocesses the whole feed, so both versions' Events
-    /// exist for old data), or from a date they give.
+    /// exist for old data), or from a date they give: a day in their Stroom time zone preference, so the filter
+    /// reads from their midnight (decided by the user, 2026-11-28); the question and what is said name the zone.
     ///
     /// @param call    The call.
     /// @param context The call's context.
     /// @param build   The build promoted.
+    /// @param zone    The user's Stroom time zone preference ([stroom.ai.impl.tools.time.UserTimeZones#preference]).
     /// @return What the new version's filter reads.
-    Backfill backfill(final ToolCall call, final ToolCallContext context, final String build) {
+    Backfill backfill(final ToolCall call, final ToolCallContext context, final String build,
+                      final ToolTimeZone zone) {
         final String question = "Build '" + build + "' promotes a new version of a promoted pipeline. Enabled, a "
                                 + "filter reading everything reprocesses the whole feed, so both versions' Events "
                                 + "exist for its old data (a feed no earlier filter selects is read whole, its "
@@ -76,20 +79,30 @@ class PromotionReview {
             return new Backfill(true, null, "every stream of the feed, existing ones too (a backfill, as the user "
                                             + "chose)");
         }
-        final String given = consent.answer(call, context, PromoteBuildTool.NAME, "From which date does the new "
-                                                                                  + "version's filter read streams "
-                                                                                  + "(UTC, yyyy-MM-dd)?", "From date",
-                        LocalDate.now(ZoneOffset.UTC).toString())
-                .orElseThrow(() -> new ToolRefusal("Not promoted: ask the user from which date (yyyy-MM-dd) the new "
-                                                   + "version's filter reads, then call again"));
+        final String dateQuestion = "From which date does the new version's filter read streams (yyyy-MM-dd, from "
+                                    + "midnight in " + zone.label() + zone.source().said() + ")?" + noteSaid(zone);
+        final String given = consent.answer(call, context, PromoteBuildTool.NAME, dateQuestion, "From date",
+                        LocalDate.now(zone.zone()).toString())
+                .orElseThrow(() -> new ToolRefusal("Not promoted: ask the user from which date (yyyy-MM-dd, from "
+                                                   + "midnight in " + zone.label() + ") the new version's filter "
+                                                   + "reads, then call again"));
         final LocalDate date;
         try {
             date = LocalDate.parse(given.strip());
         } catch (final DateTimeParseException e) {
             throw new ToolRefusal("Not promoted: '" + given + "' is not a date (yyyy-MM-dd). Nothing was done.");
         }
-        return new Backfill(false, date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-                "streams created from " + date + " (UTC) on, as the user chose");
+        final long fromMs = date.atStartOfDay(zone.zone()).toInstant().toEpochMilli();
+        return new Backfill(false, fromMs, "streams created from " + date + " on, from midnight in "
+                                           + zone.label(fromMs, fromMs) + zone.source().said() + ", as the user chose"
+                                           + noteSaid(zone));
+    }
+
+    // Why the zone isn't the user's preference, after what is said, or nothing.
+    private static String noteSaid(final ToolTimeZone zone) {
+        return zone.note() == null
+                ? ""
+                : " " + zone.note();
     }
 
     /// The digest of everything a review shows but its hint (which says what to do next).

@@ -320,5 +320,11 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
         Source(final String said) {
             this.said = said;
         }
+
+        /// @return Where the zone came from, as said after it (e.g. ", the user's Stroom time zone preference"), or
+        /// nothing where the zone was given or is a fallback.
+        public String said() {
+            return said;
+        }
     }
 }

@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.query.api.UserTimeZone;
 import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
@@ -29,6 +30,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /// Calls of the build tools for their tests, as an MCP client makes them.
 final class BuildToolCalls {
@@ -108,6 +110,17 @@ final class BuildToolCalls {
             return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
                             new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                     .userQuestions(this)
+                    .build();
+        }
+
+        /// @param preference Gives the user's Stroom time zone preference.
+        /// @return The context of a call from an MCP client, with no workspace, whose forms this user answers, for
+        /// a user with the time zone preference.
+        ToolCallContext context(final Supplier<UserTimeZone> preference) {
+            return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
+                            new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                    .userQuestions(this)
+                    .preferredTimeZone(preference)
                     .build();
         }
 

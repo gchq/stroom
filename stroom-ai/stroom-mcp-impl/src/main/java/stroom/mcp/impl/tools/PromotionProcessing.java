@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.StroomLinks;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaFields;
@@ -514,6 +515,27 @@ class PromotionProcessing {
                                                      final Set<String> promoted,
                                                      final Map<String, Long> since,
                                                      final Map<String, Set<String>> readBefore) {
+        return createPromotionFilters(links, plan, promoted, since, readBefore, ToolTimeZone.UTC);
+    }
+
+    /// As [#createPromotionFilters(StroomLinks, List, Set, Map, Map)], the time each new filter reads from said in
+    /// the user's time zone (`reads_from` with its offset, and `reads_from_time_zone`); the filter itself holds the
+    /// exact time.
+    ///
+    /// @param links      How the caller links to Stroom.
+    /// @param plan       What [#promotionProcessing] planned.
+    /// @param promoted   The UUIDs of the documents the promotion moved out of the build.
+    /// @param since      The earliest stream create time each pipeline's new filter reads, by pipeline UUID.
+    /// @param readBefore The feeds earlier filters select already, by pipeline UUID (in any case); null where they
+    ///                   aren't known, so the time bounds every feed.
+    /// @param zone       The zone the times are said in: the user's Stroom time zone preference.
+    /// @return What was made for each entry, in order.
+    List<Map<String, Object>> createPromotionFilters(final StroomLinks links,
+                                                     final List<Entry> plan,
+                                                     final Set<String> promoted,
+                                                     final Map<String, Long> since,
+                                                     final Map<String, Set<String>> readBefore,
+                                                     final ToolTimeZone zone) {
         final List<Map<String, Object>> made = new ArrayList<>();
         for (final Entry entry : plan) {
             final String link = links.documentTarget(entry.pipeline());
@@ -562,7 +584,7 @@ class PromotionProcessing {
                     ProcessorFilterWrites.allOf(children), ProcessorFilterWrites.DEFAULT_PRIORITY,
                     ProcessorFilterWrites.MAX_FEED_FILTER_TASKS, from, false);
             final BeforeEnabling before = beforePromotedIndexing(links, entry, promoted);
-            final String data = bounded.said();
+            final String data = bounded.said(zone);
             final String selects = !feeds.isEmpty()
                     ? "processes " + feedsSaid(feeds) + " (" + entry.streamType() + "), " + data
                     : "processes " + entry.streamType() + " from its source pipeline, " + data;
@@ -574,7 +596,8 @@ class PromotionProcessing {
                                                + "already selects what arrives");
             }
             if (chosen != null && (from != null || !bounded.fromTime().isEmpty())) {
-                result.put("reads_from", Instant.ofEpochMilli(chosen).toString());
+                result.put("reads_from", zone.format(Instant.ofEpochMilli(chosen)));
+                result.put("reads_from_time_zone", zone.label(chosen, chosen));
                 if (!bounded.readWhole().isEmpty()) {
                     result.put("reads_from_feeds", bounded.fromTime());
                 }
@@ -883,20 +906,19 @@ class PromotionProcessing {
     // A filter's feeds as the time the user chose reads them: those read from it, those read whole.
     private record Bounded(List<String> fromTime, List<String> readWhole, Long from) {
 
-        // What the filter reads, in words.
-        String said() {
-            if (from == null || (fromTime.isEmpty() && readWhole.isEmpty())) {
-                return from == null
-                        ? "existing data included"
-                        : "streams created from " + Instant.ofEpochMilli(from) + " on";
+        // What the filter reads, in words, its time in the zone.
+        String said(final ToolTimeZone zone) {
+            if (from == null) {
+                return "existing data included";
             }
+            final String fromSaid = "streams created from " + zone.format(Instant.ofEpochMilli(from)) + " on";
             if (readWhole.isEmpty()) {
-                return "streams created from " + Instant.ofEpochMilli(from) + " on";
+                return fromSaid;
             }
             if (fromTime.isEmpty()) {
                 return "existing data included (no earlier filter selects " + String.join(", ", readWhole) + ")";
             }
-            return "streams created from " + Instant.ofEpochMilli(from) + " on for " + String.join(", ", fromTime)
+            return fromSaid + " for " + String.join(", ", fromTime)
                    + "; existing data included for " + String.join(", ", readWhole) + " (no earlier filter "
                    + "selects " + (readWhole.size() == 1
                     ? "it"

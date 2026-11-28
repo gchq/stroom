@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.StroomLinks;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.PipelineDoc;
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -339,6 +341,29 @@ class TestPromotionProcessing {
         assertThat(String.valueOf(made.getFirst().get("user_actions"))).contains("streams created from "
                                                                                  + "2026-11-24T00:00:00Z on")
                 .doesNotContain("existing data included");
+    }
+
+    @Test
+    void theTimeChosenIsSaidInTheUsersZoneAndHeldExactly() {
+        // Decided by the user (2026-11-28): a backfill date is a day in the user's Stroom time zone preference.
+        w.pipeline(TP, true, null);
+        w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
+        w.feedAt("System/Feeds/Azure", "Azure-Audit-V1.0-EVENTS", "azure", "Raw Events");
+        final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(TP,
+                List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events", List.of());
+        // Sydney's midnight on 2026-11-24.
+        final long from = Instant.parse("2026-11-23T13:00:00Z").toEpochMilli();
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"),
+                ToolTimeZone.Source.PREFERENCE, null);
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
+                Set.of(), Map.of(TP.getUuid(), from), null, sydney);
+
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(from);
+        assertThat(made.getFirst()).containsEntry("reads_from", "2026-11-24T00:00:00+11:00")
+                .containsEntry("reads_from_time_zone", "Australia/Sydney (+11:00)");
+        assertThat(String.valueOf(made.getFirst().get("user_actions"))).contains("streams created from "
+                                                                                 + "2026-11-24T00:00:00+11:00 on");
     }
 
     @Test
