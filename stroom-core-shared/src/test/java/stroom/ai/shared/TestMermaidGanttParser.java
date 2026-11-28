@@ -299,6 +299,67 @@ class TestMermaidGanttParser {
     }
 
     @Test
+    void whatMoreIsKnownOfATaskIsReadFromItsAboutCommentAfterItsEventsAndLevel() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Searching :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                    %% events View | View
+                    %% level 2 | a1
+                    %% about the same domain: search.example | 12 |  |
+                    Opened report :s3, 2026-11-23 09:10:00, 2026-11-23 09:20:00
+                    %% level 3 | m1
+                    %% about  |  | Q3 report.docx | Q3 report.docx - Word
+                    Plain :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    Nothing known :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    %% about  |  |  |
+                """);
+
+        final List<Task> tasks = gantt.getSections().getFirst().tasks();
+        assertThat(tasks.getFirst().about())
+                .isEqualTo(new MermaidGantt.About("the same domain: search.example", 12, null, null));
+        assertThat(tasks.getFirst().startEvent()).isEqualTo("View");
+        assertThat(tasks.getFirst().level()).isEqualTo(2);
+        assertThat(tasks.get(1).about())
+                .isEqualTo(new MermaidGantt.About(null, -1, "Q3 report.docx", "Q3 report.docx - Word"));
+        // None, or one saying nothing, is none.
+        assertThat(tasks.get(2).about()).isNull();
+        assertThat(tasks.get(3).about()).isNull();
+        // Kept as the chart is drawn a level at a time.
+        assertThat(gantt.atLevel(2).getSections().getFirst().tasks().getFirst().about().events()).isEqualTo(12);
+    }
+
+    /// An about comment belongs to the task just before it (after its events and level), once, has its four parts,
+    /// a count of events, only text, and is no longer than the most.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "gantt\n%% about a | 1 | b | c",
+            "gantt\nt :2026-11-23, 1d\nsection s\n%% about a | 1 | b | c",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c\n%% about a | 1 | b | c",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c\n%% events a | b",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c\n%% level 1 |",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | d",
+            "gantt\nt :2026-11-23, 1d\n%% about a | many | b | c",
+            "gantt\nt :2026-11-23, 1d\n%% about a | -1 | b | c",
+            "gantt\nt :2026-11-23, 1d\n%% about <b>a</b> | 1 | b | c",
+            "gantt\nt :2026-11-23, 1d\n%% about a # b | 1 | b | c",
+            "gantt\nt :2026-11-23, 1d\n%%about a | 1 | b | c"})
+    void anAboutCommentOutOfPlaceOrMalformedIsOutsideTheSubset(final String block) {
+        assertThat(MermaidGanttParser.isValid(block)).isFalse();
+    }
+
+    @Test
+    void anAboutCommentLongerThanTheMostIsOutsideTheSubset() {
+        final String longest = "x".repeat(MermaidGanttParser.MAX_ABOUT_CHARS - " | 1 | b | c".length() - 1);
+
+        assertThat(MermaidGanttParser.isValid("gantt\nt :2026-11-23, 1d\n%% about " + longest + " | 1 | b | c"))
+                .isTrue();
+        assertThat(MermaidGanttParser.isValid("gantt\nt :2026-11-23, 1d\n%% about " + longest + "xx | 1 | b | c"))
+                .isFalse();
+    }
+
+    @Test
     void aBlockWithoutEventsHasNone() {
         final MermaidGantt gantt = MermaidGanttParser.parse(CHART);
 

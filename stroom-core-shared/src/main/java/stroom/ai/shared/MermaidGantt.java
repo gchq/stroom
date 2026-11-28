@@ -244,8 +244,10 @@ public final class MermaidGantt {
     /// @param level      Its level of detail, from 1 (the broadest), or 0 for none: a chart with levels is drawn at
     ///                   one level at a time, its tasks of that level and broader.
     /// @param parent     The id of the task one level broader it belongs to, or null.
+    /// @param about      What more is known of it (`%% about`): what it is or how it was made, how many events it
+    ///                   holds, and what its start and end events were of; null for nothing.
     public record Task(String name, String id, List<String> tags, long start, long end, String startEvent,
-                       String endEvent, int level, String parent) {
+                       String endEvent, int level, String parent, About about) {
 
         /// The tag that makes a task a marker.
         public static final String MILESTONE = "milestone";
@@ -257,6 +259,9 @@ public final class MermaidGantt {
         /// @param end        When it ends, not before its start.
         /// @param startEvent The name of the event it starts at, or null (empty is held as null).
         /// @param endEvent   The name of the event it ends at, or null (empty is held as null).
+        /// @param level      Its level of detail, or 0 for none.
+        /// @param parent     The id of its parent task, or null (empty is held as null).
+        /// @param about      What more is known of it, or null (one that says nothing is held as null).
         public Task {
             tags = Collections.unmodifiableList(new ArrayList<>(tags));
             startEvent = startEvent == null || startEvent.isEmpty()
@@ -268,6 +273,9 @@ public final class MermaidGantt {
             parent = parent == null || parent.isEmpty()
                     ? null
                     : parent;
+            about = about == null || about.isEmpty()
+                    ? null
+                    : about;
         }
 
         /// A task with no level.
@@ -286,7 +294,7 @@ public final class MermaidGantt {
                     final long end,
                     final String startEvent,
                     final String endEvent) {
-            this(name, id, tags, start, end, startEvent, endEvent, 0, null);
+            this(name, id, tags, start, end, startEvent, endEvent, 0, null, null);
         }
 
         /// A task with no events named.
@@ -297,7 +305,7 @@ public final class MermaidGantt {
         /// @param start When it starts.
         /// @param end   When it ends, not before its start.
         public Task(final String name, final String id, final List<String> tags, final long start, final long end) {
-            this(name, id, tags, start, end, null, null, 0, null);
+            this(name, id, tags, start, end, null, null, 0, null, null);
         }
 
         /// @return True if it is drawn as a marker at its start: a milestone, or a task with no length.
@@ -309,14 +317,58 @@ public final class MermaidGantt {
         /// @param otherEndEvent   The name of the event it ends at, or null.
         /// @return It with those events.
         public Task withEvents(final String otherStartEvent, final String otherEndEvent) {
-            return new Task(name, id, tags, start, end, otherStartEvent, otherEndEvent, level, parent);
+            return new Task(name, id, tags, start, end, otherStartEvent, otherEndEvent, level, parent, about);
         }
 
         /// @param otherLevel  Its level of detail, from 1.
         /// @param otherParent The id of its parent task, or null.
         /// @return It at that level.
         public Task withLevel(final int otherLevel, final String otherParent) {
-            return new Task(name, id, tags, start, end, startEvent, endEvent, otherLevel, otherParent);
+            return new Task(name, id, tags, start, end, startEvent, endEvent, otherLevel, otherParent, about);
+        }
+
+        /// @param otherAbout What more is known of it, or null.
+        /// @return It with that.
+        public Task withAbout(final About otherAbout) {
+            return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, otherAbout);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What more is known of a task than its name and times (a `%% about` comment), for the chat to show when it is
+    /// pointed at.
+    ///
+    /// @param text        What it is, or how it was made (e.g. `the same domain: search.example`), or null.
+    /// @param events      How many events it holds, or -1 if not known.
+    /// @param startDetail What the event it starts at was of (its object or title), or null.
+    /// @param endDetail   What the event it ends at was of, or null.
+    public record About(String text, int events, String startDetail, String endDetail) {
+
+        /// Holds empty texts as null.
+        ///
+        /// @param text        What it is, or how it was made, or null.
+        /// @param events      How many events it holds, or -1 if not known.
+        /// @param startDetail What the event it starts at was of, or null.
+        /// @param endDetail   What the event it ends at was of, or null.
+        public About {
+            text = text == null || text.isEmpty()
+                    ? null
+                    : text;
+            startDetail = startDetail == null || startDetail.isEmpty()
+                    ? null
+                    : startDetail;
+            endDetail = endDetail == null || endDetail.isEmpty()
+                    ? null
+                    : endDetail;
+            events = Math.max(-1, events);
+        }
+
+        /// @return True if it says nothing.
+        public boolean isEmpty() {
+            return text == null && events < 0 && startDetail == null && endDetail == null;
         }
     }
 }
