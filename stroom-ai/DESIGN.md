@@ -1722,6 +1722,13 @@ is the user's choice.
   roles' `by <field>, <field>` key syntax is a fact in the joins guide, not the `typeRoles` description (eval case
   113; avoid tool bloat). The dashboard timeline colours by `activity_label` or `kind`, never a label with a count,
   so it needed no change.
+* **Eval follow-ups (decided by the user 2026-11-29)**: case 114 (Haiku gave only a user field, so no site spans or
+  themes formed and nothing said why): a characterised source with no object or title field, and none from the
+  Events XML, gets a note naming up to three likely fields (name hints first, then the index's keyword or text
+  fields nothing else takes; no field-name lists); not on detail-only runs, where nothing groups by object. Case
+  123: find_skills' arguments are no longer scored; the skill must be found and its steps run for the user. Case 129
+  asks how to list, find and run skills; the skills guide names the chat's `/skills [words]`, the `/skill:` picker
+  and `/skill:<name> name=value`.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
