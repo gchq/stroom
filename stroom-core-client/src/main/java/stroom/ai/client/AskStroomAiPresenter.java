@@ -2572,7 +2572,7 @@ public class AskStroomAiPresenter
             return;
         }
         element.setAttribute(MESSAGE_ID_ATTRIBUTE, id);
-        decorateCodeBlocks(element);
+        decorateCodeBlocks(element, false);
         decorateStroomLinks(element);
         markdownContainer.appendChild(element);
     }
@@ -2676,7 +2676,7 @@ public class AskStroomAiPresenter
         final Element card = parseHtml(hb).getFirstChildElement();
         final String id = msg.getId() + USER_ACTIONS_ID_SUFFIX;
         card.setAttribute(MESSAGE_ID_ATTRIBUTE, id);
-        decorateCodeBlocks(card);
+        decorateCodeBlocks(card, false);
         final Element existing = findMessageElement(markdownContainer, id);
         if (existing != null) {
             markdownContainer.replaceChild(card, existing);
@@ -5043,7 +5043,9 @@ public class AskStroomAiPresenter
         final String messageId = String.valueOf(msg.getId());
         messageElement.setAttribute(MESSAGE_ID_ATTRIBUTE, messageId);
         addAttachmentChips(messageElement, sentAttachments.get(msg.getId()));
-        decorateCodeBlocks(messageElement);
+        // A tool's result is read as text, not code: its long lines wrapped at first (the Wrap button unwraps them),
+        // rather than scrolled sideways by a scrollbar at its bottom, out of sight below a long one.
+        decorateCodeBlocks(messageElement, msg.getMessageType() == AiMessageType.TOOL_RESULT);
         decorateStroomLinks(messageElement);
 
         final Element markdownContainer = getView().getMarkdownContainer().getElement();
@@ -5149,9 +5151,6 @@ public class AskStroomAiPresenter
         return "";
     }
 
-    /**
-     * Gives each code block a header with its language and a button to copy it.
-     */
     /// Marks links that open something in Stroom (a document or a stream), so they show a forward icon.
     private static void decorateStroomLinks(final Element element) {
         final NodeList<Element> links = element.getElementsByTagName("a");
@@ -5166,7 +5165,9 @@ public class AskStroomAiPresenter
         }
     }
 
-    private static void decorateCodeBlocks(final Element messageElement) {
+    // Gives each code block a header with its language and buttons to wrap its long lines and to copy it; its long
+    // lines wrapped at first where asked.
+    private static void decorateCodeBlocks(final Element messageElement, final boolean wrapped) {
         final NodeList<Element> blocks = messageElement.getElementsByTagName("pre");
         for (int i = 0; i < blocks.getLength(); i++) {
             final Element pre = blocks.getItem(i);
@@ -5185,12 +5186,16 @@ public class AskStroomAiPresenter
                 header.div(actions -> {
                     // Long lines wrapped, or scrolled as written (asked for by the user: a record of a log line can
                     // be wider than the chat).
-                    actions.elem(button -> setCopyButtonContent(button, SvgImage.TEXT_WRAP, "Wrap"),
+                    actions.elem(button -> setCopyButtonContent(button, SvgImage.TEXT_WRAP, wrapped
+                                    ? "Unwrap"
+                                    : "Wrap"),
                             BUTTON,
                             Attribute.className("ai-message-copy ai-code-wrap"),
-                            Attribute.title("Wrap long lines"),
+                            Attribute.title(wrapped
+                                    ? "Show long lines as written"
+                                    : "Wrap long lines"),
                             new Attribute(WRAP_CODE_ATTRIBUTE, "true"),
-                            new Attribute("aria-pressed", "false"));
+                            new Attribute("aria-pressed", String.valueOf(wrapped)));
                     actions.elem(button -> setCopyButtonContent(button, SvgImage.COPY, "Copy"),
                             BUTTON,
                             Attribute.className("ai-message-copy ai-code-copy"),
@@ -5201,6 +5206,9 @@ public class AskStroomAiPresenter
             final Element holder = Document.get().createDivElement();
             holder.setInnerHTML(hb.toSafeHtml().asString());
             pre.getParentElement().insertBefore(holder.getFirstChildElement(), pre);
+            if (wrapped) {
+                pre.addClassName(WRAPPED_CODE_CLASS);
+            }
         }
     }
 

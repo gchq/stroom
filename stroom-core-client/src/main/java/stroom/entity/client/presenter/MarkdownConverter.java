@@ -149,8 +149,10 @@ public class MarkdownConverter {
             final HtmlBuilder htmlBuilder = HtmlBuilder.builder();
             final Element container = nativeParseInert(nativeMakeHtml(rawMarkdown));
             UntrustedHtmlSanitiser.sanitise(container);
-            // After sanitising: the sections and copy hints are the converter's own, not the markdown's.
+            // After sanitising: the sections, copy hints and whole words in tables are the converter's own, not the
+            // markdown's.
             nativeCopyHints(container);
+            nativeKeepCellWordsWhole(container);
             // An answer's headings below the chat's own (asked for by the user: an answer's "##" as h2 looked too
             // large in the chat).
             nativeDemoteHeadings(container, UNTRUSTED_TOP_HEADING);
@@ -216,9 +218,10 @@ public class MarkdownConverter {
     }-*/;
 
     /// Keeps each run of text without a space in a table cell on one line, when it holds a character a browser may
-    /// break a line after (a hyphen, a slash, ...), e.g. `2026-10-25` (asked for by the user); a cell still wraps at
-    /// its spaces. CSS can't stop a break after a hyphen alone, so each such run is put in a span that doesn't wrap.
-    /// Its text is as it was, so what is copied is too.
+    /// break a line after (a hyphen, a slash, ...), e.g. `2026-10-25` or `2026-10-25T22:44:58.000+11:00` (asked for
+    /// by the user); a date and the time after it (`2026-10-25 22:44:58`) are kept together too, as one value. A
+    /// cell still wraps at its other spaces. CSS can't stop a break after a hyphen alone, so each such run is put in
+    /// a span that doesn't wrap. Its text is as it was, so what is copied is too.
     ///
     /// @param container The element holding the converted html.
     private native void nativeKeepCellWordsWhole(final Element container) /*-{
@@ -232,6 +235,13 @@ public class MarkdownConverter {
             }
             texts.forEach(function (text) {
                 var parts = text.nodeValue.split(/(\s+)/);
+                // A date, a space and a time: one value.
+                for (var i = 0; i + 2 < parts.length; i++) {
+                    if (/^\d{4}-\d\d-\d\d$/.test(parts[i]) && parts[i + 1] === ' '
+                        && /^\d\d:\d\d/.test(parts[i + 2])) {
+                        parts.splice(i, 3, parts[i] + ' ' + parts[i + 2]);
+                    }
+                }
                 if (!parts.some(function (part) {
                     return /\S/.test(part) && breakable.test(part);
                 })) {

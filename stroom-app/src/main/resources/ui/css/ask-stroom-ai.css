@@ -678,6 +678,19 @@
     background: #1565c0;
 }
 
+/* The pointer over a chart, a table or a block of code or results (which the floating Latest button and the
+   suggestions may cover): both step out of its way, faded and letting the pointer through, until it leaves. */
+.askStroomAiViewImpl-jumpToLatest,
+.askStroomAiViewImpl-followUp {
+    transition: opacity 0.15s ease-in-out;
+}
+
+.askStroomAiViewImpl:has(.askStroomAiViewImpl-middle :is(.ai-gantt, table, pre):hover)
+:is(.askStroomAiViewImpl-jumpToLatest, .askStroomAiViewImpl-followUp) {
+    opacity: 0;
+    pointer-events: none;
+}
+
 .ai-message--error {
     background: rgba(211, 47, 47, 0.1);
     border-left: 3px solid #d32f2f;
