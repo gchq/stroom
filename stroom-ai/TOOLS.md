@@ -2722,7 +2722,9 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   schema, `feature` required, since 2026-11-27; only when the user asks how a finding was scored or why someone wasn't flagged) explains one feature of the person's last
   comparison in the chat step by step from `scored.json` (`CompareExplain`), with no new query: the value, each
   baseline day's value (and why one wasn't scored), the median, the deviation, the spread, z against the threshold,
-  each guard, flagged or not and why; a feature that isn't daily by its finding's workings. The facts behind it are
+  each guard, flagged or not and why; a feature that isn't daily by its finding's workings. The feature is its name or the label
+  the result shows it by (any case, e.g. `Events in the category Job Search`); one the source (named or found) hasn't
+  is refused with the source's features (from the 2026-11-28 eval, case 128). The facts behind it are
   in the bundled `analytics` guide, read only when asked.
 
 ### `current_results`
