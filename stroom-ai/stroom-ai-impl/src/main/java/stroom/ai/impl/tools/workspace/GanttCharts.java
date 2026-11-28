@@ -42,8 +42,10 @@ import java.util.stream.Collectors;
 /// in a lane merged, bars under a minimum length left out, the top labels kept and the rest shown as "Other", and
 /// at most [#MAX_BARS] bars and markers. Rows with a level of detail (a table's `level`, `id` and `parent` columns)
 /// are written with a `%% level` comment each, for the chat to draw a level at a time: they keep their own labels
-/// and ids (never merged, nor shown as "Other"), and the deepest are left out first. Every block written is read
-/// back by the parser (a round trip).
+/// and ids (never merged, nor shown as "Other"), and the deepest are left out first. What more a row says of itself
+/// (what it is or how it was made, how many events it holds, what its start and end events were of) is written
+/// after it as a `%% about` comment, cut to fit, for the chat to show when its bar is pointed at; a bar merged from
+/// several has none. Every block written is read back by the parser (a round trip).
 final class GanttCharts {
 
     /// The most labels kept, each with its own colour (the chat's chart has eight); the rest are "Other".
@@ -66,6 +68,10 @@ final class GanttCharts {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd EEE", Locale.ROOT);
     private static final String INDENT = "    ";
     private static final int MAX_NAMED = 5;
+    /// The longest an about comment's text is written.
+    static final int MAX_ABOUT_TEXT_CHARS = 160;
+    /// The longest an about comment's start or end detail is written.
+    static final int MAX_ABOUT_DETAIL_CHARS = 60;
 
     private GanttCharts() {
         // Static only.
@@ -135,6 +141,36 @@ final class GanttCharts {
         final String cleaned = sb.toString();
         return cleaned.length() > MAX_LABEL_CHARS
                 ? cleaned.substring(0, MAX_LABEL_CHARS - 1).strip() + "\u2026"
+                : cleaned;
+    }
+
+    /// @param text     A value from the data, or null.
+    /// @param maxChars The longest it is written.
+    /// @return It as a `%% about` comment may hold it: Mermaid's syntax characters
+    /// ([MermaidGanttParser#SYNTAX_CHARACTERS]), the `|` between the comment's parts and line breaks taken out, its
+    /// spaces collapsed, and cut to `maxChars` (ending in an ellipsis). Empty if nothing is left.
+    static String aboutText(final String text, final int maxChars) {
+        if (text == null) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder();
+        boolean space = false;
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            if (Character.isWhitespace(c) || Character.isISOControl(c) || c == '\u2028' || c == '\u2029'
+                || c == '\u0085') {
+                space = !sb.isEmpty();
+            } else if (MermaidGanttParser.SYNTAX_CHARACTERS.indexOf(c) < 0 && c != '|') {
+                if (space) {
+                    sb.append(' ');
+                    space = false;
+                }
+                sb.append(c);
+            }
+        }
+        final String cleaned = sb.toString();
+        return cleaned.length() > maxChars
+                ? cleaned.substring(0, maxChars - 1).strip() + "\u2026"
                 : cleaned;
     }
 
@@ -238,7 +274,7 @@ final class GanttCharts {
                     : row.end(), eventName(row.startEvent()), row.end() == null
                     ? ""
                     : eventName(row.endEvent()), row.level(), uniqueId(row.id(), ids), taskId(row.parent()),
-                    row.open()));
+                    row.open(), row.about()));
         }
         return items;
     }
@@ -300,9 +336,10 @@ final class GanttCharts {
             } else if (lastBar >= 0 && kept.get(lastBar).label().equals(item.label())
                        && item.start() - kept.get(lastBar).end() <= gap) {
                 final Item before = kept.get(lastBar);
-                kept.set(lastBar, item.end() > before.end()
+                // What either said of itself is no longer true of the two together.
+                kept.set(lastBar, (item.end() > before.end()
                         ? before.endingAt(item.end(), item.endEvent())
-                        : before);
+                        : before).withoutAbout());
                 merges[0]++;
             } else {
                 kept.add(item);
@@ -400,9 +437,31 @@ final class GanttCharts {
                                     ? ""
                                     : " " + item.parent()).append('\n');
                 }
+                final String about = about(item.about());
+                if (about != null) {
+                    sb.append(INDENT).append("%% about ").append(about).append('\n');
+                }
             }
         });
         return sb.toString();
+    }
+
+    // What more is known of an item, as its `%% about` comment's parts (`<text> | <events> | <start> | <end>`, no
+    // space at the line's end), or null for nothing.
+    private static String about(final MermaidGantt.About about) {
+        if (about == null) {
+            return null;
+        }
+        final String text = aboutText(about.text(), MAX_ABOUT_TEXT_CHARS);
+        final String events = about.events() < 0
+                ? ""
+                : String.valueOf(about.events());
+        final String start = aboutText(about.startDetail(), MAX_ABOUT_DETAIL_CHARS);
+        final String end = aboutText(about.endDetail(), MAX_ABOUT_DETAIL_CHARS);
+        if (text.isEmpty() && events.isEmpty() && start.isEmpty() && end.isEmpty()) {
+            return null;
+        }
+        return (text + " | " + events + " | " + start + " | " + end).strip();
     }
 
     // The ticks' format: times of day over a day or less, with the date over a week or less, else dates.
@@ -484,6 +543,8 @@ final class GanttCharts {
     /// @param open       True for a row with no end at all (an empty end: a session still open), drawn to the end
     ///                   of the data's time and tagged `active` (decided by the user 2026-11-27, as the dashboard's
     ///                   chart draws it).
+    /// @param about      What more the row says of itself (its description or how it was made, how many events it
+    ///                   holds, what its start and end events were of), or null for nothing.
     record Row(long start,
                Long end,
                String label,
@@ -493,7 +554,33 @@ final class GanttCharts {
                int level,
                String id,
                String parent,
-               boolean open) {
+               boolean open,
+               MermaidGantt.About about) {
+
+        /// A row with nothing more known of it.
+        ///
+        /// @param start      When it starts, in epoch milliseconds.
+        /// @param end        When it ends, or null for a marker.
+        /// @param label      What it is.
+        /// @param lane       The lane it is in, or null.
+        /// @param startEvent The name of the event it starts at, or null.
+        /// @param endEvent   The name of the event it ends at, or null.
+        /// @param level      Its level of detail, or 0 for none.
+        /// @param id         Its id, or null.
+        /// @param parent     The id of its parent, or null.
+        /// @param open       True for a row with no end at all.
+        Row(final long start,
+            final Long end,
+            final String label,
+            final String lane,
+            final String startEvent,
+            final String endEvent,
+            final int level,
+            final String id,
+            final String parent,
+            final boolean open) {
+            this(start, end, label, lane, startEvent, endEvent, level, id, parent, open, null);
+        }
 
         /// A row with an end (or a marker).
         ///
@@ -515,7 +602,7 @@ final class GanttCharts {
             final int level,
             final String id,
             final String parent) {
-            this(start, end, label, lane, startEvent, endEvent, level, id, parent, false);
+            this(start, end, label, lane, startEvent, endEvent, level, id, parent, false, null);
         }
 
         /// A row of no level.
@@ -582,8 +669,8 @@ final class GanttCharts {
     // --------------------------------------------------------------------------------
 
 
-    // A bar or marker as it is drawn: its label (or Other) and section, its events' names (empty for none), and its
-    // level, id and parent (0 and nulls for none).
+    // A bar or marker as it is drawn: its label (or Other) and section, its events' names (empty for none), its
+    // level, id and parent (0 and nulls for none), and what more is known of it (null for nothing).
     private record Item(String label,
                         String section,
                         long start,
@@ -593,18 +680,24 @@ final class GanttCharts {
                         int level,
                         String id,
                         String parent,
-                        boolean open) {
+                        boolean open,
+                        MermaidGantt.About about) {
 
         private boolean isMarker() {
             return end == start && !open;
         }
 
         private Item in(final String otherSection) {
-            return new Item(label, otherSection, start, end, startEvent, endEvent, level, id, parent, open);
+            return new Item(label, otherSection, start, end, startEvent, endEvent, level, id, parent, open, about);
         }
 
         private Item endingAt(final long otherEnd, final String otherEndEvent) {
-            return new Item(label, section, start, otherEnd, startEvent, otherEndEvent, level, id, parent, open);
+            return new Item(label, section, start, otherEnd, startEvent, otherEndEvent, level, id, parent, open,
+                    about);
+        }
+
+        private Item withoutAbout() {
+            return new Item(label, section, start, end, startEvent, endEvent, level, id, parent, open, null);
         }
     }
 }

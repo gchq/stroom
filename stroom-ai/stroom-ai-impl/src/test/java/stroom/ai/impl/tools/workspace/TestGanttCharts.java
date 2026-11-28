@@ -362,6 +362,79 @@ class TestGanttCharts {
         assertThat(task.endEvent()).isEqualTo("Close-2");
     }
 
+    @Test
+    void whatARowSaysOfItselfIsWrittenAfterItsLevelAsAnAboutCommentAndReadBack() {
+        final List<Row> rows = List.of(
+                new Row(ms("09:00"), ms("12:00"), "Searching", "Finance", "Open", "Close", 2, "m1", "a1", false,
+                        new MermaidGantt.About("the same domain: search.example", 12, null, null)),
+                new Row(ms("09:10"), ms("09:20"), "Opened report", "Finance", null, null, 3, "s3", "m1", false,
+                        new MermaidGantt.About(null, 1, "Q3 report.docx", "Q3 report.docx - Word")),
+                new Row(ms("10:00"), ms("10:30"), "Nothing known", "Finance", null, null, 3, "s4", "m1"));
+
+        final Chart chart = GanttCharts.write(rows, new Options(null, UTC, true, 8, 0, 0));
+
+        // After its events and level; with nothing known, none.
+        assertThat(chart.mermaid()).contains("""
+                    Searching :m1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% events Open | Close
+                    %% level 2 | a1
+                    %% about the same domain: search.example | 12 |  |
+                    Opened report :s3, 2026-11-23 09:10:00, 2026-11-23 09:20:00
+                    %% level 3 | m1
+                    %% about | 1 | Q3 report.docx | Q3 report.docx - Word
+                    Nothing known :s4, 2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    %% level 3 | m1
+                """);
+        assertThat(chart.mermaid()).doesNotContain(" \n");
+        final List<Task> tasks = MermaidGanttParser.parse(chart.mermaid()).getSections().getFirst().tasks();
+        assertThat(tasks).extracting(Task::about).containsExactly(
+                new MermaidGantt.About("the same domain: search.example", 12, null, null),
+                new MermaidGantt.About(null, 1, "Q3 report.docx", "Q3 report.docx - Word"),
+                null);
+    }
+
+    @Test
+    void anAboutCommentIsStrippedOfMermaidSyntaxAndItsSeparatorAndCutToFit() {
+        final String longText = "shared terms: ledger, test " + "word ".repeat(100);
+        final Chart chart = GanttCharts.write(List.of(
+                new Row(hour(1), hour(2), "a", null, null, null, 1, "a1", null, false,
+                        new MermaidGantt.About("%%{init}%% | x # ; <b>it's</b> \"q\"\nsection evil", 3,
+                                "x".repeat(200), "end | of `it`"))),
+                options(null, UTC, false));
+
+        final Task task = MermaidGanttParser.parse(chart.mermaid()).getSections().getFirst().tasks().getFirst();
+        assertThat(task.about().text()).isEqualTo("init x bits/b q section evil");
+        assertThat(task.about().startDetail()).hasSize(GanttCharts.MAX_ABOUT_DETAIL_CHARS).endsWith("\u2026");
+        assertThat(task.about().endDetail()).isEqualTo("end of it");
+        assertThat(chart.mermaid()).doesNotContain("%%{", "<b>", "`");
+
+        // The longest of each part still fits the parser's limit for the comment.
+        final Chart longest = GanttCharts.write(List.of(
+                new Row(hour(1), hour(2), "a", null, null, null, 1, "a1", null, false,
+                        new MermaidGantt.About(longText, 999_999_999, "y".repeat(200), "z".repeat(200)))),
+                options(null, UTC, false));
+        final MermaidGantt.About about = MermaidGanttParser.parse(longest.mermaid()).getSections().getFirst()
+                .tasks().getFirst().about();
+        assertThat(about.text()).hasSize(GanttCharts.MAX_ABOUT_TEXT_CHARS).startsWith("shared terms: ledger, test");
+        assertThat(about.events()).isEqualTo(999_999_999);
+    }
+
+    @Test
+    void aBarMergedFromSeveralSaysNothingOfItself() {
+        final Chart chart = GanttCharts.write(List.of(
+                new Row(hour(1), hour(2), "Excel", "h", null, null, 0, null, null, false,
+                        new MermaidGantt.About("first", 2, null, null)),
+                new Row(hour(2), hour(3), "Excel", "h", null, null, 0, null, null, false,
+                        new MermaidGantt.About("second", 3, null, null)),
+                new Row(hour(5), hour(6), "Word", "h", null, null, 0, null, null, false,
+                        new MermaidGantt.About("alone", 1, null, null))),
+                new Options(null, UTC, true, GanttCharts.MAX_TOP, 0, 60));
+
+        final List<Task> tasks = MermaidGanttParser.parse(chart.mermaid()).getSections().getFirst().tasks();
+        assertThat(tasks).extracting(Task::about).containsExactly(null, new MermaidGantt.About("alone", 1, null,
+                null));
+    }
+
     private static Options options(final String title, final ToolTimeZone zone, final boolean byLane) {
         return new Options(title, zone, byLane, GanttCharts.MAX_TOP, 0, 0);
     }

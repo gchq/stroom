@@ -149,6 +149,30 @@ class TestGanttChartTool {
     }
 
     @Test
+    void aLevelsTablesDescriptionHowEventsAndDetailsAreWrittenForTheChatToShowOnABar() {
+        // As a timeline's levels table has them: the model's reason before code's rule, a count of events, and what
+        // a finest span's start and end events were of.
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), """
+                id,level,parent,start,end,bar_label,lane,how,events,reason,start_detail,end_detail
+                a1,1,,2026-11-23T09:00:00Z,2026-11-23T12:00:00Z,Finance,day,characterisation,20,month-end work,,
+                m1,2,a1,2026-11-23T09:10:00Z,2026-11-23T09:40:00Z,Searching,day,the same domain: search.example,12,,,
+                s3,3,m1,2026-11-23T09:10:00Z,2026-11-23T09:20:00Z,Report,day,pair,2,,Q3 report.docx,Q3 - Word
+                s4,3,m1,2026-11-23T09:20:00Z,2026-11-23T09:30:00Z,Other,day,,n/a,,,
+                """, null);
+
+        final String result = run("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":\"end\","
+                                  + "\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":\"UTC\"}");
+
+        assertThat(result).contains("%% level 1 |\n    %% about month-end work | 20 |  |\n",
+                "%% level 2 | a1\n    %% about the same domain: search.example | 12 |  |\n",
+                "%% level 3 | m1\n    %% about pair | 2 | Q3 report.docx | Q3 - Word\n");
+        // A count that isn't one, and no text, say nothing.
+        assertThat(result).contains("%% level 3 | m1\n```");
+        final String block = result.substring(result.indexOf("```mermaid\n") + 11, result.indexOf("```\n\n"));
+        assertThat(MermaidGanttParser.parse(block).taskCount()).isEqualTo(4);
+    }
+
+    @Test
     void aLaneOfDatesIsDrawnAsTheDaysOfTheChartsZoneAsItsTimesAre() {
         // Days cut at UTC midnight, drawn in Sydney (11 hours ahead): the 11:00 cut is merged away.
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/activities.csv"), """

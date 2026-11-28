@@ -39,6 +39,7 @@ import stroom.ai.impl.workspace.TableJoin;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolCategory;
+import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGanttParser;
 import stroom.util.shared.NullSafe;
 
@@ -61,6 +62,15 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     static final String ID_COLUMN = "id";
     /// The column of a row's parent, one level broader.
     static final String PARENT_COLUMN = "parent";
+    /// The columns saying what a row is or how it was made, the first with a value in a row shown when its bar is
+    /// pointed at: a description, the model's reason, or code's rule (as a timeline's levels table has them).
+    static final List<String> ABOUT_COLUMNS = List.of("description", "reason", "how");
+    /// The column of how many events a row holds, shown when its bar is pointed at.
+    static final String EVENTS_COLUMN = "events";
+    /// The column saying what the event a row starts at was of (its object or title).
+    static final String START_DETAIL_COLUMN = "start_detail";
+    /// The column saying what the event a row ends at was of.
+    static final String END_DETAIL_COLUMN = "end_detail";
     static final String START_ARG = "start";
     static final String END_ARG = "end";
     static final String LABEL_ARG = "label";
@@ -111,7 +121,9 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                                  + "per day, a colour per label). Large tables are folded to stay readable (bars "
                                  + "of a label merged, short ones left out, the top labels kept and the rest as "
                                  + "Other), the result saying how. A table with level, id and parent columns is "
-                                 + "drawn a level of detail at a time. Never write chart code yourself.")
+                                 + "drawn a level of detail at a time; its description (or reason, or how), events, "
+                                 + "start_detail and end_detail columns show when a bar is pointed at. Never write "
+                                 + "chart code yourself.")
                         .chatOnly(" Where a timeline is asked for and the user hasn't said where, ask them "
                                   + "(ask_user): in the chat, or a dashboard (propose_visualisation, kind "
                                   + "timeline, from the same columns). " + CHAT_DRAWS)
@@ -184,6 +196,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         // drawn a level at a time in the chat.
         final int[] levels = {named(LEVEL_COLUMN, columns), named(ID_COLUMN, columns), named(PARENT_COLUMN,
                 columns)};
+        final AboutColumns about = AboutColumns.in(columns);
 
         if (table.rows().isEmpty()) {
             throw new WorkspaceException(path + " has no rows, so there is nothing to draw.");
@@ -199,8 +212,8 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         } else {
             lane = givenLane;
         }
-        final List<Row> rows = rows(table.rows(), start, end, label, lane, startEvent, endEvent, levels, columns,
-                folded);
+        final List<Row> rows = rows(table.rows(), start, end, label, lane, startEvent, endEvent, levels, about,
+                columns, folded);
         if (rows.isEmpty()) {
             throw new WorkspaceException("No row of " + path + " has a start time that could be read in "
                                          + columns.get(start) + ", so there is nothing to draw.");
@@ -223,6 +236,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                                   final int startEvent,
                                   final int endEvent,
                                   final int[] levels,
+                                  final AboutColumns about,
                                   final List<String> columns,
                                   final List<String> folded) {
         final List<Row> rows = new ArrayList<>();
@@ -260,12 +274,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                     ? null
                     : cell(row, levels[1]), levels[0] < 0 || levels[2] < 0
                     ? null
-                    : cell(row, levels[2])));
+                    : cell(row, levels[2]), false, about.aboutOf(row)));
         }
         for (final int i : open) {
             final Row row = rows.get(i);
             rows.set(i, new Row(row.start(), Math.max(row.start(), latest), row.label(), row.lane(), row.startEvent(),
-                    null, row.level(), row.id(), row.parent(), true));
+                    null, row.level(), row.id(), row.parent(), true, row.about()));
         }
         if (!open.isEmpty()) {
             folded.add("Drew " + open.size() + " row(s) with no end in " + columns.get(end) + " to the end of the "
@@ -397,5 +411,54 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                        Integer minSeconds,
                        Integer mergeSeconds) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The table's columns of what more a row says of itself, each -1 where it has none.
+    private record AboutColumns(List<Integer> text, int events, int startDetail, int endDetail) {
+
+        private static AboutColumns in(final List<String> columns) {
+            return new AboutColumns(ABOUT_COLUMNS.stream().map(name -> named(name, columns)).filter(i -> i >= 0)
+                    .toList(), named(EVENTS_COLUMN, columns), named(START_DETAIL_COLUMN, columns),
+                    named(END_DETAIL_COLUMN, columns));
+        }
+
+        // What a row says of itself, or null for nothing: the first of its about columns with a value, its count
+        // of events where it is one, and its start and end details.
+        private MermaidGantt.About aboutOf(final List<String> row) {
+            final String about = text.stream().map(i -> cell(row, i)).filter(NullSafe::isNonBlankString)
+                    .findFirst().map(String::strip).orElse(null);
+            final MermaidGantt.About known = new MermaidGantt.About(about, count(at(row, events)),
+                    stripped(at(row, startDetail)), stripped(at(row, endDetail)));
+            return known.isEmpty()
+                    ? null
+                    : known;
+        }
+
+        private static String at(final List<String> row, final int column) {
+            return column < 0
+                    ? null
+                    : cell(row, column);
+        }
+
+        private static int count(final String value) {
+            if (NullSafe.isBlankString(value)) {
+                return -1;
+            }
+            try {
+                return Math.max(-1, Integer.parseInt(value.strip()));
+            } catch (final NumberFormatException e) {
+                return -1;
+            }
+        }
+
+        private static String stripped(final String value) {
+            return NullSafe.isBlankString(value)
+                    ? null
+                    : value.strip();
+        }
     }
 }
