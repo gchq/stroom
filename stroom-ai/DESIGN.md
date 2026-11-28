@@ -1729,6 +1729,16 @@ is the user's choice.
   123: find_skills' arguments are no longer scored; the skill must be found and its steps run for the user. Case 129
   asks how to list, find and run skills; the skills guide names the chat's `/skills [words]`, the `/skill:` picker
   and `/skill:<name> name=value`.
+* **Second Haiku eval follow-ups (decided by the user 2026-11-29)**: Haiku opens no guides, so one-clause pointers sit
+  where it looks: `typeRoles` says a period role may end `by <field>, <field>` (its key fields; the joins guide), and
+  the chat's `## Skills` list names `/skills [words]`, `/skill:` and `/skill:<name> name=value` (chat only, never the
+  /mcp server instructions). A logon id given in the call that an `## Accounts` line or the identity source would
+  link to the person (the first id given) is still one of their other accounts: decided, reported and labelled as
+  linked (its lane, the line or source that links it), and in compare_activity compared against its own baseline;
+  ids nothing would link stay their own, as does one the user said isn't theirs (cases 124, 125). The eval's
+  simulated user sees the agent's replies before a form (case 126). A span's `start_detail`/`end_detail` name the
+  event its start/end ref names (an activity span ends at the event after its own, e.g. a lock), else its own
+  first/last event's (found by the headless checks).
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
