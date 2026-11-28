@@ -142,6 +142,34 @@ class TestAiGanttTooltips {
                 .doesNotContain("<table>");
     }
 
+    @Test
+    void aSpanWithChildrenSaysItsStretchAndItsActiveTimeAndHowItWasMadeInPlainWords() {
+        // Chat 197 (2026-11-28): "Lasted 7 h 9 min" read as time spent, and "About: code: sharing pull request".
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Reviewing mailbox archive :a1, 2026-10-26 00:00:00, 2026-10-26 07:09:00
+                    %% level 1 | | activity
+                    %% about mail.pst accounts for all active time | 26 |  |  | 2520
+                    pull request :m1, 2026-10-26 00:10:00, 2026-10-26 03:01:00
+                    %% level 2 | a1 | theme
+                    %% about Grouped in code: spans sharing pull request | 10 |  |  | 600
+                    Outlook :s1, 2026-10-26 00:10:00, 2026-10-26 00:20:00
+                    %% level 3 | m1 | focus session
+                    %% about A window in focus | 2 |  |  | 600
+                """);
+        final List<Task> tasks = gantt.getSections().getFirst().tasks();
+
+        assertThat(AiGanttTooltips.lines(tasks.get(0), gantt)).contains(new Line("Lasted", "7 h 9 min, 42 min active"),
+                new Line("About", "mail.pst accounts for all active time"));
+        assertThat(AiGanttTooltips.lines(tasks.get(1), gantt)).contains(new Line("Lasted", "2 h 51 min, 10 min active"),
+                new Line("About", "Grouped in code: spans sharing pull request"));
+        // A span with no children: its length alone, its active time being all of it.
+        assertThat(AiGanttTooltips.lines(tasks.get(2), gantt)).contains(new Line("Lasted", "10 min"));
+        // Its active time not known: its length alone.
+        assertThat(AiGanttTooltips.lasted(tasks.get(0).withAbout(null), true)).isEqualTo("7 h 9 min");
+    }
+
     private static Task task(final String id) {
         return GANTT.getSections().getFirst().tasks().stream().filter(task -> id.equals(task.id())).findFirst()
                 .orElseThrow();
