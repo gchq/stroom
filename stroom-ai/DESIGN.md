@@ -1678,6 +1678,16 @@ is the user's choice.
   Workspace tables, query expressions, aggregate keys, ids, build and survey records stay UTC (a table's preview
   beside zoned times says "(times in UTC, as the table keeps them)"); dates written into shared documents stay UTC
   and are labelled (version history `Date (UTC)`, a group's note `<date> UTC`).
+* **Fixes from the headless chart review (2026-11-28)**, checked in headless Chromium on a dev node of the branch:
+  hover follows mouse moves (a GWT widget drops mouse-overs whose related element is inside it, so a bar reached
+  from inside the chat never hovered); key handlers read the `class` attribute (an SVG element's `className` isn't a
+  string: every key on a legend item threw); a backslash is kept in labels, lanes and comments (Mermaid doesn't read
+  it as syntax; paths lost theirs); a result whose times span a known period says that period's offset(s)
+  ("Australia/Sydney (+10:00)", or "+10:00 to +11:00" across a change of clocks), else the offset now ("(+11:00
+  now)"), `utc_offset` in structured results still the offset now; Escape clears what is picked out and pinned
+  first, and only an Escape with nothing to clear closes the Maximise dialog; Showdown runs with
+  `literalMidWordUnderscores` (an underscore inside a word is literal, as in CommonMark), for all of Stroom's
+  Markdown.
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),

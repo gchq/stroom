@@ -3590,7 +3590,8 @@ approximates it; where a timeline is asked for and the user hasn't said where, t
   written in
   the call's zone (`timeZone`, else the user's device's, else UTC, saying so), across a change of clocks too.
 * **Escaping**: every value from the data (labels, lanes, the title) has Mermaid's syntax characters taken out
-  (`:`, `,`, `;`, `#`, `%`, quotes, backticks, braces, angle brackets, backslashes), its line breaks (and Unicode
+  (`:`, `,`, `;`, `#`, `%`, quotes, backticks, braces, angle brackets; a backslash is kept, as Mermaid doesn't read
+  it as syntax and a path from the data needs it), its line breaks (and Unicode
   line separators and control characters) made spaces, and is cut to 40 characters; a label Mermaid would read as
   a statement or a date (starting `click`, `section`, `excludes`, ... or `2026-11-23`) gets `· ` before it. Never
   `click`, `call`, callbacks, comments or `%%{init}%%`.
