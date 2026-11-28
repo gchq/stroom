@@ -1908,6 +1908,12 @@ attached, each day's active time, the window lifetimes, the events by their stre
 classified, and data-quality flags (parts 2, 2b and 2c of DESIGN.md's "Activity timelines, streaming joins and
 skills"). Group `timelines`; offered to a user who can use an Elastic Index.
 
+Progress (2026-11-28): every step says what it is doing (removing duplicates, classifying the event types, building
+sessions, the spans and periods, the lanes, writing the tables), and characterising, the themes, the periods' wording
+and compare_activity's category calls say "n of N model call(s) done" as each call ends. In a chat a built-in tool's
+progress is shown at most every 500 ms, the latest report held and shown once the interval is up
+(`ThrottledProgress`), so a step's count never stays on screen once the call has moved on.
+
 * **Sources** (`TimelineSourceChoice`): `sources` as objects (`index` and, optionally, the fields and `roles`), index
   names, `all`, or `ask`/omitted. Omitted in a chat, a form asks: with a dashboard attached, only its data source,
   all supported, or the user's own words; without, all supported (the default) or their own words. Their words are
@@ -2178,11 +2184,16 @@ skills"). Group `timelines`; offered to a user who can use an Elastic Index.
   "pick days" next step; sources matched by a script or several user fields aren't counted.
 * Sources over MCP with no form: a root AGENTS doc's `## Sources` line `- timeline: A, B`; else the supported
   indexes holding the user's events; past 10, refused with the list for the calling model to choose.
-* Supported (2026-11-27, `IndexDataCheck`): the Elastic Indexes the user can use holding documents in the period, by
-  one ES|QL `COUNT(*)` each on the time field (an index name standing for nothing on the cluster holds none). Those
-  holding none are left out of the forms' choices, the confirming list, the dashboard choice and "all", named in the
-  form and in `sources_chosen`; none left is refused without a form. A count that fails keeps the index, "couldn't
-  check" in `sources_chosen`. A Lucene index is checked by its shards (none, or none in the period by partition
+* Supported (2026-11-27, `IndexDataCheck`; changed by the user 2026-11-28): the Elastic Indexes the user can use
+  holding documents in the call's period, or at any time where the call gives no period, by one ES|QL `COUNT(*)` each
+  on the time field (an index name standing for nothing on the cluster holds none). Those holding none are left out
+  of the forms' choices, the confirming list, the dashboard choice and "all", and not named in the form; one whose
+  count fails (a cluster unreachable or refusing) is left out too, unnamed. None left is refused, naming the empty
+  ones and counting those that couldn't be checked. Of Elastic Index docs given by index alone whose concrete indices
+  on one cluster (`ElasticIndexResolver`, `_resolve/index`: an alias to its targets, a data stream to its backing
+  indices) lie within another's or equal them, only the wider (or first) is read, the other in `left_out` ("its
+  indices are all among those of X, read once there"); partial overlaps are read both, `EventDedupe` counting each
+  event once (`OverlappingIndexes`). A Lucene index is checked by its shards (none, or none in the period by partition
   times, or all empty: no data), as the processing user, since listing shards needs Manage Index Shards.
 
 **Evening additions (2026-11-25).** All fallbacks after the call/skill and AGENTS `## Fields`:
@@ -2395,7 +2406,10 @@ of its own: the tool policies decide who may compare a person's activity.
   are in `timeZone` (the person's).
 * **Sources**: `sources` (names or uuids), default every Elastic and Lucene index the user can use holding documents
   from the baseline's start to the window's end (`IndexDataCheck`, 2026-11-27: one holding none is left out, "no
-  documents in the period", "no shards"; one that can't be checked is read, said in the notes); each one with no
+  documents in the period", "no shards"; one that can't be checked is read, said in the notes); of Elastic Index docs
+  over the same indices (one's concrete indices within or equal to another's on its cluster, `OverlappingIndexes`)
+  only the wider is read, the other left out "read once there", so the same behaviour isn't found once per doc (one
+  person and the screen); each one with no
   time field, or with no person or user field for the person, is listed as left out with why, and refused only if
   none is left. `sumFields` are numeric fields summed a day (bytes sent); `breadthFields` are fields whose distinct
   and new values are counted a day (default the host, application and object fields `TimelineFields` finds, by the
