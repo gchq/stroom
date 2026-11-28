@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Answer;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
+import stroom.ai.impl.tools.SideCallAnswers;
 import stroom.ai.impl.tools.catalogue.TimelinePeriod;
 import stroom.ai.impl.tools.catalogue.TimelineRole;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
@@ -64,10 +65,12 @@ final class EventCodes {
                                        + "(at most three, from those given), e.g. \"period_start on_site by Site, "
                                        + "Zone\". "
                                        + "Answer with JSON only: "
-                                       + "{\"<code>\": {\"role\": \"...\", \"kind\": \"...\"}, ...}, one "
+                                       + "{\"<code>\": [\"<role>\", \"<kind>\"], ...}, one "
                                        + "entry for every code given. Say \"action\" with kind \"unknown\" for a "
                                        + "code you don't know.";
     private static final int MAX_TOKENS = 4_000;
+    // The values of a compact answer's array, in order.
+    private static final List<String> ANSWER_KEYS = List.of("role", "kind");
     // The most fields a period's key may name.
     private static final int MAX_KEY_FIELDS = 3;
 
@@ -132,7 +135,8 @@ final class EventCodes {
                 ? ""
                 : "\nIts fields: " + JsonUtil.writeValueAsString(fields, false));
         try {
-            final Answer answer = sideCalls.ask(new Question(INSTRUCTIONS, data, MAX_TOKENS));
+            final Answer answer = sideCalls.ask(new Question(INSTRUCTIONS, data, MAX_TOKENS,
+                    SideCallAnswers.KEYED_ROWS_SCHEMA));
             final String text = NullSafe.string(answer.text()).strip();
             final int start = text.indexOf('{');
             final int end = text.lastIndexOf('}');
@@ -185,24 +189,30 @@ final class EventCodes {
                + "(- <code>: <role>) where the index is, with propose_instructions.";
     }
 
-    // A classification as JSON, checked: a role that isn't one is an action; a kind is cut short; a period's key only
-    // of the fields given (any, for one kept), at most three, else none.
+    // A classification as JSON (each code's [role, kind] array, as asked; or its {role, kind, key} object, as kept and
+    // as a model may still answer), checked: a role that isn't one is an action; a kind is cut short; a period's key
+    // only of the fields given (any, for one kept), at most three, else none.
     private static Map<String, CodeRole> read(final Map<?, ?> json, final boolean confirmed,
                                               final List<String> fields) {
         final Map<String, CodeRole> out = new LinkedHashMap<>();
         json.forEach((code, value) -> {
-            if (value instanceof final Map<?, ?> entry) {
+            final Map<String, Object> entry = SideCallAnswers.keyed(value, ANSWER_KEYS);
+            if (entry != null) {
                 final String given = String.valueOf(entry.get("role")).strip();
                 final String answered = given.toLowerCase(Locale.ROOT);
                 String role = answered;
-                String kind = entry.get("kind") == null
-                        ? String.valueOf(code)
+                // No kind, or an empty one (a compact answer's for a role with none): the code's own name.
+                final String givenKind = entry.get("kind") == null
+                        ? ""
                         : String.valueOf(entry.get("kind")).strip();
+                String kind = givenKind.isEmpty()
+                        ? String.valueOf(code)
+                        : givenKind;
                 // A period's kind given in its role (`period_start on_site`) or as its kind.
                 final Optional<TimelinePeriod.RoleText> period = TimelinePeriod.parse(given)
-                        .or(() -> entry.get("kind") == null
+                        .or(() -> givenKind.isEmpty()
                                 ? Optional.empty()
-                                : TimelinePeriod.parse(answered + " " + entry.get("kind")));
+                                : TimelinePeriod.parse(answered + " " + givenKind));
                 String key = null;
                 if (period.isPresent()) {
                     role = period.get().role().label();

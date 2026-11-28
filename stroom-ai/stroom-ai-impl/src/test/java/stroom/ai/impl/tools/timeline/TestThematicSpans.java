@@ -214,13 +214,42 @@ class TestThematicSpans {
                 tuple("t1", "both are property listing sites"),
                 tuple("r1-1", "Get-ADUser lists accounts"),
                 tuple("r1-2", ""));
-        assertThat(asked.getFirst().system()).contains("\"reason\"");
+        assertThat(asked.getFirst().system()).contains("\"<reason>\"");
         // Code's units: their how says code's rule, with no reason of the model's.
         assertThat(ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, ModelSideCalls.NONE,
                 new LinkedHashMap<>()).units()).allSatisfy(unit -> {
                     assertThat(unit.reason()).isEmpty();
                     assertThat(unit.how()).startsWith("code:");
                 });
+    }
+
+    @Test
+    void aCompactAnswerIsReadItsReasonsCutToEightWordsAndItsSchemaAskedFor() {
+        for (int i = 0; i < 4; i++) {
+            command("10:0" + i, "pid-7", i < 2
+                    ? "Get-ADUser -Filter * | Select Name"
+                    : "Copy-Item users.csv E:\\");
+        }
+        web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
+        web("09:06", "09:10", "https://homes.example.net/", Map.of());
+        final ModelSideCalls model = model(question -> JsonUtil.writeValueAsString(Map.of("answers", List.of(
+                List.of("c1", "one", "viewed real-estate websites", "high",
+                        "both are property listing sites for houses and flats to buy",
+                        List.of("realestate.example.com.au", "homes.example.net"), List.of()),
+                List.of("r1", "", "listed directory users", "high", "", List.of("e1"), List.of(
+                        List.of("e1", "listed directory users", "Get-ADUser lists accounts", List.of("e1", "e2")),
+                        List.of("e3", "copied the users file to E:", "Copy-Item to a removable drive",
+                                List.of("e3")))))), false));
+
+        final Levels levels = ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model,
+                new LinkedHashMap<>());
+
+        assertThat(levels.units()).extracting(Unit::id, Unit::label, Unit::reason).containsExactly(
+                tuple("t1", "viewed real-estate websites", "both are property listing sites for houses and…"),
+                tuple("r1-1", "listed directory users", "Get-ADUser lists accounts"),
+                tuple("r1-2", "copied the users file to E:", "Copy-Item to a removable drive"));
+        assertThat(asked.getFirst().schema()).contains("\"answers\"");
+        assertThat(asked.getFirst().system()).contains("at most 8 words");
     }
 
     @Test

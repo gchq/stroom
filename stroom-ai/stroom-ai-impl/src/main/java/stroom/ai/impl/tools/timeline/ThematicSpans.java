@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
+import stroom.ai.impl.tools.SideCallAnswers;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
@@ -111,17 +112,28 @@ final class ThematicSpans {
             are one theme (e.g. "viewed real-estate websites"), else "separate". For "one" give a description and, \
             as "evidence", the labels or domains it rests on.
 
-            For each description give a "reason": one short line saying what in the evidence it rests on.
+            For each description give a reason: at most 8 words saying what in the evidence it rests on.
 
-            Never give times or dates, and never name an id not given. Answer with a JSON list and nothing else:
-            [{"id": "<question id>", "answer": "one|separate" (chains only), "description": "...", \
-            "reason": "...", "confidence": "high|medium|low", "evidence": [...], "parts": [{"from": \
-            "<event id>", "description": "...", "reason": "...", "evidence": [...]}] (runs only, optional)}]""";
+            Never give times or dates, and never name an id not given. Answer with a JSON object and nothing \
+            else, one array per question:
+            {"answers": [["<question id>", "<answer>", "<description>", "<confidence>", "<reason>", \
+            [<evidence>], [<parts>]], ...]}
+            where answer is one or separate for a chain and "" for a run; confidence is high, medium or low; and \
+            parts (runs only, [] for none) are arrays ["<from event id>", "<description>", "<reason>", \
+            [<evidence>]].""";
+    /// The JSON schema of the answer the instructions ask for.
+    static final String SCHEMA = """
+            {"type": "object", "properties": {"answers": {"type": "array", "items": {"type": "array"}}}, \
+            "required": ["answers"], "additionalProperties": false}""";
 
     private static final Pattern TIME_OR_DATE = Pattern.compile("\\b\\d{1,2}:\\d{2}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b");
     private static final Pattern SYNTAX = Pattern.compile("[#;%\"'`{}<>\\\\]");
     private static final Set<String> CONFIDENT = Set.of("high", "medium");
     private static final int ANSWER_TOKENS = 4_000;
+    // The values of a compact answer's array, and of a part's, in order.
+    private static final List<String> ANSWER_KEYS = List.of("id", "answer", "description", "confidence", "reason",
+            "evidence", "parts");
+    private static final List<String> PART_KEYS = List.of("from", "description", "reason", "evidence");
 
     private ThematicSpans() {
         // Static only.
@@ -621,7 +633,7 @@ final class ThematicSpans {
         batch.forEach(question -> questions.add(question.question()));
         try {
             return read(sideCalls.ask(new Question(SYSTEM, "Questions:\n" + JsonUtil.writeValueAsString(questions,
-                    false), ANSWER_TOKENS)).text());
+                    false), ANSWER_TOKENS, SCHEMA)).text());
         } catch (final TaskTerminatedException e) {
             throw e;
         } catch (final SideCallException e) {
@@ -795,7 +807,8 @@ final class ThematicSpans {
             final List<String> hows = new ArrayList<>();
             final List<String> reasons = new ArrayList<>();
             for (final Object part : parts) {
-                if (!(part instanceof final Map<?, ?> map)) {
+                final Map<String, Object> map = SideCallAnswers.keyed(part, PART_KEYS);
+                if (map == null) {
                     return null;
                 }
                 final int from = eventNumber(map.get("from"), shown);
@@ -871,8 +884,9 @@ final class ThematicSpans {
                 : shortened(line, MAX_DESCRIPTION_CHARS);
     }
 
-    // The model's reason for a description: one line (at most a characterisation's reason's length) with no clock
-    // time or date; empty where it gave none or it fails the checks.
+    // The model's reason for a description: at most [SideCallAnswers#MAX_REASON_WORDS] words on one line (and a
+    // characterisation's reason's length) with no clock time or date; empty where it gave none or it fails the
+    // checks.
     private static String reason(final Object text) {
         if (!(text instanceof final String given)) {
             return "";
@@ -880,7 +894,7 @@ final class ThematicSpans {
         final String line = SYNTAX.matcher(given).replaceAll("").replaceAll("\\s+", " ").strip();
         return line.isEmpty() || TIME_OR_DATE.matcher(line).find()
                 ? ""
-                : shortened(line, ActivityCharacterisation.MAX_REASON_CHARS);
+                : shortened(SideCallAnswers.reason(line), ActivityCharacterisation.MAX_REASON_CHARS);
     }
 
     /// @param line A description on one line.
@@ -916,9 +930,11 @@ final class ThematicSpans {
             throw new IllegalArgumentException("No JSON list");
         }
         final Map<String, Object> out = new LinkedHashMap<>();
+        // Compact arrays, as asked, or objects, as a model may still answer.
         for (final Object entry : JsonUtil.readValue(answer.substring(start, end + 1), List.class)) {
-            if (entry instanceof final Map<?, ?> map && map.get("id") != null) {
-                out.put(String.valueOf(map.get("id")), castMap(map));
+            final Map<String, Object> map = SideCallAnswers.keyed(entry, ANSWER_KEYS);
+            if (map != null && map.get("id") != null) {
+                out.put(String.valueOf(map.get("id")), map);
             }
         }
         return out;

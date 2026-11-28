@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
+import stroom.ai.impl.tools.SideCallAnswers;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.timeline.TimelinePeriods.Period;
 import stroom.task.api.TaskTerminatedException;
@@ -124,7 +125,8 @@ final class PeriodWording {
                 }
                 try {
                     calls++;
-                    answers = read(sideCalls.ask(new Question(SYSTEM, "Periods:\n" + facts, ANSWER_TOKENS))
+                    answers = read(sideCalls.ask(new Question(SYSTEM, "Periods:\n" + facts, ANSWER_TOKENS,
+                            SideCallAnswers.KEYED_STRINGS_SCHEMA))
                             .text());
                 } catch (final TaskTerminatedException e) {
                     throw e;

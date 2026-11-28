@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Answer;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
+import stroom.ai.impl.tools.SideCallAnswers;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -180,7 +181,7 @@ final class ActivityCategories {
         final Map<String, String> answers = new LinkedHashMap<>();
         try {
             final Answer answer = sideCalls.ask(new Question(SYSTEM, "Values:\n" + JsonUtil.writeValueAsString(batch,
-                    false), ANSWER_TOKENS));
+                    false), ANSWER_TOKENS, SideCallAnswers.KEYED_STRINGS_SCHEMA));
             answers.putAll(read(answer.text(), batch));
         } catch (final SideCallException e) {
             LOGGER.debug(() -> "A category side call failed", e);

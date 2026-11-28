@@ -55,6 +55,44 @@ class TestEventCodes {
     }
 
     @Test
+    void aCompactAnswerOfRoleAndKindArraysIsReadAndItsSchemaAskedFor() {
+        final List<ModelSideCalls.Question> questions = new ArrayList<>();
+        final ModelSideCalls model = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                questions.add(question);
+                return new Answer("""
+                        {"4624": ["active", ""], "1102": ["action", "audit log cleared"],
+                        "20": ["period_start", "Remote Session"], "21": ["period_end call by Site"]}""", 1, 1);
+            }
+        };
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("4624", 10);
+        counts.put("1102", 1);
+        counts.put("20", 3);
+        counts.put("21", 2);
+
+        final Map<String, CodeRole> roles = EventCodes.ask(model, "Windows", counts, List.of("Site")).orElseThrow();
+
+        assertThat(roles).containsEntry("4624", new CodeRole("active", "4624", false))
+                .containsEntry("1102", new CodeRole("action", "audit log cleared", false))
+                .containsEntry("20", new CodeRole("period_start", "remote_session", false))
+                .containsEntry("21", new CodeRole("period_end", "call", false, "Site"));
+        assertThat(EventCodes.INSTRUCTIONS).contains("[\"<role>\", \"<kind>\"]");
+        assertThat(questions.getFirst().schema()).isNotBlank();
+    }
+
+    @Test
     void aPeriodsKindIsReadFromItsRoleOrItsKindAndAPeriodWithNoKindIsAnAction() {
         final ModelSideCalls model = stub("""
                 {"20": {"role": "period_start", "kind": "Remote Session"}, "21": {"role": "period_end call"},
