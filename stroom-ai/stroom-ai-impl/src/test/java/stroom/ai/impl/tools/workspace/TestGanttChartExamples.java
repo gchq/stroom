@@ -97,8 +97,24 @@ class TestGanttChartExamples {
                 true, 8, 60, 300)));
     }
 
+    @Test
+    void levelsOfDetailWithWhatEachIsKnownAboutAreCommentsMermaidSkips() {
+        final long start = Instant.parse("2026-11-23T01:00:00Z").toEpochMilli();
+        final List<Row> rows = List.of(
+                new Row(start, start + 3_600_000L, "Finance proposal", "2026-11-23", "Logon-User", "Logoff-User", 1,
+                        "a1", null, false, new MermaidGantt.About("month-end work, by the model", 20, null, null)),
+                new Row(start, start + 1_200_000L, "Searching", "2026-11-23", null, null, 2, "m1", "a1", false,
+                        new MermaidGantt.About("the same domain: search.example", 12, null, null)),
+                new Row(start, start + 300_000L, "Open-File \u00b7 Q3 report.docx", "2026-11-23", "Open-File",
+                        "Close-File", 3, "s3", "m1", false, new MermaidGantt.About("pair %%{init}%% # ; x", 2,
+                        "Q3 report.docx", "Q3 report.docx - Word")));
+        check("levels-with-about", GanttCharts.write(rows, new Options("Activities of alice", ToolTimeZone.UTC,
+                true, 8, 60, 300)));
+    }
+
     // The example matches its golden file, reads under the subset's parser, and each line is read by Mermaid's
-    // lexer rules as the statement it is.
+    // lexer rules as the statement it is: a comment of the subset (`%% events`, `%% level`, `%% about`) as a comment
+    // Mermaid skips, never a directive.
     private static void check(final String name, final GanttCharts.Chart chart) {
         GoldenFiles.assertMatches("gantt/" + name + ".mmd", chart.mermaid());
         final MermaidGantt gantt = MermaidGanttParser.parse(chart.mermaid());
@@ -120,6 +136,8 @@ class TestGanttChartExamples {
                 assertThat(tokens).as(line).containsExactly("axisFormat");
             } else if (line.startsWith("section ")) {
                 assertThat(tokens).as(line).containsExactly("section");
+            } else if (line.startsWith("%%")) {
+                assertThat(tokens).as(line).containsExactly("comment");
             } else {
                 assertThat(tokens).as(line).containsExactly("taskTxt", "taskData");
                 lexed.add(MermaidLexer.taskText(lines[i]).strip());
