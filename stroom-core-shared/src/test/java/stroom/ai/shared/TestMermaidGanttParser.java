@@ -177,6 +177,29 @@ class TestMermaidGanttParser {
         assertThat(MermaidGanttParser.isValid("gantt\n" + statement)).isFalse();
     }
 
+    /// A backslash isn't Mermaid's syntax in a gantt chart's text, so a path from the data keeps its own (seen in a
+    /// timeline of file shares and Windows paths, drawn without them).
+    @Test
+    void backslashesInTextAreKept() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    title Files under C:\\Users\\pat
+                    section \\\\fs01\\finance
+                    \\\\fs01\\finance\\Board report.docx :2026-11-23, 1d
+                    %% events open \\\\fs01\\a | close C:\\b
+                    %% about Read from C:\\Users | 2 | \\\\fs01\\a | C:\\b
+                """);
+        assertThat(gantt.getTitle()).isEqualTo("Files under C:\\Users\\pat");
+        final MermaidGantt.Section section = gantt.getSections().getFirst();
+        assertThat(section.name()).isEqualTo("\\\\fs01\\finance");
+        final MermaidGantt.Task task = section.tasks().getFirst();
+        assertThat(task.name()).isEqualTo("\\\\fs01\\finance\\Board report.docx");
+        assertThat(task.startEvent()).isEqualTo("open \\\\fs01\\a");
+        assertThat(task.endEvent()).isEqualTo("close C:\\b");
+        assertThat(task.about().text()).isEqualTo("Read from C:\\Users");
+        assertThat(task.about().startDetail()).isEqualTo("\\\\fs01\\a");
+    }
+
     @Test
     void aBlockThatIsntAGanttChartIsRefused() {
         assertThat(MermaidGanttParser.isValid(null)).isFalse();

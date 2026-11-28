@@ -170,6 +170,15 @@ class TestGanttCharts {
         assertThat(MermaidGanttParser.parse(text).taskCount()).isEqualTo(5);
     }
 
+    /// A path from the data keeps its backslashes, in a label and in a comment: Mermaid doesn't read them as syntax.
+    @Test
+    void backslashesInValuesAreKept() {
+        assertThat(GanttCharts.clean("\\\\fs01\\finance\\Board report.docx"))
+                .isEqualTo("\\\\fs01\\finance\\Board report.docx");
+        assertThat(GanttCharts.clean("C:\\Users\\pat")).isEqualTo("C\\Users\\pat");
+        assertThat(GanttCharts.aboutText("C:\\Users | x", 100)).isEqualTo("C:\\Users x");
+    }
+
     @Test
     void consecutiveBarsOfOneLabelInALaneAreMergedAndShortOnesLeftOutSayingSo() {
         final Chart chart = GanttCharts.write(List.of(
