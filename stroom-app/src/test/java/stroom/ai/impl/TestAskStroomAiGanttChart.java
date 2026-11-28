@@ -59,11 +59,11 @@ class TestAskStroomAiGanttChart extends AbstractAiIntegrationTest {
     private static final String TABLE = "/outputs/sessions.csv";
     // Times in UTC; Canberra is 11 hours ahead in November.
     private static final String SESSIONS = """
-            Start,End,Application,Host
-            2026-11-22T22:00:00Z,2026-11-22T22:30:00Z,Outlook,ws-01
-            2026-11-22T22:32:00Z,2026-11-22T22:40:00Z,Outlook,ws-01
-            2026-11-22T22:45:00Z,,USB copy,ws-01
-            2026-11-22T23:00:00Z,2026-11-22T23:30:00Z,Chrome,ws-02
+            Start,End,Application,Host,start_ref,end_ref
+            2026-11-22T22:00:00Z,2026-11-22T22:30:00Z,Outlook,ws-01,10:1,10:2
+            2026-11-22T22:32:00Z,2026-11-22T22:40:00Z,Outlook,ws-01,10:3,10:4
+            2026-11-22T22:45:00Z,,USB copy,ws-01,10:5,
+            2026-11-22T23:00:00Z,2026-11-22T23:30:00Z,Chrome,ws-02,,
             """;
 
     @Inject
@@ -138,6 +138,16 @@ class TestAskStroomAiGanttChart extends AbstractAiIntegrationTest {
                 "USB copy :active, 2026-11-23 09:45:00, 2026-11-23 10:30:00",
                 "section ws-02",
                 "Chrome :2026-11-23 10:00:00, 2026-11-23 10:30:00");
+        // The events in Stroom each bar starts and ends at, for the chat to open: a merged bar's first start and
+        // last end, an open one's start alone, none for a row naming none.
+        assertThat(block).contains("""
+                    Outlook :2026-11-23 09:00:00, 2026-11-23 09:40:00
+                    %% refs 10:1 | 10:4
+                    USB copy :active, 2026-11-23 09:45:00, 2026-11-23 10:30:00
+                    %% refs 10:5 |
+                """).contains("""
+                    Chrome :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                """).doesNotContain("%% refs |");
         // The block reads under the parser the chat draws it with.
         final MermaidGantt gantt = MermaidGanttParser.parse(block);
         assertThat(gantt.taskCount()).isEqualTo(3);

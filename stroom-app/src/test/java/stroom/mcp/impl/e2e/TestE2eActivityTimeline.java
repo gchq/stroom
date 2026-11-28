@@ -217,7 +217,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         assertThat(activities).allSatisfy(activity -> assertThat(activity).containsEntry("label_is", "inferred"));
         assertThat(read(plainClient, FOLDER + "activities.csv").lines().findFirst().orElseThrow())
                 .isEqualTo("activity,activity_label,day,start,end,active_minutes,spans,actions,lanes,evidence,"
-                           + "start_event,end_event,bar_label");
+                           + "start_event,end_event,bar_label,start_ref,end_ref");
     }
 
     @Test
