@@ -17,6 +17,7 @@
 package stroom.widget.popup.client.view;
 
 import stroom.data.grid.client.Glass;
+import stroom.widget.util.client.ElementUtil;
 import stroom.widget.util.client.KeyBinding;
 import stroom.widget.util.client.KeyBinding.Action;
 
@@ -107,7 +108,9 @@ public abstract class AbstractPopupPanel extends PopupPanel implements Popup {
                 // We should not be handling key down events if the target is the ACE editor
                 // as this messes with things like code completion, vim bindings, etc.
                 // If the user is focused on something other than the editor then it's all fine.
-                isEditor = element != null && element.hasClassName("ace_text-input");
+                // ElementUtil reads the class attribute: an SVG element's className isn't a string in the browser,
+                // so Element.hasClassName throws for a focused SVG element (e.g. a chart's legend item).
+                isEditor = element != null && ElementUtil.hasClassName(element, "ace_text-input");
             } else {
                 isEditor = false;
             }

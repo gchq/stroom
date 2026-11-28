@@ -790,12 +790,12 @@ public class AskStroomAiPresenter
         registerHandler(getView().getMarkdownContainer().addDomHandler(e -> {
             final Element target = e.getNativeEvent().getEventTarget().cast();
             if (e.getNativeKeyCode() == KeyCodes.KEY_ENTER && e.isShiftKeyDown()
-                && target.hasClassName(AiElicitationCard.GROWING_CLASS)) {
+                && hasClass(target, AiElicitationCard.GROWING_CLASS)) {
                 // A new line in a box for free text, as in the chat's input box.
                 return;
             }
             if (e.getNativeKeyCode() == KeyCodes.KEY_ENTER
-                && target.hasClassName(AiElicitationCard.CUSTOM_ANSWER_CLASS)) {
+                && hasClass(target, AiElicitationCard.CUSTOM_ANSWER_CLASS)) {
                 // The user's own answer to one of the agent's questions.
                 e.preventDefault();
                 final String answer = textOf(target).trim();
@@ -816,7 +816,7 @@ public class AskStroomAiPresenter
                 }
                 return;
             }
-            if (!target.hasClassName("ai-edit-text")) {
+            if (!hasClass(target, "ai-edit-text")) {
                 return;
             }
             final Element editor = ElementUtil.findParent(target, element ->
@@ -839,7 +839,7 @@ public class AskStroomAiPresenter
         // A box for free text grows as the user adds lines (and shrinks as they remove them).
         registerHandler(getView().getMarkdownContainer().addDomHandler(e -> {
             final Element target = e.getNativeEvent().getEventTarget().cast();
-            if (target.hasClassName(AiElicitationCard.GROWING_CLASS)) {
+            if (hasClass(target, AiElicitationCard.GROWING_CLASS)) {
                 fitToLines(target);
             }
         }, KeyUpEvent.getType()));
@@ -2451,6 +2451,13 @@ public class AskStroomAiPresenter
                 return;
             }
         }
+    }
+
+    // True if an element has a class. Read from its class attribute, not by Element.hasClassName: an SVG element's
+    // className isn't a string in the browser, so that throws for a key pressed on one (e.g. a chart's legend item).
+    private static boolean hasClass(final Element element, final String className) {
+        final String classes = ElementUtil.getClassName(element);
+        return classes != null && (" " + classes + " ").contains(" " + className + " ");
     }
 
     // What a box for text holds: a text area's, or an input's.
