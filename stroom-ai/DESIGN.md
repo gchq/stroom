@@ -1703,8 +1703,9 @@ is the user's choice.
   `end_detail` and a run's event markers. A base span's shown label is made from its events: its commonest actions
   (at most two, `/` between, `/…` past them), its commonest thing (else its own label) and its count ("View/Download
   Finance portal (5 events)", at most 80 characters); a pair whose rule gives text keeps it ("logged on"). Lanes,
-  grouping keys and what the model is given are unchanged. Periods (states) and EventCodes' action kinds keep their
-  wording.
+  grouping keys and what the model is given are unchanged. A focus (where attention was, not something done) leads
+  a span's label only where the span has nothing else done. EventCodes asks an action's kind as a verb phrase
+  ("download file"), so code-classified events read as actions too; periods (states) keep noun phrases.
 * **Events opened from the chart, and Copy at the drawn level (2026-11-28)**: `gantt_chart` writes
   `%% refs <StreamId:EventId> | <StreamId:EventId>` per task from a table's `start_ref`/`end_ref` columns (else a
   row's own `StreamId`/`EventId`); the timeline's spans, activities and levels tables carry them. A click on a bar's
