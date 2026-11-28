@@ -456,7 +456,7 @@ class TestActivityTimelineAnySource {
         };
 
         json(mcpWith(model), arguments(Map.of("sources", List.of(source), "view", "activities",
-                ActivityTimelineTool.RUN_ANYWAY_ARG, true)));
+                ActivityTimelineTool.EFFORT_ARG, "thorough")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
@@ -510,7 +510,7 @@ class TestActivityTimelineAnySource {
 
         // Over MCP with no form: proposed, never left out.
         final Map<String, Object> listed = json(mcpWith(model), arguments(Map.of("view", "activities",
-                ActivityTimelineTool.RUN_ANYWAY_ARG, true)));
+                ActivityTimelineTool.EFFORT_ARG, "thorough")));
         assertThat((Map<String, Object>) listed.get("noise_proposed")).satisfies(proposed -> assertThat(
                 (List<Map<String, Object>>) proposed.get("patterns")).singleElement().satisfies(pattern ->
                 assertThat(String.valueOf(pattern.get("pattern"))).startsWith("Events: View at "

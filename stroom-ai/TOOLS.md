@@ -2055,15 +2055,27 @@ progress is shown at most every 500 ms, the latest report held and shown once th
   visualisations, deterministic) of 2 or more spans with an artifact or term link are the anchor activities, with a
   profile (top artifacts, key terms, applications) and a label from it. Pass 2, the model: free-text items (an
   action's `text`) and spans the graph left out with words, unless they name an anchor's artifact or two of its
-  terms (placed in code), go in batches of `characteriseBatchItems` (50), each item's text cut to
-  `characteriseExcerptChars` (500), with its time, host, source, span and the one before, and the activities'
-  profiles; the answer, a JSON list of `{item, activity, name, confidence, reason}`, is checked in code (an activity
-  not offered, a missing item or a confidence that isn't high, medium or low is `unclear`; low is `unclear` with its
-  reason; `new` makes an activity where two or more items share its name); a batch that can't be read is asked once
-  more. Batches run in parallel up to `joinWorkers`; at most `characteriseMaxItems` (1,000) a run unless the user
-  agrees (a form in the chat, `runAnyway` over MCP). One more call names the activities from their evidence. Answers
-  and names are cached in the workspace by item text and profiles (`characterisation-cache.json`), so a re-run asks
-  only for new items. The activities roll up from their spans: an activity's spans within the idle cap of each other,
+  terms (placed in code), are asked about by question (2026-11-28): items whose texts share a signature
+  (`TextSignature`: numbers, GUIDs, IPs, dates and times, hex, and a path's digit-bearing folders masked) and the
+  same nearby activities are one question, answered once for all (its `count` said). Each is offered only the
+  activities with a session within +-7 days of its day, at most 20, nearest first. A call of up to
+  `characteriseBatchItems` (50) questions gives each session once by id (`Sessions:`), the activities offered, and per
+  question one excerpt of `characteriseExcerptChars` (200) cut at a word, the time to the minute, host and source only
+  where they differ from the session's, and the session before only where its application differs; the answer, a
+  JSON list of `{item, activity, name, confidence, reason}`, is checked in code against the item's own offer (an
+  activity not offered, a missing item or a confidence that isn't high, medium or low is `unclear`; low is `unclear`
+  with its reason; `new` makes an activity where two or more items share its name); a batch that can't be read is
+  asked once more. Batches run in parallel up to `characteriseWorkers`. Before any model call the user picks the
+  **model effort**, once, in one form (title "Model effort", each effort's calls and rough time, the thematic spans'
+  questions counted in): Quick (code only), Standard (default: at most `characteriseMaxCalls` (100) model calls for
+  characterising and the themes together, the days of findings (targeted silences) first, then the most recent; the
+  rest left to code, said in the result) or Thorough (everything). Where no form can be shown, the `effort` argument
+  (`quick`, `standard`, `thorough`), else Quick: the model (over `/mcp` the client's, by sampling) isn't spent unasked
+  (decided by the user 2026-11-28). The result's `characterisation` says `effort`, `budget_calls`,
+  `distinct_texts`, `questions_asked` and `left_to_code`. One more call names the activities from their evidence.
+  Answers are cached in the workspace per question (signature plus the offered activities with their code labels;
+  `characterisation-cache.json`), so a re-run asks only for new questions; `characteriseMaxItems` now caps only the
+  Events XML content reads. The activities roll up from their spans: an activity's spans within the idle cap of each other,
   across sources and hosts, merge into one interval, split at midnight in the user's zone.
 * **Side calls** (`ModelSideCalls`, from the call's context): in a chat, the run's model through
   `ChatModelSideCalls` (`ModelStreamer.callUnseen`, as step and compaction summaries; tokens added to the run's

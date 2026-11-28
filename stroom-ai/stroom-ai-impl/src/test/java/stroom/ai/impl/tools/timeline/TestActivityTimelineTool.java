@@ -470,7 +470,7 @@ class TestActivityTimelineTool {
                 .isEqualTo("Characterising asks the model, outside this conversation, about 2 loose item(s) (2 "
                            + "distinct text(s)) and 1 theme question(s), and names the activities. Quick: code alone, "
                            + "no model calls. Standard (recommended): about 3 model call(s), about 1 min. Thorough: "
-                           + "about 3 model call(s), about 1 min. How thoroughly?");
+                           + "about 3 model call(s), about 1 min. How much effort?");
 
         assertThat(first).contains("\"The Q3 proposal\"").contains("sent to the model in 1 call(s) outside this "
                                                                     + "conversation: 2 classified;");
@@ -488,19 +488,25 @@ class TestActivityTimelineTool {
         assertThat(second).contains("\"The Q3 proposal\"");
         assertThat(calls.get()).isZero();
 
-        // Quick: nothing goes to the model. With no form to ask in, Standard runs within the budget (decided by
-        // the user, 2026-11-28). A message sent instead ends the call.
+        // Quick: nothing goes to the model. With no form to ask in, the effort the call names, else Quick (decided
+        // by the user, 2026-11-28: the model isn't spent unasked). A message sent instead ends the call.
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
                                                                 + ActivityTimelineTool.CACHE_FILE), "{}", null);
         calls.set(0);
         final String declined = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 withText, false)), chat(model, FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_QUICK)))).text();
-        assertThat(declined).contains("Quick ran, as the user chose: code alone, no model calls; 2 loose item(s) (2 "
-                                      + "distinct text(s)) and 0 theme question(s) were left to code.");
+        assertThat(declined).contains("Quick effort ran, as the user chose: code alone, no model calls; 2 loose "
+                                      + "item(s) (2 distinct text(s)) and 0 theme question(s) were left to code.");
         assertThat(calls.get()).isZero();
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
-                false)), chat(model)).text()).contains("Standard ran within the budget of 100 model call(s)")
+                false)), chat(model)).text()).contains("Quick effort ran: code alone, no model calls")
+                .contains("call again with effort=standard (within the budget) or effort=thorough");
+        assertThat(calls.get()).isZero();
+        final Map<String, Object> standard = new LinkedHashMap<>(withText);
+        standard.put(ActivityTimelineTool.EFFORT_ARG, "standard");
+        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(standard,
+                false)), chat(model)).text()).contains("Standard effort ran within the budget of 100 model call(s)")
                 .contains("nothing was left to code");
         assertThat(calls.get()).isPositive();
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
@@ -508,7 +514,7 @@ class TestActivityTimelineTool {
         calls.set(0);
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
                 false)), chat(model, FormAnswers.sendingInstead("Only the last week, please"))).text())
-                .contains("The user sent a message instead of answering 'Characterise with the model?': \"Only "
+                .contains("The user sent a message instead of answering 'Model effort': \"Only "
                           + "the last week, please\". Nothing was done.");
         assertThat(calls.get()).isZero();
     }

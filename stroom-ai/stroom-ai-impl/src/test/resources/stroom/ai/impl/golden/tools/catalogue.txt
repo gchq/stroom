@@ -193,6 +193,11 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       },
       "type" : "array"
     },
+    "effort" : {
+      "description" : "Optional: the model effort the user chose for characterising where no form can be shown (quick: code only, the default there; standard: within the budget of model calls; thorough: everything); in a chat's form, its default.",
+      "enum" : [ "quick", "standard", "thorough" ],
+      "type" : "string"
+    },
     "entity" : {
       "description" : "The user (or entity), as the sources hold it, e.g. jsmith. Matched exactly: other written forms (CORP\\jsmith, jsmith@corp) only by logonIds or logonForms.",
       "type" : "string"
@@ -249,7 +254,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "runAnyway" : {
-      "description" : "True where the user has agreed to characterise thoroughly, past the budget of model calls (where no form can be shown; else the form's default), or to lanes by an Events XML value where no form can be shown.",
+      "description" : "True where the user has agreed to lanes by an Events XML value where no form can be shown.",
       "type" : "boolean"
     },
     "skill" : {

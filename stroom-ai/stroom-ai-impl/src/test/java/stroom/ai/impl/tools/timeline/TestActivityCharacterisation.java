@@ -428,8 +428,8 @@ class TestActivityCharacterisation {
         assertThat(capped.items()).containsKey("numbers").doesNotContainKey("prompt");
         assertThat(capped.spend()).extracting(ActivityCharacterisation.Spend::level,
                 ActivityCharacterisation.Spend::questionsLeft).containsExactly(Level.STANDARD, 2);
-        assertThat(capped.notes()).anyMatch(note -> note.startsWith("Standard ran, as the user chose, within the "
-                                                                    + "budget of 3 model call(s)")
+        assertThat(capped.notes()).anyMatch(note -> note.startsWith("Standard effort ran, as the user chose, within "
+                                                                    + "the budget of 3 model call(s)")
                                                     && note.contains("2 loose item(s) (2 distinct text(s)) and 0 "
                                                                      + "theme question(s) were left to code"));
         assertThat(asked).filteredOn(question -> question.system().equals(ActivityCharacterisation.NAMING))
@@ -441,7 +441,7 @@ class TestActivityCharacterisation {
         assertThat(agreed.asked()).isEqualTo(4);
         assertThat(agreed.skipped()).isZero();
         assertThat(agreed.calls()).isEqualTo(4);
-        assertThat(agreed.notes()).contains("Thorough ran, as the user chose: every question was asked.");
+        assertThat(agreed.notes()).contains("Thorough effort ran, as the user chose: every question was asked.");
     }
 
     @Test
@@ -453,7 +453,7 @@ class TestActivityCharacterisation {
         assertThat(quick.calls()).isZero();
         assertThat(quick.modelAgreed()).isFalse();
         assertThat(quick.items()).doesNotContainKey("prompt").containsKey("ready");
-        assertThat(quick.notes()).contains("Quick ran, as the user chose: code alone, no model calls; 4 loose "
+        assertThat(quick.notes()).contains("Quick effort ran, as the user chose: code alone, no model calls; 4 loose "
                                            + "item(s) (4 distinct text(s)) and 0 theme question(s) were left to "
                                            + "code.");
     }
@@ -512,10 +512,10 @@ class TestActivityCharacterisation {
         assertThat(unasked.spend().level()).isEqualTo(Level.STANDARD);
         assertThat(unasked.calls()).isEqualTo(2);
         assertThat(unasked.skipped()).isEqualTo(2);
-        assertThat(unasked.notes()).anyMatch(note -> note.startsWith("Standard ran within the budget of 3 model "
+        assertThat(unasked.notes()).anyMatch(note -> note.startsWith("Standard effort ran within the budget of 3 model "
                                                                      + "call(s)")
                                                      && note.contains("The user couldn't be asked")
-                                                     && note.contains("runAnyway=true"));
+                                                     && note.contains("effort=thorough"));
 
         final Characterised anyway = characterise(new Settings(500, 1, 3, true, 1, ZoneOffset.UTC, List.of(),
                 Map.of(), null), model(this::answers));

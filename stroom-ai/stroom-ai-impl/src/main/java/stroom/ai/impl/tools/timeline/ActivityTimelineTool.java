@@ -203,6 +203,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String CHARACTERISE_ARG = "characterise";
     static final String CORRECTIONS_ARG = "corrections";
     static final String RUN_ANYWAY_ARG = "runAnyway";
+    /// The argument naming the model effort where no form can be shown (decided by the user 2026-11-28).
+    static final String EFFORT_ARG = "effort";
+    /// The efforts it takes.
+    static final List<String> EFFORTS = List.of("quick", "standard", "thorough");
     static final String USER_FIELD_ARG = "userField";
     static final String PERSON_ARG = "person";
     static final String LOGON_IDS_ARG = "logonIds";
@@ -284,8 +288,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String THEMES_CACHE_FILE = "themes-cache.json";
     /// The form's key for characterising with the model, asked before the model is called at all.
     static final String BEYOND_FORM = "classify";
-    /// The form's title asking how thoroughly the model is asked, and its levels.
-    static final String LEVEL_TITLE = "Characterise with the model?";
+    /// The form's title asking how much effort the model is asked for, and its efforts.
+    static final String LEVEL_TITLE = "Model effort";
     static final String LEVEL_QUICK = "Quick (code only)";
     static final String LEVEL_STANDARD = "Standard (recommended)";
     static final String LEVEL_THOROUGH = "Thorough (everything)";
@@ -700,10 +704,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                 .description("Optional: the analyst's corrections to the activities, kept with "
                                              + "this investigation so a re-run keeps them.")
                                 .build())
-                        .addBooleanProperty(RUN_ANYWAY_ARG, "True where the user has agreed to characterise "
-                                                            + "thoroughly, past the budget of model calls (where "
-                                                            + "no form can be shown; else the form's default), or "
-                                                            + "to lanes by an "
+                        .addEnumProperty(EFFORT_ARG, EFFORTS, "Optional: the model effort the user chose for "
+                                                              + "characterising where no form can be shown "
+                                                              + "(quick: code only, the default there; standard: "
+                                                              + "within the budget of model calls; thorough: "
+                                                              + "everything); in a chat's form, its default.")
+                        .addBooleanProperty(RUN_ANYWAY_ARG, "True where the user has agreed to lanes by an "
                                                             + "Events XML value where no form can be shown.")
                         .addEnumProperty(EVENTS_XML_ARG, List.of(EVENTS_XML_AS_NEEDED, EVENTS_XML_EACH),
                                 "Optional: each to read every event's Events XML (within the cap) and classify "
@@ -3882,12 +3888,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final Timeline timeline = built.combined();
         context.progress().report("Characterising " + timeline.sessions().size() + " session(s)");
-        final boolean runAnyway = booleanArg(request, RUN_ANYWAY_ARG, false);
+        final ActivityCharacterisation.Level effort = effortArg(request);
         final ActivityCharacterisation.Settings settings = new ActivityCharacterisation.Settings(
                 Math.max(1, config.getCharacteriseExcerptChars()), Math.max(1, config.getCharacteriseBatchItems()),
-                Math.max(0, config.getCharacteriseMaxCalls()), runAnyway, Math.max(1, config.getCharacteriseWorkers()),
-                zone.zone(), corrections, readCache(workspace, cachePath),
-                estimate -> askLevel(request, context, estimate, runAnyway), periods,
+                Math.max(0, config.getCharacteriseMaxCalls()), effort == ActivityCharacterisation.Level.THOROUGH,
+                Math.max(1, config.getCharacteriseWorkers()), zone.zone(), corrections,
+                readCache(workspace, cachePath), estimate -> askLevel(request, context, estimate, effort), periods,
                 context.progress()).withThemes(themes.pending(), priorityDays);
         final Characterised characterised = ActivityCharacterisation.characterise(timeline, byId, names,
                 built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings, context.sideCalls());
@@ -3897,26 +3903,39 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return characterised;
     }
 
-    // Before anything goes to the model, the user is asked how thoroughly (decided by the user, 2026-11-26 and
+    // The effort the call names, or null.
+    private ActivityCharacterisation.Level effortArg(final ToolCall request) {
+        final String effort = NullSafe.trim(stringArg(request, EFFORT_ARG)).toLowerCase(Locale.ROOT);
+        return switch (effort) {
+            case "quick" -> ActivityCharacterisation.Level.QUICK;
+            case "standard" -> ActivityCharacterisation.Level.STANDARD;
+            case "thorough" -> ActivityCharacterisation.Level.THOROUGH;
+            default -> null;
+        };
+    }
+
+    // Before anything goes to the model, the user is asked for the model effort (decided by the user, 2026-11-26 and
     // 2026-11-28): Quick, Standard (the default) or Thorough, each with its model calls and rough time, the thematic
-    // spans' counted in. Where no form can be shown, Standard within the budget, or Thorough with runAnyway.
+    // spans' counted in. Where no form can be shown, the effort the call names, else Quick: the model (over /mcp the
+    // client's, by sampling) isn't spent unasked.
     private ActivityCharacterisation.Chosen askLevel(final ToolCall request,
                                                      final ToolCallContext context,
                                                      final ActivityCharacterisation.Estimate estimate,
-                                                     final boolean runAnyway) {
+                                                     final ActivityCharacterisation.Level effort) {
         if (!context.session().isChat() || !context.userQuestions().canAsk()) {
-            return new ActivityCharacterisation.Chosen(runAnyway
-                    ? ActivityCharacterisation.Level.THOROUGH
-                    : ActivityCharacterisation.Level.STANDARD, false);
+            return new ActivityCharacterisation.Chosen(Objects.requireNonNullElse(effort,
+                    ActivityCharacterisation.Level.QUICK), false);
         }
         final List<String> choices = List.of(LEVEL_QUICK, LEVEL_STANDARD, LEVEL_THOROUGH);
         final Map<String, Object> field = new LinkedHashMap<>();
         field.put("type", "string");
         field.put("title", LEVEL_TITLE);
         field.put("enum", choices);
-        field.put("default", runAnyway
-                ? LEVEL_THOROUGH
-                : LEVEL_STANDARD);
+        field.put("default", switch (Objects.requireNonNullElse(effort, ActivityCharacterisation.Level.STANDARD)) {
+            case QUICK -> LEVEL_QUICK;
+            case STANDARD -> LEVEL_STANDARD;
+            case THOROUGH -> LEVEL_THOROUGH;
+        });
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
         form.put("properties", Map.of(BEYOND_FORM, field));
@@ -3955,7 +3974,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                                   + "recent first; the rest by code)");
         }
         return sb.append(". Thorough: ").append(callsAndTime(estimate, estimate.thoroughCalls()))
-                .append(". How thoroughly?").toString();
+                .append(". How much effort?").toString();
     }
 
     private static String callsAndTime(final ActivityCharacterisation.Estimate estimate, final int calls) {

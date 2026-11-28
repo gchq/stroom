@@ -328,7 +328,7 @@ final class ActivityCharacterisation {
                 settings.periods())))) {
             notes.add("The activities are labelled from their evidence (their main artifacts and terms), not named "
                       + "by the model, as " + (spend.level() == Level.QUICK
-                    ? "Quick ran."
+                    ? "Quick effort ran."
                     : "the budget was spent."));
         }
         NullSafe.consume(spendNote(spend, classified, sideCalls), notes::add);
@@ -1426,7 +1426,7 @@ final class ActivityCharacterisation {
         }
     }
 
-    // What the result says of the thoroughness that ran and what it left to code; null where nothing was to be
+    // What the result says of the effort that ran and what it left to code; null where nothing was to be
     // sent, or there is no model (said apart).
     private static String spendNote(final Spend spend, final Classified classified, final ModelSideCalls sideCalls) {
         final boolean nothingToSend = spend.questions() == null && spend.themes() == null && spend.calls() == 0;
@@ -1436,10 +1436,13 @@ final class ActivityCharacterisation {
         final String left = classified.skipped() + " loose item(s) (" + spend.questionsLeft() + " distinct text(s)) "
                             + "and " + spend.themesLeft() + " theme question(s)";
         return switch (spend.level()) {
-            case QUICK -> "Quick ran" + (spend.asked()
+            case QUICK -> "Quick effort ran" + (spend.asked()
                     ? ", as the user chose"
-                    : "") + ": code alone, no model calls; " + left + " were left to code.";
-            case STANDARD -> "Standard ran" + (spend.asked()
+                    : "") + ": code alone, no model calls; " + left + " were left to code." + (spend.asked()
+                    ? ""
+                    : " The user couldn't be asked: if they agree to model calls, call again with effort=standard "
+                      + "(within the budget) or effort=thorough (everything).");
+            case STANDARD -> "Standard effort ran" + (spend.asked()
                     ? ", as the user chose,"
                     : "") + " within the budget of " + spend.budget() + " model call(s) "
                              + "(stroom.ai.workspace.characteriseMaxCalls)" + (spend.questionsLeft() == 0
@@ -1448,8 +1451,8 @@ final class ActivityCharacterisation {
                     : ", flagged days and the most recent first: " + left + " were left to code." + (spend.asked()
                             ? ""
                             : " The user couldn't be asked: if they agree to Thorough (every question), call again "
-                              + "with runAnyway=true."));
-            case THOROUGH -> "Thorough ran" + (spend.asked()
+                              + "with effort=thorough."));
+            case THOROUGH -> "Thorough effort ran" + (spend.asked()
                     ? ", as the user chose"
                     : "") + ": every question was asked.";
         };
@@ -1722,7 +1725,7 @@ final class ActivityCharacterisation {
     /// @param batchItems   The questions a call.
     /// @param maxCalls     The most model calls Standard makes for characterising and the themes together
     ///                     (`characteriseMaxCalls`).
-    /// @param beyondBudget True if the user agreed to Thorough (runAnyway): what a null `ask` chooses (else
+    /// @param beyondBudget True if the call named the effort Thorough: what a null `ask` chooses (else
     ///                     Standard).
     /// @param workers      The batches run at once.
     /// @param zone         The user's zone, for the times sent and the items' days.
@@ -2361,7 +2364,7 @@ final class ActivityCharacterisation {
     // --------------------------------------------------------------------------------
 
 
-    /// How thoroughly the model is asked (decided by the user, 2026-11-28).
+    /// The model effort: how much the model is asked (decided by the user, 2026-11-28).
     enum Level {
         /// Code only: anchors, themes merged in code; no model calls.
         QUICK,

@@ -225,9 +225,9 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         final McpTestClient sampling = clients.sampling(admin, true, TestE2eActivityTimeline::standIn);
 
         // Over MCP no form asks the user first (decided by the user, 2026-11-26: always asked before the model is
-        // called), so runAnyway says they agreed.
+        // called), so the effort says what they agreed to (2026-11-28: without it, Quick, no model calls).
         final Map<String, Object> result = sampling.json("activity_timeline", timeline(Map.of(
-                "characterise", true, "runAnyway", true)));
+                "characterise", true, "effort", "thorough")));
         dump("activity_timeline, characterised by sampling", result);
 
         final Map<String, Object> characterisation = (Map<String, Object>) result.get("characterisation");

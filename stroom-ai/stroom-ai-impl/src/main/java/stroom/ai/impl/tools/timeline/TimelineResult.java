@@ -741,9 +741,9 @@ final class TimelineResult {
         map.put("items", characterised.allItems().size());
         map.put("items_placed", placed);
         map.put("model_calls", characterised.calls());
-        // The thoroughness that ran, its budget, and what it left to code (decided by the user, 2026-11-28).
+        // The effort that ran, its budget, and what it left to code (decided by the user, 2026-11-28).
         final ActivityCharacterisation.Spend spend = characterised.spend();
-        map.put("level", spend.level().name().toLowerCase(Locale.ROOT));
+        map.put("effort", spend.level().name().toLowerCase(Locale.ROOT));
         map.put("budget_calls", spend.budget());
         map.put("distinct_texts", characterised.counts().distinct());
         map.put("questions_asked", characterised.counts().questions());

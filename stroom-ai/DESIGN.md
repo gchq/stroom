@@ -1259,11 +1259,20 @@ data and, when a question or a skill asks, the backing Event XML.
   `ChatModelSideCalls` (`ModelStreamer.callUnseen`, as step and compaction summaries; tokens added to the run's
   usage; the run's stop), over `/mcp` the client's by MCP sampling (`McpSampling`, `sampling/createMessage`, where
   the client says it can; the wait as long as a form's and not counted against the call's time limit), else none
-  (strong links only, the result saying the loose items weren't classified). Batches of `characteriseBatchItems`
-  (50) in parallel up to `joinWorkers`, each item's text cut to `characteriseExcerptChars` (500), at most
-  `characteriseMaxItems` (1,000) a run unless the user agrees (the chat's form, `runAnyway` over MCP); answers
+  (strong links only, the result saying the loose items weren't classified). Asked once per question (decided by the
+  user 2026-11-28, from chat 197: a year's endpoint events took ~189 calls, then sequential themes): items sharing a
+  text signature (`TextSignature`) and nearby activities are one question; each item offered only the activities with
+  a session within +-7 days (at most 20); each session sent once by id; excerpts of `characteriseExcerptChars` (200);
+  host, source and the session before only where they differ. Batches of `characteriseBatchItems` (50) in parallel up
+  to `characteriseWorkers`; a run of point events with one signature is a theme in code; the thematic spans' questions
+  cached per question and run in parallel too. The **model effort**, chosen once in one form with each effort's calls
+  and rough time: Quick (code only), Standard (at most `characteriseMaxCalls`, 100, model calls for characterising and
+  themes together; findings' days, then the most recent, first) or Thorough (everything); without a form, the
+  `effort` argument, else Quick (2026-11-28: the model, over `/mcp` the client's, isn't spent unasked). Measured on the
+  insider dataset at Thorough: a week's 162 loose items became 14 distinct texts, characterising's calls 4 to 1 and
+  its payload 94k to 14k characters, all model calls 8 to 5 (three weeks: 387 to 38, 8 to 1, 14 to 7). Answers
   checked in code, low confidence `unclear` with its reason, a batch asked once more if its answer can't be read; one
-  more call names the activities; answers and names cached in the workspace by item text and profiles.
+  more call names the activities; answers cached per question (signature plus the activities offered).
 * **Corrections** kept per investigation: in the chat's workspace beside the timeline's tables
   (`corrections.json`), applied last on every re-run; `move`, `merge`, `rename`. A skill isn't updated from them
   (that stays `propose_skill`'s, when the analyst asks).
