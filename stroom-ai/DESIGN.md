@@ -1664,6 +1664,13 @@ is the user's choice.
   accounts. Every result names the recommended lanes (`view.lanes.said`, `recommended`), e.g. "Lanes by host (1
   lane). Recommended: application (4 values, 98% of events)". Nothing is asked where nothing fits better than host
   (the user confirmed both rules).
+* **Lanes by account show the logon account (decided by the user 2026-11-28, from the headless review)**: a source read
+  by logon id gives the account each event was matched on; a source read by person id gives each event its account
+  field's value (the user field found as for a logon source: the call's `userField`, an AGENTS `## Fields` `user:`
+  line, plans, conventions such as `user.name`), fetched in the same scan, so each account carrying the person id (an
+  admin one too) is a lane of its own; the person key still decides what is read. With no account field, its events
+  show the person id and the result's lane notes say so. Account is recommended where there are several accounts,
+  linked or a person-read source's logon accounts.
 * **Events opened from the chart, and Copy at the drawn level (2026-11-28)**: `gantt_chart` writes
   `%% refs <StreamId:EventId> | <StreamId:EventId>` per task from a table's `start_ref`/`end_ref` columns (else a
   row's own `StreamId`/`EventId`); the timeline's spans, activities and levels tables carry them. A click on a bar's
