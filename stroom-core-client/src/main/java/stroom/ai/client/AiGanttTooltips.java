@@ -115,18 +115,19 @@ final class AiGanttTooltips {
 
     /// @param task A task.
     /// @return The links a pinned tooltip lists, opening the events it starts and ends at in Stroom (a marker's
-    /// own), each labelled by what it is and named by its event (or "Start" or "End"); empty for none.
+    /// own), each labelled by what it is and named by its event's label (the `%% about`'s start or end detail, e.g.
+    /// `View CUST-00739`), else by its event (e.g. `record.view`, or "Start" or "End"); empty for none.
     static List<EventLink> eventLinks(final Task task) {
         final List<EventLink> links = new ArrayList<>();
         final String start = AiGanttChart.eventLink(task, true);
         if (start != null) {
             links.add(new EventLink(task.isMarker()
                     ? "Event"
-                    : "Start event", edgeName(task, true), start));
+                    : "Start event", linkName(task, true), start));
         }
         final String end = AiGanttChart.eventLink(task, false);
         if (end != null) {
-            links.add(new EventLink("End event", edgeName(task, false), end));
+            links.add(new EventLink("End event", linkName(task, false), end));
         }
         return links;
     }
@@ -286,6 +287,18 @@ final class AiGanttTooltips {
                 : start
                         ? "Start"
                         : "End";
+    }
+
+    // The name of a link to one of a task's events: its label where the chart has it, else its event's name.
+    private static String linkName(final Task task, final boolean start) {
+        final String detail = task.about() == null
+                ? null
+                : start
+                        ? task.about().startDetail()
+                        : task.about().endDetail();
+        return detail != null
+                ? detail
+                : edgeName(task, start);
     }
 
     // A line of an event and what it was of, where either is known.

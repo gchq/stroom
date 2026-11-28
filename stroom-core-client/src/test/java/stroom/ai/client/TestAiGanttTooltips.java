@@ -148,6 +148,19 @@ class TestAiGanttTooltips {
         assertThat(AiGanttTooltips.eventLinks(tasks.get(2))).containsExactly(
                 new AiGanttTooltips.EventLink("Event", "Copy-File", "?action=open-stream&id=11&recordNo=4"));
         assertThat(AiGanttTooltips.eventLinks(tasks.get(4))).isEmpty();
+        // An event the chart has a label of is named by it (the headless checks of 2026-11-29: a pinned marker's
+        // link read "record.view").
+        final MermaidGantt labelled = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    View CUST-00739 (1 event) :milestone, 2026-11-23 11:00:00, 0d
+                    %% events record.view |
+                    %% refs 9:9914 |
+                    %% about  | 1 | View CUST-00739 |
+                """);
+        assertThat(AiGanttTooltips.eventLinks(labelled.getSections().getFirst().tasks().getFirst()))
+                .containsExactly(new AiGanttTooltips.EventLink("Event", "View CUST-00739",
+                        "?action=open-stream&id=9&recordNo=9914"));
 
         final String pinned = AiGanttTooltips.pinned(tasks.get(0), WITH_REFS, "ai-gantt-c1").asString();
         // Its links, escaped, and it can take the focus so Tab reaches them.
