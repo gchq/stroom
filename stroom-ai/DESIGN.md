@@ -1285,7 +1285,14 @@ data and, when a question or a skill asks, the backing Event XML.
   significant term (held by at most half the sessions) and each session's next to start, never every pair (20,000
   sessions: over 586 s before, about 6 s after), with the links, weights and clusters comparing every pair gave;
   placing items finds the session before by binary search and the strong links by an index, not every session or
-  anchor.
+  anchor. Bounded (decided by the user 2026-11-28, over an on-disk graph or a frequency cap): shared terms link two
+  sessions only where their starts are within 7 days (`SessionGraph.TERM_WINDOW_MS`; posting lists in start order,
+  so pairs further apart are never visited; artifacts and time unbounded), and each session keeps its 20 strongest
+  links (`SessionGraph.TOP_K`; by weight, then the partner's id number), a link kept where it is in either end's
+  top, links by a shared artifact or by time always kept (they rank too, taking slots); a bounded heap per session
+  while the pairs are weighed (20,000 sessions in one week with a term in 40%: about 4 s and under 300 MB, where it
+  ran out of heap). Where no session has over 20 links and no term link spans over 7 days, the links, weights and
+  clusters are exactly as before. Leiden itself (boxed maps) is left until a real run shows it slow.
 * **Attached defaults** (decided by the user 2026-11-28): every person tool (activity_timeline, compare_activity and
   its screen, sequence_query) defaults to what is attached to the chat, by one helper (`AttachedSources`): an
   attached table's query (its data source under its conditions, `SourceFilters` applying them to every read of that

@@ -2067,7 +2067,9 @@ unnamed, as the timeline's do.
   file's name; a URL's domain and first path segment; normalised so "Report v2.docx" and "Report.docx" are one), by
   significant terms they share (in 2 or more spans and at most half), and by being close in time (2 minutes, each
   next span to start; built from an index of each shared artifact and significant term to the sessions holding it,
-  never by comparing every pair: `SessionGraph`, 2026-11-28, the same links, weights and clusters); its clusters by
+  never by comparing every pair: `SessionGraph`, 2026-11-28; bounded by the user's choice: shared terms link only
+  spans starting within 7 days of each other, and each span keeps its 20 strongest links (in either end's top) plus
+  every artifact and time link; otherwise the same links, weights and clusters); its clusters by
   `Leiden` (the chart analytics' algorithm, ported from the generic
   visualisations, deterministic) of 2 or more spans with an artifact or term link are the anchor activities, with a
   profile (top artifacts, key terms, applications) and a label from it. Pass 2, the model: free-text items (an
