@@ -649,7 +649,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         .addStringProperty(USER_FIELD_ARG, "Optional: the field holding the user in every source "
                                                            + "that has it (a skill's), before the other ways.")
                         .addStringProperty(TIME_FROM_ARG, "The period's start: a date, ISO 8601 or a date "
-                                                          + "expression (default " + DEFAULT_FROM + "). A date "
+                                                          + "expression (default " + DEFAULT_FROM + ", or the "
+                                                          + DEFAULT_DAYS + " days to the person's latest events "
+                                                          + "where those hold none). A date "
                                                           + "alone is a whole day in timeZone: timeFrom "
                                                           + "2026-11-09 and timeTo 2026-11-13 are those five days.")
                         .addStringProperty(TIME_TO_ARG, "The period's end (default " + DEFAULT_TO + "); a date "

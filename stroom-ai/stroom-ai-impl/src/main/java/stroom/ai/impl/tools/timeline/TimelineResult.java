@@ -322,10 +322,16 @@ final class TimelineResult {
                                         final boolean chat) {
         final Map<String, Object> map = new LinkedHashMap<>();
         map.put("entity", entity);
-        map.put("time", Map.of("from", TimelineTables.iso(period.fromMs()), "to", TimelineTables.iso(period.toMs())));
+        final Map<String, Object> time = new LinkedHashMap<>();
+        time.put("from", TimelineTables.iso(period.fromMs()));
+        time.put("to", TimelineTables.iso(period.toMs()));
+        NullSafe.consume(period.note(), note -> time.put("note", note));
+        map.put("time", time);
         map.put("overview", true);
-        map.put("why", known + " events in the period, more than the " + cap + " a timeline reads (stroom.ai."
-                       + "workspace.timelineMaxEvents): none was read; here they are a day at a time.");
+        map.put("why", (period.note() == null
+                ? ""
+                : period.note() + " ") + known + " events in the period, more than the " + cap + " a timeline reads "
+                       + "(stroom.ai.workspace.timelineMaxEvents): none was read; here they are a day at a time.");
         map.put("events_in_period", counts.stream().map(counted -> {
             final Map<String, Object> one = new LinkedHashMap<>();
             one.put("source", counted.source());
