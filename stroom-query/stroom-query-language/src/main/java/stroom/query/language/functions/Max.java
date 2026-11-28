@@ -16,10 +16,14 @@
 
 package stroom.query.language.functions;
 
+import java.text.ParseException;
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Max.NAME,
-        commonReturnType = ValDouble.class,
+        commonReturnType = Val.class,
         commonReturnDescription = "The largest value of all values.",
         signatures = {
                 @FunctionSignature(
@@ -31,11 +35,12 @@ package stroom.query.language.functions;
                                 argType = ValNumber.class)),
                 @FunctionSignature(
                         category = FunctionCategory.MATHEMATICS,
-                        description = "Determines the maximum value from all the arguments.",
+                        description = "Determines the maximum value from all the arguments. Nulls are left out, and " +
+                                      "the result is null only if every value is. " + OneType.HELP,
                         args = @FunctionArg(
                                 name = "arg",
                                 description = "Field, the result of another function or a constant.",
-                                argType = ValNumber.class,
+                                argType = Val.class,
                                 isVarargs = true,
                                 minVarargsCount = 2))
         })
@@ -43,8 +48,36 @@ class Max extends AbstractAggregateFunction {
 
     static final String NAME = "max";
 
-    public Max(final String name) {
+    private final Supplier<ZoneId> zone;
+
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
+    /// @param name              The name the function was called by.
+    public Max(final ExpressionContext expressionContext, final String name) {
         super(name, new Calc());
+        zone = new QueryZone(expressionContext);
+    }
+
+    // Constants given as arguments are of one type, and a whole number written in the expression is a long.
+    @Override
+    public void setParams(final Param[] given) throws ParseException {
+        if (given.length < 2) {
+            super.setParams(given);
+            return;
+        }
+        final OneType oneType = OneType.of(name, given, zone);
+        final Param[] params = new Param[given.length];
+        for (int i = 0; i < given.length; i++) {
+            params[i] = oneType.fitConstant(given[i]);
+        }
+        super.setParams(params);
+    }
+
+    // The values of a row given as arguments are of one type. Those of a column, which has one type, are as they are.
+    @Override
+    ValErr prepare(final Val[] vals) {
+        return OneType.fitAll(name, vals, zone);
     }
 
 

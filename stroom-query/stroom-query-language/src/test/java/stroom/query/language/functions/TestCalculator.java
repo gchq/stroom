@@ -122,6 +122,13 @@ class TestCalculator {
     // Evaluates an expression whose fields a, b and c are of the types given, as `type:value`, in a query whose
     // time zone is Europe/London.
     static String evalTyped(final String expression, final String... fields) throws ParseException {
+        return evalTyped(DateFunctionTestUtil.LONDON, expression, fields);
+    }
+
+    // As evalTyped(String, String...), in the context given.
+    static String evalTyped(final ExpressionContext expressionContext,
+                            final String expression,
+                            final String... fields) throws ParseException {
         final FieldIndex fieldIndex = new FieldIndex();
         final Val[] values = new Val[fields.length];
         for (int i = 0; i < fields.length; i++) {
@@ -129,7 +136,7 @@ class TestCalculator {
             values[i] = typed(fields[i]);
         }
         final Expression parsed = new ExpressionParser(new ParamFactory(Map.of()))
-                .parse(DateFunctionTestUtil.LONDON, fieldIndex, expression);
+                .parse(expressionContext, fieldIndex, expression);
         parsed.setStaticMappedValues(Map.of());
         final stroom.query.language.functions.ref.ValueReferenceIndex index =
                 new stroom.query.language.functions.ref.ValueReferenceIndex();
@@ -153,6 +160,8 @@ class TestCalculator {
             case "duration" -> ValDuration.create(Duration.parse(value));
             case "period" -> ValPeriod.create(Period.parse(value));
             case "date" -> ValDate.create(LocalDate.parse(value));
+            case "string" -> ValString.create(value);
+            case "null" -> ValNull.INSTANCE;
             case "datetime" -> ValDateTime.create(Instant.parse(value));
             default -> throw new IllegalArgumentException(type);
         };

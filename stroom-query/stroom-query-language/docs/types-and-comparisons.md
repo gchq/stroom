@@ -328,7 +328,13 @@ and offers the brackets that say what it means: `(a and b) or c`.
 
 **One type.** The branches of `if()` and `case()`, the values of a list (`['a', 'b']`), and what is given to
 `max(a, b)`, `min(a, b)` and `coalesce()` are of one type, with the widening of arithmetic. Null can be one of them.
-`if(x, 1, 'none')` is refused.
+`if(x, 1, 'none')` is refused. A date widens to a datetime at midnight in the time zone of the query, as PostgreSQL
+widens a date to a timestamp, and a duration and a period aren't one type. Until stage 4, the type is that of the
+constants, a mix of which is refused, and a value of a row that doesn't fit it is an error for the row. Until the
+literals of stage 3, a whole number written in an expression is a double, though it is made a long so that
+`if(x, Count, 0)` and `max(Count, 0)` don't widen `Count`, and the tests of `case()` compare numbers by their exact
+value whatever their types, as `=` will in stage 4, so that `case(Count, 1, …)` matches the long 1. Decided
+2026-11-28.
 
 ### Totals
 

@@ -18,7 +18,9 @@ package stroom.query.language.functions;
 
 import stroom.query.language.functions.ref.StoredValues;
 
+import java.math.BigDecimal;
 import java.text.ParseException;
+import java.time.ZoneId;
 import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
@@ -32,7 +34,8 @@ import java.util.function.Supplier;
                 description = "Similar to a switch statement. The arguments are split into 3 parts: " +
                         "the input value to compare, pairs of test values with their respective output values " +
                         "and a default result if no matches are found. It must always have an even number " +
-                        "of arguments and can have any number of test/result pairs.",
+                        "of arguments and can have any number of test/result pairs. Only the tests up to the " +
+                        "one that matches, and the result that is given, are worked out. " + OneType.HELP,
                 args = {
                         @FunctionArg(
                                 name = "input",
@@ -61,22 +64,41 @@ import java.util.function.Supplier;
 class Case extends AbstractManyChildFunction {
 
     static final String NAME = "case";
+    private final Supplier<ZoneId> zone;
     private Generator gen;
     private boolean simple;
+    private OneType oneType;
 
-    public Case(final String name) {
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
+    /// @param name              The name the function was called by.
+    public Case(final ExpressionContext expressionContext, final String name) {
         super(name, 4, Integer.MAX_VALUE);
+        zone = new QueryZone(expressionContext);
     }
 
     @Override
-    public void setParams(final Param[] params) throws ParseException {
-        super.setParams(params);
-
-        if (params.length % 2 == 1) {
+    public void setParams(final Param[] given) throws ParseException {
+        if (given.length % 2 == 1) {
             throw new ParseException("Expected to get an even number of arguments of '" + name + "' function", 0);
         }
+        // The results and the otherwise value are of one type, and the tests are only compared with the input.
+        final Param[] params = given.clone();
+        if (params.length >= 4) {
+            final Param[] results = new Param[params.length / 2];
+            for (int i = 2, j = 0; i < params.length; i += 2, j++) {
+                results[j] = params[i];
+            }
+            results[results.length - 1] = params[params.length - 1];
+            oneType = OneType.of(name, results, zone);
+            for (int i = 2; i < params.length; i += 2) {
+                params[i] = oneType.fitConstant(params[i]);
+            }
+            params[params.length - 1] = oneType.fitConstant(params[params.length - 1]);
+        }
+        super.setParams(params);
 
-        // See if this is a static computation.
         simple = true;
         for (final Param param : params) {
             if (!(param instanceof Val)) {
@@ -86,20 +108,17 @@ class Case extends AbstractManyChildFunction {
         }
 
         if (simple) {
-            // Static computation.
-            final Object input = params[0];
+            final Val input = (Val) params[0];
 
-            Object newValue = params[params.length - 1];
+            Val newValue = (Val) params[params.length - 1];
             for (int i = 1; i < params.length - 1; i += 2) {
-                final Object testValue = params[i];
-
-                if (input.equals(testValue)) {
-                    newValue = params[i + 1];
+                if (isSameValue(input, (Val) params[i])) {
+                    newValue = (Val) params[i + 1];
                     break;
                 }
             }
 
-            gen = new StaticValueGen(Val.create(newValue));
+            gen = new StaticValueGen(newValue);
         }
     }
 
@@ -113,7 +132,7 @@ class Case extends AbstractManyChildFunction {
 
     @Override
     protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(childGenerators);
+        return new Gen(childGenerators, oneType);
     }
 
     @Override
@@ -124,16 +143,40 @@ class Case extends AbstractManyChildFunction {
         return super.hasAggregate();
     }
 
+    // A test is `=` with the input, under which numbers are the same exact value whatever their types, so the long 1
+    // is the 1 written in the expression, which is a double until the literals of stage 3. Other values are compared
+    // as they are until stage 4.
+    private static boolean isSameValue(final Val input, final Val test) {
+        if (input.type().isNumber() && test.type().isNumber()) {
+            final BigDecimal left = toExact(input);
+            final BigDecimal right = toExact(test);
+            return left != null && right != null && left.compareTo(right) == 0;
+        }
+        return input.equals(test);
+    }
 
-    // --------------------------------------------------------------------------------
-
+    private static BigDecimal toExact(final Val number) {
+        if (number instanceof final ValDecimal decimal) {
+            return decimal.getValue();
+        } else if (number instanceof ValDouble || number instanceof ValFloat) {
+            final double value = number.toDouble();
+            return Double.isFinite(value)
+                    ? new BigDecimal(value)
+                    : null;
+        }
+        return BigDecimal.valueOf(number.toLong());
+    }
 
     private static final class Gen extends AbstractManyChildGenerator {
 
-        Gen(final Generator[] childGenerators) {
+        private final OneType oneType;
+
+        Gen(final Generator[] childGenerators, final OneType oneType) {
             super(childGenerators);
+            this.oneType = oneType;
         }
 
+        // Only the tests up to the one that matches, and the one result that is given, are worked out.
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
@@ -142,29 +185,23 @@ class Case extends AbstractManyChildFunction {
             }
 
             try {
-                Val newVal = childGenerators[childGenerators.length - 1].eval(storedValues, childDataSupplier);
-                if (!newVal.type().isNull() && !newVal.type().isValue()) {
-                    return ValErr.wrap(newVal);
-                }
-                Object newValue = newVal;
-
+                int result = childGenerators.length - 1;
                 for (int i = 1; i < childGenerators.length - 1; i += 2) {
                     final Val testValue = childGenerators[i].eval(storedValues, childDataSupplier);
                     if (!testValue.type().isValue()) {
                         return ValErr.wrap(testValue);
                     }
-
-                    if (val.equals(testValue)) {
-                        newVal = childGenerators[i + 1].eval(storedValues, childDataSupplier);
-                        if (!newVal.type().isNull() && !newVal.type().isValue()) {
-                            return ValErr.wrap(newVal);
-                        }
-                        newValue = newVal;
+                    if (isSameValue(val, testValue)) {
+                        result = i + 1;
                         break;
                     }
                 }
 
-                return Val.create(newValue);
+                final Val newVal = childGenerators[result].eval(storedValues, childDataSupplier);
+                if (!newVal.type().isNull() && !newVal.type().isValue()) {
+                    return ValErr.wrap(newVal);
+                }
+                return oneType.fit(newVal);
 
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());

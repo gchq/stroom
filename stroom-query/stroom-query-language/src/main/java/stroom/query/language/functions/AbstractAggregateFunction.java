@@ -52,7 +52,16 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
 
     @Override
     protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(childGenerators, calculator);
+        return new Gen(childGenerators, calculator, this);
+    }
+
+    /// Prepares the values of a row that are given as arguments, rather than those of a column, before they are worked
+    /// out.
+    ///
+    /// @param vals The values, which can be changed.
+    /// @return An error for the row, or `null` if they can be worked out.
+    ValErr prepare(final Val[] vals) {
+        return null;
     }
 
     @Override
@@ -98,20 +107,28 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
     private static final class Gen extends AbstractManyChildGenerator {
 
         private final Calculator calculator;
+        private final AbstractAggregateFunction function;
 
-        Gen(final Generator[] childGenerators, final Calculator calculator) {
+        Gen(final Generator[] childGenerators,
+            final Calculator calculator,
+            final AbstractAggregateFunction function) {
             super(childGenerators);
             this.calculator = calculator;
+            this.function = function;
         }
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+            final Val[] vals = new Val[childGenerators.length];
+            for (int i = 0; i < vals.length; i++) {
+                vals[i] = childGenerators[i].eval(storedValues, childDataSupplier);
+            }
+            final ValErr error = function.prepare(vals);
+            if (error != null) {
+                return error;
+            }
             Val value = ValNull.INSTANCE;
-            for (final Generator gen : childGenerators) {
-                final Val val = gen.eval(storedValues, childDataSupplier);
-//                if (!val.type().isValue()) {
-//                    return val;
-//                }
+            for (final Val val : vals) {
                 value = calculator.calc(value, val);
             }
             return value;

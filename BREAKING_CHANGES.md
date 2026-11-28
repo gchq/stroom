@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v8.0]
 
+* The values that `if()` and `case()` give, and those given to `max(a, b)` and `min(a, b)`, must be of one type, with
+  the widening of arithmetic: a long widens to a decimal or a double, a decimal to a double, and a date to a date and
+  time. Constants that aren't of one type, such as `if(x, 1, 'none')`, are refused when the expression is parsed, and
+  a value of a row that doesn't fit the constants, such as a number from `if(x, Count, 'none')`, is an error for the
+  row. `max(a, b)` and `min(a, b)` of values that aren't of one type, such as a duration and a period
+  (`max(90m, 1d)`), are refused, or an error for the row. A whole number written in the expression, such as the `0`
+  of `if(x, Count, 0)` or `max(Count, 0)`, is now a long, so `Count` is no longer made a double. `case()` now works
+  out only the tests up to the one that matches and the result it gives, so an error in another is no longer the
+  result, and a test that is a number matches a number of another type of the same value, so `case(Count, 1, 'one',
+  'other')` matches the long 1. `if()` of a null condition gives its third value, where it gave null.
+
+  **Review expressions whose branches mix types**, e.g. change `if(x, Count, 'none')` to
+  `if(x, toString(Count), 'none')`, and `max(90m, 1d)` to `max(90m, toDuration(1d))`.
+
 * `typeOf()` of a date and time, such as `now()`, is now `datetime` and not `date`. `date` is the name of a new type,
   for a day with no time.
 

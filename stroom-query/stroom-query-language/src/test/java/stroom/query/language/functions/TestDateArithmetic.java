@@ -93,8 +93,6 @@ class TestDateArithmetic {
             "parseDuration('1d 2h 30m')|95400000",
             "max(1h, 25m)|3600000",
             "min(1h, 25m)|1500000",
-            "min(90m, 1d)|5400000",
-            "max(90m, 1d)|86400000",
             "max(1d, 1w)|604800000",
             "average(1h, 2h)|5400000",
             "average(1d, 3d)|172800000",
@@ -160,6 +158,22 @@ class TestDateArithmetic {
             "toDouble(1M)|A period is not a number",
             "toInteger(1d)|A period is not a number"})
     void notANumber(final String expression, final String message) {
+        assertThatThrownBy(() -> eval(expression))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
+    }
+
+    // A duration and a period aren't of one type, so max() and min() of them are refused.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "min(90m, 1d)|The values that min() gives must be of one type, but are a duration and a period",
+            "max(90m, 1d)|The values that max() gives must be of one type, but are a duration and a period",
+            "max(1M, 1000h)|must be of one type",
+            "min(1000h, 1M)|must be of one type",
+            "min(1M, 1d, 1h)|must be of one type",
+            "min(1h, 1d, 1M)|must be of one type",
+            "max(1h, 1d, 1y)|must be of one type"})
+    void durationsAndPeriodsAreNotOneType(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining(message);
@@ -303,12 +317,7 @@ class TestDateArithmetic {
             "round(1d)|Can't round a period",
             "parseDuration(parsePeriod('P1M'))|can't be used as a duration",
             "average(parsePeriod('P1M'), 1y)|Can't average a period",
-            "max(1M, 1000h)|A period of months or years can't be compared",
-            "min(1000h, 1M)|A period of months or years can't be compared",
-            "min(1M, 1d, 1h)|A period of months or years can't be compared",
-            "min(1h, 1d, 1M)|A period of months or years can't be compared",
             "max(1M)|A period of months or years can't be compared",
-            "max(1h, 1d, 1y)|A period of months or years can't be compared",
             "max(1y, 1y)|A period of months or years can't be compared",
             "inRange(1d, 1h, 1M)|A period of months or years can't be compared",
             "inRange(12M, 1y, 2y)|A period of months or years can't be compared",

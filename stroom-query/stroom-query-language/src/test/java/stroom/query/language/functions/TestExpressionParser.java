@@ -2095,7 +2095,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("${val1}+${val2}", ValNull.INSTANCE, Val.of(ValLong.create(1), ValNull.INSTANCE)),
                         // Null can be given a value.
                         TestCase.of("if(isNull(${val1}),0,${val1})+${val2}",
-                                ValDouble.create(1),
+                                ValLong.create(1),
                                 Val.of(ValNull.INSTANCE, ValLong.create(1))),
                         // Text is still joined without the nulls.
                         TestCase.of("'a'+null()", ValString.create("a")),
@@ -2157,7 +2157,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         // As for the other operators, the first value that can't be added gives the result.
                         TestCase.of("null()+true()", ValNull.INSTANCE),
                         // Booleans can be counted by making them numbers.
-                        TestCase.of("sum(if(true(),1,0),if(false(),1,0),toInteger(true()))", ValDouble.create(2)),
+                        TestCase.of("sum(if(true(),1,0),if(false(),1,0),toInteger(true()))", ValLong.create(2)),
                         // Dates and durations are numbers.
                         TestCase.of("${val1}+${val2}",
                                 ValDateTime.create(1500),

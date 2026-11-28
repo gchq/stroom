@@ -35,7 +35,7 @@ public class TestCase extends AbstractFunctionTest<Case> {
                         ValLong.create(100),
                         ValLong.create(2),
                         ValLong.create(200),
-                        ValString.create("NO MATCH")),
+                        ValLong.create(-1)),
                 TestCase.of(
                         "matchString",
                         ValString.create("two"),
