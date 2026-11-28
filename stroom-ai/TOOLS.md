@@ -3558,8 +3558,14 @@ start when the attached tab is a dashboard (`BuiltInToolGroups`). All are read-o
 Core · read-only · chat only · Classes: `GanttChartTool`, `GanttCharts`; `stroom.ai.shared.MermaidGantt`,
 `MermaidGanttParser` (`stroom-core-shared`); in the chat, `AiMermaidCharts` and `AiGanttChart` (`stroom.ai.client`)
 
-Draws a workspace table of times as a timeline in the chat: it writes a ```` ```mermaid ```` `gantt` block for the
-agent to put in its reply as it is, and the chat draws it. The agent never writes chart code. It is the only chart
+Draws a workspace table of times as a timeline in the chat: it writes a ```` ```mermaid ```` `gantt` block, kept
+with the result (the TOOL_RESULT record's `charts`, by id: the first 12 hex digits of the block's SHA-256), and gives
+the agent a marker, `[chart:<id>]`, to put on a line of its own in its reply (decided by the user 2026-11-28; chat
+197's retyped block was 46,000 characters and most of the answer's time). The chat puts the block back at the marker
+(`AiChartMarkers.expand`, `stroom-core-shared`) and draws it as any Mermaid block; a marker whose chart isn't known
+shows "(Chart not available.)", never the marker; a block the agent writes itself is still drawn. The stored answer,
+read on every later turn, holds only the marker; "Copy as Markdown" and a chat download put the block back.
+activity_timeline's chart ready for a chat's reply is given the same way. The agent never writes chart code. It is the only chart
 the chat draws: for any other kind (a heat map, a network, a pie, bars or lines, a map) the result and the
 description say to offer only a dashboard (`propose_dashboard`, `propose_visualisation`), never a chat chart that
 approximates it; where a timeline is asked for and the user hasn't said where, the agent asks (chat or dashboard).

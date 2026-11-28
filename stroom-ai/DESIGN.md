@@ -1626,6 +1626,11 @@ is the user's choice.
   again or Escape (the legend still picks a name out); "Show links" draws every child-to-parent connector of the
   levels shown. A legend item cut short shows its whole name in the same tooltip, also when reached with Tab. Not
   yet: cut-short lane labels keep their SVG `title`.
+* **Charts by marker, as built (2026-11-28, chat 197)**: the agent no longer retypes a chart (46,000 characters there,
+  most of the answer's time): gantt_chart and activity_timeline's ready chart keep the block with the tool result
+  (`ToolResultRecord.charts`, by a content hash id) and give the agent `[chart:<id>]` to place; the chat expands each
+  marker before rendering (`AiChartMarkers`), from the TOOL_RESULT messages it already has; the e2e week's ready chart
+  went from 5,569 characters to 20.
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),
