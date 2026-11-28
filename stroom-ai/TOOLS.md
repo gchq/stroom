@@ -181,7 +181,7 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 | `list_data_sources` | Lists the data sources the user can query | search | yes | | | | View, Use | |
 | `list_visualisations` | The charting libraries installed, the chart kinds each draws, and the Visualisations in Stroom | content | yes | dashboards | | | View, Use | trusted |
 | `ls` | Lists the workspace's files | core | yes | | | | | |
-| `memory` | Reads and changes the user's and the chat's memory | core | no | | | | | chat, trusted, ro calls |
+| `memory` | Reads and changes the user's and the chat's memory (Ask and Plan modes: `list` and `read` only; notes the user wrote are marked as theirs) | core | no | | | | | chat, trusted, ro calls |
 | `pipeline` | Chains data tools over workspace files | core | yes | | | | | |
 | `preview_extraction` | Tries a draft search extraction for the attached dashboard's table on some of its events, by stepping | content | yes | dashboards | Stepping, View Data | | View | chat, slot |
 | `processor_tasks` | Processing failures and why, backlogs, task lists and counts across the cluster | processing | yes | processing | Manage Processors | View Data | | |

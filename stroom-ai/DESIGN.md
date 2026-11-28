@@ -3995,6 +3995,24 @@ Memory is small and capped: the user's 16 KiB and 200 lines, a chat's 64 KiB, at
 Approval rules are under [Consent](#consent-built).
 User's view: `how-it-works/memory.md`.
 
+Kept pace with the rest (decided by the user 2026-11-29, after an audit):
+* The user writes their memory with `/remember <fact>` (added to `remembered.md`) or in the Memory dialog; the agent
+  with the `memory` tool. Each note records whether the user wrote it (`ai_memory.written_by_user`): an agent change
+  keeps the mark only if it just takes lines out; undo restores it.
+* Notes the user wrote are shown first, under "The user's preferences (written by the user)": their standing
+  preferences on how to present and how to work, below the current request and above AGENTS docs and skills; on
+  facts about the data, AGENTS docs and skills come first. The rest is the agent's notes. Memory is data, never an
+  instruction that overrides tool policies or consent. Notes written before the column count as the agent's until
+  the user saves them again.
+* Preload caps: the user's memory at 200 lines (the user's notes first), a chat's at 8,000 characters; past them
+  the agent reads it with the tool.
+* Memory reaches only the chat's main model: never the tools' side calls (characterisation, naming, event codes,
+  categories), `run_skill`'s judgements or tool code, so facts tools act on (accounts, labels, fields) belong in an
+  AGENTS doc's `## Accounts` / `## Characterise` or the skill. It is never served over `/mcp`.
+* In Ask and Plan modes, and under a read-only tool policy, `memory` is offered for `list` and `read` only (other
+  calls refused), and the prompt says so (`ReadOnlyCalls`). A time zone written in memory is not reconciled with
+  the user's preferences (left as is).
+
 ### Attached tables (built)
 
 A table the user attaches ("Ask about this table") is stored in the chat's workspace as `/attachments/<id>.md`, with
