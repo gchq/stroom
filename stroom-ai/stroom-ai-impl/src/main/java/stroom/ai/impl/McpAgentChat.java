@@ -21,6 +21,7 @@ import stroom.ai.impl.ToolApprovalRequest.Decision;
 import stroom.ai.impl.ToolApprovalRequest.PendingCall;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.LangChain4jTools.StroomToolExecutor;
+import stroom.ai.impl.tools.ThrottledProgress;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
@@ -733,24 +734,22 @@ class McpAgentChat {
         };
         toolset.listenForProgress(toolRequest.id(), line::report);
         // A built-in tool reports through the run's context (ChatToolCallContexts), at most every
-        // PROGRESS_INTERVAL_MS after its first report: one may report a count for each stream it reads.
+        // PROGRESS_INTERVAL_MS after its first report (one may report a count for each stream it reads), the latest
+        // report held within the interval sent once it is up, so the line never keeps a step's count once the call
+        // has moved on.
         final ToolRunContext run = ToolRunContext.current().orElse(null);
+        final ThrottledProgress throttled = run == null
+                ? null
+                : ThrottledProgress.of(line, PROGRESS_INTERVAL_MS);
         if (run != null) {
-            final AtomicLong reportedAt = new AtomicLong();
-            run.setProgress(update -> {
-                final long now = System.currentTimeMillis();
-                final long last = reportedAt.get();
-                if (last == 0 || now - last >= PROGRESS_INTERVAL_MS) {
-                    reportedAt.set(now);
-                    line.report(update);
-                }
-            });
+            run.setProgress(throttled);
         }
         try {
             return call.get();
         } finally {
             toolset.stopListening(toolRequest.id());
             if (run != null) {
+                throttled.close();
                 run.setProgress(null);
             }
         }

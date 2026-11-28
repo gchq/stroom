@@ -55,6 +55,7 @@ import stroom.openai.shared.OpenAIModelDoc;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.TaskContext;
 import stroom.task.api.TaskTerminatedException;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.json.JsonUtil;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -392,6 +393,43 @@ class TestMcpAgentChat {
                                  + "source(s)…");
         // Once the call is answered, the run's progress goes nowhere.
         assertThat(ToolRunContext.current()).isEmpty();
+    }
+
+    @Test
+    void aBuiltInToolsLatestProgressIsShownThoughItCameSoonAfterTheLast() {
+        // Chat 197: "Read the Events XML of 40616 of 40616 event(s)" stayed on the working line through the steps
+        // after it, as what they said came within the interval of the count and was dropped.
+        final dev.langchain4j.agent.tool.ToolSpecification builtIn = dev.langchain4j.agent.tool.ToolSpecification
+                .builder()
+                .name("activity_timeline")
+                .description("built in")
+                .build();
+        Mockito.when(builtInTools.toolMap()).thenReturn(Map.of(builtIn, (request, memoryId) -> {
+            final ToolProgress progress = ToolRunContext.current().orElseThrow().progress();
+            progress.report("Read the Events XML of 2 of 2 event(s)");
+            progress.report("Classifying the types of 2 event(s)");
+            // The step that follows takes a while.
+            ThreadUtil.sleepIgnoringInterrupts(1_500);
+            return "built-in result";
+        }));
+        final ChatModel model = new StubToolCallingModel(
+                AiMessage.from(List.of(ToolExecutionRequest.builder()
+                        .id("1")
+                        .name("activity_timeline")
+                        .arguments("{\"entity\":\"qquigley\"}")
+                        .build())),
+                AiMessage.from("done"));
+
+        agentChat.chat(model, null, 7, messages, toolset(Mockito.mock(McpSyncClient.class), searchTool()), 99,
+                new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN);
+
+        final ArgumentCaptor<String> working = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(aiService, Mockito.atLeastOnce()).updateMessageText(Mockito.eq(99), working.capture());
+        assertThat(working.getAllValues())
+                .filteredOn(text -> text.contains("event(s)…"))
+                .containsExactly("Running activity_timeline — entity=qquigley — Read the Events XML of 2 of 2 "
+                                 + "event(s)…",
+                        "Running activity_timeline — entity=qquigley — Classifying the types of 2 event(s)…");
     }
 
     @Test
