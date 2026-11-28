@@ -1631,6 +1631,15 @@ is the user's choice.
   (`ToolResultRecord.charts`, by a content hash id) and give the agent `[chart:<id>]` to place; the chat expands each
   marker before rendering (`AiChartMarkers`), from the TOOL_RESULT messages it already has; the e2e week's ready chart
   went from 5,569 characters to 20.
+* **Reruns read less, and a useful default period (2026-11-28, chat 197)**: each event's Events XML facts (its
+  classification and its values at the paths any step reads; never the XML itself) are kept with the chat in
+  `<timeline folder>/events-xml-cache.jsonl` by StreamId:EventId (`TimelineXmlCache`, `EventXmlFacts`), so a rerun or
+  a longer period reads the XML only of events not seen before; the file names a digest of the classifying code, so
+  a change rereads everything; at most 100,000 events and 16 MiB, least recently used dropped; kept only where the
+  user may view data (a cached fact is used only for an event the run's search returned, which already checks the
+  stream). With no period given, the last 7 days; where those hold none of the person's events and a source has
+  them at other times, the 7 days to their latest event, said (`time.note`); a period the call or an attached table
+  names is never moved. The joins guide says activity_timeline asks for its sources and finds its period itself.
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),
