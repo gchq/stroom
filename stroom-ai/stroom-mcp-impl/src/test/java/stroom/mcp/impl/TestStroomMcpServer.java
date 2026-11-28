@@ -279,7 +279,7 @@ class TestStroomMcpServer {
             final CallToolResult result = client.callTool(new CallToolRequest("read_thing", Map.of()));
 
             assertThat(text(result)).startsWith("Times are in Australia/Canberra (+1")
-                    .endsWith("), your Stroom time zone preference. PREFERENCE");
+                    .endsWith("), the user's Stroom time zone preference. PREFERENCE");
         }
         // Once for the call, as the session's user.
         assertThat(readAs).containsExactly(ALICE);

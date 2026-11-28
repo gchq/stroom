@@ -1640,6 +1640,21 @@ is the user's choice.
   stream). With no period given, the last 7 days; where those hold none of the person's events and a source has
   them at other times, the 7 days to their latest event, said (`time.note`); a period the call or an attached table
   names is never moved. The joins guide says activity_timeline asks for its sources and finds its period itself.
+* **The chat's timeline chart, accurate and usable (2026-11-28, chat 197)**: each piece of an activity (split at
+  midnight or by the idle cap) has its own id in `activity-levels.csv` (`a1`, `a1_2`, ...; a minor part's marker
+  `a1_m1`), a finer row's parent the piece covering its start (the `activity` column keeps `a1`); new columns `kind`,
+  `description` (the model's reason, else how it was made in plain words, e.g. "Grouped in code: spans sharing X")
+  and `active_minutes`; the block carries `%% level n | parent | kind` and an active-seconds part in `%% about`, and
+  a task with no level is the deepest level, never an activity. Lanes by day are drawn on the time of day
+  (00:00-24:00), a span past midnight shown in both days' lanes; the axis has times nearest the plot and each date
+  once below, its ticks adapting to the span shown; colours By relation (each span as its level-1 activity, the
+  default) or By kind, stable across levels and zooms, the legend listing only what the zoom and level show; rows
+  packed so a parent is above its children and each family stays in adjacent rows; hover, pin, pick-out and Show
+  links change classes only (connectors drawn once, hidden until shown), redrawing only on zoom, detail, colour or
+  resize; the time under the pointer (guide line and label) and at a dragged band's edges; a Detail drop-down
+  (Activities / Themes / Full detail) and a Colours drop-down in the toolbar, and a "?" button showing the help that
+  was inline; "Lasted" with active time ("7 h 9 min, 42 min active"). Known gap: a theme whose activity has no
+  piece on its day still links across lanes.
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),

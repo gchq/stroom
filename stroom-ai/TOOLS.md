@@ -1301,23 +1301,31 @@ refused with the forms it takes. None touches the workspace.
 
 ### Time zones
 
-Classes: `UserTimeZones`, `ToolTimeZone`, `StroomQlDatePoints`, `ChatBrowserZones`
+Classes: `UserTimeZones`, `ToolTimeZone`, `PreferredTimeZones`, `StroomQlDatePoints`, `ChatBrowserZones`
 
-`run_stroomql`, `sequence_query`, `esql_query`, `table`, `get_current_datetime` and `get_current_date` take `timeZone`
+`run_stroomql`, `sequence_query`, `esql_query`, `table`, `gantt_chart`, `compare_activity`, `activity_timeline`,
+`get_current_datetime` and `get_current_date` take `timeZone`
 ("Time zone for the times and results: local, UTC, a zone id or an offset; default the user's."): `local`, `UTC` or
 `GMT` (`Z`), a zone id (`Australia/Canberra`, in any case) or an offset (`+11:00`, `+11`, `UTC+11:00`). It decides
 what `day()` and a time without an offset mean in the call, and the zone its result's times are shown in. Without
-it (or given `local`), the zone is the user's device's: the zone the chat's browser sends with each question
-(`AskStroomAiRequest.localZoneId`, kept per chat in memory by `ChatBrowserZones`). The user's Stroom time zone
-preference isn't used (decided by the user, 2026-11-21; its default is UTC). Where the device's zone isn't known
-(over `/mcp`, whose clients send none, or a chat run resumed after a restart before its next question), the zone is
-UTC, with "The user's time zone isn't known here, so times are in UTC: give timeZone to use another." An unknown
+it, the zone is the user's Stroom time zone preference exactly as set (decided by the user 2026-11-28, replacing
+2026-11-21's "not used"), from `UserPreferencesService.fetch()` (the user's own preferences, else the site's
+default ones), read as the call's user at most once per call (`PreferredTimeZones`), in the chat and over `/mcp`:
+`UTC` is UTC, `Id` that zone, `Offset` that offset, and `Local` the user's device's zone: the zone the chat's
+browser sends with each question (`AskStroomAiRequest.localZoneId`, kept per chat in memory by `ChatBrowserZones`).
+Given `local`, the call uses the device's zone whatever the preference. Where the device's zone isn't known (over
+`/mcp`, whose clients send none, or a chat run resumed after a restart before its next question), the zone is UTC,
+with "The user's time zone isn't known here, so times are in UTC: give timeZone to use another."; a preference that
+can't be read gives UTC with "The user's Stroom time zone preference isn't known here, ...", and one naming no zone
+gives UTC saying so. `AnnotationTimes` (read_annotation, propose_annotation) uses the same rule
+(`UserTimeZones.ofPreference`). An unknown
 zone is refused: "unknown time zone 'X': give local, UTC, a zone id such as Europe/London, or an offset such as
 +01:00".
 
-Every result with times says the zone: "Times are in Australia/Canberra (+11:00), the user's device's time zone."
+Every result with times says the zone: "Times are in Australia/Canberra (+11:00), the user's Stroom time zone
+preference." or "..., the user's device's time zone."
 (nothing after the zone when the call gave it); JSON results carry `time_zone`, `utc_offset`, `time_zone_source`
-(`given`, `browser`, `fallback`) and any `time_zone_note`. Every result also says what its relative times stood
+(`given`, `preference`, `browser`, `fallback`) and any `time_zone_note`. Every result also says what its relative times stood
 for, as the Stroom UI works `day()` out in UTC and the agent's "today" may cover other hours: `run_stroomql` adds
 "In its conditions day() = 2026-11-21T00:00:00+11:00." (each date point in `where`, `filter` and `having`, once,
 `StroomQlDatePoints.used`), and `sequence_query` and `esql_query` give `timeFrom`/`timeTo` resolved to ISO times

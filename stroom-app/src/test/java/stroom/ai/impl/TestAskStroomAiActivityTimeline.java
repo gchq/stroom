@@ -228,7 +228,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         final ToolResultRecord timeline = result(messages, "activity_timeline");
         assertThat(timeline.error()).as(timeline.text()).isFalse();
         assertThat(timeline.text()).contains("Times are in Australia/Canberra (+1")
-                .contains("), your Stroom time zone preference.");
+                .contains("), the user's Stroom time zone preference.");
         assertThat(timeline.charts().get(onlyChart(timeline))).contains("Australia/Canberra");
     }
 

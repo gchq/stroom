@@ -128,7 +128,7 @@ class TestE2eTimeZones extends AbstractE2eTest {
 
         final String byDefault = withPreference(UserTimeZone.fromId("Australia/Canberra"), () -> run(query, null));
         assertThat(byDefault).contains("Times are in Australia/Canberra (+1")
-                .contains("), your Stroom time zone preference.")
+                .contains("), the user's Stroom time zone preference.")
                 .contains("In its conditions day() = " + ZonedDateTime.ofInstant(canberraDay, CANBERRA).toLocalDate()
                           + "T00:00:00+1")
                 .contains("today-in-canberra").doesNotContain("yesterday-in-canberra");

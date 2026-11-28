@@ -46,7 +46,7 @@ class TestUserTimeZones {
         assertThat(zone.source()).isEqualTo(Source.PREFERENCE);
         assertThat(zone.note()).isNull();
         assertThat(zone.stated()).startsWith("Times are in Australia/Canberra (+1")
-                .endsWith("), your Stroom time zone preference.");
+                .endsWith("), the user's Stroom time zone preference.");
         assertThat(zone.structured()).containsEntry("time_zone", "Australia/Canberra")
                 .containsEntry("time_zone_source", "preference");
     }
@@ -57,7 +57,7 @@ class TestUserTimeZones {
 
         assertThat(zone.isUtc()).isTrue();
         assertThat(zone.source()).isEqualTo(Source.PREFERENCE);
-        assertThat(zone.stated()).isEqualTo("Times are in UTC, your Stroom time zone preference.");
+        assertThat(zone.stated()).isEqualTo("Times are in UTC, the user's Stroom time zone preference.");
     }
 
     @Test
@@ -68,7 +68,7 @@ class TestUserTimeZones {
                 .isEqualTo(ZoneOffset.ofHoursMinutes(-3, -30));
         final ToolTimeZone zone = UserTimeZones.resolve(null, mcp(UserTimeZone.fromOffset(11, 0)));
         assertThat(zone.source()).isEqualTo(Source.PREFERENCE);
-        assertThat(zone.stated()).isEqualTo("Times are in +11:00, your Stroom time zone preference.");
+        assertThat(zone.stated()).isEqualTo("Times are in +11:00, the user's Stroom time zone preference.");
         // A zero offset is UTC.
         assertThat(UserTimeZones.resolve(null, mcp(UserTimeZone.fromOffset(0, 0))).isUtc()).isTrue();
     }
