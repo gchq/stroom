@@ -408,6 +408,23 @@ class TestCompareActivityTool {
     }
 
     @Test
+    void explainRefusesAFeatureTheSourceNamedHasntAndTakesAFeaturesShownLabel() {
+        json(mcp(), arguments());
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put(CompareActivityTool.PERSON_ARG, "p1");
+        // A source named, a feature it hasn't: refused with its features, not explained as a feature with no
+        // findings.
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "Job Search", "source", "Proxy"));
+        assertThat(error(asked)).contains("The source 'Proxy' has no feature 'Job Search': its features are ")
+                .contains("events");
+        // The label the result shows a feature by names it too, in any case.
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "EVENTS", "source", "Proxy"));
+        assertThat(json(mcp(), asked)).containsEntry("feature", "events").containsEntry("flagged", true);
+        asked.put(CompareActivityTool.EXPLAIN_ARG, Map.of("feature", "Active hours"));
+        assertThat(json(mcp(), asked)).containsEntry("feature", "active_hours");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void explainsArgumentDeclaresItsFeatureRequiredAndItsSourceAndDay() {
         final Map<String, Object> schema = JsonUtil.readValue(JsonUtil.writeValueAsString(tool.definition()

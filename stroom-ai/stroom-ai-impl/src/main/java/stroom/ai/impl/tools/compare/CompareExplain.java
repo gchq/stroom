@@ -40,10 +40,12 @@ import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 /// `compare_activity`'s `explain` (decided by the user 2026-11-27: explainable on request): one feature of one
@@ -145,12 +147,13 @@ final class CompareExplain {
     /// @return The explanation.
     /// @throws WorkspaceException If there is no comparison to explain, or it has no such feature.
     static Explained explain(final SessionWorkspace workspace, final String folder, final Map<?, ?> asked) {
-        final String feature = NullSafe.trim(NullSafe.get(asked.get(FEATURE_KEY), String::valueOf));
-        if (feature.isEmpty()) {
+        final String given = NullSafe.trim(NullSafe.get(asked.get(FEATURE_KEY), String::valueOf));
+        if (given.isEmpty()) {
             throw new WorkspaceException(CompareActivityTool.EXPLAIN_ARG + " needs a " + FEATURE_KEY + " (e.g. "
                                          + ActivityScoring.EVENTS + "), as a finding names it.");
         }
         final Map<String, Object> saved = read(workspace, folder);
+        final String feature = featureNamed(saved, given);
         final Unit unit = Unit.valueOf(String.valueOf(saved.get("unit")));
         final LocalDate baselineFrom = LocalDate.parse(String.valueOf(saved.get("baselineFrom")));
         final LocalDate baselineTo = LocalDate.parse(String.valueOf(saved.get("baselineTo")));
@@ -159,6 +162,10 @@ final class CompareExplain {
         final Map<String, Object> source = source(saved, feature, NullSafe.get(asked.get(SOURCE_KEY),
                 String::valueOf));
         final String sourceName = String.valueOf(source.get("source"));
+        if (!featuresOf(source).contains(feature)) {
+            throw new WorkspaceException("The source '" + sourceName + "' has no feature '" + given + "': its "
+                                         + "features are " + String.join(", ", featuresOf(source)) + ".");
+        }
         final List<Map<String, Object>> findings = NullSafe.list(maps(source.get("findings"))).stream()
                 .filter(finding -> feature.equals(finding.get("feature")))
                 .toList();
@@ -507,6 +514,30 @@ final class CompareExplain {
                                                           + "': its features are " + String.join(", ",
                         sources.stream().flatMap(source -> map(source.get("features")).keySet().stream())
                                 .distinct().toList()) + "."));
+    }
+
+    // The feature a call names: as a finding or the source's features name it, else (any case) its name or the label
+    // the result shows it by (e.g. "Events in the category Job Search"); as given where none matches.
+    private static String featureNamed(final Map<String, Object> saved, final String given) {
+        final List<String> names = NullSafe.list(maps(saved.get("sources"))).stream()
+                .flatMap(source -> featuresOf(source).stream())
+                .distinct()
+                .toList();
+        if (names.contains(given)) {
+            return given;
+        }
+        return names.stream()
+                .filter(name -> name.equalsIgnoreCase(given) || ActivityScoring.label(name).equalsIgnoreCase(given))
+                .findFirst()
+                .orElse(given);
+    }
+
+    // A source's daily features, then the features its findings name.
+    private static List<String> featuresOf(final Map<String, Object> source) {
+        final Set<String> names = new LinkedHashSet<>(map(source.get("features")).keySet());
+        NullSafe.list(maps(source.get("findings"))).forEach(finding -> NullSafe.consume(finding.get("feature"),
+                name -> names.add(String.valueOf(name))));
+        return List.copyOf(names);
     }
 
     @SuppressWarnings("unchecked")
