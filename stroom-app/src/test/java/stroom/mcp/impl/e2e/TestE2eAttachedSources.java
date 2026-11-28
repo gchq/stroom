@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.shared.AiAttachmentType;
+import stroom.ai.shared.AiChatAttachment;
 import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiTabSearch;
 import stroom.ai.shared.AiTabSnapshot;
@@ -50,6 +51,7 @@ import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,7 +71,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// The person tools' default sources from what is attached to the chat (decided by the user 2026-11-28), with two
 /// Elastic Index docs holding the people's events: an attached dashboard's source read alone; an attached table's
 /// query read alone, under its conditions (as the filter) and in its time range (as the period), the result saying
-/// so. Run in a chat with no form to ask, so the attachment's sources are taken.
+/// so; only a table attached with the latest question. Run in a chat with no form to ask, so the attachment's sources
+/// are taken, and with the timeline's form, where only the table's choice takes its time range as the period.
 @SuppressWarnings("unchecked")
 class TestE2eAttachedSources extends AbstractE2eTest {
 
@@ -135,8 +138,8 @@ class TestE2eAttachedSources extends AbstractE2eTest {
     @Test
     void theTimelineReadsAnAttachedTablesQueryUnderItsConditionsInItsTimeRange() {
         final int chatId = chatId();
-        attachDashboard(chatId, other);
         attachTable(chatId, proxy);
+        attachDashboard(chatId, other);
 
         final Map<String, Object> result = run("activity_timeline", chatId, timelineArguments(false));
         LOGGER.info(() -> "activity_timeline, table attached: " + JsonUtil.writeValueAsString(result, true));
@@ -166,8 +169,8 @@ class TestE2eAttachedSources extends AbstractE2eTest {
     @Test
     void compareActivityReadsAnAttachedTablesQueryUnderItsConditionsInItsTimeRange() {
         final int chatId = chatId();
-        attachDashboard(chatId, other);
         attachTable(chatId, proxy);
+        attachDashboard(chatId, other);
 
         final Map<String, Object> result = run("compare_activity", chatId, compareArguments(false));
         LOGGER.info(() -> "compare_activity, table attached: " + JsonUtil.writeValueAsString(result, true));
@@ -181,6 +184,54 @@ class TestE2eAttachedSources extends AbstractE2eTest {
                 .contains("not its column filters or conditional formatting");
         // Under its conditions: only the mail destination counted.
         assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("intranet.example");
+    }
+
+    @Test
+    void aTableAttachedWithAnEarlierQuestionIsPassedOverForTheLatestQuestionsDashboard() {
+        final int chatId = chatId();
+        attachTable(chatId, proxy);
+        ask(chatId);
+        attachDashboard(chatId, other);
+
+        final Map<String, Object> result = run("compare_activity", chatId, compareArguments(true));
+        LOGGER.info(() -> "compare_activity, earlier table: " + JsonUtil.writeValueAsString(result, true));
+
+        assertThat((List<Map<String, Object>>) result.get("sources")).extracting(source -> source.get("index"))
+                .containsExactly(other.getName());
+        assertThat(String.valueOf(result.get("notes"))).contains("Read the attached dashboard's sources ("
+                                                                 + other.getName() + ")")
+                .doesNotContain("table");
+    }
+
+    @Test
+    void theTimelinesFormChoosingTheTableReadsItsQueryInItsTimeRange() {
+        final int chatId = chatId();
+        attachTable(chatId, proxy);
+        ask(chatId);
+
+        final ToolResult result = execute("activity_timeline", chatId, timelineArguments(false),
+                choosing("The attached table's query (" + proxy.getName() + ")"));
+        LOGGER.info(() -> "activity_timeline, table chosen: " + result.text());
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        // The mail events only (half the hours), in the table's five days.
+        assertThat(((Number) result.structuredContent().get("events_read")).longValue()).isEqualTo(4L * 5);
+    }
+
+    @Test
+    void theTimelinesFormChoosingAllSupportedReadsTheUsualPeriodNotTheTables() {
+        final int chatId = chatId();
+        attachTable(chatId, proxy);
+        ask(chatId);
+
+        final ToolResult result = execute("activity_timeline", chatId, timelineArguments(false),
+                choosing("All supported data sources"));
+        LOGGER.info(() -> "activity_timeline, all supported chosen: " + result.text());
+
+        // The usual period, the last seven days, holds none of p1's events (they are from January to May 2026);
+        // the table's five days hold 40.
+        assertThat(result.isError()).as(result.text()).isTrue();
+        assertThat(result.text()).contains("No source holds p1's events in the period");
     }
 
     // p1's timeline: the period given, or the table's.
@@ -209,17 +260,47 @@ class TestE2eAttachedSources extends AbstractE2eTest {
     }
 
     private Map<String, Object> run(final String toolName, final int chatId, final Map<String, Object> arguments) {
-        final StroomTool tool = builtInTools.tool(toolName).orElseThrow();
-        final ToolCallContext context = ToolCallContext.builder(ToolSession.chat(chatId))
-                .workspace(new SessionWorkspace(chatWorkspace, chatId))
-                .userQuestions(UserQuestions.NONE)
-                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
-                .build();
-        final ToolResult result = asUser(admin, () -> tool.execute(new ToolCall("e2e-attached-" + System.nanoTime(),
-                toolName, JsonUtil.writeValueAsString(arguments, false)), context));
+        final ToolResult result = execute(toolName, chatId, arguments, UserQuestions.NONE);
         assertThat(result.isError()).as(result.text()).isFalse();
         assertThat(result.structuredContent()).as(result.text()).isNotNull();
         return result.structuredContent();
+    }
+
+    private ToolResult execute(final String toolName,
+                               final int chatId,
+                               final Map<String, Object> arguments,
+                               final UserQuestions questions) {
+        final StroomTool tool = builtInTools.tool(toolName).orElseThrow();
+        final ToolCallContext context = ToolCallContext.builder(ToolSession.chat(chatId))
+                .workspace(new SessionWorkspace(chatWorkspace, chatId))
+                .userQuestions(questions)
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .build();
+        return asUser(admin, () -> tool.execute(new ToolCall("e2e-attached-" + System.nanoTime(), toolName,
+                JsonUtil.writeValueAsString(arguments, false)), context));
+    }
+
+    // A user who answers the timeline's sources form with the choice.
+    private static UserQuestions choosing(final String choice) {
+        return new UserQuestions() {
+            @Override
+            public boolean canAsk() {
+                return true;
+            }
+
+            @Override
+            public ElicitResult ask(final String toolName,
+                                    final String callId,
+                                    final String intro,
+                                    final Map<String, Object> form) {
+                return new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("sources", choice));
+            }
+        };
+    }
+
+    // The chat's next question, with no tab attached.
+    private void ask(final int chatId) {
+        asUser(admin, () -> aiDao.storeMessage(chatId, AiMessageType.USER_MESSAGE, null, "Who is p1?"));
     }
 
     private int chatId() {
@@ -241,11 +322,16 @@ class TestE2eAttachedSources extends AbstractE2eTest {
         });
     }
 
-    // A table of the source's mail events in the five days from 2026-05-11, attached to the chat.
+    // A table of the source's mail events in the five days from 2026-05-11, attached to the chat for its next
+    // question, as the chat records it.
     private void attachTable(final int chatId, final DocRef source) {
-        asUser(admin, () -> aiDao.createAttachment(chatId, AiAttachmentType.DASHBOARD, JsonUtil.writeValueAsString(
-                table(source, MAIL_ONLY, new TimeRange("Five days", "2026-05-11T00:00:00Z",
-                        "2026-05-16T00:00:00Z")))));
+        asUser(admin, () -> {
+            final AiChatAttachment attachment = aiDao.createAttachment(chatId, AiAttachmentType.DASHBOARD,
+                    JsonUtil.writeValueAsString(table(source, MAIL_ONLY, new TimeRange("Five days",
+                            "2026-05-11T00:00:00Z", "2026-05-16T00:00:00Z"))));
+            aiDao.storeMessage(chatId, AiMessageType.ATTACHMENT, attachment.getId(), "Mail requests");
+            return null;
+        });
     }
 
     private static DashboardTableContext table(final DocRef source,
