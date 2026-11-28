@@ -223,8 +223,8 @@ class TestAiRetention {
     void testDeleteDataOfRemovedUsers() {
         final AiChat gone = aiDao.createChat(UserRef.builder().uuid("gone").build());
         final AiChat kept = aiDao.createChat(UserRef.builder().uuid("kept").build());
-        memoryDao.create("gone", AiMemoryScope.USER, "", "a", "x", "gone");
-        memoryDao.create("kept", AiMemoryScope.USER, "", "a", "x", "kept");
+        memoryDao.create("gone", AiMemoryScope.USER, "", "a", "x", "gone", false);
+        memoryDao.create("kept", AiMemoryScope.USER, "", "a", "x", "kept", false);
         final long later = System.currentTimeMillis() + Duration.ofMinutes(15).toMillis();
         sampleUploadDao.create(uploadSet("gone-set", "gone", later), List.of("a.json"), 0L);
         sampleUploadDao.create(uploadSet("kept-set", "kept", later), List.of("a.json"), 0L);

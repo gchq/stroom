@@ -335,10 +335,11 @@ class TestConsentDecisions {
                 Mockito.when(memoryDao.get(Mockito.anyString(), Mockito.any(), Mockito.anyString(),
                         Mockito.anyString())).thenReturn(Optional.empty());
                 Mockito.when(memoryDao.create(Mockito.anyString(), Mockito.any(), Mockito.anyString(),
-                                Mockito.anyString(), Mockito.anyString(), Mockito.anyString()))
+                                Mockito.anyString(), Mockito.anyString(), Mockito.anyString(),
+                                Mockito.anyBoolean()))
                         .thenAnswer(invocation -> Optional.of(new AiMemory(1, 1, invocation.getArgument(1),
                                 invocation.getArgument(2), invocation.getArgument(3), invocation.getArgument(4),
-                                0L, USER)));
+                                0L, USER, invocation.getArgument(6))));
                 final AiMemoryService memoryService = Guice.createInjector(new AbstractModule() {
                     @Override
                     protected void configure() {

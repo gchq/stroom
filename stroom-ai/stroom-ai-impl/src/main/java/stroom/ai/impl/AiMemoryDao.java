@@ -45,14 +45,16 @@ public interface AiMemoryDao {
     /// @param scopeKey   The scope key ("" for USER scope).
     /// @param name       The name.
     /// @param content    The content.
-    /// @param updateUser Who is making the change.
+    /// @param updateUser    Who is making the change.
+    /// @param writtenByUser True if the user wrote the content, false if the agent did.
     /// @return The memory, or empty if one with the name already exists.
     Optional<AiMemory> create(String userUuid,
                               AiMemoryScope scope,
                               String scopeKey,
                               String name,
                               String content,
-                              String updateUser);
+                              String updateUser,
+                              boolean writtenByUser);
 
     /// Changes a piece of memory's content, if it has not been changed since it was read.
     ///
@@ -60,8 +62,9 @@ public interface AiMemoryDao {
     /// @param expectedVersion The version it was read at.
     /// @param content         The new content.
     /// @param updateUser      Who is making the change.
+    /// @param writtenByUser   True if the new content counts as written by the user, false if as the agent's.
     /// @return The memory as changed, or empty if it has been changed or deleted since it was read.
-    Optional<AiMemory> update(int id, int expectedVersion, String content, String updateUser);
+    Optional<AiMemory> update(int id, int expectedVersion, String content, String updateUser, boolean writtenByUser);
 
     /// Deletes a piece of memory, if it has not been changed since it was read.
     ///

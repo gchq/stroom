@@ -136,7 +136,7 @@
     ~~~~~~~~
 #23 APPROVAL_REQUEST
     MemoryChange[kind=MEMORY, operation=CREATE, path=/memories/role.md, baseVersion=null, before=null, after=Looks after ACME.
-    , status=APPROVED, reason=The agent had read tool output or data in this chat, which could have told it to make this change., undone=false]
+    , status=APPROVED, reason=The agent had read tool output or data in this chat, which could have told it to make this change., undone=false, beforeByUser=null]
 #24 TOOL_RESULT
     ToolResultRecord[callId=call-4, tool=memory, error=false, text=The user has been asked to approve this change to /memories/role.md. It is not saved unless they approve it, so do not rely on it. Carry on with your work., path=null, chars=150, durationMs=5, userActions=null, charts=null]
     Exported as:
@@ -147,7 +147,7 @@
     ~~~~~~~~
 #25 MEMORY_UPDATE
     MemoryChange[kind=MEMORY, operation=CREATE, path=/memories/role.md, baseVersion=null, before=null, after=Looks after ACME.
-    , status=null, reason=null, undone=false]
+    , status=null, reason=null, undone=false, beforeByUser=null]
     Exported as:
     ~~~~~~~~
     {"kind":"MEMORY","operation":"CREATE","path":"/memories/role.md","after":"Looks after ACME.\n","undone":false}

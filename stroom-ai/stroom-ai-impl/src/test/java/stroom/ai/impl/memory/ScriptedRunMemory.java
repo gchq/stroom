@@ -67,10 +67,10 @@ public final class ScriptedRunMemory {
                                           && memory.getName().equals(invocation.getArgument(3)))
                         .findFirst());
         Mockito.when(memoryDao.create(Mockito.anyString(), Mockito.any(), Mockito.anyString(), Mockito.anyString(),
-                Mockito.anyString(), Mockito.any())).thenAnswer(invocation -> {
+                Mockito.anyString(), Mockito.any(), Mockito.anyBoolean())).thenAnswer(invocation -> {
                     final AiMemory memory = new AiMemory(memories.size() + 1, 1, invocation.getArgument(1),
                             invocation.getArgument(2), invocation.getArgument(3), invocation.getArgument(4), 0L,
-                            invocation.getArgument(5));
+                            invocation.getArgument(5), invocation.getArgument(6));
                     memories.add(memory);
                     return Optional.of(memory);
                 });

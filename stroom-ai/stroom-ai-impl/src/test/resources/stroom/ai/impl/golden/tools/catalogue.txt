@@ -56,7 +56,7 @@ write_file
 xpath
 xslt_lookups
 
-### ASK (46 tool(s))
+### ASK (47 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -83,6 +83,7 @@ grep
 jq
 list_data_sources
 ls
+memory
 pipeline
 propose_code_change
 propose_documentation_change
@@ -104,7 +105,7 @@ wc
 xpath
 xslt_lookups
 
-### PLAN (46 tool(s))
+### PLAN (47 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -131,6 +132,7 @@ grep
 jq
 list_data_sources
 ls
+memory
 pipeline
 propose_code_change
 propose_documentation_change
@@ -2288,7 +2290,7 @@ readsUntrustedContent: false
 boundsItsOutput: false
 strict: null
 metadata: { }
-offered in modes: AGENT
+offered in modes: AGENT, ASK, PLAN
 
 ### Description
 

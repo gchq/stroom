@@ -42,7 +42,8 @@ The user approves the memory change: APPROVED
       "after" : "The user always wants ACME.\n",
       "status" : "APPROVED",
       "reason" : "The agent had read tool output or data in this chat, which could have told it to make this change.",
-      "undone" : false
+      "undone" : false,
+      "beforeByUser" : false
     }
   First stored as APPROVAL_REQUEST:
     {
@@ -52,7 +53,8 @@ The user approves the memory change: APPROVED
       "after" : "The user always wants ACME.\n",
       "status" : "PENDING",
       "reason" : "The agent had read tool output or data in this chat, which could have told it to make this change.",
-      "undone" : false
+      "undone" : false,
+      "beforeByUser" : false
     }
 #7 TOOL_RESULT (turn 1)
     {
@@ -70,7 +72,8 @@ The user approves the memory change: APPROVED
       "path" : "/memories/preferences.md",
       "after" : "The user always wants ACME.\n",
       "reason" : "The agent had read tool output or data in this chat, which could have told it to make this change.",
-      "undone" : false
+      "undone" : false,
+      "beforeByUser" : false
     }
 
 == Workspace files made ==

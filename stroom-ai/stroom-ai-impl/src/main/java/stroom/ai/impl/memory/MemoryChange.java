@@ -28,6 +28,8 @@ package stroom.ai.impl.memory;
 /// @param status      For an approval request, where it has got to; null for a change already made.
 /// @param reason      For an approval request, why it needs approval.
 /// @param undone      True once the user has undone a change that was made, otherwise null.
+/// @param beforeByUser True if the content before the change was written by the user, so undoing the change gives
+///                     it back as theirs; otherwise null.
 public record MemoryChange(String kind,
                            Operation operation,
                            String path,
@@ -36,7 +38,8 @@ public record MemoryChange(String kind,
                            String after,
                            ApprovalStatus status,
                            String reason,
-                           Boolean undone) {
+                           Boolean undone,
+                           Boolean beforeByUser) {
 
     public static final String KIND = "MEMORY";
 
@@ -49,22 +52,37 @@ public record MemoryChange(String kind,
                         final String after,
                         final ApprovalStatus status,
                         final String reason) {
-        this(kind, operation, path, baseVersion, before, after, status, reason, null);
+        this(kind, operation, path, baseVersion, before, after, status, reason, null, null);
+    }
+
+    /// @return A copy saying whether the content before the change was written by the user.
+    public MemoryChange withBeforeByUser(final boolean beforeByUser) {
+        return new MemoryChange(kind, operation, path, baseVersion, before, after, status, reason, undone,
+                beforeByUser
+                        ? Boolean.TRUE
+                        : null);
     }
 
     /// @return A copy with the status changed.
     public MemoryChange withStatus(final ApprovalStatus status) {
-        return new MemoryChange(kind, operation, path, baseVersion, before, after, status, reason, undone);
+        return new MemoryChange(kind, operation, path, baseVersion, before, after, status, reason, undone,
+                beforeByUser);
     }
 
     /// @return A copy marked as undone by the user.
     public MemoryChange withUndone() {
-        return new MemoryChange(kind, operation, path, baseVersion, before, after, status, reason, true);
+        return new MemoryChange(kind, operation, path, baseVersion, before, after, status, reason, true,
+                beforeByUser);
     }
 
     /// @return True if the user has undone the change.
     public boolean isUndone() {
         return Boolean.TRUE.equals(undone);
+    }
+
+    /// @return True if the content before the change was written by the user.
+    public boolean isBeforeByUser() {
+        return Boolean.TRUE.equals(beforeByUser);
     }
 
     /// What a change does.

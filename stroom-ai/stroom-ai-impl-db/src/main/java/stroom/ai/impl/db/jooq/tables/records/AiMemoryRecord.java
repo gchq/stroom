@@ -172,6 +172,20 @@ public class AiMemoryRecord extends UpdatableRecordImpl<AiMemoryRecord> {
         return (String) get(10);
     }
 
+    /**
+     * Setter for <code>stroom.ai_memory.written_by_user</code>.
+     */
+    public void setWrittenByUser(Boolean value) {
+        set(11, value);
+    }
+
+    /**
+     * Getter for <code>stroom.ai_memory.written_by_user</code>.
+     */
+    public Boolean getWrittenByUser() {
+        return (Boolean) get(11);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -195,7 +209,7 @@ public class AiMemoryRecord extends UpdatableRecordImpl<AiMemoryRecord> {
     /**
      * Create a detached, initialised AiMemoryRecord
      */
-    public AiMemoryRecord(Integer id, Integer version, Long createTimeMs, String createUser, Long updateTimeMs, String updateUser, String userUuid, Byte scope, String scopeKey, String name, String content) {
+    public AiMemoryRecord(Integer id, Integer version, Long createTimeMs, String createUser, Long updateTimeMs, String updateUser, String userUuid, Byte scope, String scopeKey, String name, String content, Boolean writtenByUser) {
         super(AiMemory.AI_MEMORY);
 
         setId(id);
@@ -209,6 +223,7 @@ public class AiMemoryRecord extends UpdatableRecordImpl<AiMemoryRecord> {
         setScopeKey(scopeKey);
         setName(name);
         setContent(content);
+        setWrittenByUser(writtenByUser);
         resetTouchedOnNotNull();
     }
 }

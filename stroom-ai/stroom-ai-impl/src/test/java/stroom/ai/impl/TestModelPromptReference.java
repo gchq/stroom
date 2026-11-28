@@ -274,7 +274,7 @@ class TestModelPromptReference {
                                    final String scopeKey,
                                    final String name,
                                    final String content) {
-        return new AiMemory(1, 1, scope, scopeKey, name, content, TIME_MS, USER_UUID);
+        return new AiMemory(1, 1, scope, scopeKey, name, content, TIME_MS, USER_UUID, false);
     }
 
     private static AiChatMessage message(final int id,

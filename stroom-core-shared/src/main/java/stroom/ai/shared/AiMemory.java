@@ -47,16 +47,20 @@ public class AiMemory {
     private final long updateTimeMs;
     @JsonProperty
     private final String updateUser;
+    @JsonProperty
+    private final boolean writtenByUser;
 
     /**
-     * @param id           The id.
-     * @param version      The version, which goes up with every change.
-     * @param scope        Who or what it belongs to.
-     * @param scopeKey     The chat id for CHAT scope, the document UUID for DOC scope, or empty for USER scope.
-     * @param name         The name, unique within its scope.
-     * @param content      The content.
-     * @param updateTimeMs When it was last changed.
-     * @param updateUser   Who last changed it.
+     * @param id            The id.
+     * @param version       The version, which goes up with every change.
+     * @param scope         Who or what it belongs to.
+     * @param scopeKey      The chat id for CHAT scope, the document UUID for DOC scope, or empty for USER scope.
+     * @param name          The name, unique within its scope.
+     * @param content       The content.
+     * @param updateTimeMs  When it was last changed.
+     * @param updateUser    Who last changed it.
+     * @param writtenByUser True if its content was written by the user (e.g. with /remember, or in the Memory
+     *                      dialog), so it is shown to the agent as their preferences; false if the agent wrote it.
      */
     @JsonCreator
     public AiMemory(@JsonProperty("id") final Integer id,
@@ -66,7 +70,8 @@ public class AiMemory {
                     @JsonProperty("name") final String name,
                     @JsonProperty("content") final String content,
                     @JsonProperty("updateTimeMs") final Long updateTimeMs,
-                    @JsonProperty("updateUser") final String updateUser) {
+                    @JsonProperty("updateUser") final String updateUser,
+                    @JsonProperty("writtenByUser") final Boolean writtenByUser) {
         this.id = Objects.requireNonNullElse(id, 0);
         this.version = Objects.requireNonNullElse(version, 0);
         this.scope = scope;
@@ -75,6 +80,7 @@ public class AiMemory {
         this.content = content;
         this.updateTimeMs = Objects.requireNonNullElse(updateTimeMs, 0L);
         this.updateUser = updateUser;
+        this.writtenByUser = Boolean.TRUE.equals(writtenByUser);
     }
 
     public int getId() {
@@ -109,6 +115,10 @@ public class AiMemory {
         return updateUser;
     }
 
+    public boolean isWrittenByUser() {
+        return writtenByUser;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (o == null || getClass() != o.getClass()) {
@@ -118,6 +128,7 @@ public class AiMemory {
         return id == that.id
                && version == that.version
                && updateTimeMs == that.updateTimeMs
+               && writtenByUser == that.writtenByUser
                && scope == that.scope
                && Objects.equals(scopeKey, that.scopeKey)
                && Objects.equals(name, that.name)
@@ -127,7 +138,8 @@ public class AiMemory {
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, version, scope, scopeKey, name, content, updateTimeMs, updateUser);
+        return Objects.hash(id, version, scope, scopeKey, name, content, updateTimeMs, updateUser,
+                writtenByUser);
     }
 
     @Override

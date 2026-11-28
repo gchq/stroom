@@ -83,7 +83,8 @@ public class AiMemoryDaoImpl implements AiMemoryDao {
                                      final String scopeKey,
                                      final String name,
                                      final String content,
-                                     final String updateUser) {
+                                     final String updateUser,
+                                     final boolean writtenByUser) {
         final long now = System.currentTimeMillis();
         try {
             final Integer id = JooqUtil.contextResult(aiDbConnProvider, context -> context
@@ -98,6 +99,7 @@ public class AiMemoryDaoImpl implements AiMemoryDao {
                     .set(AI_MEMORY.SCOPE_KEY, scopeKey)
                     .set(AI_MEMORY.NAME, name)
                     .set(AI_MEMORY.CONTENT, content)
+                    .set(AI_MEMORY.WRITTEN_BY_USER, writtenByUser)
                     .returning(AI_MEMORY.ID)
                     .fetchOne(AI_MEMORY.ID));
             return get(id);
@@ -114,13 +116,15 @@ public class AiMemoryDaoImpl implements AiMemoryDao {
     public Optional<AiMemory> update(final int id,
                                      final int expectedVersion,
                                      final String content,
-                                     final String updateUser) {
+                                     final String updateUser,
+                                     final boolean writtenByUser) {
         final int count = JooqUtil.contextResult(aiDbConnProvider, context -> context
                 .update(AI_MEMORY)
                 .set(AI_MEMORY.VERSION, expectedVersion + 1)
                 .set(AI_MEMORY.CONTENT, content)
                 .set(AI_MEMORY.UPDATE_TIME_MS, System.currentTimeMillis())
                 .set(AI_MEMORY.UPDATE_USER, updateUser)
+                .set(AI_MEMORY.WRITTEN_BY_USER, writtenByUser)
                 .where(AI_MEMORY.ID.eq(id))
                 .and(AI_MEMORY.VERSION.eq(expectedVersion))
                 .execute());
@@ -172,6 +176,7 @@ public class AiMemoryDaoImpl implements AiMemoryDao {
                 record.getName(),
                 record.getContent(),
                 record.getUpdateTimeMs(),
-                record.getUpdateUser());
+                record.getUpdateUser(),
+                record.getWrittenByUser());
     }
 }

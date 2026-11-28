@@ -108,6 +108,11 @@ public class AiMemory extends TableImpl<AiMemoryRecord> {
      */
     public final TableField<AiMemoryRecord, String> CONTENT = createField(DSL.name("content"), SQLDataType.CLOB(16777215).nullable(false), this, "");
 
+    /**
+     * The column <code>stroom.ai_memory.written_by_user</code>.
+     */
+    public final TableField<AiMemoryRecord, Boolean> WRITTEN_BY_USER = createField(DSL.name("written_by_user"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.inline("0", SQLDataType.BOOLEAN)), this, "");
+
     private AiMemory(Name alias, Table<AiMemoryRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
