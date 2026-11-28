@@ -1276,13 +1276,15 @@ class TestActivityTimelineAnySource {
                     .orElseThrow();
             final String last = members.stream().map(event -> event.get("time")).max(String::compareTo)
                     .orElseThrow();
-            assertThat(row.get("start_detail")).isIn(members.stream()
-                    .filter(event -> first.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
-                    .toList());
-            assertThat(row.get("end_detail")).isIn(members.stream()
-                    .filter(event -> last.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
-                    .toList());
+            // The event each starts and ends at, its ref's (an activity span ends at the event after its own, e.g.
+            // a lock: the headless checks of 2026-11-29 found its end named by its own last event), else its own
+            // first and last.
+            assertThat(row.get("start_detail")).isIn(edgeLabels(events, members, row.get("start_ref"), first));
+            assertThat(row.get("end_detail")).isIn(edgeLabels(events, members, row.get("end_ref"), last));
         }
+        assertThat(finest).anySatisfy(row -> assertThat(events).noneMatch(event -> row.get("end_ref").equals(
+                event.get("StreamId") + ":" + event.get("EventId")) && List.of(event.get("span").split(" "))
+                .contains(row.get("id"))));
         // The site visits' are their addresses.
         assertThat(finest).extracting(row -> row.get("start_detail")).anySatisfy(detail -> assertThat(detail)
                 .contains("example."));
@@ -1294,13 +1296,13 @@ class TestActivityTimelineAnySource {
                     .toList();
             final String first = members.stream().map(event -> event.get("time")).min(String::compareTo)
                     .orElseThrow();
-            final String last = members.stream().map(event -> event.get("time")).max(String::compareTo)
-                    .orElseThrow();
             assertThat(row.get("start_detail")).isNotEmpty().isIn(members.stream()
                     .filter(event -> first.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
                     .toList());
-            assertThat(row.get("end_detail")).isNotEmpty().isIn(members.stream()
-                    .filter(event -> last.equals(event.get("time"))).map(TestActivityTimelineAnySource::detail)
+            // Its end is its last span's: the event that span ends at.
+            assertThat(row.get("end_detail")).isNotEmpty().isIn(finest.stream()
+                    .filter(span -> row.get("id").equals(span.get("parent")) && row.get("end").equals(span.get("end")))
+                    .map(span -> span.get("end_detail"))
                     .toList());
         }
         final List<String> labels = events.stream().map(TestActivityTimelineAnySource::detail).toList();
@@ -1322,6 +1324,23 @@ class TestActivityTimelineAnySource {
     // An event's label in the imperative, as events.csv gives it.
     private static String detail(final Map<String, String> event) {
         return event.get("label");
+    }
+
+    // The labels a span's start (or end) may name: the event its ref names, where events.csv holds it, else those of
+    // its own events at its first (or last) time.
+    private static List<String> edgeLabels(final List<Map<String, String>> events,
+                                           final List<Map<String, String>> members,
+                                           final String ref,
+                                           final String time) {
+        final List<String> atRef = events.stream()
+                .filter(event -> NullSafe.isNonBlankString(ref)
+                                 && ref.equals(event.get("StreamId") + ":" + event.get("EventId")))
+                .map(TestActivityTimelineAnySource::detail)
+                .toList();
+        return atRef.isEmpty()
+                ? members.stream().filter(event -> time.equals(event.get("time")))
+                        .map(TestActivityTimelineAnySource::detail).toList()
+                : atRef;
     }
 
     @Test

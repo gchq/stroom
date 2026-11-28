@@ -267,6 +267,7 @@ final class TimelineTables {
                 sourceDoc));
 
         final List<List<String>> spanRows = new ArrayList<>();
+        final Map<String, Event> byRef = byRef(run);
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
             final String activity = activityOf(characterised, span);
@@ -279,8 +280,8 @@ final class TimelineTables {
                                 : labels.getOrDefault(activity, activity), NullSafe.string(span.host()),
                         span.sources(), String.valueOf(span.eventIds().size()), span.how(), span.mark(),
                         TimelineTargets.ACTOR, NullSafe.string(span.startEvent()), NullSafe.string(span.endEvent()),
-                        run.accountOf(span), ref(span.startRef()), ref(span.endRef()), edgeLabel(run,
-                                span.eventIds(), true), edgeLabel(run, span.eventIds(), false)));
+                        run.accountOf(span), ref(span.startRef()), ref(span.endRef()), spanEdge(run, byRef, span,
+                                true), spanEdge(run, byRef, span, false)));
             }
         }
         for (int i = 0; i < done.size(); i++) {
@@ -587,6 +588,7 @@ final class TimelineTables {
         final ZoneId zone = run.zone().zone();
         final Map<String, Span> spansById = new HashMap<>();
         run.built().spans().forEach(span -> spansById.put(span.id(), span));
+        final Map<String, Event> byRef = byRef(run);
         // The model's reason for each activity's name, where it gave one.
         final Map<String, String> reasons = new HashMap<>();
         NullSafe.list(NullSafe.get(run.characterised(), Characterised::activities)).forEach(activity ->
@@ -614,10 +616,10 @@ final class TimelineTables {
                             ? "period"
                             : "characterisation", String.valueOf(events), String.join("; ", row.evidence()),
                     NullSafe.string(row.startEvent()), NullSafe.string(row.endEvent()), madeOf(row.spans()),
-                    NullSafe.string(reasons.get(row.activity())), rowLabel(run, row, membership, spansById, true),
+                    NullSafe.string(reasons.get(row.activity())), rowLabel(run, byRef, row, membership, spansById, true),
                     row.marker()
                             ? ""
-                            : rowLabel(run, row, membership, spansById, false), row.marker()
+                            : rowLabel(run, byRef, row, membership, spansById, false), row.marker()
                             ? "minor part"
                             : row.activity().startsWith("pr")
                                     ? "period"
@@ -648,8 +650,8 @@ final class TimelineTables {
                     "", madeOf(ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? unit.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
                             .map(Event::ref).toList()
-                            : unit.spans()), unit.reason(), unitLabel(unit, run, spansById, true),
-                    unitLabel(unit, run, spansById, false), ThematicSpans.Unit.RUN.equals(unit.kind())
+                            : unit.spans()), unit.reason(), unitLabel(unit, run, byRef, spansById, true),
+                    unitLabel(unit, run, byRef, spansById, false), ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? "run"
                             : "theme", described(unit.reason(), unit.how()),
                     ThematicSpans.Unit.RUN.equals(unit.kind())
@@ -665,8 +667,6 @@ final class TimelineTables {
             }
             final String activity = membership.activityOf(span);
             final String unit = membership.unitOf(span);
-            final List<Event> events = span.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
-                    .sorted(Comparator.comparingLong(Event::time)).toList();
             rows.add(List.of(span.id(), String.valueOf(ThematicSpans.FINEST), unit.isEmpty()
                             ? pieces.covering(activity, span.start())
                             : unit, activity, activity.isEmpty()
@@ -675,11 +675,8 @@ final class TimelineTables {
                     iso(span.end()), span.shownLabel(), span.lane(), span.how(),
                     String.valueOf(span.eventIds().size()), "", NullSafe.string(span.startEvent()),
                     NullSafe.string(span.endEvent()), madeOf(span.eventIds().stream().map(id -> run.byId().get(id))
-                            .filter(Objects::nonNull).map(Event::ref).toList()), "", events.isEmpty()
-                            ? ""
-                            : run.eventLabels().label(events.getFirst()), events.isEmpty()
-                            ? ""
-                            : run.eventLabels().label(events.getLast()), kindWords(span.kind()),
+                            .filter(Objects::nonNull).map(Event::ref).toList()), "",
+                    spanEdge(run, byRef, span, true), spanEdge(run, byRef, span, false), kindWords(span.kind()),
                     described(null, span.how()), "", ref(span.startRef()), ref(span.endRef())));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
@@ -753,6 +750,7 @@ final class TimelineTables {
     // (or end) event's where it was seen, else that of the first (or last) event of the span, or of the run placed
     // in its activity, starting (or ending) the row; empty for none (a row cut at midnight starts at no event).
     private static String rowLabel(final TimelineRun run,
+                                   final Map<String, Event> byRef,
                                    final ActivityRow row,
                                    final Membership membership,
                                    final Map<String, Span> spansById,
@@ -767,7 +765,7 @@ final class TimelineTables {
         final long time = start
                 ? row.start()
                 : row.end();
-        final String label = labelAt(run, row.spans().stream().map(spansById::get).filter(Objects::nonNull).toList(),
+        final String label = labelAt(run, byRef, row.spans().stream().map(spansById::get).filter(Objects::nonNull).toList(),
                 time, start);
         if (!label.isEmpty()) {
             return label;
@@ -788,12 +786,13 @@ final class TimelineTables {
     // span's of the span starting (or ending) it; empty for none.
     private static String unitLabel(final ThematicSpans.Unit unit,
                                     final TimelineRun run,
+                                    final Map<String, Event> byRef,
                                     final Map<String, Span> spansById,
                                     final boolean start) {
         if (ThematicSpans.Unit.RUN.equals(unit.kind())) {
             return edgeLabel(run, unit.eventIds(), start);
         }
-        return labelAt(run, unit.spans().stream().map(spansById::get).filter(Objects::nonNull).toList(), start
+        return labelAt(run, byRef, unit.spans().stream().map(spansById::get).filter(Objects::nonNull).toList(), start
                 ? unit.start()
                 : unit.end(), start);
     }
@@ -811,8 +810,9 @@ final class TimelineTables {
         return edgeLabel(run, period.eventIds(), start);
     }
 
-    // The label of the first (or last) event of the spans starting (or ending) at a time; empty for none.
+    // The label of the event the spans starting (or ending) at a time start (or end) at; empty for none.
     private static String labelAt(final TimelineRun run,
+                                  final Map<String, Event> byRef,
                                   final List<Span> spans,
                                   final long time,
                                   final boolean start) {
@@ -820,13 +820,40 @@ final class TimelineTables {
             if ((start
                     ? span.start()
                     : span.end()) == time) {
-                final String label = edgeLabel(run, span.eventIds(), start);
+                final String label = spanEdge(run, byRef, span, start);
                 if (!label.isEmpty()) {
                     return label;
                 }
             }
         }
         return "";
+    }
+
+    // The timeline's events by their event in Stroom (`StreamId:EventId`), for a span's edges.
+    private static Map<String, Event> byRef(final TimelineRun run) {
+        final Map<String, Event> out = new HashMap<>();
+        run.byId().values().forEach(event -> NullSafe.consume(event.streamRef(), ref -> out.putIfAbsent(ref,
+                event)));
+        return out;
+    }
+
+    // The label of the event a span starts (or ends) at, its start (or end) ref's: an activity span ends at the event
+    // after its own (e.g. a screen lock, or the next application's), not its own last one (the headless checks of
+    // 2026-11-29); else its first (or last) event's; empty for none known.
+    private static String spanEdge(final TimelineRun run,
+                                   final Map<String, Event> byRef,
+                                   final Span span,
+                                   final boolean start) {
+        final String ref = start
+                ? span.startRef()
+                : span.endRef();
+        final Event at = ref == null
+                ? null
+                : byRef.get(ref);
+        if (at != null) {
+            return NullSafe.string(run.eventLabels().label(at));
+        }
+        return edgeLabel(run, span.eventIds(), start);
     }
 
     // The label of the first (or last) in time of some events; empty for none known.
