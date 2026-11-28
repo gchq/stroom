@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.accounts.AccountLinking;
 import stroom.ai.impl.tools.accounts.AccountLinking.Decision;
+import stroom.ai.impl.tools.sequence.JoinKeys;
 import stroom.ai.impl.tools.timeline.TimelineLanes.Candidate;
 import stroom.ai.impl.tools.timeline.TimelineLanes.Choice;
 import stroom.ai.impl.tools.timeline.TimelineLanes.Kind;
@@ -27,7 +28,6 @@ import stroom.ai.impl.tools.timeline.TimelineReader.Source;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
-import stroom.ai.impl.tools.sequence.JoinKeys;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.docref.DocRef;
 import stroom.search.elastic.shared.ElasticIndexDoc;
