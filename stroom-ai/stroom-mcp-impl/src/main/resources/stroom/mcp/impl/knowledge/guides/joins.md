@@ -122,6 +122,10 @@ for that user alone as the streaming join reads a side, and worked out in code.
   open and close; other elements actions of that kind), else the source's own codes classified once. Events XML is
   read only for what the index can't give, and the result names the paths to add to the index plan. Window focus
   has no schema element: roles (`focus`, `open`, `close`, `idle_start`, `idle_end`, `actions`) give it.
+- A period role (`period_start <kind>`, `period_end <kind>`, in `typeRoles` or a skill's Event chains) may end
+  `by <field>, <field>`: its starts and ends are paired by those fields' values (`|` between alternatives, `host` the
+  event's host), e.g. `"period_start on_site by Site, Zone"` keeps each site and zone a period of its own; without
+  it, its kind's default key (on_site `Location/Site|Location/Building`, an unknown kind the host).
 - A period whose events pass the cap gives a day-by-day overview instead, to pick days from.
 - Spans: a focus session runs from a focus to the next focus, an idle start, or the idle cap (30 minutes by
   default, `idleCap`). A pair (`Process/Execute` to `Process/Terminate` by ProcessId, a lock to its unlock, a skill's

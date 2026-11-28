@@ -160,6 +160,18 @@ class TestBundledKnowledge {
     }
 
     @Test
+    void theJoinsGuideSaysAPeriodRoleMayNameTheFieldsItIsPairedBy() {
+        // Eval case 113: Haiku gave on-site periods no site key, as nothing it read said a period role takes one.
+        // The fact is in the guide, not activity_timeline's description (the user, 2026-11-29).
+        final String guide = String.join(" ", new BundledKnowledge().guide("joins").orElseThrow().split("\\s+"));
+
+        assertThat(guide).contains("A period role (`period_start <kind>`, `period_end <kind>`, in `typeRoles` or a "
+                                   + "skill's Event chains) may end `by <field>, <field>`: its starts and ends are "
+                                   + "paired by those fields' values")
+                .contains("`\"period_start on_site by Site, Zone\"`");
+    }
+
+    @Test
     void theInstructionsFitWhatStroomAiGivesAServer() {
         // Seen: the instructions grew to 20,675 characters, past the 20,000 Stroom AI gives one server's
         // instructions, and its agent never saw the last rules: they were cut without a word. Stroom's own must fit
