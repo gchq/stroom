@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.compare;
 
 import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.docref.DocRef;
+import stroom.query.api.ExpressionOperator;
 import stroom.util.shared.NullSafe;
 
 import java.time.DayOfWeek;
@@ -243,7 +244,18 @@ record AggregateQuery(Source source,
     /// @param doc       Its document.
     /// @param timeField Its time field.
     /// @param elastic   True for an Elastic Index (ES|QL), false for any other (StroomQL).
-    record Source(DocRef doc, String timeField, boolean elastic) {
+    /// @param filter    A Stroom expression its documents must match as well as each query's own (an attached
+    ///                  table's query, given to ES|QL as its filter), or null for none. Elastic Indexes only.
+    record Source(DocRef doc, String timeField, boolean elastic, ExpressionOperator filter) {
+
+        /// An index read under no filter of its own.
+        ///
+        /// @param doc       Its document.
+        /// @param timeField Its time field.
+        /// @param elastic   True for an Elastic Index (ES|QL), false for any other (StroomQL).
+        Source(final DocRef doc, final String timeField, final boolean elastic) {
+            this(doc, timeField, elastic, null);
+        }
 
         /// @return Its name, or uuid if it has none.
         String name() {

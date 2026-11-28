@@ -42,6 +42,7 @@ import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.FieldRule;
 import stroom.ai.impl.tools.query.AgentSearches;
+import stroom.ai.impl.tools.query.AttachedFixture;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.sequence.EqlQueryWriter.Filter;
@@ -58,6 +59,8 @@ import stroom.dashboard.shared.ValidateExpressionResult;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.query.api.Column;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.QueryKey;
 import stroom.query.api.Row;
@@ -1011,7 +1014,7 @@ class TestSequenceQueryTool {
 
         assertThat(map(until.get("properties"))).containsOnlyKeys("index", "where", "any_of", "by");
         assertThat(until.get("required")).asInstanceOf(InstanceOfAssertFactories.LIST)
-                .containsExactlyInAnyOrder("index", "by");
+                .containsExactly("by");
         assertThat(map(map(step.get("any_of")).get("items")).get("properties")).isEqualTo(condition.get("properties"));
         assertThat(map(map(map(until.get("properties")).get("any_of")).get("items")).get("properties"))
                 .isEqualTo(condition.get("properties"));
@@ -1389,6 +1392,92 @@ class TestSequenceQueryTool {
     }
 
     // The clipboard-copy-then-PowerShell hunt across the two docs.
+    @Test
+    void aStepGivenNoIndexReadsTheAttachedTablesDataSourceUnderItsConditionsAndTimeRange() {
+        final ExpressionOperator usb = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("host").condition(Condition.EQUALS).value("H1").build())
+                .build();
+        tool.setAttachedSources(new AttachedFixture(1, dataSourceAccess)
+                .table(DEVICES, usb, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z").sources());
+        final Map<String, Object> args = args("2m");
+        args.remove("timeFrom");
+        args.put("steps", List.of(withoutIndex(((List<Map<String, Object>>) args.get("steps")).getFirst()),
+                ((List<?>) args.get("steps")).get(1)));
+
+        final String output = run(chat(UserQuestions.NONE), args);
+
+        final Request request = request();
+        assertThat(request.indexes()).containsExactly(DEVICES, SYSMON);
+        assertThat(request.query()).contains("[any where host == \"H1\" and action : \"copy\"] by user, host");
+        assertThat(request.timeRange().getFrom()).isEqualTo("2026-01-01T00:00:00Z");
+        assertThat(request.timeRange().getTo()).isEqualTo("2026-01-02T00:00:00Z");
+        assertThat(output).contains("Steps given no index read the attached table's query (Devices). The attached "
+                                    + "table's query was used");
+    }
+
+    @Test
+    void aStepGivenNoIndexReadsTheAttachedDashboardsOneDataSource() {
+        tool.setAttachedSources(new AttachedFixture(1, dataSourceAccess).dashboard(DEVICES).sources());
+        final Map<String, Object> args = args("2m");
+        args.put("steps", List.of(withoutIndex(((List<Map<String, Object>>) args.get("steps")).getFirst()),
+                ((List<?>) args.get("steps")).get(1)));
+
+        run(chat(UserQuestions.NONE), args);
+
+        assertThat(request().indexes()).containsExactly(DEVICES, SYSMON);
+        // The call's period kept.
+        assertThat(request().timeRange().getFrom()).isEqualTo("2026-01-01T00:00:00Z");
+    }
+
+    @Test
+    void aStepGivenNoIndexIsRefusedWhereNothingOrSeveralSourcesAreAttached() {
+        final Map<String, Object> args = args("2m");
+        args.put("steps", List.of(withoutIndex(((List<Map<String, Object>>) args.get("steps")).getFirst()),
+                ((List<?>) args.get("steps")).get(1)));
+
+        assertThat(run(chat(UserQuestions.NONE), args)).contains("A step has no index: give each step's data source");
+
+        tool.setAttachedSources(new AttachedFixture(1, dataSourceAccess).dashboard(DEVICES, SYSMON).sources());
+        assertThat(run(chat(UserQuestions.NONE), args)).contains("the attached dashboard's sources (Devices, Sysmon) "
+                                                                 + "are several: give each step's index");
+    }
+
+    @Test
+    void stepsNamingTheirIndexesIgnoreAnAttachedTable() {
+        tool.setAttachedSources(new AttachedFixture(1, dataSourceAccess)
+                .table(DEVICES, ExpressionOperator.builder().addTerm(ExpressionTerm.builder().field("host")
+                        .condition(Condition.EQUALS).value("H1").build()).build(), "2025-01-01T00:00:00Z", null)
+                .sources());
+
+        final String output = run(chat(UserQuestions.NONE), args("2m"));
+
+        assertThat(request().query()).doesNotContain("H1");
+        assertThat(request().timeRange().getFrom()).isEqualTo("2026-01-01T00:00:00Z");
+        assertThat(output).doesNotContain("attached table");
+    }
+
+    @Test
+    void anAttachedTablesQueryOfOrGroupsCantBeAStepsConditions() {
+        final ExpressionOperator either = ExpressionOperator.builder().op(ExpressionOperator.Op.OR)
+                .addTerm(ExpressionTerm.builder().field("host").condition(Condition.EQUALS).value("H1").build())
+                .addTerm(ExpressionTerm.builder().field("host").condition(Condition.EQUALS).value("H2").build())
+                .build();
+        tool.setAttachedSources(new AttachedFixture(1, dataSourceAccess).table(DEVICES, either, null, null)
+                .sources());
+        final Map<String, Object> args = args("2m");
+        args.put("steps", List.of(withoutIndex(((List<Map<String, Object>>) args.get("steps")).getFirst()),
+                ((List<?>) args.get("steps")).get(1)));
+
+        assertThat(run(chat(UserQuestions.NONE), args)).contains("the attached table's query isn't only conditions "
+                                                                 + "that must all hold");
+    }
+
+    private static Map<String, Object> withoutIndex(final Map<String, Object> step) {
+        final Map<String, Object> out = new LinkedHashMap<>(step);
+        out.remove("index");
+        return out;
+    }
+
     private static Map<String, Object> args(final String maxspan) {
         final Map<String, Object> args = new LinkedHashMap<>();
         args.put("steps", List.of(

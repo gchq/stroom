@@ -157,7 +157,10 @@ final class CachedAggregates implements AggregateRunner {
                 : "|transformed " + query.transformed())
                + (query.times() == null
                 ? ""
-                : "|times " + query.times().key());
+                : "|times " + query.times().key())
+               + (query.source().filter() == null
+                ? ""
+                : "|filter " + JsonUtil.writeValueAsString(query.source().filter(), false));
     }
 
     private static Instant dayStart(final Instant instant, final ZoneId zone) {

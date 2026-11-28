@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.api.AiService;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.TabSnapshots;
 import stroom.ai.impl.TabSnapshots.StoredTabSnapshot;
@@ -25,12 +26,16 @@ import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.query.AttachedSources;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.IndexDataCheck;
 import stroom.ai.impl.tools.query.IndexDataChecks;
 import stroom.ai.impl.tools.timeline.TimelineSourceChoice.Chosen;
 import stroom.ai.impl.tools.timeline.TimelineSourceChoice.Matched;
 import stroom.ai.impl.workspace.WorkspaceException;
+import stroom.ai.shared.AiAttachmentStatus;
+import stroom.ai.shared.AiAttachmentType;
+import stroom.ai.shared.AiChatAttachment;
 import stroom.ai.shared.AiTabSearch;
 import stroom.ai.shared.DashboardTableContext;
 import stroom.dashboard.shared.DashboardDoc;
@@ -38,7 +43,11 @@ import stroom.dashboard.shared.DashboardSearchRequest;
 import stroom.dashboard.shared.Search;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.Test;
@@ -66,6 +75,10 @@ class TestTimelineSourceChoice {
     private static final DocRef DASHBOARD = new DocRef(DashboardDoc.TYPE, "dashboard-uuid", "Proxy dashboard");
     private static final Instant FROM = Instant.parse("2026-11-01T00:00:00Z");
     private static final Instant TO = Instant.parse("2026-11-08T00:00:00Z");
+    private static final ExpressionOperator LOGONS = ExpressionOperator.builder()
+            .addTerm(ExpressionTerm.builder().field("event.action").condition(Condition.EQUALS).value("logon")
+                    .build())
+            .build();
 
     private final DataSourceAccess dataSourceAccess = Mockito.mock(DataSourceAccess.class);
     private final TabSnapshots tabSnapshots = Mockito.mock(TabSnapshots.class);
@@ -358,6 +371,123 @@ class TestTimelineSourceChoice {
         assertThat(periods).hasSize(3).allSatisfy(period -> assertThat(period).containsOnlyNulls());
         assertThat(chosen.indexes()).containsExactly(PROXY, ENDPOINT);
         assertThat(intros.getFirst()).endsWith("Supported: the 2 Elastic Index(es) you can use holding documents.");
+    }
+
+    @Test
+    void whereNoFormCanAskAnAttachedDashboardsSourcesAreTakenWithoutCheckingTheRest() {
+        supported();
+        attachDashboard(PROXY);
+
+        final Chosen chosen = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(UserQuestions.NONE), "t",
+                FROM, TO);
+
+        assertThat(chosen.indexes()).containsExactly(PROXY);
+        assertThat(chosen.all()).isFalse();
+        assertThat(chosen.how()).startsWith("the attached dashboard's sources (Web proxy): no form could ask which");
+        // Only the dashboard's source was checked for documents.
+        assertThat(periods).hasSize(1);
+    }
+
+    @Test
+    void whereNoFormCanAskAnAttachedDashboardHoldingNothingFallsBackToEverySupportedIndex() {
+        supported();
+        empty.put(PROXY, IndexDataCheck.NO_DOCUMENTS);
+        attachDashboard(PROXY);
+
+        final Chosen chosen = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(UserQuestions.NONE), "t",
+                FROM, TO);
+
+        assertThat(chosen.indexes()).containsExactly(WINDOWS, ENDPOINT);
+        assertThat(chosen.all()).isTrue();
+        assertThat(chosen.how()).contains("the attached dashboard's sources (Web proxy) hold none in the period");
+    }
+
+    @Test
+    void anAttachedTablesQueryIsTheFirstChoiceReadUnderItsConditions() {
+        supported();
+        final TimelineSourceChoice withTable = withTable(WINDOWS);
+        final Answers answers = new Answers(Map.of("sources", TimelineSourceChoice.TABLE + " (Windows events)"));
+
+        final Chosen chosen = withTable.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", FROM,
+                TO);
+
+        final Map<String, Object> sources = (Map<String, Object>) ((Map<String, Object>) answers.forms.getFirst()
+                .get("properties")).get("sources");
+        assertThat((List<String>) sources.get("enum")).containsExactly(TimelineSourceChoice.TABLE
+                                                                       + " (Windows events)",
+                TimelineSourceChoice.ALL, TimelineSourceChoice.OWN_WORDS);
+        assertThat(sources).containsEntry("default", TimelineSourceChoice.TABLE + " (Windows events)");
+        assertThat(chosen.indexes()).containsExactly(WINDOWS);
+        assertThat(chosen.filters().of(WINDOWS)).isEqualTo(LOGONS);
+        assertThat(chosen.filters().of(PROXY)).isNull();
+        assertThat(chosen.how()).startsWith("the attached table's query (Windows events), as the user chose. The "
+                                            + "attached table's query was used: its conditions (");
+    }
+
+    @Test
+    void whereNoFormCanAskAnAttachedTablesQueryIsTaken() {
+        supported();
+
+        final Chosen chosen = withTable(WINDOWS).choose(ToolCalls.call("activity_timeline", "{}"),
+                chat(UserQuestions.NONE), "t", FROM, TO);
+
+        assertThat(chosen.indexes()).containsExactly(WINDOWS);
+        assertThat(chosen.filters().of(WINDOWS)).isEqualTo(LOGONS);
+        assertThat(chosen.how()).startsWith("the attached table's query (Windows events): no form could ask which")
+                .contains("not its column filters or conditional formatting");
+    }
+
+    @Test
+    void withATableAndADashboardAttachedTheTableIsTheFirstChoice() {
+        supported();
+        attachDashboard(PROXY);
+        final Answers answers = new Answers(Map.of("sources", TimelineSourceChoice.ALL));
+
+        final Chosen chosen = withTable(WINDOWS).choose(ToolCalls.call("activity_timeline", "{}"), chat(answers),
+                "t", FROM, TO);
+
+        assertThat(enumOf(answers.forms.getFirst(), "sources")).containsExactly(TimelineSourceChoice.TABLE
+                                                                                + " (Windows events)",
+                TimelineSourceChoice.ALL, TimelineSourceChoice.OWN_WORDS);
+        // The user chose otherwise: no filter.
+        assertThat(chosen.all()).isTrue();
+        assertThat(chosen.filters().isEmpty()).isTrue();
+    }
+
+    @Test
+    void anAttachedTableOfAnotherTypeIsSaidAndTheUsualChoiceMade() {
+        supported();
+
+        final Chosen chosen = withTable(LUCENE).choose(ToolCalls.call("activity_timeline", "{}"),
+                chat(UserQuestions.NONE), "t", FROM, TO);
+
+        assertThat(chosen.all()).isTrue();
+        assertThat(chosen.indexes()).containsExactly(PROXY, WINDOWS, ENDPOINT);
+        assertThat(chosen.how()).contains("The attached table's data source, Old events (Index), isn't one this "
+                                          + "tool can read under the table's query");
+    }
+
+    // A choice with a table of the source attached to the chat, read under LOGONS.
+    private TimelineSourceChoice withTable(final DocRef source) {
+        Mockito.when(dataSourceAccess.canUse(source)).thenReturn(true);
+        final AiService aiService = Mockito.mock(AiService.class);
+        Mockito.when(aiService.getAttachmentsByChatId(1)).thenReturn(List.of(new AiChatAttachment(5, 1, 0L, 0L,
+                AiAttachmentStatus.READY, AiAttachmentType.DASHBOARD, "Logons", 1, false, null)));
+        Mockito.when(aiService.getAttachmentContextJson(5)).thenReturn(Optional.of(JsonUtil.writeValueAsString(
+                new DashboardTableContext("Logons", null, DashboardSearchRequest.builder()
+                        .search(Search.builder().dataSourceRef(source).expression(LOGONS).build())
+                        .build()))));
+        return new TimelineSourceChoice(dataSourceAccess, new AttachedSources(() -> tabSnapshots, () -> aiService,
+                dataSourceAccess, null), IndexDataChecks.holding(empty, unknown, periods));
+    }
+
+    private void attachDashboard(final DocRef source) {
+        Mockito.when(dataSourceAccess.canUse(source)).thenReturn(true);
+        final AiTabSearch search = new AiTabSearch("Requests", "table-1", new DashboardTableContext("d", null,
+                DashboardSearchRequest.builder().search(Search.builder().dataSourceRef(source).build()).build()),
+                null, List.of(), null, false);
+        Mockito.when(tabSnapshots.forLatestQuestion(1)).thenReturn(Optional.of(new StoredTabSnapshot(1, 1,
+                DASHBOARD, "/", "Proxy dashboard", null, false, null, null, 0L, List.of(), List.of(search), null)));
     }
 
     private void supported() {

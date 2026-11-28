@@ -36,6 +36,7 @@ import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.FieldRule;
+import stroom.ai.impl.tools.query.AttachedFixture;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.query.IndexDataCheck;
@@ -47,6 +48,9 @@ import stroom.ai.impl.tools.timeline.TimelineFields;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
@@ -1193,6 +1197,35 @@ class TestCompareActivityScreen {
                 InstructionRules.HOST_FIELD, new FieldRule(List.of("host.name"), "/Security")));
         Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse(
                 "- any domain: admin {user}_a\n- never: svc_*\n", "the AGENTS doc in /Security"));
+    }
+
+    @Test
+    void theScreenReadsAnAttachedTablesQueryUnderItsConditionsUnlessTheCallGivesWhere() {
+        final ExpressionOperator intranet = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field(DOMAIN).condition(Condition.EQUALS)
+                        .value("intranet.corp.example").build())
+                .build();
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess)
+                .table(CompareFixtures.PROXY, intranet, null, null).sources());
+
+        final Map<String, Object> json = tool.execute(call(arguments()), chat()).structuredContent();
+
+        assertThat(fixtures.aggregates().paged()).isNotEmpty().allSatisfy(query ->
+                assertThat(query.source().filter()).isEqualTo(intranet));
+        assertThat(String.valueOf(json.get("notes"))).contains("Read the attached table's query (Proxy), as the "
+                                                               + "call named no sources. The attached table's query "
+                                                               + "was used: its conditions (");
+
+        fixtures.aggregates().paged().clear();
+        fixtures.aggregates().ran().clear();
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.WHERE_ARG, List.of(Map.of("field", "host.name", "value", "h")));
+        final Map<String, Object> where = tool.execute(call(arguments), chat()).structuredContent();
+
+        assertThat(fixtures.aggregates().paged()).isNotEmpty().allSatisfy(query ->
+                assertThat(query.source().filter()).isNull());
+        assertThat(String.valueOf(where.get("notes"))).contains("The call's where was used in place of the "
+                                                                + "table's conditions.");
     }
 
     private Map<String, Object> arguments() {

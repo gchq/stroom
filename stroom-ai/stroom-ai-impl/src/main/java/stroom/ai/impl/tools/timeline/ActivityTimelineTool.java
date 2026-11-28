@@ -51,12 +51,14 @@ import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.TypeRoleRule;
+import stroom.ai.impl.tools.query.AttachedSources;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
 import stroom.ai.impl.tools.query.IndexDataCheck;
 import stroom.ai.impl.tools.query.ObjectArrays;
 import stroom.ai.impl.tools.query.OverlappingIndexes;
+import stroom.ai.impl.tools.query.SourceFilters;
 import stroom.ai.impl.tools.query.StroomQlDatePoints;
 import stroom.ai.impl.tools.sequence.EqlQueryWriter.Filter;
 import stroom.ai.impl.tools.sequence.EqlSequenceResults;
@@ -629,8 +631,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         .addProperty(SOURCES_ARG, ArraySchema.builder().items(ToolSchema.AnyOfSchema.of(null,
                                         new ToolSchema.StringSchema(ToolDescription.of("An Elastic Index's name "
                                                                                        + "or uuid.")), source))
-                                .description("Optional: the sources (index names alone will do), \"all\", or "
-                                             + "\"ask\" (as omitted: the user is asked which).").build())
+                                .description(ToolDescription.builder()
+                                        .general("Optional: the sources (index names alone will do), \"all\", or "
+                                                 + "\"ask\" (as omitted: the user is asked which")
+                                        .chatOnly(", an attached table's query or dashboard's sources first, taken "
+                                                  + "where none can be")
+                                        .general(").")
+                                        .build())
+                                .build())
                         .addStringProperty(USER_FIELD_ARG, "Optional: the field holding the user in every source "
                                                            + "that has it (a skill's), before the other ways.")
                         .addStringProperty(TIME_FROM_ARG, "The period's start: a date, ISO 8601 or a date "
@@ -726,7 +734,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     @Override
-    protected ToolResult run(final ToolCall request, final ToolCallContext context) {
+    protected ToolResult run(final ToolCall call, final ToolCallContext context) {
+        // Where the call names no sources, the table or dashboard attached to the chat gives them: a table its
+        // time range too, as the period where the call gives none (decided by the user 2026-11-28).
+        final AttachedSources.Attached attached = asksSources(call)
+                ? sourceChoice.attached(context)
+                : AttachedSources.Attached.NONE;
+        final ToolCall request = attached.withPeriod(call, TIME_FROM_ARG, TIME_TO_ARG);
         final SessionWorkspace workspace = sessionWorkspace(context);
         final AiWorkspaceConfig config = limits(context);
         final Who who = who(request);
@@ -745,7 +759,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final EventsXml eventsXml = eventsXml(request);
         final Instant deadline = Instant.now().plus(timeLimit(context));
         final SkillInUse skill = skillInUse(request, context);
-        final Plan plan = plan(request, context, who, period, deadline, skill);
+        final Plan plan = plan(request, context, who, period, deadline, skill, attached);
         // Lanes by an Events XML value: said first to mean reading each event's XML, and read only once the user
         // agrees (a form in the chat, runAnyway where none can be shown).
         final List<String> laneNotes = new ArrayList<>();
@@ -768,7 +782,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final TimelineKeptFields.Kept keptFields = keptFields(request, context, plan.sources(), skill);
         final List<Source> withKept = laneFields(lanes, TimelineKeptFields.applied(plan.sources(), keptFields));
         // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
-        final TimelineAccounts accounts = new TimelineAccounts(keyStreamsProvider.get());
+        final TimelineAccounts accounts = new TimelineAccounts(keyStreams(plan.filters()));
         final TimelineAccounts.Prepared accountsFound = accounts.prepare(accountsAsked(request, context, who,
                         withKept, skill, Instant.ofEpochMilli(period.toMs())), withKept, period.timeRange(), deadline,
                 context.stopped());
@@ -783,7 +797,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         context.progress().report("Reading " + entity + "'s events from " + sources.size() + " source(s)");
         final Read everyAccount;
         try {
-            everyAccount = TimelineReader.read(keyStreamsProvider.get(), sources, period.timeRange(), budget);
+            everyAccount = TimelineReader.read(keyStreams(plan.filters()), sources, period.timeRange(), budget);
         } catch (final PermissionException e) {
             throw new WorkspaceException("You can't use one of the sources' Elastic Indexes: " + e.getMessage());
         }
@@ -827,7 +841,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         context.progress().report(classifying);
         final Map<Integer, Map<String, CodeRole>> codes = codes(request, context, sources, read, plan.fields(),
                 xml.xml(), roles, classifiedNow);
-        final Read keyed = withPeriodKeys(context, sources, read, plan.fields(), codes, period, deadline, config);
+        final Read keyed = withPeriodKeys(context, sources, read, plan.fields(), codes, period, deadline, config,
+                plan.filters());
         context.progress().report(classifying);
         final TimelineClassification.Result classification = TimelineClassification.classify(keyed.events(),
                 sources, keyed.extras(), plan.fields(), xml.xml(), codes, roles);
@@ -860,7 +875,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                       + "events");
         }
         final List<TimelineSilences.Checked> silences = TimelineSilences.check(timeline.silences(), sources, options,
-                reach(context, deadline));
+                reach(context, deadline, plan.filters()));
         final Map<String, Event> byId = new LinkedHashMap<>();
         kept.forEach(event -> byId.put(event.id(), event));
 
@@ -916,7 +931,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final List<EventRange> ranges = read.events().isEmpty()
                 ? accountsDecided.sources().stream().map(source -> range(context, source.name(), source.doc(),
-                source.userField(), source.values(), deadline)).toList()
+                source.userField(), source.values(), deadline, plan.filters())).toList()
                 : List.of();
         context.progress().report("Working out the timeline's lanes");
         final String hostLanes = TimelineLaneTitles.hosts(sources, (source, field) -> fieldDescription(context,
@@ -1036,8 +1051,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     // Counts a silent source's events from other hosts over its silence, everyone's, by ES|QL; null where ES|QL
     // isn't there.
-    private TimelineSilences.Reach reach(final ToolCallContext context, final Instant deadline) {
-        final ElasticEsql esql = elasticEsqlProvider.get();
+    private TimelineSilences.Reach reach(final ToolCallContext context,
+                                         final Instant deadline,
+                                         final SourceFilters filters) {
+        final ElasticEsql esql = esql(filters);
         if (esql == null) {
             return null;
         }
@@ -1102,7 +1119,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                 final Instant deadline,
                                 final String entity) {
         final List<Source> sources = plan.sources();
-        final ElasticEsql esql = elasticEsqlProvider.get();
+        final ElasticEsql esql = esql(plan.filters());
         if (esql == null) {
             return null;
         }
@@ -1263,7 +1280,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         context.progress().report("Reading what was done to " + who.label() + " in " + read.size() + " source(s)");
         final TimelineTargets.Read done;
         try {
-            done = TimelineTargets.read(keyStreamsProvider.get(), read, period.timeRange(), new JoinBudget(
+            done = TimelineTargets.read(keyStreams(plan.filters()), read, period.timeRange(), new JoinBudget(
                     config.getTimelineMaxEvents(), Long.MAX_VALUE, deadline, context.stopped()));
         } catch (final PermissionException e) {
             throw new WorkspaceException("You can't use one of the sources' Elastic Indexes: " + e.getMessage());
@@ -1300,16 +1317,17 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                       final Who who,
                       final Period period,
                       final Instant deadline,
-                      final SkillInUse skill) {
+                      final SkillInUse skill,
+                      final AttachedSources.Attached attached) {
         final Object given = argsMap(request).get(SOURCES_ARG);
         final List<Map<?, ?>> specs = new ArrayList<>();
         final String chosen;
         boolean all = false;
-        final boolean ask = given == null || (given instanceof final String text && (text.isBlank()
-                                                                                    || ASK_SOURCES.equalsIgnoreCase(
-                text.strip())));
-        final TimelineSourceChoice.Chosen ruled = ask && !(context.session().isChat()
-                                                           && context.userQuestions().canAsk())
+        SourceFilters chosenFilters = SourceFilters.NONE;
+        final boolean ask = asksSources(request);
+        // An attachment's sources come before an AGENTS doc's default: the user attached them to this chat.
+        final TimelineSourceChoice.Chosen ruled = ask && !attached.present() && !(context.session().isChat()
+                                                                                && context.userQuestions().canAsk())
                 ? agentsSources(context)
                 : null;
         if (ruled != null) {
@@ -1328,7 +1346,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     : null;
             final TimelineSourceChoice.Chosen choice;
             if (ask) {
-                choice = sourceChoice.choose(request, context, NAME, from, to);
+                choice = sourceChoice.choose(request, context, NAME, from, to, attached);
             } else {
                 final IndexDataCheck.Checked checked = sourceChoice.supported(from, to, context);
                 choice = new TimelineSourceChoice.Chosen(checked.kept(), true, "all supported data sources, as the "
@@ -1341,6 +1359,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             choice.indexes().forEach(doc -> specs.add(Map.of(INDEX_KEY, doc.getUuid())));
             chosen = choice.how();
             all = choice.all();
+            chosenFilters = choice.filters();
         } else {
             final List<?> list = given instanceof final List<?> items
                     ? items
@@ -1368,6 +1387,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     ? "the call's, from the skill '" + skill.listed().skill().name() + "'"
                     : "the call's";
         }
+        final SourceFilters filters = chosenFilters;
         final List<String> userFields = stringListArg(request, USER_FIELD_ARG);
         final List<String> personFields = stringListArg(request, PERSON_FIELD_ARG);
         final List<Transform> logonForms = logonForms(request);
@@ -1428,7 +1448,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                 : automatic.leftOut(), null, null, List.of()));
                 continue;
             }
-            final Probed probed = probe(context, automatic, period, deadline);
+            final Probed probed = probe(context, automatic, period, deadline, filters);
             if (probed == null) {
                 final String none = who.single()
                         ? "no events of " + entity + " in the period"
@@ -1484,7 +1504,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     .append(" a timeline reads unasked. Call again with sources naming those to read (an AGENTS doc "
                             + "at the top of the tree may name a default: ## Sources, - timeline: <index>, ...):");
             for (int i = 0; i < sources.size(); i++) {
-                final TimelineOverview.Counted counted = TimelineOverview.count(elasticEsqlProvider.get(),
+                final TimelineOverview.Counted counted = TimelineOverview.count(esql(filters),
                         sources.get(i), timeField(sources.get(i).doc()), period.timeRange(),
                         TimelineOverview.atLeastASecond(deadline), context.stopped());
                 sb.append("\n- ").append(sources.get(i).doc().getName()).append(" (").append(sources.get(i).doc()
@@ -1506,7 +1526,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     .map(Prepared::automatic)
                     .filter(automatic -> automatic != null && automatic.user() != null)
                     .map(automatic -> range(context, automatic.name(), automatic.doc(), automatic.user().field(),
-                            automatic.values(), deadline))
+                            automatic.values(), deadline, filters))
                     .toList();
             sb.append(TimelineResult.rangesText(ranges));
             throw new WorkspaceException(sb.toString());
@@ -1520,7 +1540,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             }
         });
         return new Plan(sources, notes, chosen, fields, pairsOf(kept, sources, skill), overridesOf(kept, sources,
-                skill), keys, noneOfTheirs);
+                skill), keys, noneOfTheirs, filters);
     }
 
     // Of the sources given by their index alone, a doc whose indices are all within another's on the same cluster, or
@@ -1895,7 +1915,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     private Probed probe(final ToolCallContext context,
                          final Automatic automatic,
                          final Period period,
-                         final Instant deadline) {
+                         final Instant deadline,
+                         final SourceFilters filters) {
         final String userField = automatic.user().field();
         final List<String> fields = new ArrayList<>(automatic.mapping().values().stream()
                 .filter(field -> KEYWORD_TYPES.contains(field.nativeType()))
@@ -1907,7 +1928,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Source source = automatic.source(automatic.transforms(), List.of());
         final List<Map<String, String>> rows;
         try {
-            rows = TimelineReader.sample(keyStreamsProvider.get(), source, period.timeRange(), fields,
+            rows = TimelineReader.sample(keyStreams(filters), source, period.timeRange(), fields,
                     PROBE_EVENTS, deadline, context.stopped());
         } catch (final PermissionException e) {
             throw new WorkspaceException("You can't use Elastic Index '" + automatic.doc().getName() + "'.");
@@ -1970,7 +1991,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                              final DocRef doc,
                              final String field,
                              final List<String> values,
-                             final Instant deadline) {
+                             final Instant deadline,
+                             final SourceFilters filters) {
         final String timeField;
         try {
             timeField = keyStreamsProvider.get().target(List.of(doc)).docs().getFirst().timeField();
@@ -1988,7 +2010,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .build();
         try {
             final Duration left = Duration.between(Instant.now(), deadline);
-            final ElasticEsql.Result result = elasticEsqlProvider.get().query(ElasticEsql.Request.builder()
+            final ElasticEsql.Result result = esql(filters).query(ElasticEsql.Request.builder()
                     .index(doc)
                     .pipeline("| STATS first_seen = MIN(" + time + "), last_seen = MAX(" + time + "), "
                               + "events = COUNT(*)")
@@ -2615,7 +2637,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                 final Map<Integer, Map<String, CodeRole>> codes,
                                 final Period period,
                                 final Instant deadline,
-                                final AiWorkspaceConfig config) {
+                                final AiWorkspaceConfig config,
+                                final SourceFilters filters) {
         Map<String, Map<String, String>> extras = null;
         for (final Map.Entry<Integer, Map<String, CodeRole>> entry : codes.entrySet()) {
             final int i = entry.getKey();
@@ -2645,7 +2668,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                       + String.join(", ", wanted));
             final Map<String, Map<String, String>> byDoc;
             try {
-                byDoc = TimelineReader.more(keyStreamsProvider.get(), source, period.timeRange(), fetch,
+                byDoc = TimelineReader.more(keyStreams(filters), source, period.timeRange(), fetch,
                         new JoinBudget(config.getTimelineMaxEvents(), Long.MAX_VALUE, deadline, context.stopped()));
             } catch (final PermissionException e) {
                 throw new WorkspaceException("You can't use Elastic Index '" + source.doc().getName() + "'.");
@@ -3786,6 +3809,24 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
     }
 
+    // True where the call names no sources (or asks the user): they are chosen.
+    private static boolean asksSources(final ToolCall request) {
+        final Object given = argsMap(request).get(SOURCES_ARG);
+        return given == null || (given instanceof final String text && (text.isBlank()
+                                                                        || ASK_SOURCES.equalsIgnoreCase(
+                text.strip())));
+    }
+
+    // The key streams, each side on a filtered index (an attached table's data source) under its filter.
+    private ElasticKeyStreams keyStreams(final SourceFilters filters) {
+        return filters.keyStreams(keyStreamsProvider.get());
+    }
+
+    // ES|QL, each request on a filtered index under its filter; null where ES|QL isn't there.
+    private ElasticEsql esql(final SourceFilters filters) {
+        return filters.esql(elasticEsqlProvider.get());
+    }
+
     // The default sources an AGENTS doc at the top of the tree names (## Sources, - timeline: ...), each an Elastic
     // Index the user can use; null where none is named, or none named can be used.
     private TimelineSourceChoice.Chosen agentsSources(final ToolCallContext context) {
@@ -4075,7 +4116,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         List<PairRule> pairs,
                         Map<Integer, Map<String, RoleOverride>> overrides,
                         List<KeyRule> keys,
-                        List<Automatic> noneOfTheirs) {
+                        List<Automatic> noneOfTheirs,
+                        SourceFilters filters) {
 
     }
 

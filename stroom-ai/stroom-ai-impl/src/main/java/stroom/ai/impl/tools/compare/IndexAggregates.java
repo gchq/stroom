@@ -432,6 +432,7 @@ class IndexAggregates implements AggregateRunner {
             return elasticEsqlProvider.get().query(Request.builder()
                     .index(query.source().doc())
                     .pipeline(pipeline)
+                    .filter(query.source().filter())
                     .limit(query.limit())
                     .timeLimit(context.timeLimit())
                     .stopped(context.stopped())
@@ -451,6 +452,9 @@ class IndexAggregates implements AggregateRunner {
     // StroomQL
 
     private Slice stroomQl(final AggregateQuery query, final Context context) {
+        if (query.source().filter() != null) {
+            throw new IllegalArgumentException("A source's filter needs ES|QL: " + query.source().name());
+        }
         final String text = AggregateText.stroomQl(query, context.zone());
         final QueryService queryService = queryServiceProvider.get();
         final long now = System.currentTimeMillis();

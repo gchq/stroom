@@ -262,7 +262,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "sources" : {
-      "description" : "Optional: the sources (index names alone will do), \"all\", or \"ask\" (as omitted: the user is asked which).",
+      "description" : "Optional: the sources (index names alone will do), \"all\", or \"ask\" (as omitted: the user is asked which, an attached table's query or dashboard's sources first, taken where none can be).",
       "items" : {
         "anyOf" : [ {
           "description" : "An Elastic Index's name or uuid.",
@@ -1099,7 +1099,7 @@ Compares one person's activity in a window with their own baseline, from index a
       "type" : "string"
     },
     "sources" : {
-      "description" : "The indexes by name or uuid (default: every Elastic and Lucene index you can use with a person or user field).",
+      "description" : "The indexes by name or uuid (default: an attached table's query or dashboard's sources, else every Elastic and Lucene index you can use with a person or user field).",
       "items" : {
         "type" : "string"
       },
@@ -4115,7 +4115,7 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
             "type" : "array"
           },
           "index" : {
-            "description" : "The data source's uuid or name: an Elastic Index doc, or any other (a Lucene index, a view).",
+            "description" : "The data source's uuid or name: an Elastic Index doc, or any other (a Lucene index, a view). Left out: the attached table's (its conditions added) or dashboard's one data source.",
             "type" : "string"
           },
           "keysOnly" : {
@@ -4176,7 +4176,7 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
             "type" : "array"
           }
         },
-        "required" : [ "index", "by" ],
+        "required" : [ "by" ],
         "type" : "object"
       },
       "type" : "array"
@@ -4272,7 +4272,7 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
           "type" : "array"
         }
       },
-      "required" : [ "index", "by" ],
+      "required" : [ "by" ],
       "type" : "object"
     },
     "userField" : {

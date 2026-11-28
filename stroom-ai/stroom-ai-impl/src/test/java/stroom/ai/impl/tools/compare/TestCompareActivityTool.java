@@ -36,6 +36,7 @@ import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.FieldRule;
+import stroom.ai.impl.tools.query.AttachedFixture;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.query.IndexDataCheck;
@@ -48,6 +49,9 @@ import stroom.ai.impl.tools.timeline.TimelineFields;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
@@ -104,6 +108,7 @@ class TestCompareActivityTool {
     private CompareFixtures fixtures;
     private final StreamProvenance streamProvenance = Mockito.mock(StreamProvenance.class);
     private final Map<DocRef, String> emptyIndexes = new LinkedHashMap<>();
+    private final Map<DocRef, String> uncheckedIndexes = new LinkedHashMap<>();
     private CompareActivityTool tool;
 
     @BeforeEach
@@ -128,7 +133,8 @@ class TestCompareActivityTool {
         tool = new CompareActivityTool(files.workspace(), dataSourceAccess, () -> queryService,
                 fixtures.aggregates(), new TimelineFields(agentInstructions, dataSourceAccess, Optional.empty(),
                     () -> Mockito.mock(DataSourceDocumentation.class)),
-                new PeerGroups(eventXml), auditLog, streamProvenance, IndexDataChecks.holding(emptyIndexes));
+                new PeerGroups(eventXml), auditLog, streamProvenance, IndexDataChecks.holding(emptyIndexes,
+                uncheckedIndexes, null));
 
         for (int i = 0; i < 10; i++) {
             fixtures.workdays("other" + i, FROM, WINDOW_TO, 9, 17, date -> 5, date -> Map.of("host.name", "h"));
@@ -1067,6 +1073,106 @@ class TestCompareActivityTool {
         return (asked, context) -> name.equalsIgnoreCase(asked)
                 ? Optional.of(new ScoringProfile.Named(name, lines))
                 : Optional.empty();
+    }
+
+    @Test
+    void aDefaultIndexThatCouldntBeCheckedIsLeftOutUnnamed() {
+        // Decided by the user 2026-11-28: as the timeline does, not read with a note naming it.
+        final DocRef unreachable = new DocRef(ElasticIndexDoc.TYPE, "far-uuid", "Far away");
+        Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(CompareFixtures.PROXY, unreachable));
+        uncheckedIndexes.put(unreachable, "its cluster can't be reached");
+
+        final Map<String, Object> json = json(mcp(), arguments());
+
+        assertThat(sources(json)).extracting(source -> source.get("index")).containsExactly("Proxy");
+        assertThat(String.valueOf(json.get("notes"))).doesNotContain("Far away").doesNotContain("Couldn't check");
+    }
+
+    @Test
+    void anAttachedTablesQueryIsReadUnderItsConditionsInItsTimeRange() {
+        final ExpressionOperator onWs1 = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("host.name").condition(Condition.EQUALS).value("ws-1").build())
+                .build();
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess)
+                .table(CompareFixtures.PROXY, onWs1, WINDOW_FROM.toString(), WINDOW_TO.minusDays(1).toString())
+                .sources());
+        final Map<String, Object> arguments = arguments();
+        arguments.remove(CompareActivityTool.WINDOW_FROM_ARG);
+        arguments.remove(CompareActivityTool.WINDOW_TO_ARG);
+
+        final Map<String, Object> json = tool.execute(call(arguments), chat()).structuredContent();
+
+        assertThat(json.get("window")).isEqualTo(Map.of("from", WINDOW_FROM.toString(), "to",
+                WINDOW_TO.minusDays(1).toString()));
+        assertThat(fixtures.aggregates().ran()).isNotEmpty().allSatisfy(query ->
+                assertThat(query.source().filter()).isEqualTo(onWs1));
+        assertThat(String.valueOf(json.get("notes"))).contains("Read the attached table's query (Proxy), as the "
+                                                               + "call named no sources. The attached table's query "
+                                                               + "was used: its conditions (")
+                .contains("not its column filters or conditional formatting");
+    }
+
+    @Test
+    void theCallsSourcesAndPeriodWinOverAnAttachedTable() {
+        final ExpressionOperator onWs1 = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("host.name").condition(Condition.EQUALS).value("ws-1").build())
+                .build();
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess)
+                .table(CompareFixtures.PROXY, onWs1, "2026-02-01", "2026-02-28").sources());
+        final Map<String, Object> arguments = arguments();
+        arguments.put(CompareActivityTool.SOURCES_ARG, List.of("Proxy"));
+
+        final Map<String, Object> json = tool.execute(call(arguments), chat()).structuredContent();
+
+        assertThat(json.get("window")).isEqualTo(Map.of("from", WINDOW_FROM.toString(), "to",
+                WINDOW_TO.minusDays(1).toString()));
+        assertThat(fixtures.aggregates().ran()).allSatisfy(query -> assertThat(query.source().filter()).isNull());
+        assertThat(String.valueOf(json.get("notes"))).doesNotContain("attached");
+    }
+
+    @Test
+    void anAttachedDashboardsSourcesAreTheDefault() {
+        final DocRef other = new DocRef(ElasticIndexDoc.TYPE, "other-uuid", "Other");
+        Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(CompareFixtures.PROXY, other));
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess).dashboard(CompareFixtures.PROXY)
+                .sources());
+
+        final Map<String, Object> json = tool.execute(call(arguments()), chat()).structuredContent();
+
+        assertThat(sources(json)).extracting(source -> source.get("index")).containsExactly("Proxy");
+        assertThat(String.valueOf(json.get("notes"))).contains("Read the attached dashboard's sources (Proxy), as "
+                                                               + "the call named no sources.");
+        assertThat(fixtures.aggregates().ran()).allSatisfy(query -> assertThat(query.source().filter()).isNull());
+    }
+
+    @Test
+    void withATableAndADashboardAttachedTheTableIsRead() {
+        final DocRef other = new DocRef(ElasticIndexDoc.TYPE, "other-uuid", "Other");
+        final ExpressionOperator onWs1 = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("host.name").condition(Condition.EQUALS).value("ws-1").build())
+                .build();
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess).dashboard(other)
+                .table(CompareFixtures.PROXY, onWs1, null, null).sources());
+
+        final Map<String, Object> json = tool.execute(call(arguments()), chat()).structuredContent();
+
+        assertThat(sources(json)).extracting(source -> source.get("index")).containsExactly("Proxy");
+        assertThat(fixtures.aggregates().ran()).isNotEmpty().allSatisfy(query ->
+                assertThat(query.source().filter()).isEqualTo(onWs1));
+    }
+
+    @Test
+    void anAttachedTableOfALuceneIndexIsSaidAndTheUsualSourcesRead() {
+        final DocRef lucene = new DocRef(LuceneIndexDoc.TYPE, "lucene-uuid", "Old events");
+        tool.setAttachedSources(new AttachedFixture(CHAT, dataSourceAccess).table(lucene, null, null, null)
+                .sources());
+
+        final Map<String, Object> json = tool.execute(call(arguments()), chat()).structuredContent();
+
+        assertThat(sources(json)).extracting(source -> source.get("index")).containsExactly("Proxy");
+        assertThat(String.valueOf(json.get("notes"))).contains("The attached table's data source, Old events "
+                                                               + "(Index), isn't one this tool can read under the "
+                                                               + "table's query, so its usual sources were used.");
     }
 
     private Map<String, Object> arguments() {

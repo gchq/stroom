@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.UserQuestions;
@@ -58,10 +59,13 @@ import stroom.ai.impl.tools.instructions.AccountRules;
 import stroom.ai.impl.tools.instructions.IdentityLine;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.ScoringPolicy;
+import stroom.ai.impl.tools.query.AttachedSources;
+import stroom.ai.impl.tools.query.AttachedSources.Attached;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
 import stroom.ai.impl.tools.query.IndexDataCheck;
 import stroom.ai.impl.tools.query.OverlappingIndexes;
+import stroom.ai.impl.tools.query.SourceFilters;
 import stroom.ai.impl.tools.query.StroomQlDatePoints;
 import stroom.ai.impl.tools.sequence.EqlSequenceResults;
 import stroom.ai.impl.tools.skills.SkillCatalogue;
@@ -79,6 +83,7 @@ import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
@@ -103,6 +108,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -243,6 +249,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private Provider<ElasticKeyStreams> keyStreams;
     // Resolves each index's name, to read docs over the same indices once; unbound in a test's wiring.
     private Provider<ElasticIndexResolver> indexResolverProvider;
+    // Gives the table or dashboard attached to the chat; unbound in a test's wiring (none attached).
+    private AttachedSources attachedSources;
 
     /// @param workspace            The chats' workspaces.
     /// @param dataSourceAccess     Finds the indexes the user can use.
@@ -319,6 +327,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     @com.google.inject.Inject(optional = true)
     void setIndexResolver(final Provider<ElasticIndexResolver> indexResolverProvider) {
         this.indexResolverProvider = indexResolverProvider;
+    }
+
+    /// @param attachedSources Gives the table or dashboard attached to the chat: the default sources where the call
+    ///                        names none.
+    @com.google.inject.Inject(optional = true)
+    void setAttachedSources(final AttachedSources attachedSources) {
+        this.attachedSources = attachedSources;
     }
 
     /// @param keyStreams Reads an Elastic Index's events in person order, for a skill's chain counts in a screen.
@@ -514,9 +529,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                                             + "read as ending there).")
                         .addEnumProperty(UNIT_ARG, List.of("day", "week", "month"), "What the window is compared "
                                                                                    + "in (default week).")
-                        .addProperty(SOURCES_ARG, stringArraySchema("The indexes by name or uuid (default: every "
-                                                                    + "Elastic and Lucene index you can use with a "
-                                                                    + "person or user field)."))
+                        .addProperty(SOURCES_ARG, ArraySchema.builder()
+                                .items(StringSchema.builder().build())
+                                .description(ToolDescription.builder()
+                                        .general("The indexes by name or uuid (default: ")
+                                        .chatOnly("an attached table's query or dashboard's sources, else ")
+                                        .general("every Elastic and Lucene index you can use with a person or user "
+                                                 + "field).")
+                                        .build())
+                                .build())
                         .addProperty(SUM_FIELDS_ARG, stringArraySchema("Numeric fields to sum a day, e.g. bytes "
                                                                        + "sent."))
                         .addProperty(BREADTH_FIELDS_ARG, stringArraySchema("Fields whose distinct and new values "
@@ -605,11 +626,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     }
 
     @Override
-    protected ToolResult run(final ToolCall request, final ToolCallContext context) {
+    protected ToolResult run(final ToolCall call, final ToolCallContext context) {
+        // Where the call names no sources, the table or dashboard attached to the chat gives them: a table its time
+        // range too, as the window where the call gives none (decided by the user 2026-11-28).
+        final Attached attached = attached(call, context);
+        final ToolCall request = attached.withPeriod(call, WINDOW_FROM_ARG, WINDOW_TO_ARG);
         if (population(request)) {
             final ScreenStop stop = new ScreenStop();
             try {
-                return screen(request, context, stop);
+                return screen(request, context, stop, attached);
             } catch (final TaskTerminatedException e) {
                 // Stopped part way: said as how far it got, never a ranking of some of the people as the screen's.
                 throw stop.stopped(e);
@@ -677,7 +702,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
         final List<Planned> asPlanned = plan(request, context, person, logonIds, targets, categoriesAsked,
                 locationAsked, new Sources(periods.baselineFrom().atStartOfDay(zone.zone()).toInstant(),
-                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes));
+                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes, attached));
         asPlanned.stream().filter(Planned::usable).forEach(source -> notes.addAll(source.defaults()));
         final AggregateRunner runner = new CachedAggregates(runnerProvider.get(), workspace,
                 WorkspacePath.parse(folder + CACHE_FILE));
@@ -1091,7 +1116,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     // Every person in the sources scored against their own baseline from aggregates with the person field the first
     // group (never a query a person), an Elastic Index's read in pages in person order, each person scored as their
     // rows arrive; then ranked. A large screen is put to the user first; the rare values of a field where asked.
-    private ToolResult screen(final ToolCall request, final ToolCallContext context, final ScreenStop stop) {
+    private ToolResult screen(final ToolCall request,
+                              final ToolCallContext context,
+                              final ScreenStop stop,
+                              final Attached attached) {
         final SessionWorkspace workspace = sessionWorkspace(context);
         final AiWorkspaceConfig config = limits(context);
         final ToolTimeZone zone = timeZone(request, context);
@@ -1133,7 +1161,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final List<Planned> planned = planScreen(request, context, where.keySet(), rare,
                 optionalBooleanArg(request, CATEGORIES_ARG), optionalBooleanArg(request, LOCATION_ARG), notes,
                 new Sources(periods.baselineFrom().atStartOfDay(zone.zone()).toInstant(),
-                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes));
+                        periods.windowTo().atStartOfDay(zone.zone()).toInstant(), notes, attached));
         final List<Planned> usable = planned.stream().filter(Planned::usable).toList();
         usable.forEach(source -> notes.addAll(source.defaults()));
         final String folder = FOLDER + POPULATION + "/" + (conditions.isEmpty()
@@ -1810,11 +1838,20 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final ScreenChains.Read read = new ScreenChains.Read(name, source.doc(), source.source().elastic(),
                 source.scope().field(), types, where, from, to, zone.zone(),
                 Instant.now().plus(config.getQueryTimeLimit().getDuration()), runContext.stopped());
-        final ScreenChains.Counts counts = ScreenChains.count(own, read, people, keyStreams == null
-                ? null
-                : keyStreams.get());
+        final ScreenChains.Counts counts = ScreenChains.count(own, read, people, chainStreams(List.of(source)));
         notes.addAll(counts.notes());
         return counts;
+    }
+
+    // The key streams a skill's chains are counted from, each source read under its filter (an attached table's
+    // query); null where there are none.
+    private ElasticKeyStreams chainStreams(final List<Planned> sources) {
+        if (keyStreams == null) {
+            return null;
+        }
+        final Map<String, ExpressionOperator> filters = new LinkedHashMap<>();
+        sources.forEach(source -> filters.put(source.doc().getUuid(), source.source().filter()));
+        return SourceFilters.of(filters).keyStreams(keyStreams.get());
     }
 
     // The counts of the skill's chains across indexes whose first step is of this source (their feature is its), each
@@ -1859,9 +1896,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 }
             }
             final ScreenChains.Counts counts = ScreenChains.countAcross(chain, reads, people, keys,
-                    keyStreams == null
-                            ? null
-                            : keyStreams.get());
+                    chainStreams(usable));
             notes.addAll(counts.notes());
             out = out.with(counts);
         }
@@ -2016,7 +2051,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     .filter(name -> !name.equals(personField) && !name.equals(time.get().getFldName()))
                     .sorted()
                     .toList();
-            planned.add(new Planned(doc, new Source(doc, time.get().getFldName(), elastic),
+            planned.add(new Planned(doc, new Source(doc, time.get().getFldName(), elastic, sources.filters().of(doc)),
                     new Scope(personField, List.of()), new Fields(sums.stream().filter(fields::containsKey).toList(),
                     breadthFields), (person.isPresent()
                             ? PersonScope.By.PERSON
@@ -2036,26 +2071,44 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         return planned;
     }
 
-    // The indexes given, else every Elastic and Lucene index the user can use, those holding no documents in the
-    // period to be left out, with why (and those that couldn't be checked said in the notes); of Elastic Indexes
-    // over the same indices, only the widest read, the others left out saying so.
+    // The indexes given, else those the table or dashboard attached to the chat gives (a table's under its query),
+    // else every Elastic and Lucene index the user can use; of the defaults, those holding no documents in the period
+    // left out, with why, and those that couldn't be checked (a cluster that can't be reached or refuses) left out
+    // unnamed (decided by the user 2026-11-28); of Elastic Indexes over the same indices, only the widest read, the
+    // others left out saying so.
     private Defaults sourceDocs(final ToolCall request, final ToolCallContext context, final Sources period) {
         final List<String> given = NullSafe.list(stringListArg(request, SOURCES_ARG));
         final List<DocRef> docs = new ArrayList<>();
         final Map<DocRef, String> empty = new LinkedHashMap<>();
+        SourceFilters filters = SourceFilters.NONE;
         if (given.isEmpty()) {
-            dataSourceAccess.listUsable().stream()
-                    .filter(doc -> ElasticIndexDoc.TYPE.equals(doc.getType())
-                                   || LuceneIndexDoc.TYPE.equals(doc.getType()))
-                    .forEach(docs::add);
-            if (!docs.isEmpty()) {
-                context.progress().report("Checking " + docs.size() + " index(es) for documents in the period");
-                final IndexDataCheck.Checked checked = indexDataCheck.checkAll(docs, period.from(), period.to(),
-                        context.stopped());
-                checked.empty().forEach(holding -> empty.put(holding.doc(), holding.why()));
-                if (!checked.unchecked().isEmpty()) {
-                    period.notes().add("Couldn't check for documents in the period, so read: "
-                                       + IndexDataCheck.describe(checked.unchecked()) + ".");
+            final Attached attached = Objects.requireNonNullElse(period.attached(), Attached.NONE);
+            NullSafe.consume(attached.problem(), period.notes()::add);
+            if (attached.present()) {
+                checked(attached.sources(), context, period, docs, empty);
+            }
+            if (attached.present() && docs.stream().anyMatch(doc -> !empty.containsKey(doc))) {
+                period.notes().add(attachedNote(request, attached));
+                filters = argsMap(request).get(WHERE_ARG) == null
+                        ? attached.filters()
+                        : SourceFilters.NONE;
+            } else {
+                if (attached.present()) {
+                    period.notes().add(capitalised(attached.how()) + " hold no documents in the period, so every "
+                                       + "index you can use was read.");
+                }
+                docs.clear();
+                empty.clear();
+                final List<DocRef> usable = dataSourceAccess.listUsable().stream()
+                        .filter(doc -> ElasticIndexDoc.TYPE.equals(doc.getType())
+                                       || LuceneIndexDoc.TYPE.equals(doc.getType()))
+                        .toList();
+                final IndexDataCheck.Checked checked = checked(usable, context, period, docs, empty);
+                if (docs.isEmpty() && !usable.isEmpty()) {
+                    throw new WorkspaceException("None of the " + usable.size() + " Elastic and Lucene index(es) "
+                                                 + "you can use could be checked for documents in the period, so "
+                                                 + "there is nothing to compare: "
+                                                 + checked.unchecked().getFirst().why() + ".");
                 }
             }
         } else {
@@ -2080,7 +2133,57 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
         OverlappingIndexes.reduce(indexResolverProvider, docs.stream().filter(doc -> !empty.containsKey(doc))
                 .toList()).skipped().forEach(skipped -> empty.put(skipped.doc(), skipped.why()));
-        return new Defaults(docs, empty);
+        return new Defaults(docs, empty, filters);
+    }
+
+    // Checks default indexes for documents in the period: those that couldn't be checked aren't kept; those holding
+    // none kept, with why, to be left out.
+    private IndexDataCheck.Checked checked(final List<DocRef> candidates,
+                                           final ToolCallContext context,
+                                           final Sources period,
+                                           final List<DocRef> docs,
+                                           final Map<DocRef, String> empty) {
+        if (candidates.isEmpty()) {
+            return new IndexDataCheck.Checked(List.of(), List.of(), List.of());
+        }
+        context.progress().report("Checking " + candidates.size() + " index(es) for documents in the period");
+        final IndexDataCheck.Checked checked = indexDataCheck.checkAll(candidates, period.from(), period.to(),
+                context.stopped());
+        final Set<DocRef> unchecked = new HashSet<>();
+        checked.unchecked().forEach(holding -> unchecked.add(holding.doc()));
+        candidates.stream().filter(doc -> !unchecked.contains(doc)).forEach(docs::add);
+        checked.empty().stream()
+                .filter(holding -> !unchecked.contains(holding.doc()))
+                .forEach(holding -> empty.put(holding.doc(), holding.why()));
+        return checked;
+    }
+
+
+    // What the result says of the attached sources read: where they came from, and of a table's query, what of it
+    // was used (the call's where in place of its conditions, where it gives one).
+    private static String attachedNote(final ToolCall request, final Attached attached) {
+        final String read = "Read " + attached.how() + ", as the call named no sources.";
+        if (!attached.table()) {
+            return read;
+        }
+        return argsMap(request).get(WHERE_ARG) == null
+                ? read + " " + attached.tableNote()
+                : read + " The call's " + WHERE_ARG + " was used in place of the table's conditions.";
+    }
+
+    private static String capitalised(final String text) {
+        return text.isEmpty()
+                ? text
+                : Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    }
+
+    // The table or dashboard attached to the chat, where the call names no sources.
+    private Attached attached(final ToolCall request, final ToolCallContext context) {
+        if (attachedSources == null || !NullSafe.list(stringListArg(request, SOURCES_ARG)).isEmpty()) {
+            return Attached.NONE;
+        }
+        return attachedSources.find(context, Set.of(ElasticIndexDoc.TYPE, LuceneIndexDoc.TYPE),
+                Set.of(ElasticIndexDoc.TYPE));
     }
 
     /// Reads a screen's `where`: a list of `{field, condition, value}` (or one), each EQUALS (exact) or IN (values
@@ -2277,7 +2380,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 planned.add(Planned.leftOut(doc, "it has no time field"));
                 continue;
             }
-            final Source source = new Source(doc, time.get().getFldName(), elastic);
+            final Source source = new Source(doc, time.get().getFldName(), elastic, sources.filters().of(doc));
             final PersonScope.Scope scope = PersonScope.resolve(timelineFields, context.session(), doc, person,
                     logonIds, personFields, userFields, fields::containsKey);
             if (!scope.usable()) {
@@ -3337,8 +3440,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     ///
     /// @param from  The period's start.
     /// @param to    The period's end.
-    /// @param notes The result's notes, added to.
-    record Sources(Instant from, Instant to, List<String> notes) {
+    /// @param notes    The result's notes, added to.
+    /// @param attached The table or dashboard attached to the chat, where the call names no sources.
+    record Sources(Instant from, Instant to, List<String> notes, Attached attached) {
 
     }
 
@@ -3351,7 +3455,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// @param docs  The indexes given, else the defaults.
     /// @param empty Those of the defaults holding no documents in the period, and those whose indices another reads,
     ///              each with why, to be left out.
-    record Defaults(List<DocRef> docs, Map<DocRef, String> empty) {
+    record Defaults(List<DocRef> docs, Map<DocRef, String> empty, SourceFilters filters) {
 
     }
 

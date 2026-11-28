@@ -18,16 +18,14 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.TabSnapshots;
-import stroom.ai.impl.TabSnapshots.StoredTabSnapshot;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.query.AttachedSources;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.IndexDataCheck;
-import stroom.ai.impl.tools.query.ResultsRequests;
+import stroom.ai.impl.tools.query.SourceFilters;
 import stroom.ai.impl.workspace.WorkspaceException;
-import stroom.ai.shared.AiTabSearch;
-import stroom.dashboard.shared.DashboardDoc;
 import stroom.docref.DocRef;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.shared.NullSafe;
@@ -50,12 +48,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// Which data sources an activity timeline reads when neither the call nor a skill names them: asked in a chat's
-/// form (with a dashboard attached, only its data source, all supported data sources, or the user's own words;
-/// without one, all supported by default, or the user's own words, matched to the indexes and shown to confirm);
-/// over MCP, with no form, all supported, said in the result. Supported: every Elastic Index the user can use that
-/// holds documents in the period (where the call gives none, at any time); those holding none are left out, said in
-/// the result but not the form, and those that couldn't be checked (a cluster that can't be reached or refuses) are
-/// left out unnamed.
+/// form (with a table or dashboard attached, first its query or its sources ([AttachedSources]), then all supported
+/// data sources, or the user's own words, matched to the indexes and shown to confirm); with no form, the attached
+/// table's query or dashboard's sources, else all supported, said in the result. Supported: every Elastic Index the
+/// user can use that holds documents in the period (where the call gives none, at any time); those holding none are
+/// left out, said in the result but not the form, and those that couldn't be checked (a cluster that can't be
+/// reached or refuses) are left out unnamed.
 class TimelineSourceChoice {
 
     /// The form's key.
@@ -67,23 +65,45 @@ class TimelineSourceChoice {
     static final String INDEXES = "indexes";
     static final String ALL = "All supported data sources";
     static final String OWN_WORDS = "Other (say which)";
-    static final String DASHBOARD = "Only the dashboard's data source";
+    static final String DASHBOARD = "The attached dashboard's sources";
+    static final String TABLE = "The attached table's query";
+    private static final Set<String> ELASTIC = Set.of(ElasticIndexDoc.TYPE);
     private static final Pattern WORD = Pattern.compile("[A-Za-z][A-Za-z0-9]{2,}");
 
     private final DataSourceAccess dataSourceAccess;
-    private final Provider<TabSnapshots> tabSnapshotsProvider;
+    private final AttachedSources attachedSources;
     private final IndexDataCheck indexDataCheck;
 
+    /// @param dataSourceAccess Lists the Elastic Indexes the user can use.
+    /// @param attachedSources  Gives the table or dashboard attached to the chat.
+    /// @param indexDataCheck   Says which of them hold documents (in the period, where one is given).
+    @Inject
+    TimelineSourceChoice(final DataSourceAccess dataSourceAccess,
+                         final AttachedSources attachedSources,
+                         final IndexDataCheck indexDataCheck) {
+        this.dataSourceAccess = dataSourceAccess;
+        this.attachedSources = attachedSources;
+        this.indexDataCheck = indexDataCheck;
+    }
+
+    /// For tests: a dashboard attached, never a table.
+    ///
     /// @param dataSourceAccess     Lists the Elastic Indexes the user can use.
     /// @param tabSnapshotsProvider Gives the dashboard attached to the chat's question.
     /// @param indexDataCheck       Says which of them hold documents (in the period, where one is given).
-    @Inject
     TimelineSourceChoice(final DataSourceAccess dataSourceAccess,
                          final Provider<TabSnapshots> tabSnapshotsProvider,
                          final IndexDataCheck indexDataCheck) {
-        this.dataSourceAccess = dataSourceAccess;
-        this.tabSnapshotsProvider = tabSnapshotsProvider;
-        this.indexDataCheck = indexDataCheck;
+        this(dataSourceAccess, new AttachedSources(tabSnapshotsProvider, null, dataSourceAccess, null),
+                indexDataCheck);
+    }
+
+    /// @param context The call's context.
+    /// @return The table or dashboard attached to the chat, of Elastic Indexes, if any.
+    AttachedSources.Attached attached(final ToolCallContext context) {
+        return attachedSources == null
+                ? AttachedSources.Attached.NONE
+                : attachedSources.find(context, ELASTIC, ELASTIC);
     }
 
     /// @return Every Elastic Index the user can use, by name.
@@ -165,21 +185,57 @@ class TimelineSourceChoice {
                   final String toolName,
                   final Instant from,
                   final Instant to) {
+        return choose(request, context, toolName, from, to, attached(context));
+    }
+
+    /// Asks the user which sources to read, the attached table's query or dashboard's sources first; where they
+    /// can't be asked, takes those attached, else all supported.
+    ///
+    /// @param request  The call.
+    /// @param context  The call's context.
+    /// @param toolName The tool asking.
+    /// @param from     The period's start, or null where the call gives no period.
+    /// @param to       The period's end, or null where the call gives no period.
+    /// @param attached The table or dashboard attached to the chat.
+    /// @return The indexes chosen and how.
+    Chosen choose(final ToolCall request,
+                  final ToolCallContext context,
+                  final String toolName,
+                  final Instant from,
+                  final Instant to,
+                  final AttachedSources.Attached attached) {
+        final String passedOver = NullSafe.isBlankString(attached.problem())
+                ? ""
+                : " " + attached.problem();
+        final boolean canAsk = context.session().isChat() && context.userQuestions().canAsk();
+        if (!canAsk && attached.present()) {
+            final Chosen taken = attachedOnly(attached, from, to, context);
+            if (taken != null) {
+                return taken;
+            }
+        }
         final IndexDataCheck.Checked checked = supported(from, to, context);
         final List<DocRef> supported = checked.kept();
-        final String notes = checked.notes();
-        if (!context.session().isChat() || !context.userQuestions().canAsk()) {
+        final String notes = checked.notes() + passedOver;
+        if (!canAsk) {
             return new Chosen(supported, true, "all supported data sources (" + supported.size() + " Elastic "
                                                + "Index(es) you can use holding documents" + inPeriod(from, to)
-                                               + "): no form could ask which" + notes);
+                                               + "): no form could ask which" + notes
+                                               + (attached.present()
+                    ? " (" + attached.how() + " hold none" + inPeriod(from, to) + ")"
+                    : ""));
         }
-        final List<DocRef> dashboard = dashboardSources(context).stream()
+        final List<DocRef> offered = attached.sources().stream()
                 .filter(supported::contains)
                 .toList();
+        final String first = offered.isEmpty()
+                ? null
+                : (attached.table()
+                        ? TABLE
+                        : DASHBOARD) + " (" + String.join(", ", offered.stream().map(DocRef::getName).toList()) + ")";
         final List<String> choices = new ArrayList<>();
-        if (!dashboard.isEmpty()) {
-            choices.add(DASHBOARD + " (" + String.join(", ", dashboard.stream().map(DocRef::getName).toList())
-                        + ")");
+        if (first != null) {
+            choices.add(first);
         }
         choices.add(ALL);
         choices.add(OWN_WORDS);
@@ -194,7 +250,12 @@ class TimelineSourceChoice {
         form.put("required", List.of(CHOICE));
         final ElicitResult answer = context.userQuestions().ask(toolName, UserQuestions.formCallId(request.id(),
                 FORM), "Which data sources should the timeline read? Supported: the " + supported.size()
-                       + " Elastic Index(es) you can use holding documents" + inPeriod(from, to) + ".", form);
+                       + " Elastic Index(es) you can use holding documents" + inPeriod(from, to) + "."
+                       + (first == null
+                ? ""
+                : " The first choice is " + (attached.table()
+                        ? AttachedSources.TABLE
+                        : AttachedSources.DASHBOARD) + "."), form);
         McpElicitations.unlessSentInstead(answer, "Which data sources should the timeline read?", toolName, "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             throw new WorkspaceException("The user didn't choose the data sources, so no timeline was built: ask "
@@ -202,14 +263,42 @@ class TimelineSourceChoice {
         }
         final Map<String, Object> content = NullSafe.map(answer.content());
         final String choice = String.valueOf(content.get(CHOICE));
-        if (choice.startsWith(DASHBOARD)) {
-            return new Chosen(dashboard, false, "the attached dashboard's data source, as the user chose");
+        if (first != null && choice.equals(first)) {
+            return new Chosen(offered, false, attached.how() + ", as the user chose" + tableNote(attached),
+                    attached.filters());
         }
         if (ALL.equals(choice)) {
             return new Chosen(supported, true, "all supported data sources, as the user chose" + notes);
         }
         final String words = String.valueOf(Objects.requireNonNullElse(content.get(OTHER), "")).strip();
         return confirm(request, context, toolName, words, supported, notes);
+    }
+
+    // The attached sources alone where no form can ask, those holding no documents in the period (or that couldn't
+    // be checked) left out; null where none is left, for the usual choice.
+    private Chosen attachedOnly(final AttachedSources.Attached attached,
+                                final Instant from,
+                                final Instant to,
+                                final ToolCallContext context) {
+        context.progress().report("Checking " + attached.how() + " for documents" + inPeriod(from, to));
+        final IndexDataCheck.Checked checked = indexDataCheck.checkAll(attached.sources(), from, to,
+                context.stopped());
+        final List<DocRef> unchecked = checked.unchecked().stream().map(IndexDataCheck.Holding::doc).toList();
+        final List<DocRef> kept = checked.kept().stream().filter(doc -> !unchecked.contains(doc)).toList();
+        if (kept.isEmpty()) {
+            return null;
+        }
+        final String notes = new IndexDataCheck.Checked(kept, checked.empty(), List.of()).notes();
+        return new Chosen(kept, false, attached.how() + ": no form could ask which" + notes + tableNote(attached),
+                attached.filters());
+    }
+
+    // What the result says of a table's query used, after the how; nothing for a dashboard's sources.
+    private static String tableNote(final AttachedSources.Attached attached) {
+        final String note = attached.tableNote();
+        return note == null
+                ? ""
+                : ". " + note;
     }
 
     // The indexes the user's words name, shown to confirm.
@@ -325,33 +414,6 @@ class TimelineSourceChoice {
         return out;
     }
 
-    // The Elastic Indexes the dashboard attached to the chat's latest question searches.
-    private List<DocRef> dashboardSources(final ToolCallContext context) {
-        try {
-            if (context.session().chatId().isEmpty()) {
-                return List.of();
-            }
-            final StoredTabSnapshot tab = tabSnapshotsProvider.get()
-                    .forLatestQuestion(context.session().chatId().getAsInt()).orElse(null);
-            if (tab == null || tab.docRef() == null || !DashboardDoc.TYPE.equals(tab.docRef().getType())) {
-                return List.of();
-            }
-            final Set<DocRef> found = new LinkedHashSet<>();
-            for (final AiTabSearch search : NullSafe.list(tab.searches())) {
-                for (final DocRef doc : new DocRef[]{ResultsRequests.dashboardDataSource(search.getResults()),
-                        ResultsRequests.dashboardDataSource(search.getLive())}) {
-                    if (doc != null && ElasticIndexDoc.TYPE.equals(doc.getType()) && dataSourceAccess.canUse(doc)) {
-                        found.add(doc);
-                    }
-                }
-            }
-            return List.copyOf(found);
-        } catch (final RuntimeException e) {
-            return List.of();
-        }
-    }
-
-
     // --------------------------------------------------------------------------------
 
 
@@ -360,11 +422,22 @@ class TimelineSourceChoice {
     /// @param indexes The indexes.
     /// @param all     True if they are all supported: those without the user's events are left out, listed.
     /// @param how     How they were chosen, for the result.
-    record Chosen(List<DocRef> indexes, boolean all, String how) {
+    /// @param filters The filter each is read under (an attached table's query on its data source); none for none.
+    record Chosen(List<DocRef> indexes, boolean all, String how, SourceFilters filters) {
 
-        /// Copies the list.
+        /// Copies the list; no filters for null.
         Chosen {
             indexes = List.copyOf(indexes);
+            filters = Objects.requireNonNullElse(filters, SourceFilters.NONE);
+        }
+
+        /// Read under no filter.
+        ///
+        /// @param indexes The indexes.
+        /// @param all     True if they are all supported.
+        /// @param how     How they were chosen, for the result.
+        Chosen(final List<DocRef> indexes, final boolean all, final String how) {
+            this(indexes, all, how, SourceFilters.NONE);
         }
     }
 

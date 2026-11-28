@@ -41,6 +41,8 @@ import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.ToolUserAction;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.query.AgentSearches;
+import stroom.ai.impl.tools.query.AttachedSources;
+import stroom.ai.impl.tools.query.AttachedSources.Attached;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.EsqlQueryTool;
 import stroom.ai.impl.tools.query.IndexEvents;
@@ -233,6 +235,8 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     private final StroomQlSequence stroomQlSequence;
     private final KeyStreamSequence keyStreamSequence;
     private final TimelineFields timelineFields;
+    // Gives the table or dashboard attached to the chat; unbound in a test's wiring (none attached).
+    private AttachedSources attachedSources;
 
     @Inject
     SequenceQueryTool(final ChatWorkspace workspace,
@@ -253,6 +257,13 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         this.stroomQlSequence = new StroomQlSequence(queryServiceProvider, agentSearches, dataSourceAccess);
         this.keyStreamSequence = keyStreamSequence;
         this.timelineFields = timelineFields;
+    }
+
+    /// @param attachedSources Gives the table or dashboard attached to the chat: the data source of a step given no
+    ///                        index.
+    @com.google.inject.Inject(optional = true)
+    void setAttachedSources(final AttachedSources attachedSources) {
+        this.attachedSources = attachedSources;
     }
 
     @Override
@@ -315,8 +326,12 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                 .build();
         final ObjectSchema step = ObjectSchema.builder()
                 .description("One step.")
-                .addStringProperty(INDEX_KEY, "The data source's uuid or name: an Elastic Index doc, or any other "
-                                              + "(a Lucene index, a view).")
+                .addStringProperty(INDEX_KEY, ToolDescription.builder()
+                        .general("The data source's uuid or name: an Elastic Index doc, or any other (a Lucene index, "
+                                 + "a view).")
+                        .chatOnly(" Left out: the attached table's (its conditions added) or dashboard's one data "
+                                  + "source.")
+                        .build())
                 .addProperty(WHERE_KEY, ArraySchema.builder().items(condition)
                         .description("Conditions its events meet, all of them.").build())
                 .addProperty(ANY_OF_KEY, anyOf)
@@ -345,7 +360,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                                                                              + "target field (AGENTS 'target "
                                                                              + "person:', ECS user.target.id), "
                                                                              + "their own left out.")
-                .required(INDEX_KEY, BY_KEY)
+                .required(BY_KEY)
                 .build();
         final ObjectSchema until = ObjectSchema.builder()
                 .description("Optional: a step that ends a sequence before it is complete: its doc, conditions and "
@@ -356,7 +371,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                 .addProperty(ANY_OF_KEY, anyOf)
                 .addProperty(BY_KEY, stringArraySchema("Its join fields, in the same order and number as the "
                                                        + "steps'."))
-                .required(INDEX_KEY, BY_KEY)
+                .required(BY_KEY)
                 .build();
         return ToolDefinition.builder()
                 .name(NAME)
@@ -483,8 +498,14 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     }
 
     @Override
-    protected ToolResult run(final ToolCall request, final ToolCallContext context) {
+    protected ToolResult run(final ToolCall call, final ToolCallContext context) {
         final List<String> fieldNotes = new ArrayList<>();
+        // A step given no index reads the table or dashboard attached to the chat (decided by the user 2026-11-28).
+        final ToolCall request = AttachedSteps.anyWithoutIndex(call)
+                ? AttachedSteps.apply(call, attachedSources == null
+                ? Attached.NONE
+                : attachedSources.find(context, null, null), fieldNotes)
+                : call;
         final List<GivenStep> given = SequenceSteps.givenSteps(request, fieldNotes);
         final GivenStep givenUntil = SequenceSteps.givenUntil(request, fieldNotes);
         final String person = stringArg(request, PERSON_ARG);
