@@ -1713,6 +1713,15 @@ is the user's choice.
   first, and only an Escape with nothing to clear closes the Maximise dialog; Showdown runs with
   `literalMidWordUnderscores` (an underscore inside a word is literal, as in CommonMark), for all of Stroom's
   Markdown.
+* **Usability fixes from the review (2026-11-28)**: a chart title's notes (`(incomplete)`, `(times in X)`) are drawn
+  below it, whole (`gantt_chart` cuts the title at 40 characters but keeps ` (incomplete)` after it); a lane label cut
+  short is cut from its middle, keeping its end, its whole name in Stroom's tooltip; a dragged band's times are
+  written inside the plot, never over the lane labels; a first day without a tick or room for its date has it ending
+  before the next midnight's; in a chart with levels a click on a marker pins it like a bar, its event a link in its
+  pinned tooltip (bars' ends still open theirs); a chart is never drawn narrower than 480 px, scrolling sideways in
+  the side panel; the Latest button and suggestions fade and let the pointer through over a chart, table or code
+  block; a tool's result blocks are wrapped at first; the chat's tables (and Documentation docs) keep ISO times and a
+  date with its time on one line.
 
 **The dashboard route has a timeline kind (built 2026-11-24)**: `propose_visualisation`'s `timeline` (columns
 `start`, `end`, `label`, optional `lane` and `colour`: `gantt_chart`'s and `activity_timeline`'s tables as they are),
@@ -1778,15 +1787,6 @@ A skill is how to do one kind of work (a hunt, a timeline, an investigation), sa
 it again with new parameters. AGENTS docs hold rules, guides facts, skills procedures. Decided with the product owner
 (2026-11-23):
 
-* **Usability fixes from the review (2026-11-28)**: a chart title's notes (`(incomplete)`, `(times in X)`) are drawn
-  below it, whole (`gantt_chart` cuts the title at 40 characters but keeps ` (incomplete)` after it); a lane label cut
-  short is cut from its middle, keeping its end, its whole name in Stroom's tooltip; a dragged band's times are
-  written inside the plot, never over the lane labels; a first day without a tick or room for its date has it ending
-  before the next midnight's; in a chart with levels a click on a marker pins it like a bar, its event a link in its
-  pinned tooltip (bars' ends still open theirs); a chart is never drawn narrower than 480 px, scrolling sideways in
-  the side panel; the Latest button and suggestions fade and let the pointer through over a chart, table or code
-  block; a tool's result blocks are wrapped at first; the chat's tables (and Documentation docs) keep ISO times and a
-  date with its time on one line.
 * **Markdown only, in Documentation docs**: no new document type and no rigid format; a doc named `SKILLS` by default
   (as AGENTS docs are), marked by its front matter whatever it is called, holding several skills, one a `#` heading.
 * **Front matter** (YAML between `---` lines): `stroom: skills` (what the doc is) and its change history, each entry
