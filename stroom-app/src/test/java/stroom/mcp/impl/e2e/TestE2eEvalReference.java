@@ -47,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// the answer scored against the one the case gives, worked out by `esql/proxy-uploads-generator.py` or by brute
 /// force ([TestEvalCases]). A question on Elasticsearch is skipped without an Elasticsearch node.
 ///
-/// A skill case (`kind: skill`, cases 88 to 96, 122 and 123), and a chat case (`kind: chat`, cases 114 to 121, 126
+/// A skill case (`kind: skill`, cases 88 to 96, 122, 123 and 129), and a chat case (`kind: chat`, cases 114 to 121, 126
 /// and 128), runs in Stroom's own chat, where skills live: its setup (its data, its skills docs, the cases already
 /// open, the user who chats, the chat's earlier turns) made, then its request asked of a scripted model making
 /// the reference's calls ([AbstractEvalTest#runSkillReference]), and scored as an agent's chat is

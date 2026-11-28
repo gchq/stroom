@@ -98,11 +98,11 @@ class TestEvalCatalogues {
                 }
             }
         }
-        // Every case but the 23 question cases (62 to 64, 71 to 75, 77 to 87, 113, 124, 125 and 127), the 11 skill
-        // cases (88 to 96, 122 and 123), the 4 instructions cases (98 to 101), the hand-written ones (97 and 102 to
-        // 109, their translation read back from the pipeline), the CEF forwarder (110, from Events), the population
+        // Every case but the 23 question cases (62 to 64, 71 to 75, 77 to 87, 113, 124, 125 and 127), the 12 skill
+        // cases (88 to 96, 122, 123 and 129), the 4 instructions cases (98 to 101), the hand-written ones (97 and 102
+        // to 109, their translation read back from the pipeline), the CEF forwarder (110, from Events), the population
         // screen (111, a question) and the 10 chat cases (114 to 121, 126 and 128) drafts a translation.
-        assertThat(built).isEqualTo(EvalCases.IDS.size() - 59);
+        assertThat(built).isEqualTo(EvalCases.IDS.size() - 60);
     }
 
     @Test
