@@ -58,8 +58,9 @@ import java.util.List;
 /// Anything else is outside it: other comments and directives (`%%`, so never `%%{init}%%`), `click`, `call` and
 /// callbacks, `after` and `until`, `excludes`, `todayMarker` and Mermaid's other statements, front matter, and
 /// the characters Mermaid reads as syntax in text (`#`, `;`, `%`, quotes, braces, angle brackets and backticks; not
-/// a backslash, which a path from the data keeps). So is a task whose name Mermaid would read as a statement or a date (one starting with a
-/// keyword, or with `2026-11-23`): [#startsLikeAStatement(String)] says which, for the tool to avoid.
+/// a backslash, which a path from the data keeps). So is a task whose name Mermaid would read as a statement or a
+/// date (one starting with a keyword, or with `2026-11-23`): [#startsLikeAStatement(String)] says which, for the
+/// tool to avoid.
 public final class MermaidGanttParser {
 
     /// The deepest level of detail a task may have.
