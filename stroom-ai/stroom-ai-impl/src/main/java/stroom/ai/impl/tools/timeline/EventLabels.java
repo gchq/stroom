@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.instructions.CharacterisePolicy;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Classified;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Route;
+import stroom.ai.impl.tools.timeline.TimelineClassification.Fields;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Built;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
@@ -26,6 +27,7 @@ import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,8 +43,14 @@ import java.util.Objects;
 /// file`, [EventCodes]), else its Events Action (e.g. `Execute`, `Logon`), else its element (e.g. `View`, `Send`), else
 /// its kind, else its TypeId, else its role: the word as the data, the schema or the model gives it, its first letter a
 /// capital (no table of verbs). What it acted on is its title, else its object, else its text, else its application,
-/// each from the type's `by event type` field for the role where it has one, read as it is (a `transform` changes only
-/// what the model is given), cut from the middle when long. A span the model hasn't named is labelled by its events:
+/// each from the type's `by event type` field for the role where it has one, else the source's field for the role,
+/// cut from the middle when long. Each part read from a field has the field's `## Characterise` `transform`
+/// operations applied (decided by the user 2026-11-29: a site fixes its own words, e.g. `CONNECT` as `Visit`), the
+/// skill's lines over the AGENTS docs' ([CharacterisePolicy#transformed]): a `by event type` field, the source's
+/// field for a role, its element, Action and event type fields, and an Action read from the Events XML by its path
+/// (`EventDetail/Authenticate/Action`, else `EventDetail/*/Action`); a part a transform blanks gives way to the next.
+/// `use` and `ignore` say only what the model is given, never hiding a part. The model's kind, an element read from
+/// the XML and a role are no field's, so as they are. A span the model hasn't named is labelled by its events:
 /// its commonest actions and thing with its count, e.g. `View Q3 board report (12 events)`, `View/Download Finance
 /// portal (5 events)`. Only the text changes: a span's lanes, its grouping key ([Span#label()]) and what the model is
 /// given are as they were.
@@ -59,25 +67,26 @@ final class EventLabels {
 
     private final Map<String, Classified> classified;
     private final Map<String, Map<String, String>> extras;
-    private final List<CharacterisePolicy> policies;
+    private final List<SourceFields> sources;
 
     private EventLabels(final Map<String, Classified> classified,
                         final Map<String, Map<String, String>> extras,
-                        final List<CharacterisePolicy> policies) {
+                        final List<SourceFields> sources) {
         this.classified = NullSafe.map(classified);
         this.extras = NullSafe.map(extras);
-        this.policies = List.copyOf(NullSafe.list(policies));
+        this.sources = List.copyOf(sources);
     }
 
     /// @param classified Each event's classification, by its id; empty for none.
-    /// @param extras     Each event's other fields read, by its id, a `by event type` line's fields among them.
-    /// @param policies   Each source's `## Characterise` lines, by its place in the run (a null for none).
+    /// @param extras     Each event's other fields read, by its id, a `by event type` line's fields and the
+    ///                   classifying fields among them.
+    /// @param sources    Each source's lines and fields, by its place in the run (a null for none).
     /// @return The labels.
     static EventLabels of(final Map<String, Classified> classified,
                           final Map<String, Map<String, String>> extras,
-                          final List<CharacterisePolicy> policies) {
-        return new EventLabels(classified, extras, NullSafe.list(policies).stream()
-                .map(policy -> Objects.requireNonNullElse(policy, CharacterisePolicy.NONE))
+                          final List<SourceFields> sources) {
+        return new EventLabels(classified, extras, NullSafe.list(sources).stream()
+                .map(source -> Objects.requireNonNullElse(source, SourceFields.NONE))
                 .toList());
     }
 
@@ -95,23 +104,26 @@ final class EventLabels {
     /// @return Its action, its first letter a capital, e.g. `View`, `Download file`; null for none.
     String action(final Event event) {
         final Classified c = classified.get(event.id());
-        final Map<String, String> roles = roles(event, c);
-        final String field = roles.get(CharacterisePolicy.ACTION);
+        final SourceFields source = sourceOf(event);
+        final CharacterisePolicy policy = source.policy();
+        final Map<String, String> values = values(event);
+        final String field = CharacteriseView.typeRoles(policy, event, c).get(CharacterisePolicy.ACTION);
         String action = field == null
                 ? null
-                : values(event).get(field);
+                : policy.transformed(field, values.get(field));
         if (NullSafe.isBlankString(action) && c != null && c.route() == Route.EVENT_CODE) {
             // The model's kind, ahead of the raw word an Events Action or element gives.
             action = c.kind();
         }
         if (NullSafe.isBlankString(action) && c != null) {
-            action = firstOf(c.action(), c.element());
+            action = firstOf(schemaAction(c, source), schemaElement(c, source));
         }
         if (NullSafe.isBlankString(action)) {
-            action = firstOf(event.kind(), NullSafe.get(c, Classified::kind));
+            action = firstOf(coded(event.kind(), source, values), coded(NullSafe.get(c, Classified::kind), source,
+                    values));
         }
         if (NullSafe.isBlankString(action) && c != null) {
-            action = c.typeId();
+            action = coded(c.typeId(), source, values);
         }
         if (NullSafe.isBlankString(action)) {
             action = NullSafe.get(event.role(), TimelineSessions.Role::argName);
@@ -126,15 +138,20 @@ final class EventLabels {
     /// middle when long; null for none.
     String thing(final Event event) {
         final Classified c = classified.get(event.id());
-        final Map<String, String> roles = roles(event, c);
+        final SourceFields source = sourceOf(event);
+        final CharacterisePolicy policy = source.policy();
+        final Map<String, String> roles = CharacteriseView.typeRoles(policy, event, c);
         final Map<String, String> values = values(event);
         final String thing = firstOf(
-                role(roles, values, CharacterisePolicy.TITLE, event.title()),
-                role(roles, values, CharacterisePolicy.OBJECT, firstOf(event.object(),
-                        NullSafe.get(c, Classified::object))),
-                role(roles, values, CharacterisePolicy.TEXT, event.text()),
-                role(roles, values, CharacterisePolicy.APPLICATION, firstOf(event.process(),
-                        NullSafe.get(c, Classified::application))));
+                role(policy, roles, values, CharacterisePolicy.TITLE, source.own(CharacterisePolicy.TITLE,
+                        event.title())),
+                role(policy, roles, values, CharacterisePolicy.OBJECT, firstOf(source.own(CharacterisePolicy.OBJECT,
+                        event.object()), NullSafe.get(c, Classified::object))),
+                role(policy, roles, values, CharacterisePolicy.TEXT, source.own(CharacterisePolicy.TEXT,
+                        event.text())),
+                role(policy, roles, values, CharacterisePolicy.APPLICATION, firstOf(source.own(
+                        CharacterisePolicy.APPLICATION, event.process()), NullSafe.get(c,
+                        Classified::application))));
         return thing == null
                 ? null
                 : cutMiddle(flat(thing), THING_CHARS);
@@ -223,27 +240,61 @@ final class EventLabels {
                 : " events)");
     }
 
-    private Map<String, String> roles(final Event event, final Classified c) {
+    private SourceFields sourceOf(final Event event) {
         final int source = event.source();
-        final CharacterisePolicy policy = source >= 0 && source < policies.size()
-                ? policies.get(source)
-                : null;
-        return CharacteriseView.typeRoles(policy, event, c);
+        return source >= 0 && source < sources.size()
+                ? sources.get(source)
+                : SourceFields.NONE;
+    }
+
+    // An event's Action, transformed by the field it was read from: the index's Action field, else its Events XML
+    // path (the element's own, else any element's).
+    private static String schemaAction(final Classified c, final SourceFields source) {
+        if (c.action() == null) {
+            return null;
+        }
+        if (c.route() == Route.INDEX_FIELDS) {
+            return source.policy().transformed(source.fields().action(), c.action());
+        }
+        final String path = CharacterisePolicy.actionPath(c.element());
+        return source.policy().transformed(path != null && source.policy().transforms().containsKey(path)
+                ? path
+                : CharacterisePolicy.ANY_ACTION_PATH, c.action());
+    }
+
+    // An event's element, transformed by the index's element field where it was read from one (one read from the
+    // Events XML is no field's).
+    private static String schemaElement(final Classified c, final SourceFields source) {
+        return c.route() == Route.INDEX_FIELDS
+                ? source.policy().transformed(source.fields().element(), c.element())
+                : c.element();
+    }
+
+    // A kind or type, transformed by the source's event type field where it is that field's value.
+    private static String coded(final String value,
+                                final SourceFields source,
+                                final Map<String, String> values) {
+        final String field = source.fields().eventType();
+        return field != null && value != null && value.equals(values.get(field))
+                ? source.policy().transformed(field, value)
+                : value;
     }
 
     private Map<String, String> values(final Event event) {
         return NullSafe.map(extras.get(event.id()));
     }
 
-    // A role's value: the by event type line's field's where it names one and the event holds it, else its own.
-    private static String role(final Map<String, String> roles,
+    // A role's value: the by event type line's field's (transformed) where it names one and the event holds it, else
+    // its own.
+    private static String role(final CharacterisePolicy policy,
+                               final Map<String, String> roles,
                                final Map<String, String> values,
                                final String role,
                                final String own) {
         final String field = roles.get(role);
         final String value = field == null
                 ? null
-                : values.get(field);
+                : policy.transformed(field, values.get(field));
         return NullSafe.isNonBlankString(value)
                 ? value
                 : own;
@@ -308,6 +359,40 @@ final class EventLabels {
         final List<Count> all = new ArrayList<>(counts.values());
         all.sort(Comparator.comparingInt((Count count) -> count.n).reversed());
         return all.stream().map(count -> count.spelt).toList();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A source as its events are labelled.
+    ///
+    /// @param policy     Its `## Characterise` lines, the skill's over the AGENTS docs'; null for none.
+    /// @param roleFields Its field for each role ([CharacterisePolicy#ROLES]: application, title, object, text),
+    ///                   where it has one.
+    /// @param fields     Its classifying fields (element, Action, event type); null for none.
+    record SourceFields(CharacterisePolicy policy, Map<String, String> roleFields, Fields fields) {
+
+        /// No lines and no fields: each part as read.
+        static final SourceFields NONE = new SourceFields(null, null, null);
+
+        /// Copies the map; a null policy or fields is none.
+        SourceFields {
+            final Map<String, String> copied = new LinkedHashMap<>();
+            NullSafe.map(roleFields).forEach((role, field) -> {
+                if (field != null) {
+                    copied.put(role, field);
+                }
+            });
+            roleFields = Collections.unmodifiableMap(copied);
+            policy = Objects.requireNonNullElse(policy, CharacterisePolicy.NONE);
+            fields = Objects.requireNonNullElse(fields, Fields.NONE);
+        }
+
+        // A role's own value, transformed by the source's field for the role.
+        private String own(final String role, final String value) {
+            return policy.transformed(roleFields.get(role), value);
+        }
     }
 
 

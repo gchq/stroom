@@ -485,6 +485,7 @@ class TestSkillChecks {
                 - use: url, url_typo, [[field]]
                 - transform url: replace /(a*)*/ with x
                 - by event type Search: colour url
+                - transform EventDetail/*/Action: lowercase
                 """).skills().getFirst();
         final SkillChecks.Facts facts = new DelegatingFacts(SkillTestFacts.permissive()) {
             @Override

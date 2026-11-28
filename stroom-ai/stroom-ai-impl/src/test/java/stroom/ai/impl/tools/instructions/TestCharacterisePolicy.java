@@ -239,4 +239,45 @@ class TestCharacterisePolicy {
         assertThat(specific.over(agents).ignore()).containsExactly("message", "url.query");
         assertThat(specific.over(agents).fromOf("url.query")).isEqualTo(DOC);
     }
+
+    @Test
+    void transformedAppliesAFieldsOperationsWhateverItsUseOrIgnore() {
+        final CharacterisePolicy agents = CharacterisePolicy.parse("""
+                - transform http.method: replace /^CONNECT$/ with Visit
+                """, DOC);
+        final CharacterisePolicy skill = CharacterisePolicy.parse("""
+                - ignore: http.method
+                - transform EventDetail/Authenticate/Action: replace /^ScreenLock$/ with Lock screen
+                """, SKILL);
+
+        final CharacterisePolicy both = skill.over(agents);
+
+        // What a label shows: the doc's transform under the skill's lines, though the field is never given.
+        assertThat(both.transformed("http.method", "CONNECT")).isEqualTo("Visit");
+        assertThat(both.apply("http.method", "CONNECT")).isNull();
+        assertThat(both.transformed("EventDetail/Authenticate/Action", "ScreenLock")).isEqualTo("Lock screen");
+        // No line for the field, no field, or no value: as it is.
+        assertThat(both.transformed("url.full", "CONNECT")).isEqualTo("CONNECT");
+        assertThat(both.transformed(null, "CONNECT")).isEqualTo("CONNECT");
+        assertThat(both.transformed("http.method", null)).isNull();
+        assertThat(CharacterisePolicy.NONE.transformed("http.method", "CONNECT")).isEqualTo("CONNECT");
+    }
+
+    @Test
+    void anActionsEventsXmlPathIsItsElementsOrAnyElements() {
+        assertThat(CharacterisePolicy.actionPath("Authenticate")).isEqualTo("EventDetail/Authenticate/Action");
+        assertThat(CharacterisePolicy.actionPath(" ")).isNull();
+        assertThat(CharacterisePolicy.actionPath(null)).isNull();
+        assertThat(CharacterisePolicy.isActionPath("EventDetail/Authenticate/Action")).isTrue();
+        assertThat(CharacterisePolicy.isActionPath(CharacterisePolicy.ANY_ACTION_PATH)).isTrue();
+        assertThat(CharacterisePolicy.isActionPath("EventDetail/Authenticate/User/Id")).isFalse();
+        assertThat(CharacterisePolicy.isActionPath("event.action")).isFalse();
+        assertThat(CharacterisePolicy.isActionPath(null)).isFalse();
+        // A transform line names either, as written.
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - transform `EventDetail/*/Action`: lowercase
+                """, DOC);
+        assertThat(policy.problems()).isEmpty();
+        assertThat(policy.transforms()).containsOnlyKeys(CharacterisePolicy.ANY_ACTION_PATH);
+    }
 }

@@ -196,8 +196,28 @@ class TestCharacteriseView {
                 "Bodyy (the skill 'Leaver review'): no source it applies to has such a field, so the line passes "
                 + "over it.",
                 "Recipient (the skill 'Leaver review'): characterising reads no such field of Endpoint, Proxy, "
-                + "Messages (it is no source's application, title, object or text field), so the line does "
-                + "nothing; a by event type line gives it a role.");
+                + "Messages (it is no source's application, title, object, text, element, Action or event type "
+                + "field), so the line does nothing; a by event type line gives it a role.");
+    }
+
+    @Test
+    void aTransformALabelReadsIsNeverSaidToDoNothing() {
+        final CharacterisePolicy agents = CharacterisePolicy.parse("""
+                - transform event.action: replace /^ScreenLock$/ with Lock screen
+                - transform EventDetail/Authenticate/Action: replace /^ScreenLock$/ with Lock screen
+                - transform EventDetail/*/Action: lowercase
+                - transform event.dataset: lowercase
+                """, "the AGENTS doc in /Insider");
+        final List<SourceRules> rules = List.of(new SourceRules("Endpoint", Map.of(CharacterisePolicy.APPLICATION,
+                "process.name"), Set.of("process.name", "event.action", "event.dataset"), agents,
+                Set.of("event.action")));
+
+        final CharacteriseView view = CharacteriseView.of(rules, Map.of(), Map.of());
+
+        // The index's Action field and the Events XML's Action paths are read for labels; another field isn't.
+        assertThat(view.notes()).hasSize(2);
+        assertThat(view.notes().getLast()).startsWith("event.dataset (the AGENTS doc in /Insider): characterising "
+                                                      + "reads no such field");
     }
 
     // ------------------------------------------------------------------------------------------------

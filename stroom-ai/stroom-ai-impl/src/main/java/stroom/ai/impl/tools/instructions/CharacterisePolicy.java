@@ -34,7 +34,8 @@ import java.util.regex.PatternSyntaxException;
 /// are used when `activity_timeline` characterises what a person was working on. The tool knows nothing of what a
 /// field means: a site says which fields the model is given and how their values are shown, and the tool applies
 /// that generically, to what the model sees and to the text signature that asks alike items once, never to the
-/// timeline's tables or evidence. Each line is one of:
+/// timeline's tables or evidence; a `transform` also changes the timeline's event and span labels (decided by the
+/// user 2026-11-29: a site fixes its own words). Each line is one of:
 ///
 /// - `- use: <field>, <field>`: the only fields of an event given to the characterisation (a value from no field,
 ///   e.g. one read from the Events XML, isn't given either);
@@ -46,10 +47,12 @@ import java.util.regex.PatternSyntaxException;
 ///   (runs of at least n, default [#DEFAULT_TOKEN_CHARS], letters, digits, `+`, `_` or `-` (and `=` padding)
 ///   holding both a letter and a digit, as `<token>`), `cut middle <n>` (at most n characters, the start and end
 ///   kept, an ellipsis between), `lowercase`, and `replace /<regex>/ with <text>` (the text literal, empty for none);
+///   the same operations change a label's part read from the field ([#transformed]), an Action read from the
+///   Events XML by its path ([#actionPath], else [#ANY_ACTION_PATH]); `use` and `ignore` never hide a label's part;
 /// - `- by event type <type>: <role> <field>, <role> <field>`: for events of the type (its TypeId, or its element
 ///   and Action, e.g. `Process/Execute`), the fields the characterisation reads for a role ([#ROLES]) in place of
 ///   the source's; `action` names the field holding the event's action, the verb its label leads with
-///   (the timeline's event and span labels), read as it is (no transform applies to a label).
+///   (the timeline's event and span labels), with the field's `transform` applied.
 ///
 /// Without any such line characterising is exactly as it is with no section. An AGENTS doc's lines apply to the
 /// indexes where it is, the most specific doc's line of each kind winning; a running skill's line of a kind
@@ -78,6 +81,9 @@ public final class CharacterisePolicy {
     /// The operations, as a fix names them.
     public static final List<String> OPERATIONS = List.of(QUERY_NAMES_ONLY, MASK_TOKENS + " [<n>]",
             CUT_MIDDLE + " <n>", LOWERCASE, REPLACE + " /<regex>/ with <text>");
+
+    /// The Events XML path a `transform` line names to change any element's Action in a label.
+    public static final String ANY_ACTION_PATH = "EventDetail/*/Action";
 
     /// A token's least length by default.
     public static final int DEFAULT_TOKEN_CHARS = 24;
@@ -124,6 +130,8 @@ public final class CharacterisePolicy {
     // A query string: after a '?', up to a fragment, a space or another '?'.
     private static final Pattern QUERY = Pattern.compile("\\?([^\\s#?]*)");
     private static final Pattern TOKEN_CHARS = Pattern.compile("[A-Za-z0-9+_-]+={0,2}");
+    // An Action's path in the Events XML, e.g. `EventDetail/Authenticate/Action`.
+    private static final Pattern ACTION_PATH = Pattern.compile("^EventDetail/[^/]+/Action$");
     // A group repeated that itself repeats, e.g. (a+)+: a regex that can take exponential time.
     private static final Pattern NESTED_QUANTIFIER = Pattern.compile("\\([^)]*[+*}][^)]*\\)\\s*[+*{]");
 
@@ -323,13 +331,39 @@ public final class CharacterisePolicy {
         if (value == null || !gives(field)) {
             return null;
         }
+        return transformed(field, value);
+    }
+
+    /// @param field A field, or null for a value from no field.
+    /// @param value Its value, or null.
+    /// @return The value with the field's `transform` operations applied in order, whether or not the field is
+    /// given to the characterisation (`use` and `ignore` say only what the model is given): as an event's label
+    /// shows it. The value itself where the field has no `transform` line.
+    public String transformed(final String field, final String value) {
+        if (value == null || field == null) {
+            return value;
+        }
         String out = value;
-        for (final Operation operation : field == null
-                ? List.<Operation>of()
-                : transforms.getOrDefault(field, List.of())) {
+        for (final Operation operation : transforms.getOrDefault(field, List.of())) {
             out = operation.apply(out);
         }
         return out;
+    }
+
+    /// @param element An EventDetail element, e.g. `Authenticate`.
+    /// @return The Events XML path of its Action, as a `transform` line names it, e.g.
+    /// `EventDetail/Authenticate/Action`; null for no element.
+    public static String actionPath(final String element) {
+        return NullSafe.isBlankString(element)
+                ? null
+                : "EventDetail/" + element.strip() + "/Action";
+    }
+
+    /// @param field A field a line names.
+    /// @return True if it is an Action's Events XML path (e.g. `EventDetail/Authenticate/Action`, or
+    /// [#ANY_ACTION_PATH]): read from the XML for a label, never an index's field.
+    public static boolean isActionPath(final String field) {
+        return field != null && ACTION_PATH.matcher(field).matches();
     }
 
     /// @return Each line left out, with why.

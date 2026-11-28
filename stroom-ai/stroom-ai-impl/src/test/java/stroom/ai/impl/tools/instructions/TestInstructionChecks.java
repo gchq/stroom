@@ -399,6 +399,8 @@ class TestInstructionChecks {
                 - transform Host: parse it
                 - by event type Search: object Nowhere
                 - keep: Host
+                - transform EventDetail/Authenticate/Action: replace /^ScreenLock$/ with Lock screen
+                - transform EventDetail/*/Action: lowercase
                 Prose is fine.
                 """;
 

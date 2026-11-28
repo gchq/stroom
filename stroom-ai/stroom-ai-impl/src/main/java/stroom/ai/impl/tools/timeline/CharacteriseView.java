@@ -38,7 +38,8 @@ import java.util.Set;
 /// applied, generically, to the values the characterisation reads (an event's application, title, object and text,
 /// each from its source's field for the role, or a `by event type` line's field), so the model's items, sessions,
 /// activities' evidence and the text signatures that ask alike items once are of the values as the site wants them
-/// given. The timeline's own events, tables and evidence are never changed. With no lines for any source it is the
+/// given. The timeline's own events, tables and evidence are never changed (its labels take the transforms,
+/// [EventLabels]). With no lines for any source it is the
 /// timeline itself, exactly ([#isNone]).
 final class CharacteriseView {
 
@@ -225,7 +226,8 @@ final class CharacteriseView {
     }
 
     // What the result says: the lines that shaped characterising (with the sources they did, where not all), the
-    // lines left out, and each field named that no source it applies to has, or reads for any role.
+    // lines left out, and each field named that no source it applies to has, or reads for any role or label (an
+    // Action's Events XML path is no index's field: a label reads it).
     private static List<String> notes(final List<SourceRules> sources) {
         final List<String> out = new ArrayList<>();
         final Map<String, List<String>> shaped = new LinkedHashMap<>();
@@ -248,6 +250,9 @@ final class CharacteriseView {
                     .add(source));
         }
         named.forEach((field, with) -> {
+            if (CharacterisePolicy.isActionPath(field)) {
+                return;
+            }
             final String from = with.getFirst().policy().fromOf(field);
             final boolean known = with.stream().anyMatch(source -> !source.indexFields().isEmpty());
             final boolean held = with.stream().anyMatch(source -> source.indexFields().contains(field));
@@ -258,8 +263,8 @@ final class CharacteriseView {
             } else if (!read && !with.getFirst().policy().ignore().contains(field)) {
                 out.add(field + " (" + from + "): characterising reads no such field of "
                         + String.join(", ", with.stream().map(SourceRules::index).distinct().toList())
-                        + " (it is no source's application, title, object or text field), so the line does nothing; "
-                        + "a by event type line gives it a role.");
+                        + " (it is no source's application, title, object, text, element, Action or event type field), "
+                        + "so the line does nothing; a by event type line gives it a role.");
             }
         });
         return out;
@@ -275,8 +280,9 @@ final class CharacteriseView {
     /// @param roleFields  The field it reads for each role ([CharacterisePolicy#ROLES]), where it reads one.
     /// @param indexFields Its index's fields; empty where they aren't known.
     /// @param policy      The lines that apply to it, the skill's over the AGENTS docs'.
+    /// @param labelFields Its classifying fields (element, Action, event type), which its events' labels read too.
     record SourceRules(String index, Map<String, String> roleFields, Set<String> indexFields,
-                       CharacterisePolicy policy) {
+                       CharacterisePolicy policy, Set<String> labelFields) {
 
         /// Copies the collections; a null policy is none.
         SourceRules {
@@ -289,6 +295,20 @@ final class CharacteriseView {
             roleFields = Map.copyOf(fields);
             indexFields = Set.copyOf(NullSafe.set(indexFields));
             policy = Objects.requireNonNullElse(policy, CharacterisePolicy.NONE);
+            labelFields = Set.copyOf(NullSafe.set(labelFields));
+        }
+
+        /// A source whose labels read no classifying field.
+        ///
+        /// @param index       Its index's name.
+        /// @param roleFields  The field it reads for each role, where it reads one.
+        /// @param indexFields Its index's fields; empty where they aren't known.
+        /// @param policy      The lines that apply to it.
+        SourceRules(final String index,
+                    final Map<String, String> roleFields,
+                    final Set<String> indexFields,
+                    final CharacterisePolicy policy) {
+            this(index, roleFields, indexFields, policy, Set.of());
         }
 
         /// @param role  A role.
@@ -299,10 +319,11 @@ final class CharacteriseView {
         }
 
         /// @param field A field.
-        /// @return True if characterising reads it of this source: the field of one of its roles, or of a `by
-        /// event type` line's.
+        /// @return True if characterising or its labels read it of this source: the field of one of its roles, of a
+        /// `by event type` line's, or a classifying field its labels read.
         boolean reads(final String field) {
-            return roleFields.containsValue(field) || policy.typeFields().contains(field);
+            return roleFields.containsValue(field) || policy.typeFields().contains(field)
+                   || labelFields.contains(field);
         }
     }
 }

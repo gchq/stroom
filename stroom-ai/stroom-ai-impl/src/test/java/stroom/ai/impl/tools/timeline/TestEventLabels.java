@@ -112,7 +112,7 @@ class TestEventLabels {
     }
 
     @Test
-    void aByEventTypeLinesActionFieldLeadsAndItsRolesNameTheThingAsRead() {
+    void aByEventTypeLinesActionFieldLeadsAndItsRolesNameTheThingTransformed() {
         final CharacterisePolicy policy = CharacterisePolicy.parse("""
                 - by event type Mail-Out: action mail.verb, object mail.to
                 - transform mail.to: lowercase
@@ -128,9 +128,9 @@ class TestEventLabels {
 
         final EventLabels labels = labels(List.of(policy));
 
-        // The line's action field over the schema's element; its object field over the source's; a transform is for
-        // the model only, so the value is as read.
-        assertThat(labels.label(sent)).isEqualTo("Send J.Smith@External.com");
+        // The line's action field over the schema's element; its object field over the source's, with the field's
+        // transform, as the model is given it.
+        assertThat(labels.label(sent)).isEqualTo("Send j.smith@external.com");
         // Another type's event is as without the line.
         assertThat(labels.label(other)).isEqualTo("Unknown Outbox");
         // Without the field's value, the event's own.
@@ -234,8 +234,187 @@ class TestEventLabels {
         assertThat(labelled.spans()).extracting(Span::lane).containsOnly("ws-01");
     }
 
+    @Test
+    void aTransformOnAByEventTypeLinesActionFieldChangesTheLabelsAction() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - by event type NET-7: action http.method
+                - transform http.method: replace /^CONNECT$/ with Visit
+                """, "the skill 'Leaver review'");
+        final Event fetched = event("e1", "download file", null, null, "invoices.corp.example", null);
+        classified.put("e1", new Classified("Network", "Get", "NET-7", Role.ACTION, "download file", null,
+                "invoices.corp.example", "ws-01", Map.of(), Route.EVENT_CODE));
+        extras.put("e1", Map.of("http.method", "CONNECT"));
+        final Event posted = event("e2", "download file", null, null, "invoices.corp.example", null);
+        classified.put("e2", new Classified("Network", "Get", "NET-7", Role.ACTION, "download file", null,
+                "invoices.corp.example", "ws-01", Map.of(), Route.EVENT_CODE));
+        extras.put("e2", Map.of("http.method", "POST"));
+
+        final EventLabels labels = labels(List.of(policy));
+
+        assertThat(labels.label(fetched)).isEqualTo("Visit invoices.corp.example");
+        // A value the regex doesn't match is as read.
+        assertThat(labels.label(posted)).isEqualTo("POST invoices.corp.example");
+    }
+
+    @Test
+    void aTransformOnTheSourcesFieldForARoleChangesTheLabelsThing() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - transform window.title: replace / - Microsoft Word$/ with ""
+                - transform url.original: query names only
+                """, "the AGENTS doc in Insider");
+        final Event titled = event("e1", "view", "winword.exe", "Q3 Proposal.docx - Microsoft Word", null, null);
+        classify(titled, "View", null, null);
+        final Event visited = event("e2", "view", null, null, "https://portal.example/report?id=42&user=dana",
+                null);
+        classify(visited, "View", null, null);
+        final Event plain = event("e3", "view", null, "Q3 Proposal.docx - Microsoft Word", null, null);
+        classify(plain, "View", null, null);
+        final EventLabels labels = EventLabels.of(classified, extras, List.of(new EventLabels.SourceFields(policy,
+                Map.of(CharacterisePolicy.TITLE, "window.title", CharacterisePolicy.OBJECT, "url.original"), null)));
+
+        assertThat(labels.label(titled)).isEqualTo("View Q3 Proposal.docx");
+        assertThat(labels.label(visited)).isEqualTo("View https://portal.example/report?id&user");
+        // A source with no field for the role: the value as read.
+        assertThat(labels(List.of(policy)).label(plain)).isEqualTo("View Q3 Proposal.docx - Microsoft Word");
+        // The event itself, as the tables write it, is unchanged.
+        assertThat(titled.title()).isEqualTo("Q3 Proposal.docx - Microsoft Word");
+        assertThat(visited.object()).isEqualTo("https://portal.example/report?id=42&user=dana");
+    }
+
+    @Test
+    void anIgnoredOrUnusedFieldStillLabelsTheEventWithItsTransform() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - use: url.domain
+                - ignore: http.method, window.title
+                - by event type NET-7: action http.method
+                - transform http.method: replace /^CONNECT$/ with Visit
+                """, "the skill 'Leaver review'");
+        final Event fetched = event("e1", "download file", null, "Invoices portal", null, null);
+        classified.put("e1", new Classified("Network", "Get", "NET-7", Role.ACTION, "download file", null, null,
+                "ws-01", Map.of(), Route.EVENT_CODE));
+        extras.put("e1", Map.of("http.method", "CONNECT"));
+        final EventLabels labels = EventLabels.of(classified, extras, List.of(new EventLabels.SourceFields(policy,
+                Map.of(CharacterisePolicy.TITLE, "window.title"), null)));
+
+        // Never given to the model, yet the label is whole.
+        assertThat(policy.apply("http.method", "CONNECT")).isNull();
+        assertThat(policy.apply("window.title", "Invoices portal")).isNull();
+        assertThat(labels.label(fetched)).isEqualTo("Visit Invoices portal");
+    }
+
+    @Test
+    void anActionReadFromTheEventsXmlIsTransformedByItsPathElseAnyElementsPath() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - transform EventDetail/Authenticate/Action: replace /^ScreenLock$/ with Lock screen
+                - transform EventDetail/*/Action: replace /^(Execute|ScreenLock)$/ with Run
+                """, "the AGENTS doc in Insider");
+        final Event locked = event("e1", "authenticate screenlock", null, null, null, null);
+        classify(locked, "Authenticate", "ScreenLock", null);
+        final Event executed = event("e2", "process execute", "OUTLOOK.EXE", null, null, null);
+        classify(executed, "Process", "Execute", null);
+        // Classified by its code's sampled XML: the Action is still the XML's.
+        final Event sampled = event("e3", "authenticate screenlock", null, null, null, null);
+        classified.put("e3", new Classified("Authenticate", "ScreenLock", "lock", Role.ACTION,
+                "authenticate screenlock", null, null, "ws-01", Map.of(), Route.XML_CODE));
+        // An element with no Action is no field's: as read.
+        final Event viewed = event("e4", "view", null, "Q3 board report", null, null);
+        classify(viewed, "View", null, null);
+
+        final EventLabels labels = labels(List.of(policy));
+
+        // The element's own path over any element's.
+        assertThat(labels.label(locked)).isEqualTo("Lock screen");
+        assertThat(labels.label(executed)).isEqualTo("Run OUTLOOK.EXE");
+        assertThat(labels.label(sampled)).isEqualTo("Lock screen");
+        assertThat(labels.label(viewed)).isEqualTo("View Q3 board report");
+    }
+
+    @Test
+    void theIndexsElementActionAndEventTypeFieldsTransformTheActionTheyGive() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - transform event.action: replace /^ScreenLock$/ with Lock screen
+                - transform event.kind: replace /^Network$/ with Browse
+                - transform event.code: replace /^4663$/ with Read object
+                """, "the AGENTS doc in Insider");
+        final TimelineClassification.Fields fields = new TimelineClassification.Fields("event.kind", "event.action",
+                "event.code");
+        final Event locked = event("e1", "authenticate screenlock", null, null, null, null);
+        classified.put("e1", new Classified("Authenticate", "ScreenLock", null, Role.ACTION,
+                "authenticate screenlock", null, null, "ws-01", Map.of(), Route.INDEX_FIELDS));
+        extras.put("e1", Map.of("event.kind", "Authenticate", "event.action", "ScreenLock"));
+        final Event browsed = event("e2", "network", null, null, "invoices.corp.example", null);
+        classified.put("e2", new Classified("Network", null, null, Role.ACTION, "network", null,
+                "invoices.corp.example", "ws-01", Map.of(), Route.INDEX_FIELDS));
+        extras.put("e2", Map.of("event.kind", "Network"));
+        // A code with no role but itself: its kind the code, as the event type field holds it.
+        final Event coded = event("e3", "4663", null, null, "payroll.xlsx", null);
+        classified.put("e3", new Classified(null, null, "4663", Role.ACTION, "4663", null, "payroll.xlsx", "ws-01",
+                Map.of(), Route.TYPE_FIELD));
+        extras.put("e3", Map.of("event.code", "4663"));
+        // A kind decided elsewhere (not the field's value) is as given.
+        final Event decided = event("e4", "file read", null, null, "payroll.xlsx", null);
+        classified.put("e4", new Classified(null, null, "4663", Role.ACTION, "file read", null, "payroll.xlsx",
+                "ws-01", Map.of(), Route.TYPE_FIELD));
+        extras.put("e4", Map.of("event.code", "4663"));
+        final EventLabels labels = EventLabels.of(classified, extras, List.of(new EventLabels.SourceFields(policy,
+                Map.of(), fields)));
+
+        assertThat(labels.label(locked)).isEqualTo("Lock screen");
+        assertThat(labels.label(browsed)).isEqualTo("Browse invoices.corp.example");
+        assertThat(labels.label(coded)).isEqualTo("Read object payroll.xlsx");
+        assertThat(labels.label(decided)).isEqualTo("File read payroll.xlsx");
+    }
+
+    @Test
+    void aTransformThatBlanksALabelsPartGivesWayToTheNext() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - by event type NET-7: action http.method, title page.title
+                - transform http.method: replace /^CONNECT$/ with ""
+                - transform page.title: replace /^Untitled$/ with ""
+                """, "the skill 'Leaver review'");
+        final Event fetched = event("e1", "download file", null, "Invoices", "invoices.corp.example", null);
+        classified.put("e1", new Classified("Network", "Get", "NET-7", Role.ACTION, "download file", null,
+                "invoices.corp.example", "ws-01", Map.of(), Route.EVENT_CODE));
+        extras.put("e1", Map.of("http.method", "CONNECT", "page.title", "Untitled"));
+
+        // The model's kind where the line's action is blanked; the event's own title where the line's is.
+        assertThat(labels(List.of(policy)).label(fetched)).isEqualTo("Download file Invoices");
+    }
+
+    @Test
+    void aSpansLabelFollowsItsEventsTransformedLabelsButNotItsGroupingKey() {
+        final CharacterisePolicy policy = CharacterisePolicy.parse("""
+                - by event type NET-7: action http.method
+                - transform http.method: replace /^CONNECT$/ with Visit
+                """, "the skill 'Leaver review'");
+        final Map<String, Event> byId = new LinkedHashMap<>();
+        final List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            final String id = "n" + i;
+            final Event event = event(id, "download file", null, null, "invoices.corp.example", null);
+            classified.put(id, new Classified("Network", "Get", "NET-7", Role.ACTION, "download file", null,
+                    "invoices.corp.example", "ws-01", Map.of(), Route.EVENT_CODE));
+            extras.put(id, Map.of("http.method", "CONNECT"));
+            byId.put(id, event);
+            ids.add(id);
+        }
+        final Span span = new Span(1, Kind.ACTIVITY, 0L, 1L, "invoices.corp.example", "ws-01", "ws-01", "Proxy",
+                ids, "by: destination", "", false, Map.of("download file", 3), "download file ×3", "download file",
+                "download file", "download file");
+        final Built built = new Built(List.of(span), new Timeline(List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of()), List.of(), List.of());
+
+        final Built labelled = labels(List.of(policy)).labelled(built, byId);
+
+        assertThat(labelled.spans()).extracting(Span::shownLabel)
+                .containsExactly("Visit invoices.corp.example (3 events)");
+        assertThat(labelled.spans()).extracting(Span::label).containsExactly("invoices.corp.example");
+    }
+
     private EventLabels labels(final List<CharacterisePolicy> policies) {
-        return EventLabels.of(classified, extras, policies);
+        return EventLabels.of(classified, extras, policies.stream()
+                .map(policy -> new EventLabels.SourceFields(policy, Map.of(), null))
+                .toList());
     }
 
     private Event event(final String id,

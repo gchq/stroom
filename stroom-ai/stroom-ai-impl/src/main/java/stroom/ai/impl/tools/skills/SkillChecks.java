@@ -463,8 +463,10 @@ final class SkillChecks {
         if (!anyKnown) {
             return;
         }
+        // An Action's Events XML path is no index's field: the labels read it from the XML.
         final List<String> missing = policy.fields().stream()
-                .filter(field -> !hasStandIn(field) && !known.contains(field))
+                .filter(field -> !hasStandIn(field) && !known.contains(field)
+                                 && !CharacterisePolicy.isActionPath(field))
                 .toList();
         if (!missing.isEmpty()) {
             findings.add(Finding.problem("characterise", "Characterise names " + String.join(", ", missing)

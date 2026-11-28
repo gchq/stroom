@@ -350,8 +350,9 @@ public final class InstructionChecks {
         if (scope.fields().isEmpty()) {
             return;
         }
+        // An Action's Events XML path is no index's field: the labels read it from the XML.
         final List<String> missing = CharacterisePolicy.parse(line, null).fields().stream()
-                .filter(field -> !scope.fields().contains(field))
+                .filter(field -> !scope.fields().contains(field) && !CharacterisePolicy.isActionPath(field))
                 .toList();
         if (missing.isEmpty()) {
             return;

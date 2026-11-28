@@ -933,10 +933,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             }
         }
         // Each event labelled in the imperative and each span by its events, in code (decided by the user
-        // 2026-11-28): only the text shown changes.
-        final EventLabels eventLabels = EventLabels.of(classification.byId(), keyed.extras(), sources.stream()
-                .map(source -> characterisePolicies.get(source.doc().getUuid()))
-                .toList());
+        // 2026-11-28): only the text shown changes, each part with its field's Characterise transform (2026-11-29).
+        final List<EventLabels.SourceFields> labelSources = new ArrayList<>();
+        for (int i = 0; i < sources.size(); i++) {
+            final Source source = sources.get(i);
+            labelSources.add(new EventLabels.SourceFields(characterisePolicies.get(source.doc().getUuid()),
+                    roleFields(source), plan.fields().get(i)));
+        }
+        final EventLabels eventLabels = EventLabels.of(classification.byId(), keyed.extras(), labelSources);
         final Built built = eventLabels.labelled(TimelineSpans.build(timeline, kept, classification.byId(), pairs,
                 keys, options), byId);
         // The periods, beside the sessions: a state the person was in, implying no activity.
@@ -980,7 +984,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // 2026-11-28).
         // What characterising sees of the events: each source's ## Characterise lines applied (never to the tables).
         final CharacteriseView characteriseView = characterising
-                ? characteriseView(sources, characterisePolicies, classification, keyed)
+                ? characteriseView(sources, characterisePolicies, plan.fields(), classification, keyed)
                 : CharacteriseView.NONE;
         final Themes themes = characterising
                 ? themesPlan(workspace, folder, built, classification, names, capMs, context, characteriseView)
@@ -3115,28 +3119,47 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .toList();
     }
 
-    // What characterising sees of the events: each source's lines, its fields for the roles and its index's fields.
+    // What characterising sees of the events: each source's lines, its fields for the roles, its index's fields and
+    // the classifying fields its labels read.
     private CharacteriseView characteriseView(final List<Source> sources,
                                               final Map<String, CharacterisePolicy> policies,
+                                              final Map<Integer, Fields> fields,
                                               final TimelineClassification.Result classification,
                                               final Read read) {
         if (policies.isEmpty()) {
             return CharacteriseView.NONE;
         }
         final List<CharacteriseView.SourceRules> rules = new ArrayList<>();
-        for (final Source source : sources) {
+        for (int i = 0; i < sources.size(); i++) {
+            final Source source = sources.get(i);
             final CharacterisePolicy policy = policies.getOrDefault(source.doc().getUuid(),
                     CharacterisePolicy.NONE);
-            final Map<String, String> roleFields = new LinkedHashMap<>();
-            roleFields.put(CharacterisePolicy.APPLICATION, source.processField());
-            roleFields.put(CharacterisePolicy.TITLE, source.titleField());
-            roleFields.put(CharacterisePolicy.OBJECT, source.objectField());
-            roleFields.put(CharacterisePolicy.TEXT, source.textField());
-            rules.add(new CharacteriseView.SourceRules(source.name(), roleFields, policy.isEmpty()
+            rules.add(new CharacteriseView.SourceRules(source.name(), roleFields(source), policy.isEmpty()
                     ? Set.of()
-                    : indexFields(source), policy));
+                    : indexFields(source), policy, labelFields(fields.get(i))));
         }
         return CharacteriseView.of(rules, classification.byId(), read.extras());
+    }
+
+    // A source's field for each role characterising reads (application, title, object, text), null for none.
+    private static Map<String, String> roleFields(final Source source) {
+        final Map<String, String> roleFields = new LinkedHashMap<>();
+        roleFields.put(CharacterisePolicy.APPLICATION, source.processField());
+        roleFields.put(CharacterisePolicy.TITLE, source.titleField());
+        roleFields.put(CharacterisePolicy.OBJECT, source.objectField());
+        roleFields.put(CharacterisePolicy.TEXT, source.textField());
+        return roleFields;
+    }
+
+    // The classifying fields a source's event labels are read from too (its element, Action and event type).
+    private static Set<String> labelFields(final Fields fields) {
+        final Set<String> out = new LinkedHashSet<>();
+        if (fields != null) {
+            NullSafe.consume(fields.element(), out::add);
+            NullSafe.consume(fields.action(), out::add);
+            NullSafe.consume(fields.eventType(), out::add);
+        }
+        return out;
     }
 
     // An index's fields, or none where they can't be told.
