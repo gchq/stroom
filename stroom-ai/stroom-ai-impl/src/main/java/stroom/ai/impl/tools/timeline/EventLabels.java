@@ -33,19 +33,19 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-/// Events and spans labelled in code, with no model call (decided by the user 2026-11-28: events read as actions,
-/// spans as activities). An event's label is in the imperative: its action and what it acted on, e.g. `View Q3
-/// board report`, `Execute OUTLOOK.EXE`. The action is a `## Characterise` `by event type` line's `action` field's
-/// value where its type has one (what the skill's author asked for, as the data holds it), else the model's kind
-/// where it has one (decided by the user 2026-11-29: an event code's kind as the model classified it, a verb phrase
-/// such as `download file`, [EventCodes]), else its Events Action (e.g. `Execute`, `Logon`), else its element (e.g.
-/// `View`, `Send`), else its kind, else its TypeId, else its role: the word as the data, the schema or the model
-/// gives it, its first letter a capital (no table of verbs). What it acted on is its title, else its object, else its text, else its
-/// application, each from the type's `by event type` field for the role where it has one, read as it is (a
-/// `transform` changes only what the model is given), cut from the middle when long. A span the model hasn't
-/// named is labelled by its events: its commonest actions and thing with its count, e.g. `View Q3 board report
-/// (12 events)`, `View/Download Finance portal (5 events)`. Only the text changes: a span's lanes, its grouping
-/// key ([Span#label()]) and what the model is given are as they were.
+/// Events and spans labelled in code, with no model call (decided by the user 2026-11-28: events read as actions, spans
+/// as activities). An event's label is in the imperative: its action and what it acted on, e.g. `View Q3 board report`,
+/// `Execute OUTLOOK.EXE`. The action is a `## Characterise` `by event type` line's `action` field's value where its
+/// type has one (what the skill's author asked for, as the data holds it), else the model's kind where it has one
+/// (decided by the user 2026-11-29: an event code's kind as the model classified it, a verb phrase such as `download
+/// file`, [EventCodes]), else its Events Action (e.g. `Execute`, `Logon`), else its element (e.g. `View`, `Send`), else
+/// its kind, else its TypeId, else its role: the word as the data, the schema or the model gives it, its first letter a
+/// capital (no table of verbs). What it acted on is its title, else its object, else its text, else its application,
+/// each from the type's `by event type` field for the role where it has one, read as it is (a `transform` changes only
+/// what the model is given), cut from the middle when long. A span the model hasn't named is labelled by its events:
+/// its commonest actions and thing with its count, e.g. `View Q3 board report (12 events)`, `View/Download Finance
+/// portal (5 events)`. Only the text changes: a span's lanes, its grouping key ([Span#label()]) and what the model is
+/// given are as they were.
 final class EventLabels {
 
     /// The longest thing an event's label names; a longer one is cut from the middle.
