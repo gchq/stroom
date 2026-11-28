@@ -99,8 +99,14 @@ class TestAiMermaidCharts {
         assertThat(finest).contains("data-gantt-level=\"3\"")
                 .contains("ai-gantt-more\" title=\"Show finer spans\" aria-label=\"Show finer spans\" disabled>");
 
+        // A toggle for every link, off at first, and a hint that says what pointing at and clicking a bar do.
+        assertThat(broadest).contains("<button type=\"button\" aria-pressed=\"false\" class=\"ai-gantt-button "
+                                      + AiMermaidCharts.LINKS_CLASS + "\"", "<span>Show links</span>",
+                "point at a bar to see what it holds, click it to keep that");
+
         assertThat(AiMermaidCharts.chart("gantt\n    t :2026-11-23, 1d\n"))
-                .doesNotContain("ai-gantt-less", "ai-gantt-more", "data-gantt-level");
+                .doesNotContain("ai-gantt-less", "ai-gantt-more", "data-gantt-level", AiMermaidCharts.LINKS_CLASS)
+                .contains("click a bar or a name to pick it out");
     }
 
     @Test

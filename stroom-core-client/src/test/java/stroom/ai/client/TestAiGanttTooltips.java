@@ -1,0 +1,149 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.client;
+
+import stroom.ai.client.AiGanttTooltips.Line;
+import stroom.ai.shared.MermaidGantt;
+import stroom.ai.shared.MermaidGantt.Task;
+import stroom.ai.shared.MermaidGanttParser;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// The tooltips of the chat's charts: a task's name and colour, when and how long, then what it is, its events and
+/// what it contains (a task with children) or the events it starts and ends at and what they were of (any other),
+/// in a few short lines, every text escaped.
+class TestAiGanttTooltips {
+
+    private static final MermaidGantt GANTT = MermaidGanttParser.parse("""
+            gantt
+                dateFormat YYYY-MM-DD HH:mm:ss
+                section Finance proposal
+                Finance proposal :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                %% level 1 |
+                %% about month-end work | 20 |  |
+                Searching :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                %% level 2 | a1
+                %% about the same domain: search.example | 12 |  |
+                one.example :s1, 2026-11-23 09:10:00, 2026-11-23 09:12:00
+                %% level 3 | m1
+                two.example :s2, 2026-11-23 09:12:00, 2026-11-23 09:14:00
+                %% level 3 | m1
+                three.example :s3, 2026-11-23 09:14:00, 2026-11-23 09:16:00
+                %% level 3 | m1
+                two.example :s4, 2026-11-23 09:16:00, 2026-11-23 09:18:00
+                %% level 3 | m1
+                four.example :s5, 2026-11-23 09:18:00, 2026-11-23 09:20:00
+                %% level 3 | m1
+                five.example :s6, 2026-11-23 09:20:00, 2026-11-23 09:22:00
+                %% events Open-File | Close-File
+                %% level 3 | m1
+                %% about pair | 2 | Q3 report.docx | Q3 report.docx - Word
+                Overnight :s7, 2026-11-23 23:00:00, 2026-11-24 01:30:00
+                %% level 3 | m1
+                Copy :milestone, 2026-11-23 09:30:00, 0d
+                %% events Copy-File |
+                VPN :active, 2026-11-23 10:00:00, 2026-11-23 11:00:00
+            """);
+
+    @Test
+    void aTaskWithChildrenSaysWhenWhatItIsItsEventsAndWhatItContains() {
+        assertThat(AiGanttTooltips.lines(task("m1"), GANTT)).containsExactly(
+                new Line("When", "23 Nov 2026 09:10:00 to 09:40:00"),
+                new Line("Lasted", "30 min"),
+                new Line("About", "the same domain: search.example"),
+                new Line("Events", "12"),
+                // Its first three children's names, each once, and how many more.
+                new Line("Contains", "one.example, two.example, three.example and 3 more"));
+        assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).contains(new Line("About", "month-end work"),
+                new Line("Contains", "Searching"));
+    }
+
+    @Test
+    void aDetailSaysTheEventsItStartsAndEndsAtAndWhatTheyWereOf() {
+        assertThat(AiGanttTooltips.lines(task("s6"), GANTT)).containsExactly(
+                new Line("When", "23 Nov 2026 09:20:00 to 09:22:00"),
+                new Line("Lasted", "2 min"),
+                new Line("Starts at", "Open-File \u00b7 Q3 report.docx"),
+                new Line("Ends at", "Close-File \u00b7 Q3 report.docx - Word"),
+                // At most five lines: its events count left out.
+                new Line("About", "pair"));
+        // With nothing more known: when and how long only, the end's date where it is another day.
+        assertThat(AiGanttTooltips.lines(task("s7"), GANTT)).containsExactly(
+                new Line("When", "23 Nov 2026 23:00:00 to 24 Nov 2026 01:30:00"),
+                new Line("Lasted", "2 h 30 min"));
+    }
+
+    @Test
+    void aMarkerSaysWhenAndItsEventAndABarStillOpenSaysSo() {
+        final List<Task> tasks = GANTT.getSections().getFirst().tasks();
+
+        assertThat(AiGanttTooltips.lines(tasks.get(tasks.size() - 2), GANTT)).containsExactly(
+                new Line("At", "23 Nov 2026 09:30:00"),
+                new Line("Event", "Copy-File"));
+        assertThat(AiGanttTooltips.lines(tasks.getLast(), GANTT)).contains(
+                new Line("Lasted", "no end, still open: at least 1 h"));
+    }
+
+    @Test
+    void aBarsEndSaysItsEventWhenWhatItWasOfAndItsBar() {
+        final Task detail = task("s6");
+
+        assertThat(AiGanttTooltips.edgeLines(detail, true)).containsExactly(
+                new Line("At", "23 Nov 2026 09:20:00"),
+                new Line("Of", "Q3 report.docx"),
+                new Line("Starts", "five.example"));
+        assertThat(AiGanttTooltips.edge(detail, false, "ai-gantt-c2").asString())
+                .contains("<b>Close-File</b>", "Q3 report.docx - Word", "Ends");
+        // Where the block names no event, which end it is.
+        assertThat(AiGanttTooltips.edge(task("s7"), true, "ai-gantt-c1").asString()).contains("<b>Start</b>");
+    }
+
+    @Test
+    void theTooltipIsStroomsInfoTableWithASwatchOfItsColourAndEveryTextEscaped() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    R&D review :r1, 2026-11-23, 1d
+                    %% level 1 |
+                    %% about made by Q&A | 3 |  |
+                """);
+        final Task task = gantt.getSections().getFirst().tasks().getFirst();
+
+        final String html = AiGanttTooltips.task(task, gantt, "ai-gantt-c3").asString();
+
+        assertThat(html).startsWith("<div class=\"infoTable " + AiGanttTooltips.TOOLTIP_CLASS + "\">")
+                .contains("<rect class=\"ai-gantt-c3\"", "<b>R&amp;D review</b>",
+                        "<td class=\"ai-gantt-tooltip-label\">About</td><td class=\"wrap\">made by Q&amp;A</td>",
+                        "<td class=\"ai-gantt-tooltip-label\">Events</td><td class=\"wrap\">3</td>")
+                .doesNotContain("R&D", "Q&A");
+        // A colour's class can't break out of its attribute.
+        assertThat(AiGanttTooltips.legend("a <b>", "\"><script>").asString())
+                .contains("<b>a &lt;b&gt;</b>", "class=\"&quot;&gt;&lt;script&gt;\"").doesNotContain("<script>");
+        // A legend item's: its whole text alone.
+        assertThat(AiGanttTooltips.legend("Reviewing the quarterly finance mail archive", "ai-gantt-c1")
+                .asString()).contains("<b>Reviewing the quarterly finance mail archive</b>")
+                .doesNotContain("<table>");
+    }
+
+    private static Task task(final String id) {
+        return GANTT.getSections().getFirst().tasks().stream().filter(task -> id.equals(task.id())).findFirst()
+                .orElseThrow();
+    }
+}

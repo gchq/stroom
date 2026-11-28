@@ -29,8 +29,9 @@ import stroom.svg.shared.SvgImage;
 /// A chart's element keeps the block's text (escaped, in [#SOURCE_ATTRIBUTE]) so it can be drawn again, zoomed or
 /// at another width ([AiGanttInteraction]), and has buttons to reset the zoom (shown only when zoomed) and to show
 /// it in a larger dialog. A chart whose tasks have levels of detail (`%% level`) is drawn a level at a time, from
-/// level 1 (the broadest), with "Less detail" and "More detail" buttons (each disabled at its end); one with none
-/// has no such buttons and is drawn whole, as before.
+/// level 1 (the broadest), with "Less detail" and "More detail" buttons (each disabled at its end) and a "Show links"
+/// toggle (every child-to-parent connector of the levels shown, off at first); one with none has no such buttons
+/// and is drawn whole, as before.
 final class AiMermaidCharts {
 
     /// The class of the element a chart is drawn in.
@@ -57,6 +58,14 @@ final class AiMermaidCharts {
     static final String LESS_CLASS = "ai-gantt-less";
     /// The class of the button that draws a chart with more detail.
     static final String MORE_CLASS = "ai-gantt-more";
+    /// The class of the toggle that shows every child-to-parent link of a chart with levels.
+    static final String LINKS_CLASS = "ai-gantt-links-toggle";
+    /// The attribute of a chart's element saying its links are shown (`true`); absent when they aren't.
+    static final String LINKS_ATTRIBUTE = "data-gantt-links";
+    /// The attribute of a chart's element giving the id of the task pointed at in it, if any.
+    static final String HOVER_ATTRIBUTE = "data-gantt-hover";
+    /// The attribute of a chart's element giving the id of the task pinned in it by a click, if any.
+    static final String PINNED_ATTRIBUTE = "data-gantt-pinned";
 
     private static final String LANGUAGE_CLASS = "language-mermaid";
     private static final String PRE = "<pre";
@@ -157,13 +166,18 @@ final class AiMermaidCharts {
         if (levels > 0) {
             sb.append(' ').append(LEVEL_ATTRIBUTE).append("=\"").append(drawn).append('"');
         }
-        sb.append("><div class=\"ai-gantt-tools\"><span class=\"ai-gantt-hint\">Drag across the times to zoom; "
-                  + "click a bar or a name to pick it out").append("</span>");
+        sb.append("><div class=\"ai-gantt-tools\"><span class=\"ai-gantt-hint\">").append(levels > 0
+                ? "Drag across the times to zoom; point at a bar to see what it holds, click it to keep that; "
+                  + "click a name to pick it out"
+                : "Drag across the times to zoom; click a bar or a name to pick it out").append("</span>");
         if (levels > 0) {
             sb.append(button(LESS_CLASS, SvgImage.COLLAPSE_ALL, "Less detail", "Show broader spans", false,
                     drawn <= AiGanttChart.FIRST_LEVEL));
             sb.append(button(MORE_CLASS, SvgImage.EXPAND_ALL, "More detail", "Show finer spans", false,
                     drawn >= levels));
+            // A toggle, off at first.
+            sb.append(button(LINKS_CLASS, SvgImage.LINK, "Show links", "Link each span to the one it is part of",
+                    false, false, false));
         }
         sb.append(button(RESET_CLASS, SvgImage.UNDO, "Reset zoom", "Show the whole period again", view == null));
         if (maximisable) {
@@ -216,7 +230,20 @@ final class AiMermaidCharts {
                                  final String title,
                                  final boolean hidden,
                                  final boolean disabled) {
-        return "<button type=\"button\" class=\"ai-gantt-button " + className + "\" title=\"" + title
+        return button(className, icon, label, title, hidden, disabled, null);
+    }
+
+    // A button, or a toggle (pressed true or false; null for a plain button).
+    private static String button(final String className,
+                                 final SvgImage icon,
+                                 final String label,
+                                 final String title,
+                                 final boolean hidden,
+                                 final boolean disabled,
+                                 final Boolean pressed) {
+        return "<button type=\"button\" " + (pressed == null
+                ? ""
+                : "aria-pressed=\"" + pressed + "\" ") + "class=\"ai-gantt-button " + className + "\" title=\"" + title
                + "\" aria-label=\"" + title + "\"" + (hidden
                 ? " hidden"
                 : "") + (disabled

@@ -2756,6 +2756,75 @@ a.ai-stroom-link::after {
     opacity: 0.2;
 }
 
+/* How a chart's spans nest (AiGanttHierarchy): the task in focus (pointed at, or pinned by a click) outlined, its
+   parent and children outlined dotted, the rest faded; connectors from each child to its parent dotted, in the
+   page's text colours so they show in both themes, never in the pointer's way. */
+.ai-gantt-task--faded {
+    opacity: 0.25;
+}
+
+.ai-gantt-task--current .ai-gantt-bar,
+.ai-gantt-task--current .ai-gantt-marker {
+    stroke: var(--control__text-color);
+    stroke-width: 1.5;
+}
+
+.ai-gantt-task--related .ai-gantt-bar,
+.ai-gantt-task--related .ai-gantt-marker {
+    stroke: var(--control__text-color);
+    stroke-width: 1.5;
+    stroke-dasharray: 3 2;
+}
+
+.ai-gantt-links {
+    pointer-events: none;
+}
+
+.ai-gantt-link {
+    fill: none;
+    stroke: var(--control__text-color--disabled);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+}
+
+.ai-gantt-link--focus {
+    stroke: var(--control__text-color);
+    stroke-width: 1.5;
+}
+
+/* The Show links toggle while the links are shown. */
+.ai-gantt-button[aria-pressed="true"] {
+    color: var(--control__text-color);
+    border-color: var(--control__text-color);
+}
+
+/* A chart's tooltip (Stroom's own, AiGanttTooltips): the name in bold by a swatch of its colour, then short lines,
+   their labels muted and their values wrapped. */
+.ai-gantt-tooltip {
+    max-width: 360px;
+}
+
+.ai-gantt-tooltip-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 var(--row__padding--horizontal) 4px;
+    white-space: normal;
+}
+
+.ai-gantt-tooltip-swatch {
+    flex: none;
+}
+
+.ai-gantt-tooltip td {
+    vertical-align: top;
+}
+
+.ai-gantt-tooltip .ai-gantt-tooltip-label {
+    color: var(--control__text-color--disabled);
+    font-weight: normal;
+}
+
 /* A bar's title, in a box its size (so cut to it); the pointer goes through it to the bar. */
 .ai-gantt-bar-label-box {
     overflow: hidden;

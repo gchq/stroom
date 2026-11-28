@@ -321,6 +321,7 @@ public class AskStroomAiPresenter
     private final Provider<AskStroomAiTabPresenter> askStroomAiTabPresenterProvider;
     private final Provider<AiCommandErrorPresenter> commandErrorPresenterProvider;
     private final Provider<AiGanttPopupPresenter> ganttPopupPresenterProvider;
+    private final AiGanttTooltip ganttTooltip;
     private final Provider<DocSelectionPopup> docSelectionPopupProvider;
     private final Provider<CodeChangeReviewPresenter> codeChangeReviewPresenterProvider;
     private final ContentManager contentManager;
@@ -500,6 +501,7 @@ public class AskStroomAiPresenter
                                 final Provider<AskStroomAiTabPresenter> askStroomAiTabPresenterProvider,
                                 final Provider<AiCommandErrorPresenter> commandErrorPresenterProvider,
                                 final Provider<AiGanttPopupPresenter> ganttPopupPresenterProvider,
+                                final AiGanttTooltip ganttTooltip,
                                 final Provider<DocSelectionPopup> docSelectionPopupProvider,
                                 final Provider<CodeChangeReviewPresenter> codeChangeReviewPresenterProvider,
                                 final ContentManager contentManager,
@@ -520,6 +522,7 @@ public class AskStroomAiPresenter
         this.askStroomAiTabPresenterProvider = askStroomAiTabPresenterProvider;
         this.commandErrorPresenterProvider = commandErrorPresenterProvider;
         this.ganttPopupPresenterProvider = ganttPopupPresenterProvider;
+        this.ganttTooltip = ganttTooltip;
         this.docSelectionPopupProvider = docSelectionPopupProvider;
         this.codeChangeReviewPresenterProvider = codeChangeReviewPresenterProvider;
         this.contentManager = contentManager;
@@ -590,10 +593,11 @@ public class AskStroomAiPresenter
             }
         }, ClickEvent.getType()));
 
-        // An answer's charts: zoomed by a drag, reset, and shown larger in a dialog (handlers on the conversation,
-        // not the charts, which are drawn again as answers are).
+        // An answer's charts: zoomed by a drag, reset, shown larger in a dialog, and their tooltips (handlers on the
+        // conversation, not the charts, which are drawn again as answers are).
         for (final HandlerRegistration registration : new AiGanttInteraction(chart ->
-                ganttPopupPresenterProvider.get().show(chart)).bind(getView().getMarkdownContainer())) {
+                ganttPopupPresenterProvider.get().show(chart), ganttTooltip)
+                .bind(getView().getMarkdownContainer())) {
             registerHandler(registration);
         }
 

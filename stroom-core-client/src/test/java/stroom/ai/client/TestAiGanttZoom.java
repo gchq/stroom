@@ -166,12 +166,12 @@ class TestAiGanttZoom {
 
         assertThat(count(svg, "<rect class=\"ai-gantt-bar ")).isEqualTo(2);
         assertThat(count(svg, "<path class=\"ai-gantt-marker ")).isEqualTo(1);
-        assertThat(svg).contains("<title>Chrome (1 h)</title>")
-                // Its start, before the span, has no marker; its end has.
-                .doesNotContain("<title>Start: 23 Nov 2026 09:00:00</title>")
-                .contains("<title>End: 23 Nov 2026 10:00:00</title>")
-                .contains("<title>USB copy: 23 Nov 10:30:00</title>")
-                .doesNotContain("<title>Excel", "<title>Logon")
+        // Chrome's start, before the span, has no marker; its end has. Word's end, after it, has none.
+        assertThat(group(svg, "0.0")).contains("data-edge=\"end\"").doesNotContain("data-edge=\"start\"");
+        assertThat(group(svg, "0.1")).contains("<path class=\"ai-gantt-marker ");
+        assertThat(group(svg, "0.2")).contains("data-edge=\"start\"").doesNotContain("data-edge=\"end\"");
+        // Nothing of host-2 is in the span.
+        assertThat(svg).doesNotContain("data-task=\"1.")
                 // Both lanes still drawn, so the chart keeps its shape; the legend of all the names, its colours.
                 .contains(">host-1</text>", ">host-2</text>", ">Excel</text>", ">Logon</text>")
                 .contains("data-from=\"" + view[0] + "\"", "data-to=\"" + view[1] + "\"")
@@ -272,6 +272,13 @@ class TestAiGanttZoom {
 
     private static Task task(final long start, final long end) {
         return new Task("t", null, List.of(), start, end);
+    }
+
+    // A task's group in a chart's SVG, by its key.
+    private static String group(final String svg, final String key) {
+        final int at = svg.indexOf(AiGanttChart.TASK_ATTRIBUTE + "=\"" + key + "\"");
+        assertThat(at).as("the task " + key).isNotNegative();
+        return svg.substring(at, svg.indexOf("</g>", at));
     }
 
     private static int count(final String text, final String part) {

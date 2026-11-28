@@ -27,11 +27,16 @@ import java.util.List;
 /// Stroom's own code (no Mermaid library, nothing run): a lane per section, its tasks packed into as few rows as
 /// don't overlap (as Mermaid's compact display), a bar per task and a diamond per marker, coloured by the task's
 /// name (eight colours, the rest grey), a time axis below and a legend of the names. A bar shows its title in it
-/// where it fits, its tooltip its title and duration, and a small diamond at each end its start and end events
-/// (their names where the block gives them) and when they happened. A name can be picked out (a click on its bar
-/// or legend item): its bars highlighted, the others dimmed. Every text is escaped; the colours and lines are CSS
-/// classes, themed for light and dark (`ask-stroom-ai.css`). The layout's maths are here, apart from the markup, so
-/// they can be tested.
+/// where it fits, and a small diamond at each end for its start and end events. Each task, and each of its ends, says
+/// which it is (data attributes) for [AiGanttInteraction] to show Stroom's own tooltip of it ([AiGanttTooltips]) when
+/// it is pointed at; a legend item cut short keeps its whole name for its tooltip. A name can be picked out (a click
+/// on its bar or legend item): its bars highlighted, the others dimmed. Every text is escaped; the colours and lines
+/// are CSS classes, themed for light and dark (`ask-stroom-ai.css`). The layout's maths are here, apart from the
+/// markup, so they can be tested.
+///
+/// A chart with levels shows how its spans nest ([AiGanttHierarchy]): one task in focus (pointed at, or pinned by a
+/// click) has its parent and children outlined (dotted) with a dotted connector to each, the rest faded; and every
+/// child-to-parent connector of the levels shown can be drawn at once (the "Show links" toggle).
 ///
 /// A chart can be drawn zoomed to a span of its period ([AiGanttZoom]): only the tasks the span shows, cut to it,
 /// with ticks for the span; and at another width (a dialog's). The SVG carries its span and plot's bounds as data
@@ -76,6 +81,30 @@ final class AiGanttChart {
     static final String LEGEND_ITEM_CLASS = "ai-gantt-legend-item";
     /// The class of what isn't of the name picked out.
     static final String DIMMED_CLASS = "ai-gantt--dimmed";
+    /// The class of a task's group: its bar or marker, its title and its ends.
+    static final String TASK_CLASS = "ai-gantt-task";
+    /// The attribute on a task's group giving which task it is in the chart as drawn ([#taskKey]).
+    static final String TASK_ATTRIBUTE = "data-task";
+    /// The attribute on a task's group giving its id, where it has one.
+    static final String TASK_ID_ATTRIBUTE = "data-task-id";
+    /// The attribute on a bar's end marker saying which end it is: [#START] or [#END].
+    static final String EDGE_ATTRIBUTE = "data-edge";
+    /// A bar's start, as [#EDGE_ATTRIBUTE] says it.
+    static final String START = "start";
+    /// A bar's end, as [#EDGE_ATTRIBUTE] says it.
+    static final String END = "end";
+    /// The attribute on a legend item cut short giving its whole text, for its tooltip.
+    static final String FULL_TEXT_ATTRIBUTE = "data-full-text";
+    /// The class of the task in focus (pointed at or pinned).
+    static final String CURRENT_CLASS = "ai-gantt-task--current";
+    /// The class of the parent and children of the task in focus.
+    static final String RELATED_CLASS = "ai-gantt-task--related";
+    /// The class of the other tasks while one is in focus.
+    static final String FADED_CLASS = "ai-gantt-task--faded";
+    /// The class of a connector from a child to its parent.
+    static final String LINK_CLASS = "ai-gantt-link";
+    /// The class of a connector of the task in focus.
+    static final String LINK_FOCUS_CLASS = "ai-gantt-link--focus";
 
     private static final int PADDING = 12;
     private static final int TITLE_HEIGHT = 26;
@@ -100,7 +129,6 @@ final class AiGanttChart {
     private static final double BAR_LABEL_CHAR_WIDTH = 5.5;
     private static final double BAR_LABEL_PADDING = 3;
     private static final int MIN_BAR_LABEL_CHARS = 3;
-    private static final String EDGE_TIME_FORMAT = "%d %b %Y %H:%M:%S";
     // The least gap between two tasks in a row, in pixels.
     private static final double ROW_GAP = 2;
     private static final double MIN_BAR_WIDTH = 2;
@@ -166,6 +194,27 @@ final class AiGanttChart {
     /// @return It drawn as SVG, as [#svg(MermaidGantt, long[], int)] gives it, the series picked out highlighted and
     /// the rest dimmed.
     static String svg(final MermaidGantt gantt, final long[] view, final int width, final String highlight) {
+        return svg(gantt, view, width, highlight, false, null);
+    }
+
+    /// @param gantt     A chart of the subset, at the level drawn.
+    /// @param view      The span to draw ([AiGanttZoom#dragRange]), or null for the whole period ([#range]).
+    /// @param width     The width to draw it at, at least [#MIN_WIDTH].
+    /// @param highlight The series picked out (a colour's class, as [#colourClass] gives it), or null for none.
+    /// @param links     True to draw every child-to-parent connector of the tasks drawn.
+    /// @param focus     The id of the task in focus (pointed at or pinned), or null for none.
+    /// @return It drawn as SVG, as [#svg(MermaidGantt, long[], int, String)] gives it, the task in focus with its
+    /// parent and children outlined and connected to it, the rest faded ([AiGanttHierarchy#role]), and every
+    /// connector where `links` is true.
+    static String svg(final MermaidGantt gantt,
+                      final long[] view,
+                      final int width,
+                      final String highlight,
+                      final boolean links,
+                      final String focus) {
+        final String shownFocus = AiGanttHierarchy.isDrawn(focus, gantt)
+                ? focus
+                : null;
         final int drawnWidth = Math.max(MIN_WIDTH, width);
         final int plotRight = drawnWidth - PLOT_RIGHT_MARGIN;
         final List<String> names = names(gantt);
@@ -182,14 +231,19 @@ final class AiGanttChart {
         }
         final int plotTop = y;
         final StringBuilder lanes = new StringBuilder();
+        final List<Box> boxes = new ArrayList<>();
         int laneIndex = 0;
         for (final Section section : gantt.getSections()) {
             final List<List<Task>> rows = rows(AiGanttZoom.visible(section.tasks(), scale.from(), scale.to()),
                     scale);
             final int laneHeight = Math.max(1, rows.size()) * ROW_HEIGHT + 2 * LANE_PADDING;
-            appendLane(lanes, section, rows, names, scale, drawnWidth, y, laneHeight, laneIndex++, highlight);
+            final Lane lane = new Lane(section, laneIndex, y, laneHeight);
+            appendLane(lanes, lane, rows, new Drawing(gantt, names, scale, highlight, shownFocus, boxes),
+                    drawnWidth);
+            laneIndex++;
             y += laneHeight;
         }
+        appendLinks(lanes, boxes, links, shownFocus);
         if (gantt.getSections().isEmpty()) {
             lanes.append("<text class=\"ai-gantt-empty\" x=\"").append(PLOT_LEFT).append("\" y=\"")
                     .append(y + 14).append("\">No tasks</text>");
@@ -430,17 +484,66 @@ final class AiGanttChart {
                 : " " + minutes + " min");
     }
 
+    /// @param sectionIndex The index of a task's section in the chart drawn.
+    /// @param section      The section.
+    /// @param task         One of its tasks.
+    /// @return Which task it is in the chart drawn, as [#TASK_ATTRIBUTE] gives it: its section's index and its own,
+    /// e.g. `0.3`.
+    static String taskKey(final int sectionIndex, final Section section, final Task task) {
+        return sectionIndex + "." + section.tasks().indexOf(task);
+    }
+
+    /// @param gantt A chart, as drawn.
+    /// @param key   A task's key, as [#taskKey] gives it.
+    /// @return The task, or null if there is none of that key.
+    static Task taskOf(final MermaidGantt gantt, final String key) {
+        if (key == null) {
+            return null;
+        }
+        final int dot = key.indexOf('.');
+        try {
+            final int section = Integer.parseInt(key.substring(0, dot));
+            final int task = Integer.parseInt(key.substring(dot + 1));
+            return section >= 0 && section < gantt.getSections().size()
+                   && task >= 0 && task < gantt.getSections().get(section).tasks().size()
+                    ? gantt.getSections().get(section).tasks().get(task)
+                    : null;
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    /// @param child  Where a child is drawn.
+    /// @param parent Where its parent is drawn.
+    /// @return The connector between them: from the child's start (its centre for a marker) straight up or down to
+    /// the parent's nearer edge, then along it to under that start where the parent doesn't reach it (a zoom cuts
+    /// it off), as an SVG path.
+    static String connector(final Box child, final Box parent) {
+        final double x = child.marker()
+                ? (child.left() + child.right()) / 2
+                : child.left() + Math.min(3, (child.right() - child.left()) / 2);
+        final boolean above = parent.centre() < child.centre();
+        final double fromY = child.centre() + (above
+                ? -BAR_HEIGHT / 2.0
+                : BAR_HEIGHT / 2.0);
+        final double toY = parent.centre() + (above
+                ? BAR_HEIGHT / 2.0
+                : -BAR_HEIGHT / 2.0);
+        final double toX = Math.max(parent.left(), Math.min(parent.right(), x));
+        return "M" + number(x) + "," + number(fromY) + " V" + number(toY) + (toX == x
+                ? ""
+                : " H" + number(toX));
+    }
+
     private static void appendLane(final StringBuilder sb,
-                                   final Section section,
+                                   final Lane lane,
                                    final List<List<Task>> rows,
-                                   final List<String> names,
-                                   final Scale scale,
-                                   final int width,
-                                   final int top,
-                                   final int height,
-                                   final int index,
-                                   final String highlight) {
-        sb.append("<g class=\"ai-gantt-lane").append(index % 2 == 1
+                                   final Drawing drawing,
+                                   final int width) {
+        final Section section = lane.section();
+        final int top = lane.top();
+        final int height = lane.height();
+        sb.append("<g class=\"ai-gantt-lane").append(lane.index() % 2 == 1
                 ? " ai-gantt-lane--odd"
                 : "").append("\">");
         sb.append("<rect class=\"ai-gantt-lane-back\" x=\"").append(PADDING).append("\" y=\"").append(top)
@@ -456,7 +559,7 @@ final class AiGanttChart {
         for (int row = 0; row < rows.size(); row++) {
             final int centre = top + LANE_PADDING + row * ROW_HEIGHT + ROW_HEIGHT / 2;
             for (final Task task : rows.get(row)) {
-                appendTask(sb, task, names, scale, centre, highlight);
+                appendTask(sb, task, taskKey(lane.index(), section, task), drawing, centre);
             }
         }
         sb.append("</g>");
@@ -464,11 +567,12 @@ final class AiGanttChart {
 
     private static void appendTask(final StringBuilder sb,
                                    final Task task,
-                                   final List<String> names,
-                                   final Scale scale,
-                                   final int centre,
-                                   final String highlight) {
-        final String series = colourClass(task.name(), names);
+                                   final String key,
+                                   final Drawing drawing,
+                                   final int centre) {
+        final Scale scale = drawing.scale();
+        final String highlight = drawing.highlight();
+        final String series = colourClass(task.name(), drawing.names());
         final String classes = series
                                + (task.tags().contains("crit")
                 ? " ai-gantt--crit"
@@ -481,28 +585,30 @@ final class AiGanttChart {
                 : "")
                                + dimmed(series, highlight);
         final String seriesAttribute = " " + SERIES_ATTRIBUTE + "=\"" + series + "\"";
+        final String role = AiGanttHierarchy.role(task, drawing.focus(), drawing.gantt());
+        // Its group says which task it is, for its tooltip and its place in the hierarchy.
+        sb.append("<g class=\"").append(TASK_CLASS).append(role == null
+                ? ""
+                : " " + role).append("\" ").append(TASK_ATTRIBUTE).append("=\"").append(key).append('"');
+        if (task.id() != null) {
+            sb.append(' ').append(TASK_ID_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(task.id()))
+                    .append('"');
+        }
+        sb.append('>');
+        final double left = left(task, scale);
+        final double right = right(task, scale);
+        drawing.boxes().add(new Box(task, left, right, centre, task.isMarker()));
         if (task.isMarker()) {
-            final String tooltip = "<title>" + AiChatOverview.escape(task.name() + ": "
-                                                                     + format(task.start(), "%d %b %H:%M:%S"))
-                                   + "</title>";
             sb.append("<path class=\"ai-gantt-marker ").append(classes).append('"').append(seriesAttribute)
                     .append(" d=\"").append(diamond(scale.position(task.start()), centre, MARKER_RADIUS))
-                    .append("\">").append(tooltip).append("</path>");
+                    .append("\"/></g>");
             return;
         }
-        // A bar's tooltip: its title and how long it lasted (its times are its markers'); an active one, still open
-        // (no end in its data), at least so long.
-        final String lasted = task.tags().contains("active")
-                ? "no end, still open: at least " + duration(task.end() - task.start())
-                : duration(task.end() - task.start());
-        final String tooltip = "<title>" + AiChatOverview.escape(task.name() + " (" + lasted + ")") + "</title>";
-        final double left = left(task, scale);
-        final double barWidth = right(task, scale) - left;
+        final double barWidth = right - left;
         final int top = centre - BAR_HEIGHT / 2;
         sb.append("<rect class=\"ai-gantt-bar ").append(classes).append('"').append(seriesAttribute)
                 .append(" x=\"").append(number(left)).append("\" y=\"").append(top).append("\" width=\"")
-                .append(number(barWidth)).append("\" height=\"").append(BAR_HEIGHT).append("\" rx=\"2\">")
-                .append(tooltip).append("</rect>");
+                .append(number(barWidth)).append("\" height=\"").append(BAR_HEIGHT).append("\" rx=\"2\"/>");
         final String label = barLabel(task.name(), barWidth);
         if (label != null) {
             // In a box the bar's size, so it never runs past it; the pointer goes through it to the bar.
@@ -513,35 +619,67 @@ final class AiGanttChart {
                     .append(BAR_HEIGHT - 3).append("\" text-anchor=\"middle\">")
                     .append(AiChatOverview.escape(label)).append("</text></svg>");
         }
-        // Its start and end, where the span drawn shows them: a diamond each, naming its event and when it was.
+        // Its start and end, where the span drawn shows them: a diamond each, its tooltip naming its event and
+        // when it was.
         if (task.start() >= scale.from()) {
-            appendEdge(sb, scale.position(task.start()), centre, task.startEvent(), "Start", task.start(), series,
-                    highlight);
+            appendEdge(sb, scale.position(task.start()), centre, START, series, highlight);
         }
         if (task.end() <= scale.to()) {
-            appendEdge(sb, scale.position(task.end()), centre, task.endEvent(), "End", task.end(), series,
-                    highlight);
+            appendEdge(sb, scale.position(task.end()), centre, END, series, highlight);
         }
+        sb.append("</g>");
     }
 
     private static void appendEdge(final StringBuilder sb,
                                    final double x,
                                    final int centre,
-                                   final String event,
-                                   final String otherwise,
-                                   final long time,
+                                   final String edge,
                                    final String series,
                                    final String highlight) {
-        final String named = event == null
-                ? otherwise
-                : event;
         // Of its bar's colour, ringed by the page's background so it shows on the bar (asked for by the user,
         // 2026-11-26).
         sb.append("<path class=\"ai-gantt-edge ").append(series).append(dimmed(series, highlight)).append("\" ")
-                .append(SERIES_ATTRIBUTE).append("=\"").append(series).append("\" d=\"")
-                .append(diamond(x, centre, EDGE_RADIUS)).append("\"><title>")
-                .append(AiChatOverview.escape(named + ": " + format(time, EDGE_TIME_FORMAT)))
-                .append("</title></path>");
+                .append(SERIES_ATTRIBUTE).append("=\"").append(series).append("\" ").append(EDGE_ATTRIBUTE)
+                .append("=\"").append(edge).append("\" d=\"").append(diamond(x, centre, EDGE_RADIUS))
+                .append("\"/>");
+    }
+
+    // The connectors from children to their parents among the tasks drawn: every one where links are shown, else
+    // only those of the task in focus. Never in the pointer's way.
+    private static void appendLinks(final StringBuilder sb,
+                                    final List<Box> boxes,
+                                    final boolean links,
+                                    final String focus) {
+        final StringBuilder paths = new StringBuilder();
+        for (final Box child : boxes) {
+            final String parentId = child.task().parent();
+            if (parentId == null) {
+                continue;
+            }
+            final boolean ofFocus = focus != null && (focus.equals(child.task().id()) || focus.equals(parentId));
+            if (!links && !ofFocus) {
+                continue;
+            }
+            final Box parent = boxOf(boxes, parentId);
+            if (parent != null) {
+                paths.append("<path class=\"").append(LINK_CLASS).append(ofFocus
+                        ? " " + LINK_FOCUS_CLASS
+                        : "").append("\" d=\"").append(connector(child, parent)).append("\"/>");
+            }
+        }
+        if (!paths.isEmpty()) {
+            sb.append("<g class=\"ai-gantt-links\">").append(paths).append("</g>");
+        }
+    }
+
+    // Where the task of an id is drawn (the first of that id), or null if it isn't.
+    private static Box boxOf(final List<Box> boxes, final String id) {
+        for (final Box box : boxes) {
+            if (id.equals(box.task().id())) {
+                return box;
+            }
+        }
+        return null;
     }
 
     // A diamond's path about a point.
@@ -627,7 +765,13 @@ final class AiGanttChart {
                     .append(SERIES_ATTRIBUTE).append("=\"").append(series).append("\" tabindex=\"0\" "
                                                                                 + "role=\"button\" aria-pressed=\"")
                     .append(series.equals(highlight)).append("\" aria-label=\"")
-                    .append(AiChatOverview.escape("Pick out " + entries.get(i))).append("\">");
+                    .append(AiChatOverview.escape("Pick out " + entries.get(i))).append('"');
+            if (!text.equals(entries.get(i))) {
+                // Cut short: its whole text kept for its tooltip.
+                sb.append(' ').append(FULL_TEXT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(entries.get(i)))
+                        .append('"');
+            }
+            sb.append('>');
             sb.append("<rect class=\"ai-gantt-swatch ").append(series).append("\" x=\"").append(x)
                     .append("\" y=\"").append(y).append("\" width=\"").append(LEGEND_SWATCH).append("\" height=\"")
                     .append(LEGEND_SWATCH).append("\" rx=\"2\"/>");
@@ -708,5 +852,44 @@ final class AiGanttChart {
         double position(final long time) {
             return left + (right - left) * (time - from) / (double) (to - from);
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Where a task is drawn.
+    ///
+    /// @param task   The task.
+    /// @param left   The x of its left (a marker's diamond's).
+    /// @param right  The x of its right.
+    /// @param centre The y of its middle.
+    /// @param marker True if it is a marker.
+    record Box(Task task, double left, double right, int centre, boolean marker) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A lane as drawn: its section, its index, its top and its height.
+    private record Lane(Section section, int index, int top, int height) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What every task of a drawing is drawn with: the chart drawn, its names, its scale, the series picked out, the
+    // task in focus (null for none), and where each task drawn is (filled as they are drawn).
+    private record Drawing(MermaidGantt gantt,
+                           List<String> names,
+                           Scale scale,
+                           String highlight,
+                           String focus,
+                           List<Box> boxes) {
+
     }
 }

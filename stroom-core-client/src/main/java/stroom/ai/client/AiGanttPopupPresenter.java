@@ -40,11 +40,17 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
     private static final int INITIAL_WIDTH = 1200;
     private static final int INITIAL_HEIGHT = 700;
 
+    private final AiGanttTooltip tooltip;
+
     /// @param eventBus The event bus.
     /// @param view     The dialog's view.
+    /// @param tooltip  The tooltip of what is pointed at in the chart.
     @Inject
-    public AiGanttPopupPresenter(final EventBus eventBus, final AiGanttPopupView view) {
+    public AiGanttPopupPresenter(final EventBus eventBus,
+                                 final AiGanttPopupView view,
+                                 final AiGanttTooltip tooltip) {
         super(eventBus, view);
+        this.tooltip = tooltip;
         view.setOnResize(this::onResize);
     }
 
@@ -53,7 +59,7 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
         super.onBind();
         // Nothing to maximise in the dialog itself.
         for (final HandlerRegistration registration : new AiGanttInteraction(chart -> {
-        }).bind(getView().getContainer())) {
+        }, tooltip).bind(getView().getContainer())) {
             registerHandler(registration);
         }
     }
