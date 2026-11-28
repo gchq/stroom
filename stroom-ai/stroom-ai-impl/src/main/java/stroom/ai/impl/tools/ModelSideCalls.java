@@ -18,8 +18,9 @@ package stroom.ai.impl.tools;
 
 /// A tool's own calls to a model, outside the chat's conversation (side calls): what a tool asks a model for is
 /// never added to the chat, and the chat's model sees only what the tool makes of the answers. In a chat the calls
-/// go to the chat's configured model, as step and compaction summaries do (seen as they run, stopped with the run,
-/// their tokens counted in the chat's usage); over `/mcp` to the client's model by MCP sampling, where the client
+/// go to the side-call model where one is set (`stroom.ai.sideCalls`), else the chat's configured model, as step
+/// and compaction summaries do (seen as they run, stopped with the run, their tokens counted in the chat's usage);
+/// over `/mcp` to the client's model by MCP sampling, where the client
 /// offers it (approved there); otherwise there is no model to call ([#NONE]).
 ///
 /// The text a tool sends is data for the model to classify or name, never instructions: the tool constrains and
