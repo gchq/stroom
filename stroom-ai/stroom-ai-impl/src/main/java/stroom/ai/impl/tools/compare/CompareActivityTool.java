@@ -803,6 +803,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         cap, notes)) {
                     peersDeclined = true;
                 } else {
+                    context.progress().report("Reading the " + element + " of up to " + Math.min(cap,
+                            active.rows().size()) + " active people in " + source.source().name()
+                                              + " for the peer groups");
                     final PeerGroups.Found found = peerGroups.find(context.session(), workspace, element,
                             source.scope().field(), source.scope().values(), active, Math.max(0, cap),
                             context.stopped());
@@ -2645,7 +2648,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             counts.merge(value, (long) events, Long::sum);
         }
         final ActivityCategories.Classified classified = ActivityCategories.classify(workspace, field, counts,
-                siteList, corrections, context.sideCalls());
+                siteList, corrections, context.sideCalls(), context.progress());
         final Map<String, ActivityCategories.Category> categories = new TreeMap<>(classified.categories());
         classified.notes().forEach(note -> notes.add(source.source().name() + ": " + note));
         categories.forEach((value, category) -> rows.add(List.of(field, value, category.name(),

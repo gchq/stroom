@@ -100,6 +100,26 @@ class TestActivityCategories {
     }
 
     @Test
+    void eachModelCallsEndIsSaid() {
+        final Map<String, Long> values = new LinkedHashMap<>();
+        values.put("drive.example", 10L);
+        values.put("jobs.example", 2L);
+        final List<String> said = new ArrayList<>();
+        ActivityCategories.classify(workspace, "destination.domain", values, Map.of(), Map.of(), model(),
+                said::add);
+
+        assertThat(said).containsExactly(
+                "Putting 2 value(s) of destination.domain in categories with the model, in 1 call(s)",
+                "Putting the values of destination.domain in categories: 1 of 1 model call(s) done");
+
+        // Kept from before: no model call to say.
+        said.clear();
+        ActivityCategories.classify(workspace, "destination.domain", values, Map.of(), Map.of(), model(),
+                said::add);
+        assertThat(said).isEmpty();
+    }
+
+    @Test
     void withoutAModelTheValuesArentClassifiedAndTheResultSaysSo() {
         final Classified classified = ActivityCategories.classify(workspace, "process.name", Map.of("7z.exe", 3L),
                 Map.of(), Map.of(), ModelSideCalls.NONE);

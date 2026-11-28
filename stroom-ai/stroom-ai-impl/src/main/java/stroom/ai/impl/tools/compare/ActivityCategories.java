@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ModelSideCalls.Answer;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
+import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.json.JsonUtil;
@@ -93,6 +94,27 @@ final class ActivityCategories {
                                final Map<String, String> siteList,
                                final Map<String, String> corrections,
                                final ModelSideCalls sideCalls) {
+        return classify(workspace, field, values, siteList, corrections, sideCalls, ToolProgress.NONE);
+    }
+
+    /// As [#classify(SessionWorkspace, String, Map, Map, Map, ModelSideCalls)], saying how many of the model calls
+    /// are done as each ends.
+    ///
+    /// @param workspace   The chat's workspace, holding the values classified before.
+    /// @param field       The field.
+    /// @param values      Its values, with how many events hold each.
+    /// @param siteList    The site's own categories, by value (lower case); empty for none.
+    /// @param corrections The analyst's corrections, by value (lower case); empty for none.
+    /// @param sideCalls   The model's side calls.
+    /// @param progress    Where it says what it is doing.
+    /// @return Each value's category and where it came from, and what the result should say.
+    static Classified classify(final SessionWorkspace workspace,
+                               final String field,
+                               final Map<String, Long> values,
+                               final Map<String, String> siteList,
+                               final Map<String, String> corrections,
+                               final ModelSideCalls sideCalls,
+                               final ToolProgress progress) {
         final Map<String, Map<String, Category>> cache = readCache(workspace);
         final Map<String, Category> kept = cache.computeIfAbsent(field, k -> new TreeMap<>());
         final Map<String, Category> out = new TreeMap<>();
@@ -124,6 +146,9 @@ final class ActivityCategories {
                           + sideCalls.via() + "); give the site's list (categoryList) or a category field.");
             } else {
                 final List<String> limited = toAsk.subList(0, Math.min(toAsk.size(), MAX_CLASSIFIED));
+                final int toCall = (limited.size() + BATCH - 1) / BATCH;
+                progress.report("Putting " + limited.size() + " value(s) of " + field + " in categories with the "
+                                + "model, in " + toCall + " call(s)");
                 for (int from = 0; from < limited.size(); from += BATCH) {
                     final List<String> batch = limited.subList(from, Math.min(limited.size(), from + BATCH));
                     calls++;
@@ -133,6 +158,8 @@ final class ActivityCategories {
                         kept.put(answer.getKey(), category);
                         asked++;
                     }
+                    progress.report("Putting the values of " + field + " in categories: " + calls + " of " + toCall
+                                    + " model call(s) done");
                 }
                 if (toAsk.size() > MAX_CLASSIFIED) {
                     notes.add((toAsk.size() - MAX_CLASSIFIED) + " less frequent value(s) of " + field + " weren't "
