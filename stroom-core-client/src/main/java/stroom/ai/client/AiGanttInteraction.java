@@ -603,18 +603,24 @@ final class AiGanttInteraction {
         }
     }
 
-    // Shows the tooltip of what is pointed at (a task, one of a bar's ends, or a legend item cut short) and puts a
-    // task in focus; hides it, and takes the focus off, over anything else.
+    // The pointer coming over the container from outside it. A widget's DOM handlers aren't given a mouse over (nor a
+    // mouse out) whose other element is inside the widget, so moving from the conversation onto a bar gives none:
+    // what is pointed at is followed by the mouse moves too.
     private void onMouseOver(final MouseOverEvent event) {
-        if (drag != null) {
-            return;
+        if (drag == null) {
+            point(event.getNativeEvent().getEventTarget().cast());
         }
+    }
+
+    // Shows the tooltip of what is pointed at (a task, one of a bar's ends, or a legend item cut short) and puts a
+    // task in focus; hides it, and takes the focus off, over anything else. Nothing changes while the pointer stays
+    // over the same thing.
+    private void point(final Element target) {
         // A chart drawn again with its answer (a new element) leaves its pinned task's tooltip of nothing shown.
         if (pinnedTooltipChart != null && !Document.get().getBody().isOrHasChild(pinnedTooltipChart)) {
             pinned.remove(pinnedTooltipChart);
             hidePinnedTooltip();
         }
-        final Element target = event.getNativeEvent().getEventTarget().cast();
         final Element chart = findChart(findSvg(target));
         if (chart == null) {
             leave();
@@ -638,7 +644,8 @@ final class AiGanttInteraction {
         }
     }
 
-    // Leaving the charts: the tooltip hidden and the focus off.
+    // Leaving the container: the tooltip hidden and the focus off (leaving a chart for elsewhere in the container is
+    // seen by the mouse moves).
     private void onMouseOut(final MouseOutEvent event) {
         final EventTarget to = event.getNativeEvent().getRelatedEventTarget();
         if (to == null || !Element.is(to) || findSvg(Element.as(to)) == null) {
@@ -896,13 +903,14 @@ final class AiGanttInteraction {
         return true;
     }
 
-    // Shows the time under the pointer over a chart's lanes, by a faint guide line, but over a task (whose tooltip
-    // says its times) or while dragging; hides it anywhere else.
+    // Follows what is pointed at ([#point]), and shows the time under the pointer over a chart's lanes, by a faint
+    // guide line, but over a task (whose tooltip says its times) or while dragging; hides it anywhere else.
     private void onMouseMove(final MouseMoveEvent event) {
         if (drag != null) {
             return;
         }
         final Element target = event.getNativeEvent().getEventTarget().cast();
+        point(target);
         final Element svg = findSvg(target);
         if (svg == null || taskElement(target) != null) {
             hidePointer();
