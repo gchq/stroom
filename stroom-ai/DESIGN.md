@@ -1286,6 +1286,12 @@ data and, when a question or a skill asks, the backing Event XML.
   sessions: over 586 s before, about 6 s after), with the links, weights and clusters comparing every pair gave;
   placing items finds the session before by binary search and the strong links by an index, not every session or
   anchor.
+* **Attached defaults** (decided by the user 2026-11-28): every person tool (activity_timeline, compare_activity and
+  its screen, sequence_query) defaults to what is attached to the chat, by one helper (`AttachedSources`): an
+  attached table's query (its data source under its conditions, `SourceFilters` applying them to every read of that
+  index, and its time range as the period where none is given; never row by row), else an attached dashboard's
+  sources; the table wins where both are. The call's own sources, filter or period win; a table a tool can't use is
+  passed over saying why. Unreachable indexes are left out of every default, unnamed.
 * **Corrections** kept per investigation: in the chat's workspace beside the timeline's tables
   (`corrections.json`), applied last on every re-run; `move`, `merge`, `rename`. A skill isn't updated from them
   (that stays `propose_skill`'s, when the analyst asks).

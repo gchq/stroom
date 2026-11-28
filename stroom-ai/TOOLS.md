@@ -1914,6 +1914,21 @@ and compare_activity's category calls say "n of N model call(s) done" as each ca
 progress is shown at most every 500 ms, the latest report held and shown once the interval is up
 (`ThrottledProgress`), so a step's count never stays on screen once the call has moved on.
 
+Attached defaults (decided by the user 2026-11-28, `AttachedSources`, shared by every person tool): where the call
+names no sources, an attached table's query comes first (the chat's latest table attachment: its data source, read
+under its query's conditions as a filter on every read of that index (`SourceFilters`: every key-stream side and
+ES|QL request), and its time range as the period where the call gives none; not its column filters or conditional
+formatting), else the attached dashboard's sources (the latest question's tab); a table and a dashboard both
+attached: the table. In the timeline's form it is the first, default, choice ("The attached table's query (X)");
+with no form it is taken, only it checked (none holding documents: all supported, said). compare_activity (one
+person and the screen; a screen's `where` replaces the table's conditions) takes it as its default; a Lucene table
+can't be filtered there (ES|QL), so it says so and falls back. sequence_query: a step (or `until`) with no `index`
+reads the table's data source, its conditions added to the step's `where` (only conditions that must all hold; OR,
+NOT and dictionaries refused), its time range as the period, else the dashboard's one data source; refused
+otherwise. A table the tool can't use (a type it can't filter, one the user can't use, a query joining sources) is
+passed over saying why. compare_activity's default sources also leave out an index that couldn't be checked,
+unnamed, as the timeline's do.
+
 * **Sources** (`TimelineSourceChoice`): `sources` as objects (`index` and, optionally, the fields and `roles`), index
   names, `all`, or `ask`/omitted. Omitted in a chat, a form asks: with a dashboard attached, only its data source,
   all supported, or the user's own words; without, all supported (the default) or their own words. Their words are
