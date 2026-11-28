@@ -1151,6 +1151,51 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void aSourceWithNoObjectOrTitleFieldSaysSoWithItsLikelyFieldsWhenCharacterising() {
+        // Eval case 114 on Haiku (2026-11-28): only the user's field given, so no thematic span or theme formed of
+        // the sites visited, and the result didn't say why.
+        for (int i = 0; i < 4; i++) {
+            final Map<String, Object> doc = new LinkedHashMap<>();
+            doc.put("EventTime", at("09:0" + i));
+            doc.put("UserName", "pat");
+            doc.put("EventTypeName", "web.get");
+            doc.put("Object", "homes.example.com.au");
+            doc.put("StreamId", STREAM);
+            doc.put("EventId", (long) ++eventId);
+            flat.add(doc);
+        }
+        final Map<String, Object> userOnly = Map.of("index", "Flat", "user", "UserName", "eventTypeField",
+                "EventTypeName", "typeRoles", Map.of("web.get", "action"));
+        final Map<String, Object> withObject = new LinkedHashMap<>(userOnly);
+        withObject.put("object", "Object");
+
+        final String characterised = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+                JsonUtil.writeValueAsString(arguments(Map.of("sources", List.of(userOnly), "characterise", true)),
+                        false)), mcp()).text();
+        final String detail = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("sources", List.of(userOnly))), false)), mcp()).text();
+        final String given = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("sources", List.of(withObject), "characterise", true)), false)), mcp()).text();
+        final String inChat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("sources", List.of(userOnly), "characterise", true)), false)), chat(new Questions(
+                Map.of(ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.LEVEL_STANDARD)),
+                model(new ArrayList<>(), "{}"))).text();
+
+        // Said once, its likely fields named, and the object not named again among the things not mapped.
+        assertThat(characterised).contains("no object or title field, so its events have nothing to group into "
+                                           + "thematic spans or themes (maybe Object",
+                "give one in the call's sources ({index, object} or {index, title})")
+                .contains("not mapped: host (maybe Host)")
+                .doesNotContain("object (maybe Object)");
+        // Not characterising: nothing to group, so only the things not mapped, as before.
+        assertThat(detail).doesNotContain("no object or title field").contains("object (maybe Object)");
+        assertThat(given).doesNotContain("no object or title field");
+        // In a chat's result, a line of the source's.
+        assertThat(inChat).contains("- Flat: no object or title field, so its events have nothing to group into "
+                                    + "thematic spans or themes (maybe Object");
+    }
+
+    @Test
     void noiseTheUserDeclinedSaysACallAgainAsksAgain() {
         week();
         for (int i = 0; i < 240; i++) {
@@ -2836,6 +2881,9 @@ class TestActivityTimelineAnySource {
                     .containsEntry("paths", ActivityTimelineTool.CONTENT_PATHS);
             assertThat((String) paths.get("suggestion")).contains("index plan");
         });
+        // No object or title field, but the Events XML gives the events theirs: nothing to say of it.
+        assertThat(((List<Map<String, Object>>) result.get("sources")).getFirst()).doesNotContainKey(
+                "no_object_or_title");
     }
 
     private void week() {

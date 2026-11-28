@@ -143,6 +143,9 @@ final class TimelineResult {
                 NullSafe.consume(note.transform(), transform -> source.put("user_transform", transform));
                 NullSafe.consume(note.hint(), hint -> source.put("hint", hint));
                 NullSafe.consume(unmappedText(run, i, note), unmapped -> source.put("not_mapped", unmapped));
+                if (contentSaid(run, i, note)) {
+                    source.put("no_object_or_title", TimelineFieldHints.noContent(note.contentFields()));
+                }
             }
             final Map<String, Object> routes = new LinkedHashMap<>();
             run.classification().routes().getOrDefault(i, Map.of()).forEach((route, count) ->
@@ -992,6 +995,10 @@ final class TimelineResult {
             if (unmapped != null) {
                 sb.append("- ").append(note.name()).append(": ").append(unmapped).append(".\n");
             }
+            if (note != null && contentSaid(run, i, note)) {
+                sb.append("- ").append(note.name()).append(": ")
+                        .append(TimelineFieldHints.noContent(note.contentFields())).append(".\n");
+            }
         }
         FocusApplications.notes(run).forEach((i, said) -> sb.append("- ").append(run.sources().get(i).name())
                 .append(": ").append(said).append(".\n"));
@@ -1397,7 +1404,8 @@ final class TimelineResult {
     // classified (seen in eval case 113 on Sonnet, 2026-11-27: the hint for the event type passed over, 162 of 174
     // events unclassified and no periods). Null where the source has nothing unmapped.
     private static String unmappedText(final TimelineRun run, final int i, final SourceNote note) {
-        if (note.unmapped() == null) {
+        final String unmapped = note.unmapped(contentSaid(run, i, note));
+        if (unmapped == null) {
             return null;
         }
         final long unclassified = run.classification().routes().getOrDefault(i, Map.of())
@@ -1405,10 +1413,21 @@ final class TimelineResult {
         final long events = i < run.read().counts().size()
                 ? run.read().counts().get(i)
                 : 0L;
-        return unclassified > 0 && note.unmapped().contains(InstructionRules.EVENT_TYPE_FIELD + " (")
-                ? note.unmapped() + " (without the event type, " + unclassified + " of " + events + " event(s) are "
+        return unclassified > 0 && unmapped.contains(InstructionRules.EVENT_TYPE_FIELD + " (")
+                ? unmapped + " (without the event type, " + unclassified + " of " + events + " event(s) are "
                   + "unclassified: no role, so no session or period of them)"
-                : note.unmapped();
+                : unmapped;
+    }
+
+    // True where a characterising run's source maps neither an object nor a title field and none of its events
+    // holds either as classified (an object from its Events XML, say), so nothing of it could form a thematic span
+    // or theme: said once, with its likely fields, for the calling model to give (seen in eval case 114 on Haiku,
+    // 2026-11-28).
+    private static boolean contentSaid(final TimelineRun run, final int i, final SourceNote note) {
+        return note.leftOut() == null && note.contentFields() != null && run.characterised() != null
+               && run.classification().events().stream()
+                       .noneMatch(event -> event.source() == i && (NullSafe.isNonBlankString(event.object())
+                                                                   || NullSafe.isNonBlankString(event.title())));
     }
 
     // The periods' count by kind, in order of first seen.

@@ -66,4 +66,29 @@ class TestTimelineFieldHints {
         assertThat(TimelineFieldHints.said(Map.of())).isNull();
         assertThat(TimelineFieldHints.unmapped(Map.of(), List.of(), SKIP)).isEmpty();
     }
+
+    @Test
+    void anObjectOrTitlesLikelyFieldsAreItsHintsThenTextFieldsNothingElseTakes() {
+        final Map<String, List<String>> hints = Map.of(InstructionRules.OBJECT_FIELD, List.of("Object"),
+                InstructionRules.HOST_FIELD, List.of("Host"));
+
+        // The hint first; then the text fields in the index's order, without those taken or likely for another
+        // thing; at most three.
+        assertThat(TimelineFieldHints.contentFields(hints, List.of("UserName", "Host", "Category", "Object",
+                "Source", "Detail"), List.of("UserName"))).containsExactly("Object", "Category", "Source");
+        // No hint: by what the index says of its fields alone.
+        assertThat(TimelineFieldHints.contentFields(Map.of(), List.of("UserName", "Url"), List.of("UserName")))
+                .containsExactly("Url");
+        assertThat(TimelineFieldHints.contentFields(Map.of(), List.of("UserName"), List.of("UserName"))).isEmpty();
+    }
+
+    @Test
+    void theNoteOfNoObjectOrTitleSaysWhatToGive() {
+        assertThat(TimelineFieldHints.noContent(List.of("Object", "Category"))).isEqualTo(
+                "no object or title field, so its events have nothing to group into thematic spans or themes (maybe "
+                + "Object or Category; give one in the call's sources ({index, object} or {index, title}))");
+        assertThat(TimelineFieldHints.noContent(List.of())).isEqualTo(
+                "no object or title field, so its events have nothing to group into thematic spans or themes (give "
+                + "one in the call's sources ({index, object} or {index, title}))");
+    }
 }

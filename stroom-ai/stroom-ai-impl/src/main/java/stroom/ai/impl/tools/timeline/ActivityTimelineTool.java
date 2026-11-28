@@ -360,6 +360,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     private static final List<String> ROLE_NAMES = List.of(Role.FOCUS.argName(), Role.OPEN.argName(),
             Role.CLOSE.argName(), Role.IDLE_START.argName(), Role.IDLE_END.argName());
     private static final Set<String> KEYWORD_TYPES = Set.of("keyword", "constant_keyword", "wildcard");
+    // The mapping types of analysed text.
+    private static final Set<String> ANALYSED_TYPES = Set.of("text", "match_only_text");
     // The mapping types holding other fields.
     private static final Set<String> CONTAINER_TYPES = Set.of("nested", "object");
 
@@ -1670,10 +1672,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             // The things still unmapped, without the fields the probe or the command line took after all.
             final List<String> used = new ArrayList<>(extra);
             NullSafe.consume(found.command(), used::add);
+            final Map<String, List<String>> hints = TimelineFieldHints.without(automatic.hints(), used);
             notes.add(new SourceNote(automatic.name(), automatic.doc().getName(), automatic.user().field(),
                     automatic.user().from(), transformNote(automatic.transforms()), null, automatic.by(), null,
-                    automatic.suggestions(), TimelineFieldHints.said(TimelineFieldHints.without(automatic.hints(),
-                    used))));
+                    automatic.suggestions(), hints, contentFields(automatic, hints, used)));
         }
         // Every supported index taken with no form to ask: only those holding the user's events are read, and past
         // about ten the calling model chooses (decided with the user 2026-11-25).
@@ -1870,6 +1872,38 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .map(Found::field)
                 .filter(field -> !Objects.equals(userKey(field, mapping), person))
                 .orElse(null);
+    }
+
+    // Where a source maps neither an object nor a title field, the likely fields of those, for the result to name
+    // ([TimelineFieldHints#contentFields]); null where it maps either.
+    private static List<String> contentFields(final Automatic automatic,
+                                              final Map<String, List<String>> hints,
+                                              final List<String> used) {
+        if (automatic.object() != null || automatic.described().title() != null) {
+            return null;
+        }
+        final Set<String> taken = new LinkedHashSet<>(used);
+        automatic.mapped().values().forEach(found -> NullSafe.consume(found, one -> taken.add(one.field())));
+        NullSafe.consume(automatic.user(), user -> taken.add(user.field()));
+        return TimelineFieldHints.contentFields(hints, textFields(automatic.mapping(), automatic.types()), taken);
+    }
+
+    // An index's text and keyword fields, in its order: by its mapping (not a multi-field's subfield, nor a nested
+    // field's leaf), else by the types Stroom gives its fields.
+    private static List<String> textFields(final Map<String, ElasticEql.Field> mapping,
+                                           final Map<String, FieldType> types) {
+        if (mapping.isEmpty()) {
+            return types.entrySet().stream()
+                    .filter(entry -> entry.getValue() == FieldType.TEXT || entry.getValue() == FieldType.KEYWORD)
+                    .map(Map.Entry::getKey)
+                    .toList();
+        }
+        return mapping.entrySet().stream()
+                .filter(entry -> entry.getValue().multiFieldParent() == null && !entry.getValue().nested()
+                                 && (KEYWORD_TYPES.contains(entry.getValue().nativeType())
+                                     || ANALYSED_TYPES.contains(entry.getValue().nativeType())))
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     // One thing's field found by TimelineFields, the call's first; one found by a guess adds its ## Fields line to

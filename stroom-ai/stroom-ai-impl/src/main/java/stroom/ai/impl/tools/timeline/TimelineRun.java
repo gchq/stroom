@@ -25,7 +25,9 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Built;
 import stroom.query.api.TimeRange;
+import stroom.util.shared.NullSafe;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -195,8 +197,13 @@ record TimelineRun(String entity,
     ///                  other written forms, slower; else null.
     /// @param suggestions The `## Fields` lines that would make the fields found for it by a guess (a convention or
     ///                    the index's documentation) the site's ([TimelineFields.Found#suggestion]); empty for none.
+    /// @param hints       The likely fields of the things it doesn't map, by thing ([TimelineFieldHints#unmapped]);
+    ///                    empty for none.
+    /// @param contentFields Where it maps neither an object nor a title field, the likely fields of those
+    ///                    ([TimelineFieldHints#contentFields], maybe empty); null where it maps either.
     record SourceNote(String name, String index, String userField, String userFrom, String transform,
-                      String leftOut, PersonScope.By by, String hint, List<String> suggestions, String unmapped) {
+                      String leftOut, PersonScope.By by, String hint, List<String> suggestions,
+                      Map<String, List<String>> hints, List<String> contentFields) {
 
         /// A source with nothing unmapped to name.
         ///
@@ -212,7 +219,18 @@ record TimelineRun(String entity,
         SourceNote(final String name, final String index, final String userField, final String userFrom,
                    final String transform, final String leftOut, final PersonScope.By by, final String hint,
                    final List<String> suggestions) {
-            this(name, index, userField, userFrom, transform, leftOut, by, hint, suggestions, null);
+            this(name, index, userField, userFrom, transform, leftOut, by, hint, suggestions, Map.of(), null);
+        }
+
+        /// @param contentSaid True where the result says the source has no object or title field
+        ///                    ([TimelineFieldHints#noContent]), so those aren't named again.
+        /// @return The things it doesn't map, with their likely fields ([TimelineFieldHints#said]); null for none.
+        String unmapped(final boolean contentSaid) {
+            final Map<String, List<String>> left = new LinkedHashMap<>(NullSafe.map(hints));
+            if (contentSaid) {
+                TimelineFieldHints.CONTENT.forEach(left::remove);
+            }
+            return TimelineFieldHints.said(left);
         }
     }
 

@@ -45,6 +45,9 @@ final class TimelineFieldHints {
     static final List<String> THINGS = List.of(InstructionRules.USER_FIELD, InstructionRules.EVENT_TYPE_FIELD,
             InstructionRules.HOST_FIELD, InstructionRules.OBJECT_FIELD, InstructionRules.APPLICATION_FIELD,
             InstructionRules.TITLE_FIELD, InstructionRules.TEXT_FIELD, InstructionRules.SESSION_FIELD);
+    /// The things whose fields give an event something to group by when characterising (thematic spans and themes):
+    /// what it touched, or its window's title.
+    static final List<String> CONTENT = List.of(InstructionRules.OBJECT_FIELD, InstructionRules.TITLE_FIELD);
     /// The things a later call in a chat asks the user about, still unmapped.
     static final Set<String> ASKED = Set.of(InstructionRules.USER_FIELD, InstructionRules.EVENT_TYPE_FIELD);
     /// The file the chat's hints and answers are kept in.
@@ -119,6 +122,44 @@ final class TimelineFieldHints {
         });
         return "not mapped: " + String.join(", ", things) + "; give them in the call's sources ({index, "
                + String.join(", ", keys) + "}) or an AGENTS doc's ## Fields lines";
+    }
+
+    /// The likely fields of a source's object or title, where it has neither (seen in eval case 114 on Haiku,
+    /// 2026-11-28: the user's field alone given, so no thematic span or theme formed and nothing said why): those
+    /// whose names have the words, then the index's other text fields, by what the index says of them, never by a
+    /// list of names.
+    ///
+    /// @param hints      The likely fields of the things not mapped, by thing ([#unmapped]).
+    /// @param textFields The index's text and keyword fields, in its order.
+    /// @param taken      The fields the timeline reads for a thing already.
+    /// @return At most [#MOST] fields: the object's and title's hints first, then text fields neither taken nor
+    /// likely for another thing; empty for none.
+    static List<String> contentFields(final Map<String, List<String>> hints,
+                                      final Collection<String> textFields,
+                                      final Collection<String> taken) {
+        final Set<String> out = new LinkedHashSet<>();
+        CONTENT.forEach(thing -> out.addAll(NullSafe.list(hints.get(thing))));
+        final Set<String> otherwise = new LinkedHashSet<>(taken);
+        hints.forEach((thing, fields) -> {
+            if (!CONTENT.contains(thing)) {
+                otherwise.addAll(fields);
+            }
+        });
+        textFields.stream().filter(field -> !otherwise.contains(field)).forEach(out::add);
+        return out.stream().limit(MOST).toList();
+    }
+
+    /// @param fields The likely fields of the object or title ([#contentFields]).
+    /// @return The source's note where it gives neither, e.g. "no object or title field, so its events have nothing
+    /// to group into thematic spans or themes (maybe Object or Category; give one in the call's sources ({index,
+    /// object} or {index, title}))".
+    static String noContent(final List<String> fields) {
+        return "no object or title field, so its events have nothing to group into thematic spans or themes ("
+               + (fields.isEmpty()
+                ? ""
+                : "maybe " + String.join(" or ", fields) + "; ")
+               + "give one in the call's sources ({index, " + callKey(InstructionRules.OBJECT_FIELD) + "} or {index, "
+               + callKey(InstructionRules.TITLE_FIELD) + "}))";
     }
 
     /// @param thing A thing ([InstructionRules#USER_FIELD] and so on).
