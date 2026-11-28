@@ -73,7 +73,7 @@ class TestBundledKnowledge {
             // Named in Stroom's own tools' descriptions: an argument, a state and kinds of dashboard change.
             "test_feed", "index_template", "set_expression", "set_setting", "set_vis_settings",
             // Columns of a table gantt_chart reads.
-            "start_detail", "end_detail");
+            "start_detail", "end_detail", "start_ref", "end_ref");
     // Tool names Stroom doesn't have, though hints once named them: Stroom's built-in tools do their work.
     private static final List<String> MERGED = List.of("find_documents", "describe_document", "find_streams",
             "describe_stream", "read_stream", "find_events", "describe_pipeline", "survey_index");
