@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.timeline.EventXmlClassifier.Route;
 import stroom.ai.impl.tools.timeline.TimelineFields.Origin;
 import stroom.ai.impl.tools.timeline.TimelineRun.SourceNote;
+import stroom.ai.impl.tools.workspace.GanttChartTool;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -42,7 +43,7 @@ final class TimelineCompleteness {
     /// The share of a timeline's events unclassified from which it is incomplete: a quarter.
     static final double UNCLASSIFIED_SHARE = 0.25;
     /// What a chart's title has added when its timeline is incomplete.
-    static final String TITLE_MARK = " (incomplete)";
+    static final String TITLE_MARK = GanttChartTool.INCOMPLETE_NOTE;
     /// What the result's lead starts with.
     static final String LEAD = "Incomplete: ";
 

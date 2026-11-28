@@ -122,6 +122,24 @@ class TestGanttCharts {
     }
 
     @Test
+    void aTitleCutShortKeepsItsIncompleteNoteWhole() {
+        // As activity_timeline gives it: 41 characters with its note, so the note was cut mid-word ("(incomplet…",
+        // the headless chart review, 2026-11-28); the title is cut, its notes kept whole after it.
+        final String given = "P10001 spans by host+account" + GanttChartTool.INCOMPLETE_NOTE;
+        assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
+                options(given, UTC, true)).mermaid())
+                .contains("title P10001 spans by host+account (incomplete) (times in UTC)\n");
+        final String longer = "P10001 spans by host+account and application and window";
+        assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
+                options(longer + GanttChartTool.INCOMPLETE_NOTE, UTC, true)).mermaid())
+                .contains("title " + GanttCharts.clean(longer) + " (incomplete) (times in UTC)\n");
+        // A title without the note is cut as any value from the data.
+        assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
+                options("x".repeat(60) + " (incomplete data)", UTC, true)).mermaid())
+                .contains("title " + "x".repeat(GanttCharts.MAX_LABEL_CHARS - 1) + "\u2026 (times in UTC)\n");
+    }
+
+    @Test
     void withoutALaneEachDayInTheZoneIsASection() {
         final Chart chart = GanttCharts.write(List.of(
                 row("2026-11-22T23:30:00Z", "2026-11-22T23:50:00Z", "Late", null),

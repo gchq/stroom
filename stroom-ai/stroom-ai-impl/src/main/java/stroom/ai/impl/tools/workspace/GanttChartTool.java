@@ -63,6 +63,9 @@ import java.util.regex.Pattern;
 public class GanttChartTool extends AbstractWorkspaceTool {
 
     public static final String NAME = "gantt_chart";
+    /// What a title given ends with where what it charts is incomplete (as activity_timeline gives it): kept whole
+    /// after the title is cut short, and drawn by the chat below the title with the time zone, apart from it.
+    public static final String INCOMPLETE_NOTE = " (incomplete)";
     /// The column of a table's levels of detail, drawn a level at a time in the chat.
     static final String LEVEL_COLUMN = "level";
     /// The column of a row's id, which its finer rows name as their parent.

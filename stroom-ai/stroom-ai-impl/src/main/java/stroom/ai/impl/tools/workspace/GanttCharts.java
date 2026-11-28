@@ -418,10 +418,17 @@ final class GanttCharts {
 
     private static String text(final Map<String, List<Item>> bySection, final Options options) {
         final StringBuilder sb = new StringBuilder("gantt\n");
-        final String title = clean(Objects.requireNonNullElse(options.title(), "Timeline"));
+        // The title cut short, but not its notes after it: whether it is incomplete, and its time zone.
+        final String given = Objects.requireNonNullElse(options.title(), "Timeline");
+        final boolean incomplete = given.endsWith(GanttChartTool.INCOMPLETE_NOTE);
+        final String title = clean(incomplete
+                ? given.substring(0, given.length() - GanttChartTool.INCOMPLETE_NOTE.length())
+                : given);
         sb.append(INDENT).append("title ").append(title.isEmpty()
-                ? "Timeline"
-                : title).append(" (times in ").append(clean(options.zone().id())).append(")\n");
+                        ? "Timeline"
+                        : title).append(incomplete
+                        ? GanttChartTool.INCOMPLETE_NOTE
+                        : "").append(" (times in ").append(clean(options.zone().id())).append(")\n");
         sb.append(INDENT).append("dateFormat ").append(DATE_FORMAT).append('\n');
         sb.append(INDENT).append("axisFormat ").append(axisFormat(bySection)).append('\n');
         bySection.forEach((section, items) -> {
