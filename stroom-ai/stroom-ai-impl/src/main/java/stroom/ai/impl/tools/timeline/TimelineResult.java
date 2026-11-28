@@ -115,8 +115,11 @@ final class TimelineResult {
             map.put("incomplete", Map.of("reasons", incomplete, "lead", TimelineCompleteness.lead(incomplete)));
         }
         map.put("entity", run.entity());
-        map.put("time", Map.of("from", TimelineTables.iso(run.period().fromMs()), "to",
-                TimelineTables.iso(run.period().toMs())));
+        final Map<String, Object> time = new LinkedHashMap<>();
+        time.put("from", TimelineTables.iso(run.period().fromMs()));
+        time.put("to", TimelineTables.iso(run.period().toMs()));
+        NullSafe.consume(run.period().note(), note -> time.put("note", note));
+        map.put("time", time);
         map.put("idle_cap_minutes", run.capMs() / 60_000);
         map.put("sources_chosen", run.chosen());
         final List<Map<String, Object>> sources = new ArrayList<>();
@@ -893,6 +896,7 @@ final class TimelineResult {
                     : 0));
         }
         sb.append(String.join(", ", counts)).append(". Idle cap ").append(run.capMs() / 60_000).append(" minutes.\n");
+        NullSafe.consume(run.period().note(), note -> sb.append(note).append('\n'));
         final String early = endedEarly(run.read());
         if (early != null) {
             sb.append("\n").append(early).append("\n");

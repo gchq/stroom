@@ -365,6 +365,52 @@ class TestActivityTimelineAnySource {
         assertThat(files.content(FOLDER + "events-xml-cache.jsonl")).isEmpty();
     }
 
+    @Test
+    void withNoPeriodAndNoneOfTheirEventsInTheLastSevenDaysTheWeekToTheirLatestIsRead() {
+        // Chat 197: qquigley's events stopped on 30 Oct, so the default last 7 days came back empty and the agent had
+        // to ask for a period.
+        week();
+        final List<ElasticEsql.Request> asked = rangeAnswered();
+        final Map<String, Object> arguments = arguments(Map.of("timeZone", "UTC"));
+        arguments.remove("timeFrom");
+        arguments.remove("timeTo");
+
+        final Map<String, Object> result = json(mcp(), arguments);
+
+        assertThat(result).containsEntry("events_read", 11L).doesNotContainKey("none_in_period");
+        assertThat((Map<String, Object>) result.get("time")).containsEntry("from", "2026-11-04T00:00:00Z")
+                .containsEntry("to", "2026-11-11T00:00:00Z")
+                .containsEntry("note", "No events of pat in the last 7 days; their latest are on 10 Nov 2026, so "
+                                       + "the 7 days to then were read.");
+        // One aggregate of their events at any time found it.
+        assertThat(asked).filteredOn(request -> request.timeRange() == null).hasSize(1);
+        // A chat's result says it after what was read.
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments, false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
+        assertThat(text).startsWith("Activity timeline of pat, 2026-11-04 00:00 to 2026-11-11 00:00: ")
+                .contains("minutes.\nNo events of pat in the last 7 days; their latest are on 10 Nov 2026, so the 7 "
+                          + "days to then were read.\n");
+    }
+
+    @Test
+    void withNoPeriodAndTheirEventsInTheLastSevenDaysThoseDaysAreRead() {
+        final long now = System.currentTimeMillis();
+        web(now - Duration.ofDays(1).toMillis(), "pat", "https://research.example.org/pricing");
+        final List<ElasticEsql.Request> asked = rangeAnswered();
+        final Map<String, Object> arguments = arguments(Map.of("timeZone", "UTC"));
+        arguments.remove("timeFrom");
+        arguments.remove("timeTo");
+
+        final Map<String, Object> result = json(mcp(), arguments);
+
+        assertThat(result).containsEntry("events_read", 1L);
+        final Map<String, Object> time = (Map<String, Object>) result.get("time");
+        assertThat(time).doesNotContainKey("note");
+        assertThat(Instant.parse((String) time.get("from"))).isAfter(Instant.ofEpochMilli(now)
+                .minus(Duration.ofDays(8)));
+        assertThat(asked).filteredOn(request -> request.timeRange() == null).isEmpty();
+    }
+
     // Each read of events' Events XML, the ids asked, answered from their XML.
     private List<Map<Long, List<Long>>> recordReads() {
         final List<Map<Long, List<Long>>> reads = new ArrayList<>();
@@ -377,6 +423,26 @@ class TestActivityTimelineAnySource {
             return new TimelineEventXml.Read(read, 0, 0, 0, true);
         }).when(eventXml).read(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.any(), Mockito.any());
         return reads;
+    }
+
+    // Each source's events of the user at any time (and in any period), as the week's: 11, the last at 10:30.
+    private List<ElasticEsql.Request> rangeAnswered() {
+        final List<ElasticEsql.Request> asked = new ArrayList<>();
+        Mockito.when(elasticEsql.query(Mockito.any())).thenAnswer(invocation -> {
+            final ElasticEsql.Request request = invocation.getArgument(0);
+            asked.add(request);
+            return ElasticEsql.Result.builder()
+                    .query("FROM x")
+                    .indexName("x")
+                    .columns(List.of(new ElasticEsql.Column("first", "date"), new ElasticEsql.Column("last", "date"),
+                            new ElasticEsql.Column("events", "long")))
+                    .rows(List.of(List.of("2026-11-10T08:55:00.000Z", "2026-11-10T10:30:00.000Z", 11L)))
+                    .tookMs(1)
+                    .limit(1)
+                    .version("9.5.3")
+                    .build();
+        });
+        return asked;
     }
 
     // An MCP call whose progress is kept.
@@ -2017,6 +2083,9 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> result = json(mcp(), arguments);
 
         assertThat(result).containsEntry("events_read", 0L);
+        // A period the call names is never moved.
+        assertThat((Map<String, Object>) result.get("time")).containsEntry("from", "2026-11-20T00:00:00Z")
+                .doesNotContainKey("note");
         assertThat((List<Map<String, Object>>) result.get("none_in_period")).singleElement().satisfies(range ->
                 assertThat(range).containsEntry("source", "Events").containsEntry("events", 11L)
                         .containsEntry("first", "2026-11-10T08:55:00.000Z")

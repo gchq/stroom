@@ -161,8 +161,18 @@ record TimelineRun(String entity,
     /// @param fromMs    Its start.
     /// @param toMs      Its end.
     /// @param timeRange It as a time range of instants.
-    record Period(long fromMs, long toMs, TimeRange timeRange) {
+    /// @param note      Why it was read where the call didn't name it and the default held no events (the week to
+    ///                  the person's latest instead), or null.
+    record Period(long fromMs, long toMs, TimeRange timeRange, String note) {
 
+        /// A period as given.
+        ///
+        /// @param fromMs    Its start.
+        /// @param toMs      Its end.
+        /// @param timeRange It as a time range of instants.
+        Period(final long fromMs, final long toMs, final TimeRange timeRange) {
+            this(fromMs, toMs, timeRange, null);
+        }
     }
 
 

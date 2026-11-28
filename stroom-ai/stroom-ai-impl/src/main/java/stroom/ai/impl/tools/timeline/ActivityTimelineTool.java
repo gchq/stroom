@@ -150,6 +150,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -270,6 +271,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     /// The period when the call gives none.
     static final String DEFAULT_FROM = "now()-7d";
     static final String DEFAULT_TO = "now()";
+    // The days of DEFAULT_FROM.
+    static final int DEFAULT_DAYS = 7;
+    // A day as the result names the person's latest, e.g. 30 Oct 2026.
+    private static final DateTimeFormatter LATEST_DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
     /// The folder each user's timeline is written to, beside its corrections.
     static final String FOLDER = "/outputs/timelines/";
     static final String SESSIONS_FILE = "sessions.csv";
@@ -767,7 +772,6 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final SkillInUse skill = skillInUse(request, context);
         final Plan plan = plan(request, context, who, new Periods(callPeriod, tablePeriod), deadline, skill,
                 attached);
-        final Period period = plan.period();
         // Lanes by an Events XML value: said first to mean reading each event's XML, and read only once the user
         // agrees (a form in the chat, runAnyway where none can be shown).
         final List<String> laneNotes = new ArrayList<>();
@@ -791,25 +795,26 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final List<Source> withKept = laneFields(lanes, TimelineKeptFields.applied(plan.sources(), keptFields));
         // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
         final TimelineAccounts accounts = new TimelineAccounts(keyStreams(plan.filters()));
-        final TimelineAccounts.Prepared accountsFound = accounts.prepare(accountsAsked(request, context, who,
-                        withKept, skill, Instant.ofEpochMilli(period.toMs())), withKept, period.timeRange(), deadline,
-                context.stopped());
+        Scan scan = scan(request, context, who, withKept, skill, accounts, plan, plan.period(), deadline, config,
+                workspace, zone, entity);
+        // No period given and none of the person's events in the default's: the week to their latest instead.
+        final boolean periodDefaulted = stringArg(request, TIME_FROM_ARG) == null
+                                        && stringArg(request, TIME_TO_ARG) == null && plan.period() == callPeriod;
+        final LatestWeek latestWeek = scan.overview() == null && periodDefaulted && scan.read().events().isEmpty()
+                ? latestWeek(context, scan.accountsFound().sources(), plan.period(), zone, deadline, plan.filters(),
+                entity)
+                : null;
+        if (latestWeek != null && latestWeek.period() != null) {
+            scan = scan(request, context, who, withKept, skill, accounts, plan, latestWeek.period(), deadline, config,
+                    workspace, zone, entity);
+        }
+        if (scan.overview() != null) {
+            return scan.overview();
+        }
+        final Period period = scan.period();
+        final TimelineAccounts.Prepared accountsFound = scan.accountsFound();
         final List<Source> sources = accountsFound.sources();
-        // A long period first counted: past the events cap, a day at a time by aggregation, for days to be picked.
-        final ToolResult overview = overview(context, workspace, config, plan, period, zone, deadline, entity);
-        if (overview != null) {
-            return overview;
-        }
-        final JoinBudget budget = new JoinBudget(config.getTimelineMaxEvents(), Long.MAX_VALUE, deadline,
-                context.stopped());
-        context.progress().report("Reading " + entity + "'s events from " + sources.size() + " source(s)");
-        final Read everyAccount;
-        try {
-            everyAccount = TimelineReader.read(keyStreams(plan.filters()), sources, period.timeRange(), budget);
-        } catch (final PermissionException e) {
-            throw new WorkspaceException("You can't use one of the sources' Elastic Indexes: " + e.getMessage());
-        }
-        audit(context, sources, everyAccount, entity, period);
+        final Read everyAccount = scan.read();
         // Each other account decided: a linked one's events kept in lanes of their own, the rest left out.
         final TimelineAccounts.Outcome accountsDecided = accounts.apply(accountsFound, everyAccount, zone.zone(),
                 askable -> askAccounts(request, context, entity, askable));
@@ -947,7 +952,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (read.events().isEmpty()) {
             context.progress().report("Finding when the sources' events for " + entity + " start and end");
         }
-        final List<EventRange> ranges = read.events().isEmpty()
+        final List<EventRange> ranges = read.events().isEmpty() && latestWeek != null
+                ? latestWeek.ranges()
+                : read.events().isEmpty()
                 ? accountsDecided.sources().stream().map(source -> range(context, source.name(), source.doc(),
                 source.userField(), source.values(), deadline, plan.filters())).toList()
                 : List.of();
@@ -1011,6 +1018,93 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return chart == null
                 ? result
                 : result.withChart(chart.id(), chart.mermaid());
+    }
+
+    // The person's other accounts prepared, and their events in the period read (audited), from each source; or,
+    // where they pass the cap, the period's overview to pick days from.
+    private Scan scan(final ToolCall request,
+                      final ToolCallContext context,
+                      final Who who,
+                      final List<Source> withKept,
+                      final SkillInUse skill,
+                      final TimelineAccounts accounts,
+                      final Plan plan,
+                      final Period period,
+                      final Instant deadline,
+                      final AiWorkspaceConfig config,
+                      final SessionWorkspace workspace,
+                      final ToolTimeZone zone,
+                      final String entity) {
+        final TimelineAccounts.Prepared accountsFound = accounts.prepare(accountsAsked(request, context, who,
+                        withKept, skill, Instant.ofEpochMilli(period.toMs())), withKept, period.timeRange(), deadline,
+                context.stopped());
+        final List<Source> sources = accountsFound.sources();
+        // A long period first counted: past the events cap, a day at a time by aggregation, for days to be picked.
+        final ToolResult overview = overview(context, workspace, config, plan, period, zone, deadline, entity);
+        if (overview != null) {
+            return new Scan(period, accountsFound, null, overview);
+        }
+        final JoinBudget budget = new JoinBudget(config.getTimelineMaxEvents(), Long.MAX_VALUE, deadline,
+                context.stopped());
+        context.progress().report("Reading " + entity + "'s events from " + sources.size() + " source(s)");
+        final Read everyAccount;
+        try {
+            everyAccount = TimelineReader.read(keyStreams(plan.filters()), sources, period.timeRange(), budget);
+        } catch (final PermissionException e) {
+            throw new WorkspaceException("You can't use one of the sources' Elastic Indexes: " + e.getMessage());
+        }
+        audit(context, sources, everyAccount, entity, period);
+        return new Scan(period, accountsFound, everyAccount, null);
+    }
+
+    // Where the call gives no period and the default's (the last DEFAULT_DAYS days) holds none of the person's
+    // events: each source's first and last of theirs at any time (one aggregate each), and the DEFAULT_DAYS whole
+    // days in the zone to the latest across them, said so (decided by the user 2026-11-28); no period where none has
+    // any outside the default's, or when isn't known.
+    private LatestWeek latestWeek(final ToolCallContext context,
+                                  final List<Source> sources,
+                                  final Period period,
+                                  final ToolTimeZone zone,
+                                  final Instant deadline,
+                                  final SourceFilters filters,
+                                  final String entity) {
+        context.progress().report("Finding when the sources' events for " + entity + " start and end");
+        final List<EventRange> ranges = sources.stream().map(source -> range(context, source.name(), source.doc(),
+                source.userField(), source.values(), deadline, filters)).toList();
+        Instant latest = null;
+        for (final EventRange range : ranges) {
+            final Instant last = instantOf(range.last());
+            if (last != null && (latest == null || last.isAfter(latest))) {
+                latest = last;
+            }
+        }
+        if (latest == null || (latest.toEpochMilli() >= period.fromMs() && latest.toEpochMilli() < period.toMs())) {
+            return new LatestWeek(null, ranges);
+        }
+        final LocalDate day = latest.atZone(zone.zone()).toLocalDate();
+        final long to = day.plusDays(1).atStartOfDay(zone.zone()).toInstant().toEpochMilli();
+        final long from = day.plusDays(1).minusDays(DEFAULT_DAYS).atStartOfDay(zone.zone()).toInstant()
+                .toEpochMilli();
+        final String note = "No events of " + entity + " in the last " + DEFAULT_DAYS + " days; their latest are on "
+                            + LATEST_DAY.format(day) + ", so the " + DEFAULT_DAYS + " days to then were read.";
+        return new LatestWeek(new Period(from, to, new TimeRange(null, Instant.ofEpochMilli(from).toString(),
+                Instant.ofEpochMilli(to).toString()), note), ranges);
+    }
+
+    // A time as an aggregate gives it (ISO 8601, or epoch milliseconds); null if it isn't one.
+    private static Instant instantOf(final String value) {
+        if (NullSafe.isBlankString(value)) {
+            return null;
+        }
+        try {
+            return Instant.parse(value.strip());
+        } catch (final RuntimeException e) {
+            try {
+                return Instant.ofEpochMilli(Long.parseLong(value.strip()));
+            } catch (final NumberFormatException notNumber) {
+                return null;
+            }
+        }
     }
 
     // What the result says of lanes by a field some event holds several values of: each span drawn in each of its
@@ -4348,6 +4442,26 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         boolean single() {
             return person == null && logons.size() == 1;
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The period read, the person's other accounts prepared and their events read in it; or the period's overview
+    // instead, where they pass the cap.
+    private record Scan(Period period, TimelineAccounts.Prepared accountsFound, Read read, ToolResult overview) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The week to the person's latest events, where the default period held none (null where it isn't read), and
+    // each source's first and last events at any time.
+    private record LatestWeek(Period period, List<EventRange> ranges) {
+
     }
 
 
