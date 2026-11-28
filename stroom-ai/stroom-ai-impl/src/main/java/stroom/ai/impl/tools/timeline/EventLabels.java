@@ -153,8 +153,12 @@ final class EventLabels {
         }
         final Map<String, Count> actions = new LinkedHashMap<>();
         final Map<String, Count> things = new LinkedHashMap<>();
+        // A focus is where the user's attention was, not something done: it leads only a span of nothing else.
+        final boolean onlyFocus = its.stream().allMatch(event -> event.role() == TimelineSessions.Role.FOCUS);
         for (final Event event : its) {
-            NullSafe.consume(action(event), action -> count(actions, action));
+            if (onlyFocus || event.role() != TimelineSessions.Role.FOCUS) {
+                NullSafe.consume(action(event), action -> count(actions, action));
+            }
             NullSafe.consume(thing(event), thing -> count(things, thing));
         }
         final List<String> ranked = ranked(actions);

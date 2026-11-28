@@ -159,6 +159,18 @@ class TestEventLabels {
     }
 
     @Test
+    void aFocusLeadsASpanOnlyWhereItHasNothingElseDone() {
+        final Event focus = new Event(0L, 0, "f1", Role.FOCUS, null, "ws-01", null, "Q3 Proposal.docx - Word", null,
+                null, null, null, null);
+        events.put("f1", focus);
+        final Event copy = event("c1", "clipboard copy", "winword.exe", "Q3 Proposal.docx - Word", null, null);
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.span(List.of(focus, copy))).isEqualTo("Clipboard copy Q3 Proposal.docx - Word (2 events)");
+        assertThat(labels.span(List.of(focus))).isEqualTo("Focus Q3 Proposal.docx - Word (1 event)");
+    }
+
+    @Test
     void theSpansShownLabelsChangeButNotTheirLabelsLanesOrAPairsGivenText() {
         final Event view = event("v1", "view", "chrome.exe", "Q3 board report", null, null);
         classify(view, "View", null, null);
