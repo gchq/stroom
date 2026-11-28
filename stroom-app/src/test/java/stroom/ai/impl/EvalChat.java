@@ -162,8 +162,12 @@ public final class EvalChat {
                         handled.add(message.getId());
                     }
                     if (ready && form.status() == ElicitationRecord.Status.PENDING) {
+                        // What the chat showed the user this turn before the form: the agent's replies so far.
+                        final List<String> shown = replies(messages.subList(Math.min(before, messages.size()),
+                                messages.size()).stream().filter(earlier -> earlier.getId() < message.getId())
+                                .toList());
                         final Map<String, String> answer = forms.apply(new Form(message.getId(), form.tool(),
-                                form.message(), form.schema()));
+                                form.message(), form.schema(), shown));
                         securityContext.asUser(user, () -> askStroomAIService.answerElicitation(
                                 new AnswerAiElicitationRequest(chat, message.getId(), answer == null
                                         ? "DECLINE"
@@ -308,8 +312,16 @@ public final class EvalChat {
     /// @param tool      The tool that asked, if known.
     /// @param message   What it says.
     /// @param schema    Its fields, as a flat JSON schema.
-    public record Form(int messageId, String tool, String message, Map<String, Object> schema) {
+    /// @param shown     What the agent replied in the chat this turn before the form, in order (a form's message may
+    ///                  refer to it, e.g. "as shown in the chat").
+    public record Form(int messageId, String tool, String message, Map<String, Object> schema, List<String> shown) {
 
+        /// Copies the list; null is none.
+        public Form {
+            shown = shown == null
+                    ? List.of()
+                    : List.copyOf(shown);
+        }
     }
 
     /// A form a tool asked the user, as it ended.
