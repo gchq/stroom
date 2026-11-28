@@ -39,6 +39,8 @@ final class AiGanttZoom {
     private static final String DATE_FORMAT = "%a %d %b %Y";
     // The room between the pointer and its label.
     private static final double LABEL_GAP = 8;
+    // The room between a dragged band's edge and the time written at it.
+    private static final double EXTENT_GAP = 3;
 
     private AiGanttZoom() {
         // Static only.
@@ -126,6 +128,28 @@ final class AiGanttZoom {
         return Math.max(left, x - LABEL_GAP - width);
     }
 
+    /// @param edge      The x of one of a dragged band's edges, in the chart's pixels.
+    /// @param width     How wide the time written at it is.
+    /// @param leftEdge  True for the band's left edge, false for its right.
+    /// @param plotLeft  Where the plot starts.
+    /// @param plotRight Where it ends.
+    /// @return Where the time is written: outside the band where it fits inside the plot, else inside the band; so
+    /// it is never written over the lane labels left of the plot, nor past its right.
+    static Extent extent(final double edge,
+                         final double width,
+                         final boolean leftEdge,
+                         final double plotLeft,
+                         final double plotRight) {
+        if (leftEdge) {
+            return edge - EXTENT_GAP - width >= plotLeft
+                    ? new Extent(edge - EXTENT_GAP, true)
+                    : new Extent(edge + EXTENT_GAP, false);
+        }
+        return edge + EXTENT_GAP + width <= plotRight
+                ? new Extent(edge + EXTENT_GAP, false)
+                : new Extent(edge - EXTENT_GAP, true);
+    }
+
     // A band's edge: the time of day where lanes are days, else the day and time.
     private static String edgeText(final Scale scale, final long time, final boolean dayLanes) {
         return dayLanes
@@ -207,5 +231,17 @@ final class AiGanttZoom {
         } catch (final NumberFormatException e) {
             return null;
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Where the time at a dragged band's edge is written ([#extent]).
+    ///
+    /// @param x   Its x.
+    /// @param end True if it ends at `x` (written leftwards), false if it starts there.
+    record Extent(double x, boolean end) {
+
     }
 }

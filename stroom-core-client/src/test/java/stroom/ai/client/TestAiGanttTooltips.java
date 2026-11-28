@@ -79,21 +79,54 @@ class TestAiGanttTooltips {
             """);
 
     @Test
+    void aMarkerAClickPinsSaysNothingOfOpeningAndItsPinnedTooltipLinksItsEvent() {
+        // Markers pin like bars (decided by the user, 2026-11-28): in a chart with levels a click on a marker with an
+        // id pins it, its pinned tooltip linking its event, rather than opening it.
+        final MermaidGantt levels = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Finance :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% refs 10:1 | 10:9
+                    %% level 1 |
+                    Copy :milestone, s1, 2026-11-23 11:00:00, 0d
+                    %% events Copy-File |
+                    %% refs 11:4 |
+                    %% level 2 | a1
+                """);
+        final Task marker = levels.getSections().getFirst().tasks().get(1);
+
+        assertThat(AiGanttChart.pins(marker, levels)).isTrue();
+        assertThat(AiGanttTooltips.hint(marker, null, levels)).isNull();
+        assertThat(AiGanttTooltips.task(marker, levels, "ai-gantt-c1").asString())
+                .doesNotContain(AiGanttTooltips.OPEN_HINT);
+        assertThat(AiGanttTooltips.pinned(marker, levels, "ai-gantt-c1").asString())
+                .contains(">Event<")
+                .contains("<a href=\"?action=open-stream&amp;id=11&amp;recordNo=4\" class=\""
+                          + AiGanttTooltips.LINK_CLASS + "\">Copy-File</a>");
+        // A bar's end still opens its event on a click.
+        assertThat(AiGanttTooltips.hint(levels.getSections().getFirst().tasks().get(0), true, levels))
+                .isEqualTo(AiGanttTooltips.OPEN_HINT);
+        // The help says so.
+        assertThat(AiGanttTooltips.helpLines(true)).extracting(Line::value)
+                .anyMatch(value -> value.contains("a marker's is a link in its tooltip once clicked"));
+    }
+
+    @Test
     void anEndOrAMarkerWhoseEventIsInStroomSaysAClickOpensIt() {
         final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
 
-        assertThat(AiGanttTooltips.hint(tasks.get(0), true)).isEqualTo(AiGanttTooltips.OPEN_HINT)
+        assertThat(AiGanttTooltips.hint(tasks.get(0), true, WITH_REFS)).isEqualTo(AiGanttTooltips.OPEN_HINT)
                 .isEqualTo("Click to open the event");
-        assertThat(AiGanttTooltips.hint(tasks.get(0), false)).isEqualTo(AiGanttTooltips.OPEN_HINT);
-        assertThat(AiGanttTooltips.hint(tasks.get(1), true)).isNull();
-        assertThat(AiGanttTooltips.hint(tasks.get(1), false)).isEqualTo(AiGanttTooltips.OPEN_HINT);
-        // A bar itself pins its hierarchy; a marker opens its event.
-        assertThat(AiGanttTooltips.hint(tasks.get(0), null)).isNull();
-        assertThat(AiGanttTooltips.hint(tasks.get(2), null)).isEqualTo(AiGanttTooltips.OPEN_HINT);
+        assertThat(AiGanttTooltips.hint(tasks.get(0), false, WITH_REFS)).isEqualTo(AiGanttTooltips.OPEN_HINT);
+        assertThat(AiGanttTooltips.hint(tasks.get(1), true, WITH_REFS)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(1), false, WITH_REFS)).isEqualTo(AiGanttTooltips.OPEN_HINT);
+        // A bar itself pins its hierarchy; a marker in a chart without levels (nothing to pin) opens its event.
+        assertThat(AiGanttTooltips.hint(tasks.get(0), null, WITH_REFS)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(2), null, WITH_REFS)).isEqualTo(AiGanttTooltips.OPEN_HINT);
         // Nothing to open, no hint.
-        assertThat(AiGanttTooltips.hint(tasks.get(3), null)).isNull();
-        assertThat(AiGanttTooltips.hint(tasks.get(4), true)).isNull();
-        assertThat(AiGanttTooltips.hint(tasks.get(4), false)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(3), null, WITH_REFS)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(4), true, WITH_REFS)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(4), false, WITH_REFS)).isNull();
         assertThat(AiGanttTooltips.edge(tasks.get(0), true, "ai-gantt-c1").asString())
                 .contains("Click to open the event");
         assertThat(AiGanttTooltips.edge(tasks.get(4), true, "ai-gantt-c1").asString())

@@ -2552,17 +2552,22 @@ a.ai-stroom-link::after {
     fill: var(--control__text-color--disabled);
 }
 
-/* A timeline (a Mermaid gantt block) in an answer, drawn as SVG by the chat (AiGanttChart): scaled down to fit a
-   narrow chat, its text selectable. Bars are coloured by their name in a fixed order of eight hues (the rest
-   grey), each hue stepped for the light and the dark theme; text keeps the page's own colours. */
+/* A timeline (a Mermaid gantt block) in an answer, drawn as SVG by the chat (AiGanttChart): at the width it has
+   room for, but never narrower than it can be read at (AiGanttChart.MIN_WIDTH), so in a narrower chat (the side
+   panel) the chart scrolls sideways under its buttons rather than being scaled down too small to read; its text
+   selectable. Bars are coloured by their name in a fixed order of eight hues (the rest grey), each hue stepped for
+   the light and the dark theme; text keeps the page's own colours. */
 .ai-gantt {
     margin: 8px 0;
+}
+
+.ai-gantt-plot {
     overflow-x: auto;
 }
 
 .ai-gantt-svg {
     display: block;
-    max-width: 100%;
+    max-width: none;
     height: auto;
     font-family: inherit;
     user-select: text;
@@ -2574,6 +2579,7 @@ a.ai-stroom-link::after {
 }
 
 .ai-gantt-title,
+.ai-gantt-title-note,
 .ai-gantt-lane-label,
 .ai-gantt-legend-text {
     cursor: text;
@@ -2670,6 +2676,12 @@ a.ai-stroom-link::after {
     font-size: 14px;
     font-weight: 600;
     fill: var(--control__text-color);
+}
+
+/* The notes the tools add to a title (incomplete, the time zone), below it. */
+.ai-gantt-title-note {
+    font-size: 11px;
+    fill: var(--control__text-color--disabled);
 }
 
 .ai-gantt-lane-back {

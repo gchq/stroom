@@ -55,14 +55,15 @@ import java.util.function.Consumer;
 /// series out: its bars highlighted, the others dimmed; a click on it again, or on the chart's background, clears
 /// it. A click isn't a drag: a drag too short to zoom is a click. The maths are [AiGanttZoom]'s.
 ///
-/// Pointing at a task, one of a bar's ends, or a legend item cut short shows Stroom's own tooltip of it
-/// ([AiGanttTooltips]; a legend item focused by the keyboard shows its too). In a chart with levels, pointing at a
-/// task with an id puts it in focus: its parent and children outlined and connected to it, the rest faded
-/// ([AiGanttHierarchy]); a click on it pins that (instead of picking its name out, which its legend item still
-/// does) until it is clicked again, another is, or Escape is pressed, its tooltip kept open beside it while it is,
-/// listing the events it starts and ends at as links (a press outside it and the chart lets it go too). A click on
-/// a bar's end, or on a marker, whose event is in Stroom (the block's `%% refs`) opens that event, by the chat's own
-/// link handling, rather than pinning or picking out. Its "Show links" button shows every
+/// Pointing at a task, one of a bar's ends, or a legend item or lane label cut short shows Stroom's own tooltip of
+/// it ([AiGanttTooltips]; a legend item focused by the keyboard shows its too). In a chart with levels, pointing at
+/// a task with an id puts it in focus: its parent and children outlined and connected to it, the rest faded
+/// ([AiGanttHierarchy]); a click on it, a bar or a marker alike, pins that (instead of picking its name out, which
+/// its legend item still does) until it is clicked again, another is, or Escape is pressed, its tooltip kept open
+/// beside it while it is, listing the events it starts and ends at (a marker's own) as links (a press outside it and
+/// the chart lets it go too). A click on a bar's end, or on a marker that doesn't pin (in a chart without levels),
+/// whose event is in Stroom (the block's `%% refs`) opens that event, by the chat's own link handling, rather than
+/// pinning or picking out. Its "Show links" button shows every
 /// child-to-parent connector of the level shown; its "Detail" drop-down draws it at another level, its "Colours"
 /// drop-down in another colour scheme.
 ///
@@ -659,6 +660,7 @@ final class AiGanttInteraction {
             return;
         }
         hover(chart, null);
+        // A legend item, or a lane's label, cut short.
         final Element legend = ElementUtil.findParent(target, element ->
                 element.hasAttribute(AiGanttChart.FULL_TEXT_ATTRIBUTE), 3);
         if (legend != null) {
@@ -814,9 +816,10 @@ final class AiGanttInteraction {
         }
         final MermaidGantt drawn = drawnOf(chart, gantt);
         final Task task = AiGanttChart.taskOf(drawn, taskElement.getAttribute(AiGanttChart.TASK_ATTRIBUTE));
-        // While a task is pinned, its tooltip is the one shown beside it: a bar pointed at shows none (its ends and
-        // the markers still do, saying a click opens their events).
-        if (task == null || (chart == pinnedTooltipChart && edge == null && !task.isMarker())) {
+        // While a task is pinned, its tooltip is the one shown beside it: a bar or a marker a click pins shows none
+        // when pointed at (the bars' ends, and markers that don't pin, still do, saying a click opens their events).
+        if (task == null || (chart == pinnedTooltipChart && edge == null
+                             && (!task.isMarker() || AiGanttChart.pins(task, gantt)))) {
             hideTooltip();
             return;
         }
@@ -840,7 +843,11 @@ final class AiGanttInteraction {
         }
         hideTooltip();
         tooltipFor = key;
-        tooltip.show(AiGanttTooltips.legend(text, legend.getAttribute(AiGanttChart.SERIES_ATTRIBUTE)), legend);
+        // A lane's label has no colour.
+        final String series = legend.getAttribute(AiGanttChart.SERIES_ATTRIBUTE);
+        tooltip.show(AiGanttTooltips.legend(text, series == null || series.isEmpty()
+                ? null
+                : series), legend);
     }
 
     // Hides the tooltip of what was pointed at; the help's stays until a click or Escape.
@@ -1086,34 +1093,31 @@ final class AiGanttInteraction {
                 ? "visible"
                 : "hidden";
         band.setAttribute(VISIBILITY, visibility);
-        // The times at its edges, updated as it is dragged: outside it where there is room, else inside.
+        // The times at its edges, updated as it is dragged: outside it where there is room in the plot, else
+        // inside; never over the lane labels.
         final String[] texts = AiGanttZoom.bandTexts(scale, startX, x,
                 "true".equals(svg.getAttribute(AiGanttChart.DAY_LANES_ATTRIBUTE)));
-        final double width = number(svg, AiGanttChart.WIDTH_ATTRIBUTE);
-        final Element from = ElementUtil.findChild(svg, AiGanttChart.BAND_FROM_CLASS);
-        if (from != null) {
-            final boolean outside = left - 3 - texts[0].length() * LABEL_CHAR_WIDTH >= 0;
-            setText(from, texts[0]);
-            from.setAttribute("x", String.valueOf(outside
-                    ? left - 3
-                    : left + 3));
-            from.setAttribute("text-anchor", outside
-                    ? "end"
-                    : "start");
-            from.setAttribute(VISIBILITY, visibility);
+        showExtent(ElementUtil.findChild(svg, AiGanttChart.BAND_FROM_CLASS), texts[0],
+                AiGanttZoom.extent(left, texts[0].length() * LABEL_CHAR_WIDTH, true, scale.left(), scale.right()),
+                visibility);
+        showExtent(ElementUtil.findChild(svg, AiGanttChart.BAND_TO_CLASS), texts[1],
+                AiGanttZoom.extent(right, texts[1].length() * LABEL_CHAR_WIDTH, false, scale.left(), scale.right()),
+                visibility);
+    }
+
+    private static void showExtent(final Element label,
+                                   final String text,
+                                   final AiGanttZoom.Extent extent,
+                                   final String visibility) {
+        if (label == null) {
+            return;
         }
-        final Element to = ElementUtil.findChild(svg, AiGanttChart.BAND_TO_CLASS);
-        if (to != null) {
-            final boolean outside = right + 3 + texts[1].length() * LABEL_CHAR_WIDTH <= width;
-            setText(to, texts[1]);
-            to.setAttribute("x", String.valueOf(outside
-                    ? right + 3
-                    : right - 3));
-            to.setAttribute("text-anchor", outside
-                    ? "start"
-                    : "end");
-            to.setAttribute(VISIBILITY, visibility);
-        }
+        setText(label, text);
+        label.setAttribute("x", String.valueOf(extent.x()));
+        label.setAttribute("text-anchor", extent.end()
+                ? "end"
+                : "start");
+        label.setAttribute(VISIBILITY, visibility);
     }
 
     private static Element findSvg(final Element target) {

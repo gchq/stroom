@@ -149,7 +149,9 @@ class TestAiGanttChart {
         assertThat(svg)
                 .startsWith("<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ai-gantt-svg\" viewBox=\"0 0 720 ")
                 .contains("aria-label=\"Activity of alice (times in UTC)\"")
-                .contains(">Activity of alice (times in UTC)</text>")
+                // Its note below it, apart.
+                .contains(">Activity of alice</text>")
+                .contains("class=\"" + AiGanttChart.TITLE_NOTE_CLASS + "\" x=\"12\" y=\"40\">Times in UTC</text>")
                 .contains(">host-1</text>", ">host-2</text>")
                 .contains("class=\"ai-gantt-bar ai-gantt-c1\"")
                 .contains("class=\"ai-gantt-marker ai-gantt-c2\"")
@@ -200,7 +202,7 @@ class TestAiGanttChart {
                     Q&A :2026-11-23, 1d
                 """));
 
-        assertThat(svg).contains(">R&amp;D (times in UTC)</text>", ">A&amp;B</text>", ">Q&amp;A</text>")
+        assertThat(svg).contains(">R&amp;D</text>", ">A&amp;B</text>", ">Q&amp;A</text>")
                 .doesNotContain("R&D", ">A&B<", ">Q&A<");
     }
 
@@ -494,6 +496,126 @@ class TestAiGanttChart {
                 .contains(">Reviewing the quarterly finan\u2026</text>");
         // One shown whole has none.
         assertThat(count(legend, AiGanttChart.FULL_TEXT_ATTRIBUTE)).isOne();
+    }
+
+    @Test
+    void aTitlesNotesAreDrawnWholeInALineOfTheirOwnBelowIt() {
+        // The headless chart review (2026-11-28): "(incomplet… (times in …)" cut mid-word at the title's end.
+        assertThat(AiGanttChart.titleParts("P10001 spans by host (incomplete) (times in Australia/Sydney)"))
+                .isEqualTo(new AiGanttChart.TitleParts("P10001 spans by host",
+                        "Incomplete \u00b7 Times in Australia/Sydney"));
+        // A title an older chart cut short in its note.
+        assertThat(AiGanttChart.titleParts("P10001 spans by host+account (incomplet\u2026 (times in Australia/Sydney)"))
+                .isEqualTo(new AiGanttChart.TitleParts("P10001 spans by host+account",
+                        "Incomplete \u00b7 Times in Australia/Sydney"));
+        // A zone said with its offsets, in brackets of its own.
+        assertThat(AiGanttChart.titleParts("Logons (times in Australia/Sydney (+10:00 to +11:00))").notes())
+                .isEqualTo("Times in Australia/Sydney (+10:00 to +11:00)");
+        // Brackets of the title's own aren't notes; nor is a title of notes alone split.
+        assertThat(AiGanttChart.titleParts("Logons (Finance)")).isEqualTo(new AiGanttChart.TitleParts(
+                "Logons (Finance)", null));
+        assertThat(AiGanttChart.titleParts("Logons (Finance) (times in UTC)")).isEqualTo(new AiGanttChart.TitleParts(
+                "Logons (Finance)", "Times in UTC"));
+        assertThat(AiGanttChart.titleParts("(times in UTC)")).isEqualTo(new AiGanttChart.TitleParts(
+                "(times in UTC)", null));
+        assertThat(AiGanttChart.titleParts("Logons (times in UTC")).isEqualTo(new AiGanttChart.TitleParts(
+                "Logons (times in UTC", null));
+
+        final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
+                gantt
+                    title P10001 spans by host+account (incomplete) (times in Australia/Sydney)
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section host-1
+                    Chrome :2026-11-23 09:00:00, 2026-11-23 09:30:00
+                """));
+        assertThat(svg).contains(">P10001 spans by host+account</text>")
+                .contains(">Incomplete \u00b7 Times in Australia/Sydney</text>")
+                .contains("aria-label=\"P10001 spans by host+account (incomplete) (times in Australia/Sydney)\"");
+        // The plot starts below both lines.
+        assertThat(svg).contains(AiGanttChart.PLOT_TOP_ATTRIBUTE + "=\"54\"");
+        assertThat(AiGanttChart.svg(MermaidGanttParser.parse("gantt\n  title Logons\n  a :2026-11-23, 1d")))
+                .contains(AiGanttChart.PLOT_TOP_ATTRIBUTE + "=\"38\"")
+                .doesNotContain(AiGanttChart.TITLE_NOTE_CLASS);
+    }
+
+    @Test
+    void aLaneLabelCutShortKeepsItsEndAndItsWholeNameForStroomsTooltip() {
+        // The headless chart review (2026-11-28): three "sites/finance/Finance…" lanes looked the same.
+        final String first = "sites/finance/Finance team/Q1 reports";
+        final String second = "sites/finance/Finance team/Q2 reports";
+        assertThat(AiGanttChart.laneLabel(first, 22)).isEqualTo("sites/fina\u2026/Q1 reports").hasSize(22);
+        assertThat(AiGanttChart.laneLabel(second, 22)).isEqualTo("sites/fina\u2026/Q2 reports");
+        assertThat(AiGanttChart.laneLabel("host-1", 22)).isEqualTo("host-1");
+        assertThat(AiGanttChart.laneLabel("x".repeat(22), 22)).isEqualTo("x".repeat(22));
+        // Never half a character of two code units.
+        final String emoji = "aaaaaaaaa\uD83D\uDE00" + "b".repeat(30);
+        assertThat(AiGanttChart.laneLabel(emoji, 22)).doesNotContain("\uD83D\u2026").startsWith("aaaaaaaaa\u2026");
+        final String tail = "a".repeat(30) + "\uD83D\uDE00bbbbbbbbbb";
+        assertThat(AiGanttChart.laneLabel(tail, 22)).endsWith("\u2026bbbbbbbbbb");
+
+        final String svg = AiGanttChart.svg(MermaidGanttParser.parse("gantt\n    section " + first
+                                                                    + "\n    a :2026-11-23, 1d\n    section host-1"
+                                                                    + "\n    b :2026-11-23, 1d\n"));
+        assertThat(svg).contains(AiGanttChart.FULL_TEXT_ATTRIBUTE + "=\"" + first
+                                 + "\">sites/fina\u2026/Q1 reports</text>")
+                .contains("\">host-1</text>")
+                // Stroom's own tooltip, not the SVG's.
+                .doesNotContain("<title>");
+        final String lanes = svg.substring(0, svg.indexOf("<g class=\"ai-gantt-legend\">"));
+        assertThat(count(lanes, AiGanttChart.FULL_TEXT_ATTRIBUTE)).isOne();
+    }
+
+    @Test
+    void aMarkerAClickPinsHasNoLinkToOpenItsEventButABarsEndStillHas() {
+        // Markers pin like bars (decided by the user, 2026-11-28): the marker's event a link in its pinned tooltip.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Finance :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% refs 10:1 | 10:9
+                    %% level 1 |
+                    Copy :milestone, s1, 2026-11-23 11:00:00, 0d
+                    %% refs 11:4 |
+                    %% level 2 | a1
+                    Paste :milestone, 2026-11-23 11:30:00, 0d
+                    %% refs 11:5 |
+                    %% level 2 | a1
+                """);
+        final List<Task> tasks = gantt.getSections().getFirst().tasks();
+
+        assertThat(AiGanttChart.pins(tasks.get(0), gantt)).isTrue();
+        assertThat(AiGanttChart.pins(tasks.get(1), gantt)).isTrue();
+        // Without an id, nothing to pin it by: it still opens its event.
+        assertThat(AiGanttChart.pins(tasks.get(2), gantt)).isFalse();
+        final String svg = AiGanttChart.svg(gantt, new AiGanttChart.Settings(2, null, AiGanttChart.WIDTH, null,
+                false, null, AiGanttChart.BY_RELATION));
+        assertThat(svg).doesNotContain("recordNo=4")
+                .contains(AiGanttChart.EVENT_LINK_ATTRIBUTE + "=\"?action=open-stream&amp;id=11&amp;recordNo=5\"")
+                .contains(AiGanttChart.EVENT_LINK_ATTRIBUTE + "=\"?action=open-stream&amp;id=10&amp;recordNo=1\"");
+        // A chart without levels pins nothing: its markers open their events.
+        assertThat(AiGanttChart.pins(MermaidGanttParser.parse("gantt\n  m :milestone, s1, 2026-11-23, 0d")
+                .getSections().getFirst().tasks().getFirst(), MermaidGanttParser.parse("gantt\n  m :milestone, s1, "
+                                                                                      + "2026-11-23, 0d"))).isFalse();
+    }
+
+    @Test
+    void aFirstDayWithoutATickOfItsOwnHasItsDateEndingBeforeTheNextMidnight() {
+        // The headless chart review (2026-11-28): a span from 20:03 had no date until the next midnight's.
+        final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section ns-gw01
+                    remote_session :2026-09-15 20:03:00, 2026-09-15 21:59:00
+                    remote_session :2026-09-18 08:26:00, 2026-09-18 16:47:00
+                """));
+        final Matcher date = Pattern.compile("<text class=\"ai-gantt-tick ai-gantt-date\" x=\"([0-9.]+)\" y=\"[0-9]+\" "
+                                             + "text-anchor=\"(start|end)\">([^<]*)</text>").matcher(svg);
+        final List<String> dates = new ArrayList<>();
+        while (date.find()) {
+            dates.add(date.group(3) + "/" + date.group(2));
+        }
+        assertThat(dates).containsExactly("Tue 15 Sep 2026/end", "Wed 16 Sep 2026/start", "Thu 17 Sep 2026/start",
+                "Fri 18 Sep 2026/start");
     }
 
     @Test

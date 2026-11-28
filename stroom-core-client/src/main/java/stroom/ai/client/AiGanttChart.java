@@ -34,10 +34,12 @@ import java.util.Set;
 /// a time axis below and a legend. A bar shows its title in it where it fits, and a small diamond at each end for its
 /// start and end events. Each task, and each of its ends, says which it is (data attributes) for
 /// [AiGanttInteraction] to show Stroom's own tooltip of it ([AiGanttTooltips]) when it is pointed at; a legend item
-/// cut short keeps its whole name for its tooltip. An end, or a marker, whose event the block names in Stroom
-/// (`%% refs`) keeps the chat's link opening it, for a click to follow. Every text is escaped; the colours and
-/// lines are CSS classes, themed for light and dark (`ask-stroom-ai.css`). The layout's maths are here, apart from
-/// the markup, so they can be tested.
+/// or a lane's label cut short keeps its whole name for its tooltip (a lane's label cut from its middle, so the end
+/// that tells lanes apart shows). A bar's end, or a marker a click doesn't pin ([#pins]), whose event the block
+/// names in Stroom (`%% refs`) keeps the chat's link opening it, for a click to follow. The notes the tools add to
+/// a title ("(incomplete)", "(times in ...)") are drawn in a line of their own below it ([#titleParts]). Every text
+/// is escaped; the colours and lines are CSS classes, themed for light and dark (`ask-stroom-ai.css`). The layout's
+/// maths are here, apart from the markup, so they can be tested.
 ///
 /// Colours: a chart without levels colours each task by its name (eight colours in the order the names first
 /// appear, the rest grey). A chart with levels colours each task by its level-1 activity (the task it belongs to at
@@ -53,8 +55,9 @@ import java.util.Set;
 /// its day's lane (and in the next day's where it runs past midnight); its zoom is on the time of day too.
 ///
 /// Axis: the times closest to the plot, the dates in a second row below them (each date once, at its first tick or
-/// at midnight); the step and format of the ticks chosen from the span drawn (seconds, minutes, hours or days), so
-/// they are redone on every zoom; a chart of day lanes shows the time of day only.
+/// at midnight; a first day too short for its date at its first tick has it ending at the next midnight); the step
+/// and format of the ticks chosen from the span drawn (seconds, minutes, hours or days), so they are redone on every
+/// zoom; a chart of day lanes shows the time of day only.
 ///
 /// Interaction without drawing again ([AiGanttInteraction]): every child-to-parent connector is drawn, hidden until
 /// the links are shown or its task is in focus; the task in focus, the links shown and the series picked out are
@@ -67,7 +70,7 @@ final class AiGanttChart {
     /// The width a chart is first drawn at in the chat, before it is drawn again at the width it has room for
     /// ([#fitWidth]).
     static final int WIDTH = 720;
-    /// The least width a chart is drawn at, e.g. in a small dialog.
+    /// The least width a chart is drawn at, e.g. in a small dialog or the side panel (scrolled sideways there).
     static final int MIN_WIDTH = 480;
     /// The least room between two ticks, in pixels, on a chart drawn wider than [#WIDTH].
     static final int TICK_SPACING = 70;
@@ -141,8 +144,10 @@ final class AiGanttChart {
     /// The attribute on a bar's end marker, or a marker, whose event is in Stroom: the chat's link opening it
     /// ([#eventLink]), which a click on it follows.
     static final String EVENT_LINK_ATTRIBUTE = "data-event-link";
-    /// The attribute on a legend item cut short giving its whole text, for its tooltip.
+    /// The attribute on a legend item, or a lane's label, cut short giving its whole text, for its tooltip.
     static final String FULL_TEXT_ATTRIBUTE = "data-full-text";
+    /// The class of the line of a title's notes, below it.
+    static final String TITLE_NOTE_CLASS = "ai-gantt-title-note";
     /// The class of the task in focus (pointed at or pinned).
     static final String CURRENT_CLASS = "ai-gantt-task--current";
     /// The class of the parent and children of the task in focus.
@@ -170,6 +175,13 @@ final class AiGanttChart {
 
     private static final int PADDING = 12;
     private static final int TITLE_HEIGHT = 26;
+    // The line of a title's notes below it.
+    private static final int TITLE_NOTE_HEIGHT = 16;
+    private static final String NOTE_SEPARATOR = " · ";
+    // The note a timeline's title has where it is incomplete, and the first words of the one naming its time zone.
+    private static final String INCOMPLETE_NOTE = "incomplete";
+    private static final String ZONE_NOTE = "times in ";
+    private static final String ELLIPSIS = "…";
     private static final int LANE_LABEL_WIDTH = 150;
     private static final int LANE_LABEL_CHARS = 22;
     private static final int PLOT_LEFT = PADDING + LANE_LABEL_WIDTH;
@@ -184,6 +196,8 @@ final class AiGanttChart {
     private static final int DAY_AXIS_HEIGHT = 22;
     // The room a date on the axis takes, so the first tick's isn't written over the next day's.
     private static final int DATE_LABEL_WIDTH = 100;
+    // The room between a first day's date ending before the next midnight and that midnight's date.
+    private static final int DATE_GAP = 6;
     private static final int LEGEND_ROW_HEIGHT = 18;
     private static final int LEGEND_SWATCH = 10;
     private static final int LEGEND_CHAR_WIDTH = 7;
@@ -247,8 +261,9 @@ final class AiGanttChart {
 
     /// @param available The width, in pixels, a chart has room for in the chat; 0 or less when it isn't known
     ///                  (the chat hidden, say).
-    /// @return The width to draw it at: the room it has, but at least [#MIN_WIDTH] (scaled down to fit below that,
-    /// so its labels don't crowd); 0 when the room isn't known, to leave it as drawn.
+    /// @return The width to draw it at: the room it has, but at least [#MIN_WIDTH], so it stays readable (in a
+    /// narrower room, e.g. the side panel, it is scrolled sideways rather than scaled down to a size too small to
+    /// read); 0 when the room isn't known, to leave it as drawn.
     static int fitWidth(final int available) {
         return available <= 0
                 ? 0
@@ -321,14 +336,22 @@ final class AiGanttChart {
         final StringBuilder body = new StringBuilder();
         int y = PADDING;
         if (gantt.getTitle() != null && !gantt.getTitle().isEmpty()) {
+            final TitleParts parts = titleParts(gantt.getTitle());
             body.append("<text class=\"ai-gantt-title\" x=\"").append(PADDING).append("\" y=\"").append(y + 14)
-                    .append("\">").append(AiChatOverview.escape(gantt.getTitle())).append("</text>");
+                    .append("\">").append(AiChatOverview.escape(parts.title())).append("</text>");
             y += TITLE_HEIGHT;
+            if (parts.notes() != null) {
+                // Below it, whole, rather than cut off at its end.
+                body.append("<text class=\"").append(TITLE_NOTE_CLASS).append("\" x=\"").append(PADDING)
+                        .append("\" y=\"").append(y + 2).append("\">").append(AiChatOverview.escape(parts.notes()))
+                        .append("</text>");
+                y += TITLE_NOTE_HEIGHT;
+            }
         }
         final int plotTop = y;
         final StringBuilder lanes = new StringBuilder();
         final List<Box> boxes = new ArrayList<>();
-        final Drawing drawing = new Drawing(drawn, colours, scale, highlight, focus, boxes);
+        final Drawing drawing = new Drawing(drawn, levels > 0, colours, scale, highlight, focus, boxes);
         final List<Section> sections = drawn.getSections();
         for (int laneIndex = 0; laneIndex < sections.size(); laneIndex++) {
             final Section section = sections.get(laneIndex);
@@ -400,6 +423,73 @@ final class AiGanttChart {
         return fit - 1 >= MIN_BAR_LABEL_CHARS
                 ? name.substring(0, fit - 1) + "…"
                 : null;
+    }
+
+    /// @param title A chart's title.
+    /// @return It apart from the notes the tools add at its end, each in brackets: "(incomplete)" (or what is left
+    /// of it where an older title was cut short in it, e.g. "(incomplet…") and "(times in ...)"; the notes as one
+    /// line, each with a capital, e.g. "Incomplete · Times in UTC", or null for none. A title of notes alone is
+    /// kept whole, with none.
+    static TitleParts titleParts(final String title) {
+        if (title == null) {
+            return new TitleParts("", null);
+        }
+        String rest = title.strip();
+        final List<String> notes = new ArrayList<>();
+        while (true) {
+            final int open = noteStart(rest);
+            if (open <= 0) {
+                break;
+            }
+            final String note = rest.substring(open + 1, rest.endsWith(")")
+                    ? rest.length() - 1
+                    : rest.length());
+            notes.add(0, note.endsWith(ELLIPSIS)
+                    ? INCOMPLETE_NOTE
+                    : note);
+            rest = rest.substring(0, open).strip();
+        }
+        if (notes.isEmpty() || rest.isEmpty()) {
+            return new TitleParts(title, null);
+        }
+        final List<String> shown = new ArrayList<>();
+        notes.forEach(note -> shown.add(Character.toUpperCase(note.charAt(0)) + note.substring(1)));
+        return new TitleParts(rest, String.join(NOTE_SEPARATOR, shown));
+    }
+
+    /// @param name     A lane's name.
+    /// @param maxChars The most characters its label shows.
+    /// @return Its label: all of it where it fits, else its start and its end with an ellipsis between them, the
+    /// end the longer, as it is what tells lanes of a common start apart (e.g. "sites/finance/Finance ..."). A
+    /// character of two code units is never cut in half.
+    static String laneLabel(final String name, final int maxChars) {
+        if (name == null || name.length() <= maxChars) {
+            return name;
+        }
+        final int kept = maxChars - 1;
+        int head = kept / 2;
+        int tail = name.length() - (kept - head);
+        if (head > 0 && Character.isHighSurrogate(name.charAt(head - 1))) {
+            head--;
+        }
+        if (tail < name.length() && Character.isLowSurrogate(name.charAt(tail))) {
+            tail++;
+        }
+        return name.substring(0, head).strip() + ELLIPSIS + name.substring(tail).strip();
+    }
+
+    /// @param task  A task.
+    /// @param gantt The whole chart it is in, every level.
+    /// @return True if a click on it pins it, with its hierarchy and its tooltip (listing its events as links): a
+    /// task with an id in a chart with levels, a bar or a marker alike (a marker's own event a link in its tooltip,
+    /// asked for by the user, 2026-11-28, rather than opened by the click).
+    static boolean pins(final Task task, final MermaidGantt gantt) {
+        return pins(task, gantt.maxLevel() > 0);
+    }
+
+    // True if a click on a task pins it, in a chart with levels or without.
+    private static boolean pins(final Task task, final boolean levels) {
+        return levels && task.id() != null && !task.id().isEmpty();
     }
 
     /// @param current The series picked out, or null for none.
@@ -553,8 +643,9 @@ final class AiGanttChart {
     /// @return The axis's labels: a time at each tick in the first row, in a format chosen from the ticks' step
     /// (seconds under a minute, hours and minutes under a day, else the day and month; a time of day, to 24:00,
     /// where lanes are days); and, but where lanes are days, the dates in the second row, each once: at the first
-    /// tick (left out where the next date would be written over it) and at each midnight, or the years where the
-    /// ticks are days apart.
+    /// tick and at each midnight, or the years where the ticks are days apart. A first day with no room for its
+    /// date at its first tick (the next date would be written over it), or with no tick of its own (a span from the
+    /// evening before the first midnight), has its date ending just before the next midnight's.
     static List<AxisLabel> axisLabels(final Scale scale, final boolean dayLanes) {
         final int maxTicks = maxTicks(scale);
         final long step = step(scale.from(), scale.to(), maxTicks);
@@ -568,7 +659,7 @@ final class AiGanttChart {
         for (final long tick : ticks) {
             labels.add(new AxisLabel(scale.position(tick), dayLanes && tick >= DAY
                     ? "24:00"
-                    : format(tick, timeFormat), 1));
+                    : format(tick, timeFormat), 1, false));
         }
         if (dayLanes) {
             return labels;
@@ -577,7 +668,7 @@ final class AiGanttChart {
         if (step < DAY) {
             for (final long tick : ticks) {
                 if (Math.floorMod(tick, DAY) == 0) {
-                    dates.add(new AxisLabel(scale.position(tick), format(tick, "%a %d %b %Y"), 2));
+                    dates.add(new AxisLabel(scale.position(tick), format(tick, "%a %d %b %Y"), 2, false));
                 }
             }
             final long first = ticks.isEmpty()
@@ -586,20 +677,36 @@ final class AiGanttChart {
             final double firstX = scale.position(first);
             final boolean firstIsMidnight = !dates.isEmpty() && dates.get(0).x() == firstX;
             if (!firstIsMidnight && (dates.isEmpty() || dates.get(0).x() - firstX >= DATE_LABEL_WIDTH)) {
-                dates.add(0, new AxisLabel(firstX, format(first, "%a %d %b %Y"), 2));
+                dates.add(0, new AxisLabel(firstX, format(first, "%a %d %b %Y"), 2, false));
+            } else if (!dates.isEmpty()
+                       && Math.floorDiv(scale.from(), DAY) < Math.floorDiv(firstMidnight(ticks), DAY)) {
+                // A first day with no room for its date at its first tick (or no tick at all, e.g. a span from the
+                // evening): its date ends just before the next midnight's, over the lane labels' column if need be.
+                dates.add(0, new AxisLabel(dates.get(0).x() - DATE_GAP, format(scale.from(), "%a %d %b %Y"), 2,
+                        true));
             }
         } else {
             String year = null;
             for (final long tick : ticks) {
                 final String own = format(tick, "%Y");
                 if (!own.equals(year)) {
-                    dates.add(new AxisLabel(scale.position(tick), own, 2));
+                    dates.add(new AxisLabel(scale.position(tick), own, 2, false));
                     year = own;
                 }
             }
         }
         labels.addAll(dates);
         return labels;
+    }
+
+    // The first tick at midnight (there is one where this is asked).
+    private static long firstMidnight(final List<Long> ticks) {
+        for (final long tick : ticks) {
+            if (Math.floorMod(tick, DAY) == 0) {
+                return tick;
+            }
+        }
+        return Long.MIN_VALUE;
     }
 
     /// @param tasks A section's tasks, each drawn from its start to its end.
@@ -924,12 +1031,14 @@ final class AiGanttChart {
                 .append("\" width=\"").append(width - 2 * PADDING).append("\" height=\"").append(height)
                 .append("\"/>");
         sb.append("<text class=\"ai-gantt-lane-label\" x=\"").append(PADDING + 6).append("\" y=\"")
-                .append(top + height / 2 + 4).append("\">")
-                .append(AiChatOverview.escape(shortened(section.name(), LANE_LABEL_CHARS)));
-        if (section.name().length() > LANE_LABEL_CHARS) {
-            sb.append("<title>").append(AiChatOverview.escape(section.name())).append("</title>");
+                .append(top + height / 2 + 4).append('"');
+        final String label = laneLabel(section.name(), LANE_LABEL_CHARS);
+        if (!label.equals(section.name())) {
+            // Cut short: its whole name kept for Stroom's own tooltip, as a legend item's.
+            sb.append(' ').append(FULL_TEXT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(section.name()))
+                    .append('"');
         }
-        sb.append("</text>");
+        sb.append('>').append(AiChatOverview.escape(label)).append("</text>");
         for (int row = 0; row < rows.size(); row++) {
             final int centre = top + LANE_PADDING + row * ROW_HEIGHT + ROW_HEIGHT / 2;
             for (final Piece piece : rows.get(row)) {
@@ -974,8 +1083,11 @@ final class AiGanttChart {
         final double right = right(piece, scale);
         drawing.boxes().add(new Box(task, left, right, centre, task.isMarker(), laneIndex, piece.continued()));
         if (task.isMarker()) {
+            // A marker a click pins lists its event as a link in its pinned tooltip; another opens it on a click.
             sb.append("<path class=\"ai-gantt-marker ").append(classes).append('"').append(seriesAttribute)
-                    .append(eventLinkAttribute(task, true)).append(" d=\"")
+                    .append(pins(task, drawing.levels())
+                            ? ""
+                            : eventLinkAttribute(task, true)).append(" d=\"")
                     .append(diamond(scale.position(piece.from()), centre, MARKER_RADIUS))
                     .append("\"/></g>");
             return;
@@ -1112,9 +1224,12 @@ final class AiGanttChart {
                         .append(bottom + TIME_ROW).append("\" text-anchor=\"middle\">")
                         .append(AiChatOverview.escape(label.text())).append("</text>");
             } else {
-                // A date: from its tick on, so it never runs left of the day it names.
+                // A date: from its tick on, so it never runs left of the day it names; a first day's without room
+                // there, ending before the next day's.
                 sb.append("<text class=\"ai-gantt-tick ai-gantt-date\" x=\"").append(x).append("\" y=\"")
-                        .append(bottom + DATE_ROW).append("\" text-anchor=\"start\">")
+                        .append(bottom + DATE_ROW).append("\" text-anchor=\"").append(label.end()
+                                ? "end"
+                                : "start").append("\">")
                         .append(AiChatOverview.escape(label.text())).append("</text>");
             }
         }
@@ -1203,6 +1318,38 @@ final class AiGanttChart {
         }
         sb.append("</g>");
         return y + LEGEND_ROW_HEIGHT;
+    }
+
+    // Where the note at the end of a title starts (its opening bracket), or -1 if it doesn't end with one: a
+    // bracketed "incomplete" or "times in ...", or an "(incomplete" cut short with an ellipsis.
+    private static int noteStart(final String text) {
+        if (text.endsWith(")")) {
+            int depth = 0;
+            for (int i = text.length() - 1; i >= 0; i--) {
+                final char c = text.charAt(i);
+                if (c == ')') {
+                    depth++;
+                } else if (c == '(') {
+                    depth--;
+                    if (depth == 0) {
+                        final String inner = text.substring(i + 1, text.length() - 1);
+                        return inner.equals(INCOMPLETE_NOTE) || inner.startsWith(ZONE_NOTE)
+                                ? i
+                                : -1;
+                    }
+                }
+            }
+            return -1;
+        } else if (text.endsWith(ELLIPSIS)) {
+            final int open = text.lastIndexOf('(');
+            final String inner = open < 0
+                    ? ""
+                    : text.substring(open + 1, text.length() - ELLIPSIS.length());
+            return !inner.isEmpty() && INCOMPLETE_NOTE.startsWith(inner)
+                    ? open
+                    : -1;
+        }
+        return -1;
     }
 
     // A piece's ends are held to the span drawn, so a zoomed chart cuts it at the plot's edges.
@@ -1350,7 +1497,21 @@ final class AiGanttChart {
     /// @param x    Where it is.
     /// @param text What it says.
     /// @param row  1 for the times, 2 for the dates below them.
-    record AxisLabel(double x, String text, int row) {
+    /// @param end  True if it ends at `x` (a first day's date before the next midnight's), false if it starts or is
+    ///             centred there.
+    record AxisLabel(double x, String text, int row, boolean end) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A chart's title apart from its notes ([#titleParts]).
+    ///
+    /// @param title The title.
+    /// @param notes The notes, as one line, or null for none.
+    record TitleParts(String title, String notes) {
 
     }
 
@@ -1527,9 +1688,11 @@ final class AiGanttChart {
     // --------------------------------------------------------------------------------
 
 
-    // What every task of a drawing is drawn with: the chart drawn, its colours, its scale, the series picked out,
-    // the task in focus (null for none), and where each task drawn is (filled as they are drawn).
+    // What every task of a drawing is drawn with: the chart drawn, whether the whole chart has levels (so a click
+    // pins a task with an id), its colours, its scale, the series picked out, the task in focus (null for none), and
+    // where each task drawn is (filled as they are drawn).
     private record Drawing(MermaidGantt gantt,
+                           boolean levels,
                            Colours colours,
                            Scale scale,
                            String highlight,

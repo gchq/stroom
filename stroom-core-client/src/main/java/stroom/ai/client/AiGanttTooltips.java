@@ -40,10 +40,11 @@ import java.util.function.Consumer;
 ///   what it contains (its first few children's names);
 /// * for any other: the events it starts and ends at and what they were of, then what it is and its events.
 ///
-/// A bar's end has its own: its event, when, what it was of, and its bar. An end, or a marker, whose event is in
-/// Stroom (the block's `%% refs`) adds that a click opens it. A bar pinned by a click has its tooltip kept open by
-/// it ([#pinned]), listing the events it starts and ends at (a marker's own) as links, which open them. A legend
-/// item cut short shows its whole name; the chart's help button, how to use the chart. The lines are worked out
+/// A bar's end has its own: its event, when, what it was of, and its bar. An end, or a marker a click doesn't pin
+/// ([AiGanttChart#pins]), whose event is in Stroom (the block's `%% refs`) adds that a click opens it. A bar or a
+/// marker pinned by a click has its tooltip kept open by it ([#pinned]), listing the events it starts and ends at
+/// (a marker's own) as links, which open them. A legend item or a lane's label cut short shows its whole name; the
+/// chart's help button, how to use the chart. The lines are worked out
 /// apart from the markup, so they can be tested.
 final class AiGanttTooltips {
 
@@ -74,7 +75,7 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour ([AiGanttChart#colourClass]).
     /// @return Its tooltip.
     static SafeHtml task(final Task task, final MermaidGantt gantt, final String colour) {
-        return html(task.name(), colour, lines(task, gantt), hint(task, null), List.of());
+        return html(task.name(), colour, lines(task, gantt), hint(task, null, gantt), List.of());
     }
 
     /// @param task   A task pinned by a click.
@@ -91,16 +92,19 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour.
     /// @return The tooltip of its end: the event it is (or "Start" or "End"), when, what it was of, and the bar.
     static SafeHtml edge(final Task task, final boolean start, final String colour) {
-        return html(edgeName(task, start), colour, edgeLines(task, start), hint(task, start), List.of());
+        return html(edgeName(task, start), colour, edgeLines(task, start), hint(task, start, null), List.of());
     }
 
     /// @param task  A task.
     /// @param start For one of a bar's ends, true for its start and false for its end; null for the task itself.
+    /// @param gantt The whole chart it is in (every level), for whether a click pins it; null for an end.
     /// @return What its tooltip adds where a click opens its event ([#OPEN_HINT]): for an end whose event is in
-    /// Stroom, or a marker whose is; null otherwise (a bar itself pins its hierarchy).
-    static String hint(final Task task, final Boolean start) {
+    /// Stroom, or a marker whose is that a click doesn't pin ([AiGanttChart#pins]); null otherwise (a bar itself, and
+    /// a marker a click pins, pin their hierarchy, the pinned tooltip linking their events).
+    static String hint(final Task task, final Boolean start, final MermaidGantt gantt) {
         if (start == null) {
             return task.isMarker() && AiGanttChart.eventLink(task, true) != null
+                   && (gantt == null || !AiGanttChart.pins(task, gantt))
                     ? OPEN_HINT
                     : null;
         }
@@ -141,10 +145,11 @@ final class AiGanttTooltips {
                                    + "Double-click, or Reset zoom, to see the whole period again."));
         lines.add(new Line("Time", "Point at the chart away from a bar to see the time under the pointer."));
         if (levels) {
-            lines.add(new Line("Spans", "Point at a bar to see what it holds, with its parent and children "
-                                        + "outlined; click it to keep that and its tooltip, with links to its "
-                                        + "events (click it again, or press Escape, to let go)."));
-            lines.add(new Line("Events", "Click a bar's end, or a marker, to open its event, where it has one."));
+            lines.add(new Line("Spans", "Point at a bar or a marker to see what it holds, with its parent and "
+                                        + "children outlined; click it to keep that and its tooltip, with links to "
+                                        + "its events (click it again, or press Escape, to let go)."));
+            lines.add(new Line("Events", "Click a bar's end to open its event, where it has one; a marker's is a "
+                                         + "link in its tooltip once clicked."));
             lines.add(new Line("Detail", "Activities, Themes or Full detail: the spans at that level."));
             lines.add(new Line("Colours", "By relation colours each span as the activity it is part of; By kind "
                                           + "colours it by what kind of span it is."));
@@ -158,8 +163,8 @@ final class AiGanttTooltips {
         return lines;
     }
 
-    /// @param text   A legend item's whole text.
-    /// @param colour The class of its colour.
+    /// @param text   A legend item's, or a lane label's, whole text.
+    /// @param colour The class of its colour, or null for none (a lane's).
     /// @return Its tooltip: its text alone.
     static SafeHtml legend(final String text, final String colour) {
         return html(text, colour, List.of(), null, List.of());

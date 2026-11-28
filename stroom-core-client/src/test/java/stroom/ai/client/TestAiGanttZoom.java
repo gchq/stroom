@@ -256,10 +256,42 @@ class TestAiGanttZoom {
         final double midnight = overnight.stream().filter(label -> "00:00".equals(label.text())).findFirst()
                 .orElseThrow().x();
         assertThat(overnight.stream().filter(label -> label.row() == 2).toList().get(1).x()).isEqualTo(midnight);
-        // A midnight just after the first tick: the first tick's date left out, so it isn't written over.
+        // A midnight just after the first tick: the first tick's date ends before the midnight's, so it isn't
+        // written over, yet the first day still has its date (the headless chart review, 2026-11-28).
         final List<AiGanttChart.AxisLabel> late = AiGanttChart.axisLabels(new Scale(NINE + 14 * HOUR + 30 * MINUTE,
                 NINE + 19 * HOUR, 162, 700), false);
-        assertThat(texts(late, 2)).containsExactly("Tue 24 Nov 2026");
+        assertThat(texts(late, 2)).containsExactly("Mon 23 Nov 2026", "Tue 24 Nov 2026");
+        final List<AiGanttChart.AxisLabel> lateDates = late.stream().filter(label -> label.row() == 2).toList();
+        assertThat(lateDates.get(0).end()).isTrue();
+        assertThat(lateDates.get(0).x()).isEqualTo(lateDates.get(1).x() - 6);
+        assertThat(lateDates.get(1).end()).isFalse();
+    }
+
+    @Test
+    void aSpanFromTheEveningHasItsFirstDaysDateThoughNoTickIsInIt() {
+        // 20:03 to the next day's evening: six-hourly ticks from midnight, none in the first day.
+        final long evening = NINE + 11 * HOUR + 3 * MINUTE;
+        final List<AiGanttChart.AxisLabel> labels = AiGanttChart.axisLabels(new Scale(evening, evening + DAY, 162,
+                700), false);
+
+        assertThat(texts(labels, 1).getFirst()).isEqualTo("00:00");
+        assertThat(texts(labels, 2)).containsExactly("Mon 23 Nov 2026", "Tue 24 Nov 2026");
+        assertThat(labels.stream().filter(label -> label.row() == 2).toList().getFirst().end()).isTrue();
+        // One starting at midnight has no day before it.
+        assertThat(texts(AiGanttChart.axisLabels(new Scale(NINE + 15 * HOUR, NINE + 15 * HOUR + DAY, 162, 700),
+                false), 2)).containsExactly("Tue 24 Nov 2026", "Wed 25 Nov 2026");
+    }
+
+    @Test
+    void aDraggedBandsTimesAreWrittenOutsideItInThePlotElseInsideNeverOverTheLaneLabels() {
+        // The headless chart review (2026-11-28): the left time ran over the first lane's label.
+        assertThat(AiGanttZoom.extent(170, 60, true, 162, 700)).isEqualTo(new AiGanttZoom.Extent(173, false));
+        assertThat(AiGanttZoom.extent(400, 60, true, 162, 700)).isEqualTo(new AiGanttZoom.Extent(397, true));
+        assertThat(AiGanttZoom.extent(225, 60, true, 162, 700)).isEqualTo(new AiGanttZoom.Extent(222, true));
+        assertThat(AiGanttZoom.extent(224, 60, true, 162, 700)).isEqualTo(new AiGanttZoom.Extent(227, false));
+        // The right: outside where it fits before the plot's right.
+        assertThat(AiGanttZoom.extent(400, 60, false, 162, 700)).isEqualTo(new AiGanttZoom.Extent(403, false));
+        assertThat(AiGanttZoom.extent(690, 60, false, 162, 700)).isEqualTo(new AiGanttZoom.Extent(687, true));
     }
 
     @Test

@@ -45,7 +45,7 @@ class TestAiMermaidCharts {
 
         assertThat(drawn)
                 .startsWith("<p>Alice's morning:</p>\n<div class=\"ai-gantt\" data-gantt=\"gantt&#10;")
-                .contains(">R&amp;D (times in UTC)</text>")
+                .contains(">R&amp;D</text>", ">Times in UTC</text>")
                 .contains("<div class=\"ai-gantt-plot\"><svg ")
                 .endsWith("</svg></div></div>\n<p>Folded: nothing.</p>")
                 .doesNotContain("<pre>", "language-mermaid");
@@ -231,7 +231,7 @@ class TestAiMermaidCharts {
         final String drawn = AiMermaidCharts.drawCharts("<p>Alice's morning:</p>\n" + GANTT_BLOCK
                                                         + "\n<p><em>(Chart not available.)</em></p>");
         assertThat(drawn).contains("<div class=\"ai-gantt\" data-gantt=\"gantt&#10;")
-                .contains(">R&amp;D (times in UTC)</text>")
+                .contains(">R&amp;D</text>", ">Times in UTC</text>")
                 .endsWith("<p><em>(Chart not available.)</em></p>");
         assertThat(AiMermaidCharts.chart(fenced)).isEqualTo(AiMermaidCharts.chart(chart)).isNotNull();
     }
