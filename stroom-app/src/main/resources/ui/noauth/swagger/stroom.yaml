@@ -14274,6 +14274,7 @@ components:
             enum:
             - EXACT
             - ISO
+            - CLOCK
             - PATTERN
       description: The string formatting to apply to a duration value
     DurationSetting:

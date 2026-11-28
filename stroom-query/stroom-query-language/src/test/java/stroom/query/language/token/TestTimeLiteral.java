@@ -16,6 +16,7 @@
 
 package stroom.query.language.token;
 
+import stroom.query.language.types.TextReader;
 import stroom.util.shared.time.SimpleDuration;
 import stroom.util.shared.time.TimeUnit;
 
@@ -27,6 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Period;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -206,6 +208,36 @@ class TestTimeLiteral {
     void testFormatCompound(final String duration, final String expected) {
         assertThat(TimeLiteral.formatCompound(Duration.parse(duration))).isEqualTo(expected);
         assertThat(TimeLiteral.parseCompoundDuration(expected)).isEqualTo(Duration.parse(duration));
+    }
+
+    // A clock has days only if there are any, and a fraction of a second only if there is one, of 3, 6 or 9 digits.
+    // The reader reads it back.
+    @ParameterizedTest
+    @CsvSource({
+            "PT0S,00:00:00",
+            "PT1M1S,00:01:01",
+            "PT26H30M,1.02:30:00",
+            "PT23H59M59S,23:59:59",
+            "PT-1.5S,-00:00:01.500",
+            "PT0.000001S,00:00:00.000001",
+            "PT0.000000001S,00:00:00.000000001",
+            "PT-25H-0.12345678S,-1.01:00:00.123456780",
+            "PT87649401H,3652058.09:00:00"})
+    void testFormatClock(final String duration, final String expected) {
+        assertThat(TimeLiteral.formatClock(Duration.parse(duration))).isEqualTo(expected);
+        assertThat(TextReader.readDuration(expected)).isEqualTo(Duration.parse(duration));
+    }
+
+    // The digits of a clock are the same whatever the locale.
+    @Test
+    void testFormatClockInLocaleWithOtherDigits() {
+        final Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
+            assertThat(TimeLiteral.formatClock(Duration.parse("PT26H30M1.5S"))).isEqualTo("1.02:30:01.500");
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, locale);
+        }
     }
 
     @ParameterizedTest

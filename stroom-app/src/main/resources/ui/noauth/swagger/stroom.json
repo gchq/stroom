@@ -19777,7 +19777,7 @@
             "style" : {
               "type" : "string",
               "description" : "How the duration is written. Defaults to EXACT",
-              "enum" : [ "EXACT", "ISO", "PATTERN" ]
+              "enum" : [ "EXACT", "ISO", "CLOCK", "PATTERN" ]
             }
           }
         } ],

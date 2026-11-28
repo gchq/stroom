@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v8.0]
 
+* A double whose size is below 0.000001 or from 1e21 up is now shown with an exponent, as JavaScript and JSON show it, so `1e-7`
+  where it was `0.0000001`, and `-1e+300` where it was 301 digits. A float is shown by its own shortest digits, so the
+  float 0.1 is `0.1` where it was `0.10000000149011612`. This is so in `toString()`, `concat()` and a column with a
+  General format.
+
+  **Review expressions and filters that match the text of very small or very large numbers**, e.g. one that compares
+  `toString(x)` with `'0.0000001'`.
+
 * Functions and operators no longer read text as a number, a date, a duration or a boolean: only the casts, `to…()`,
   and `parse…()` read text. A constant of a type that a function doesn't take is refused when the expression is
   parsed, with the cast that would make it one, and a value of a row of such a type is an error for the row. So

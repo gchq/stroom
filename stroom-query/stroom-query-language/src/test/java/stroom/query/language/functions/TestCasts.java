@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.api.token.TokenException;
 import stroom.query.language.types.TextReader;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -28,6 +29,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -169,6 +174,45 @@ class TestCasts {
             "ip:10.0.0.1|10.0.0.1"})
     void toText(final String field, final String expected) throws ParseException {
         assertThat(eval("toString(${field})", field(field))).isEqualTo(ValString.create(expected));
+    }
+
+    // Casting the text that a value is shown as gives the same value back, for every type but a list, JSON, XML or an
+    // error.
+    @Test
+    void shownTextCastsBack() {
+        final Supplier<ZoneId> utc = () -> ZoneOffset.UTC;
+        final List<Val> values = List.of(
+                ValLong.create(-5),
+                ValDouble.create(0.1),
+                ValDouble.create(1e-7),
+                ValDouble.create(-1.5e300),
+                ValFloat.create(0.1F),
+                ValFloat.create(3.4e38F),
+                ValDecimal.create(new BigDecimal("-12345678901234567890.123456789")),
+                ValBoolean.TRUE,
+                ValDate.create(LocalDate.of(2024, 7, 1)),
+                ValDateTime.create(Instant.parse("2024-07-01T09:30:00.123456789Z")),
+                ValDuration.create(Duration.parse("-PT26H30M0.001500001S")),
+                ValDuration.create(Duration.ZERO),
+                ValPeriod.create(Period.of(1, 2, 3)),
+                ValIp.create(new byte[]{32, 1, 13, -72, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}));
+        for (final Val value : values) {
+            final Val text = ValString.create(value.toString());
+            final Val cast = switch (value.type()) {
+                case LONG -> Casts.toLong(text);
+                case DOUBLE -> Casts.toDouble(text);
+                case FLOAT -> Casts.toFloat(text);
+                case DECIMAL -> Casts.toDecimal(text);
+                case BOOLEAN -> Casts.toBoolean(text);
+                case DATE -> Casts.toDate(text, utc);
+                case DATETIME -> Casts.toDateTime(text, utc, utc);
+                case DURATION -> Casts.toDuration(text);
+                case PERIOD -> Casts.toPeriod(text);
+                case IP -> Casts.toIp(text);
+                default -> throw new IllegalStateException(value.type().toString());
+            };
+            assertThat(cast).as(value.type() + " " + value).isEqualTo(value);
+        }
     }
 
     // A constant that can't be cast is reported when the expression is parsed, other than null, rather than being

@@ -48,6 +48,9 @@ class TestDurationFormatter {
         assertThat(format(new DurationFormatSettings(null, null), DURATION)).isEqualTo("2d1h30m5s");
         assertThat(format(new DurationFormatSettings(Style.EXACT, "hh"), DURATION)).isEqualTo("2d1h30m5s");
         assertThat(format(new DurationFormatSettings(Style.ISO, "hh"), DURATION)).isEqualTo("PT49H30M5S");
+        assertThat(format(new DurationFormatSettings(Style.CLOCK, "hh"), DURATION)).isEqualTo("2.01:30:05");
+        assertThat(format(new DurationFormatSettings(Style.CLOCK, null), ValDuration.create(-1_500L)))
+                .isEqualTo("-00:00:01.500");
         assertThat(format(pattern("d.hh:mm:ss"), DURATION)).isEqualTo("2.01:30:05");
         assertThat(format(pattern("hh:mm"), DURATION)).isEqualTo("49:30");
     }

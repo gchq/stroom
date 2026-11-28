@@ -21,6 +21,8 @@ import stroom.query.api.DurationPattern;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValDurationUtil;
+import stroom.query.language.functions.ValString;
+import stroom.query.language.token.TimeLiteral;
 
 import java.util.function.UnaryOperator;
 
@@ -45,6 +47,7 @@ public class DurationFormatter implements Formatter {
         final UnaryOperator<Val> formatter = switch (settings.getStyle()) {
             case EXACT -> UnaryOperator.identity();
             case ISO -> ValDurationUtil::formatISODuration;
+            case CLOCK -> DurationFormatter::formatClock;
             case PATTERN -> createPatternFormatter(settings.getPattern());
         };
         return new DurationFormatter(formatter);
@@ -59,6 +62,10 @@ public class DurationFormatter implements Formatter {
             return UnaryOperator.identity();
         }
         return duration -> ValDurationUtil.formatDuration(duration, durationPattern);
+    }
+
+    private static Val formatClock(final Val duration) {
+        return ValString.create(TimeLiteral.formatClock(((ValDuration) duration).toDuration()));
     }
 
     @Override

@@ -103,6 +103,9 @@ public final class DurationFormatSettings implements FormatSettings {
         EXACT("Exact"),
         /// ISO 8601, such as `PT49H30M`.
         ISO("ISO 8601"),
+        /// A clock, in the way of Kusto, such as `2.01:30:00`, with days and a fraction of a second only if there
+        /// are any, the fraction of 3, 6 or 9 digits as a datetime has, where Kusto's has 7.
+        CLOCK("Clock"),
         /// With a pattern.
         PATTERN("Pattern");
 

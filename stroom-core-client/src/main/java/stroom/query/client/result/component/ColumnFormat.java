@@ -154,6 +154,7 @@ public class ColumnFormat extends Component {
         durationStyle.addValueChangeHandler(this::onDurationStyle);
         durationStyle.addItem(Style.EXACT);
         durationStyle.addItem(Style.ISO);
+        durationStyle.addItem(Style.CLOCK);
         durationStyle.addItem(Style.PATTERN);
         // All of them, as the text is a whole pattern and not the start of one
         durationPattern.setSource((text, consumer) -> consumer.accept(STANDARD_DURATION_PATTERNS));

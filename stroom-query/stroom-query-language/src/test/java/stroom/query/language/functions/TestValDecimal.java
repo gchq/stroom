@@ -103,6 +103,9 @@ class TestValDecimal {
         // A double as its shortest text, so 0.1 is the decimal 0.1.
         assertThat(comparator.compare(decimal("0.1"), ValDouble.create(0.1))).isZero();
         assertThat(comparator.compare(decimal("0.10000000000000001"), ValDouble.create(0.1))).isPositive();
+        // A float is compared by its own shortest text, as it is shown.
+        assertThat(comparator.compare(decimal("0.1"), ValFloat.create(0.1F))).isZero();
+        assertThat(comparator.compare(ValFloat.create(0.1F), decimal("0.10000000149011612"))).isNegative();
         assertThat(comparator.compare(ValDouble.create(-2.5), decimal("-2.4"))).isNegative();
         // Text by its exact value, not one that is cut to a whole number.
         assertThat(comparator.compare(decimal("1.2"), ValString.create("1.5"))).isNegative();

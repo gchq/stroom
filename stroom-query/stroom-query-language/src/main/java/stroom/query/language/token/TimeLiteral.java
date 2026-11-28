@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.time.Period;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -252,6 +253,42 @@ public final class TimeLiteral {
                 sb.append(quotientAndRemainder[0]).append(unit);
             }
             remainder = quotientAndRemainder[1];
+        }
+        return sb.toString();
+    }
+
+    /// Writes a length as a clock, in the way of Kusto: days and a point only if there are any, then hours, minutes
+    /// and seconds of two digits, then a fraction of a second only if there is one, of 3, 6 or 9 digits as it needs,
+    /// as a datetime is shown, where Kusto's has 7. [TextReader#readDuration(String)] reads it.
+    ///
+    /// @param duration The length, to the nanosecond.
+    /// @return The length, such as `1.02:30:00`, `02:30:00` or `-00:00:01.500`.
+    public static String formatClock(final Duration duration) {
+        final BigInteger nanos = toNanos(duration);
+        final BigInteger[] secondsAndNanos = nanos.abs().divideAndRemainder(
+                BigInteger.valueOf(TextReader.unitNanos("s")));
+        final BigInteger[] daysAndSeconds = secondsAndNanos[0].divideAndRemainder(
+                BigInteger.valueOf(TextReader.unitNanos("d") / TextReader.unitNanos("s")));
+        final int seconds = daysAndSeconds[1].intValueExact();
+        final int nano = secondsAndNanos[1].intValueExact();
+        final StringBuilder sb = new StringBuilder();
+        if (nanos.signum() < 0) {
+            sb.append('-');
+        }
+        if (daysAndSeconds[0].signum() != 0) {
+            sb.append(daysAndSeconds[0]).append('.');
+        }
+        sb.append(String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60));
+        if (nano != 0) {
+            final int nanosPerMicro = (int) TextReader.unitNanos(MICROSECONDS);
+            final int nanosPerMilli = (int) TextReader.unitNanos("ms");
+            if (nano % nanosPerMilli == 0) {
+                sb.append(String.format(Locale.ROOT, ".%03d", nano / nanosPerMilli));
+            } else if (nano % nanosPerMicro == 0) {
+                sb.append(String.format(Locale.ROOT, ".%06d", nano / nanosPerMicro));
+            } else {
+                sb.append(String.format(Locale.ROOT, ".%09d", nano));
+            }
         }
         return sb.toString();
     }

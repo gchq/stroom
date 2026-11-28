@@ -53,7 +53,7 @@ class TestNumberFormatter {
                 .addCase(Val.create(123456789L), "123456789")
                 .addCase(Val.create(123456789D), "123456789")
                 .addCase(Val.create(1.23456789D), "1.23456789")
-                .addCase(Val.create(1.23456789F), "1.2345678806304932")
+                .addCase(Val.create(1.23456789F), "1.2345679")
                 .addCase(Val.create(Duration.ofSeconds(5)), "5000")
                 .addCase(Val.create(Period.ofDays(1)), "86400000")
                 .addCase(Val.create(Period.ofMonths(1)), "")

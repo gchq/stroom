@@ -490,7 +490,8 @@ public class ValComparators {
         return val1 instanceof ValDecimal || val2 instanceof ValDecimal;
     }
 
-    // Compares two numbers exactly, a double as its shortest text, or gives null if one is not a number.
+    // Compares two numbers exactly, a double or a float as its own shortest text, or gives null if one is not a
+    // number.
     private static Integer compareAsDecimals(final Val val1, final Val val2) {
         final BigDecimal decimal1 = toExactDecimal(val1);
         final BigDecimal decimal2 = toExactDecimal(val2);
@@ -502,7 +503,13 @@ public class ValComparators {
     private static BigDecimal toExactDecimal(final Val val) {
         if (val instanceof final ValDecimal valDecimal) {
             return valDecimal.getValue();
-        } else if (val instanceof ValDouble || val instanceof ValFloat) {
+        } else if (val instanceof final ValFloat valFloat) {
+            // As it is shown and cast, so that a float of 0.1 is 0.1.
+            final float value = valFloat.toFloat();
+            return Float.isFinite(value)
+                    ? new BigDecimal(Float.toString(value))
+                    : null;
+        } else if (val instanceof ValDouble) {
             final Double value = val.toDouble();
             return value == null || value.isNaN() || value.isInfinite()
                     ? null

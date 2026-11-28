@@ -132,6 +132,17 @@ class TestColumnFormatController {
                 Type.DURATION, new DurationFormatSettings(Style.ISO, null), null));
     }
 
+    // A clock has no pattern either.
+    @Test
+    void write_durationFormatAsClock() {
+        Mockito.when(view.getType()).thenReturn(Type.DURATION);
+        Mockito.when(view.getDurationStyle()).thenReturn(Style.CLOCK);
+        Mockito.when(view.getDurationPattern()).thenReturn("hh:mm");
+
+        assertThat(controller.write()).isEqualTo(new Format(
+                Type.DURATION, new DurationFormatSettings(Style.CLOCK, null), null));
+    }
+
     @Test
     void durationPatternsSuggestedCanBeUsed() {
         assertThat(ColumnFormat.STANDARD_DURATION_PATTERNS)

@@ -1,7 +1,7 @@
 # Types and comparisons
 
-**Status:** agreed 2026-11-25. Nothing is built yet, other than where [Stroom today](#how-stroom-differs-today)
-already agrees. [Getting there](#getting-there) has the plan.
+**Status:** agreed 2026-11-25. Stages 0 to 2 of the plan are built, as of 2026-11-28, and the rest is not, other than
+where [Stroom today](#how-stroom-differs-today) already agrees. [Getting there](#getting-there) has the plan.
 
 This record says what types of value there are, how each is written, read, cast, shown and stored, and when two values
 are equal, in order or missing. It is for every place in Stroom that has values.
@@ -251,8 +251,14 @@ but a list, JSON, XML or an error gives the same value back.
 | Null | Nothing. `toString()` of it is null. |
 | Error | `ERR: ` and the message. `toString()` of it is the error. |
 
-A column's format changes how its values are shown, sorted and filtered, and not the values. A Duration format can
-show a duration as a clock, as `1.02:30:00` in the way of Kusto.
+A float is shown by its own shortest digits, so the float 0.1 is `0.1`, and a double or float that is NaN or infinite,
+which no value is, as nothing. Negative zero is shown as `0`, and is the value 0 from stage 4, where `-0.0 = 0` is
+true, as until then it is a value of its own.
+
+A column's format changes how its values are shown, sorted and filtered, and not the values. The Clock style of a
+Duration format shows a duration as a clock, in the way of Kusto: days and a point only if there are any, two digits
+each of hours, minutes and seconds, and a fraction of a second only if there is one, with 3, 6 or 9 digits as a
+datetime has, as in `1.02:30:00`, `02:30:00` and `-00:00:01.500`. The reader reads it. Decided 2026-11-28.
 
 
 ## Tests of type
