@@ -813,6 +813,32 @@ class TestContextAssembler {
 
 
     @Test
+    void testMemoryIsKeptWhenEarlierTurnsAreCompacted() {
+        // The chat's memory is in the system prompt, read afresh each time, so compacting the turns it was
+        // written in loses none of it.
+        final stroom.ai.impl.memory.AiMemoryService memoryService =
+                Mockito.mock(stroom.ai.impl.memory.AiMemoryService.class);
+        final String memory = "## Memory\n\n### This chat's memory\n\n/memories/session/notes.md:\n42 errors on fw1";
+        Mockito.when(memoryService.preload(1, true)).thenReturn(memory);
+        final ContextAssembler assembler = new ContextAssembler(() -> null, AiConfig::new, null,
+                Mockito.mock(stroom.ai.api.AiService.class), null, Mockito.mock(AiWorkspaceDao.class),
+                Mockito.mock(ContextUsageTracker.class), memoryService, null);
+        final List<AiChatMessage> history = List.of(
+                new AiChatMessage(1, 1, 0L, AiMessageType.USER_MESSAGE, null, "q1", 1, null),
+                new AiChatMessage(2, 1, 0L, AiMessageType.AI_RESPONSE, null, "a1", 1, null),
+                new AiChatMessage(3, 1, 0L, AiMessageType.USER_MESSAGE, null, "q2", 2, null));
+
+        final List<ChatMessage> messages = assembler.assemble(new AskStroomAiRequest(null, null, null, "q2"), 1,
+                java.util.Map.of(), history, new CompactionRecord(1, 1, "Summary", 0, 0, 0, false, false, false),
+                true);
+
+        assertThat(((SystemMessage) messages.getFirst()).text()).endsWith(memory);
+        assertThat(messages).filteredOn(UserMessage.class::isInstance)
+                .extracting(message -> ((UserMessage) message).singleText())
+                .noneMatch(text -> text.equals("q1"));
+    }
+
+    @Test
     void testAReferencedDocumentsNoteSurvivesCompaction() {
         final DocRef dictionary = new DocRef("Dictionary", "dict-uuid", "Malicious IPs");
         final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);

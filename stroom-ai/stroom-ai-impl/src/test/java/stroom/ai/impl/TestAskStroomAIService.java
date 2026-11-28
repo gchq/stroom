@@ -41,12 +41,15 @@ import stroom.ai.shared.AskStroomAiRequest;
 import stroom.ai.shared.AskStroomAiResponse;
 import stroom.ai.shared.CompactAiChatRequest;
 import stroom.ai.shared.DashboardTableContext;
+import stroom.ai.shared.DeleteAiMemoryRequest;
 import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.GeneralTableContext;
 import stroom.ai.shared.QueryTableContext;
+import stroom.ai.shared.SaveAiMemoryRequest;
 import stroom.ai.shared.SetAiApproveEverythingRequest;
 import stroom.ai.shared.SuggestAiPromptsRequest;
 import stroom.ai.shared.UndoAiCompactionRequest;
+import stroom.ai.shared.UndoAiMemoryChangeRequest;
 import stroom.dashboard.shared.DashboardSearchRequest;
 import stroom.dashboard.shared.Search;
 import stroom.docref.DocRef;
@@ -562,6 +565,22 @@ class TestAskStroomAIService {
         assertThatThrownBy(() -> service().suggestPrompts(new SuggestAiPromptsRequest(chat, null, List.of(7),
                 null))).isInstanceOf(PermissionException.class);
         assertThat(service().suggestPrompts(new SuggestAiPromptsRequest(null, null, List.of(7), null))).isEmpty();
+    }
+
+    @Test
+    void testMemory_needsTheChatsOwner() {
+        // The chat's owner's memory is read and changed through the chat, so another user's chat is refused.
+        Mockito.doThrow(new PermissionException(null, "Not yours")).when(aiService).verifyOwnership(1);
+        final AskStroomAIService service = serviceForDelete();
+
+        assertThatThrownBy(() -> service.listMemory(1)).isInstanceOf(PermissionException.class);
+        assertThatThrownBy(() -> service.saveMemory(new SaveAiMemoryRequest(chat, "/memories/remembered.md",
+                "- x\n", null))).isInstanceOf(PermissionException.class);
+        assertThatThrownBy(() -> service.deleteMemory(new DeleteAiMemoryRequest(chat, "/memories/", null)))
+                .isInstanceOf(PermissionException.class);
+        assertThatThrownBy(() -> service.undoMemoryChange(new UndoAiMemoryChangeRequest(chat, 9)))
+                .isInstanceOf(PermissionException.class);
+        Mockito.verifyNoInteractions(memoryService);
     }
 
     @Test
