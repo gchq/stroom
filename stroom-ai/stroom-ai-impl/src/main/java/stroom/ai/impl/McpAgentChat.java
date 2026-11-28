@@ -19,6 +19,7 @@ package stroom.ai.impl;
 import stroom.ai.api.AiService;
 import stroom.ai.impl.ToolApprovalRequest.Decision;
 import stroom.ai.impl.ToolApprovalRequest.PendingCall;
+import stroom.ai.impl.memory.AiMemoryService;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.LangChain4jTools.StroomToolExecutor;
 import stroom.ai.impl.tools.ThrottledProgress;
@@ -30,6 +31,7 @@ import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.ToolUserAction;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.chat.TaskListReminder;
+import stroom.ai.impl.tools.instructions.MemoryTool;
 import stroom.ai.impl.tools.skills.SkillCatalogue;
 import stroom.ai.impl.workspace.WorkspaceArguments;
 import stroom.ai.impl.workspace.WorkspaceStore;
@@ -399,6 +401,7 @@ class McpAgentChat {
         run.conversation = withUnavailableServersNote(messages, toolset.getWarnings());
         // The guidance on a built-in tool that isn't offered would point the model at a tool it doesn't have.
         withoutGuidanceForToolsNotOffered(run.conversation, run.builtIns);
+        withMemoryGuidanceForToolOffered(run);
         // A run carrying on with the question (e.g. once the user has filled in a form) has its steps from the
         // store: the summary an earlier run wrote of them goes back in, rather than being written again.
         turnSummaries.putBack(chatId, run.conversation);
@@ -430,8 +433,11 @@ class McpAgentChat {
         if (toolsEnabled) {
             builtIns.putAll(builtInTools.toolMap());
         }
+        // In a read-only mode, a tool with some calls that only read (memory's list and read) is still offered,
+        // and its other calls are refused (see modeRefusal).
         if (readOnlyMode) {
-            builtIns.keySet().removeIf(specification -> !builtInTools.isReadOnly(specification.name()));
+            builtIns.keySet().removeIf(specification -> !builtInTools.isReadOnly(specification.name())
+                                                        && !builtInTools.hasReadOnlyCalls(specification.name()));
         }
         // What the user's tool policies grant: none of a category's tools unless it is granted, and with a
         // read-only grant only the tools (and calls) that cannot change anything.
@@ -442,6 +448,25 @@ class McpAgentChat {
         // Asked last, of the tools still offered, as it looks at the user's documents.
         builtIns.keySet().removeIf(specification -> !builtInTools.isUsableInChat(chatId, specification.name()));
         return builtIns;
+    }
+
+    // Makes what the system prompt says about memory match the memory tool as the run offers it: not at all, only
+    // for reading (in a read-only mode, or under a read-only tool policy), or for reading and changing.
+    private void withMemoryGuidanceForToolOffered(final Run run) {
+        final List<ChatMessage> conversation = run.conversation;
+        if (!conversation.isEmpty() && conversation.getFirst() instanceof final SystemMessage systemMessage) {
+            final boolean canRead = run.builtIns.keySet().stream()
+                    .anyMatch(specification -> MemoryTool.NAME.equals(specification.name()));
+            final boolean canChange = canRead
+                                      && !run.readOnlyMode
+                                      && builtInTools.category(MemoryTool.NAME)
+                                              .map(category -> run.grants.allowsCall(category, false))
+                                              .orElse(true);
+            final String text = AiMemoryService.withGuidanceFor(systemMessage.text(), canRead, canChange);
+            if (!text.equals(systemMessage.text())) {
+                conversation.set(0, SystemMessage.from(text));
+            }
+        }
     }
 
     // Leaves the guidance on the built-in tools the run doesn't offer out of its system prompt.
@@ -686,6 +711,12 @@ class McpAgentChat {
             return recordNotRun(chatId, toolRequest, SHORTENED_ARGUMENTS_SENT, unattended,
                     "Shortened arguments sent");
         }
+        // A call that changes something, of a tool offered in a read-only mode for its calls that only read
+        // (e.g. memory's write in Ask mode).
+        final String modeRefusal = modeRefusal(chatId, run.readOnlyMode, builtInTools, toolRequest);
+        if (modeRefusal != null) {
+            return recordNotRun(chatId, toolRequest, modeRefusal, unattended, "Not allowed in this mode");
+        }
         // A call that changes something, of a tool the user's policies grant only for reading (e.g.
         // memory's write).
         final String policyRefusal = policyRefusal(run.grants, builtInTools, run.toolset, toolRequest);
@@ -896,8 +927,10 @@ class McpAgentChat {
             return;
         }
         final List<AiChatMessage> turn = history.subList(question + 1, history.size());
-        // The user's tool policies may have changed since the calls were made.
+        // The user's tool policies, and the chat's mode, may have changed since the calls were made.
         final ToolGrants grants = currentToolGrants.forCurrentUser();
+        final boolean readOnlyMode = Objects.requireNonNullElse(aiDao.getAgentMode(chatId), AiAgentMode.AGENT)
+                .isReadOnly();
         final Set<String> answered = new HashSet<>();
         // Calls that asked the user questions and stopped the run to wait for the answers (ask_user).
         final Set<String> askedTheUser = new HashSet<>();
@@ -939,10 +972,13 @@ class McpAgentChat {
                             .orElse(null);
             final boolean unattended = consentGate.isUserAway(ToolSession.chat(chatId));
             final String result;
+            final String modeRefusal = modeRefusal(chatId, readOnlyMode, builtInTools, request);
             final String policyRefusal = policyRefusal(grants, builtInTools, toolset, request);
             // A call that asked the user questions is made again, and given their answer (or stops the run again if
             // they still haven't answered).
-            if (policyRefusal != null) {
+            if (modeRefusal != null) {
+                result = recordNotRun(chatId, request, modeRefusal, unattended, "Not allowed in this mode");
+            } else if (policyRefusal != null) {
                 result = recordNotRun(chatId, request, policyRefusal, unattended, "Not allowed by tool policy");
             } else if (askedTheUser.contains(call.callId())
                 || (decided != null && decided.decision() == Decision.ALLOWED)) {
@@ -1322,6 +1358,23 @@ class McpAgentChat {
             return !grants.offers(toolset.category(name), toolset.isReadOnly(name), toolset.isReadOnly(name));
         });
         return mcpTools;
+    }
+
+    /// @return Why the chat's mode doesn't allow the call, or null if it does: in a read-only mode (Ask or Plan), a
+    /// built-in tool's call that would change something is refused, as such a tool is offered only for its calls
+    /// that only read.
+    private String modeRefusal(final int chatId,
+                               final boolean readOnlyMode,
+                               final BuiltInTools builtInTools,
+                               final ToolExecutionRequest toolRequest) {
+        if (!readOnlyMode
+            || builtInTools.category(toolRequest.name()).isEmpty()
+            || builtInTools.isReadOnlyCall(toolRequest.name(), toolRequest.arguments())) {
+            return null;
+        }
+        final AiAgentMode mode = Objects.requireNonNullElse(aiDao.getAgentMode(chatId), AiAgentMode.ASK);
+        return "Not run: in " + mode.getDisplayValue() + " mode only calls that cannot change anything are made, "
+               + "and this call would change something. Tell the user, who can switch the chat to Agent mode.";
     }
 
     /// @return Why the user's tool policies don't allow the call, or null if they do (or it isn't one of Stroom's

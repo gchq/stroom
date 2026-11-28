@@ -38,7 +38,8 @@ import java.util.OptionalInt;
  */
 public class MemoryTool extends AbstractBuiltInTool {
 
-    static final String NAME = "memory";
+    /// The tool's name.
+    public static final String NAME = "memory";
     static final String COMMAND_ARG = "command";
     static final String PATH_ARG = "path";
     static final String CONTENT_ARG = "content";

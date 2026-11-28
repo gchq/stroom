@@ -96,6 +96,7 @@ import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -209,11 +210,16 @@ class TestAgentModeTools {
             Map.entry("config_properties", false),
             Map.entry("elastic_index_templates", false)));
 
+    /// The tools that change things but are still offered in Ask and Plan modes, for their calls that only read
+    /// (memory's list and read): their other calls are refused.
+    private static final Set<String> READ_CALLS_IN_READ_ONLY_MODES = Set.of("memory");
+
     private static final DocRef ELASTIC_INDEX = new DocRef(ElasticIndexDoc.TYPE, "elastic-uuid", "Events");
     private static final String ACTIVATE_SEQUENCES = ToolGroups.ACTIVATE_PREFIX
                                                            + BuiltInToolGroups.SEQUENCES;
 
     private final AiService aiService = Mockito.mock(AiService.class);
+    private final AiMemoryService memoryService = Mockito.mock(AiMemoryService.class);
     private final AiDao aiDao = Mockito.mock(AiDao.class);
     private final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
     private final DataSourceProviderRegistry dataSourceRegistry = Mockito.mock(DataSourceProviderRegistry.class);
@@ -223,7 +229,7 @@ class TestAgentModeTools {
         protected void configure() {
             bind(ChatWorkspace.class).toInstance(Mockito.mock(ChatWorkspace.class));
             bind(AiService.class).toInstance(aiService);
-            bind(AiMemoryService.class).toInstance(Mockito.mock(AiMemoryService.class));
+            bind(AiMemoryService.class).toInstance(memoryService);
             bind(QueryService.class).toInstance(Mockito.mock(QueryService.class));
             bind(DashboardBuilder.class).toInstance(Mockito.mock(DashboardBuilder.class));
             bind(StroomQlSources.class).toInstance(Mockito.mock(StroomQlSources.class));
@@ -309,10 +315,44 @@ class TestAgentModeTools {
         final Set<String> offered = offered(firstRequest(1, "system"));
         // A tool in a group is offered as the tool that turns its group on.
         final Set<String> expected = OfferedToolNames.withNoGroupsOn(CHANGES_THINGS.entrySet().stream()
-                .filter(entry -> !mode.isReadOnly() || !entry.getValue())
+                .filter(entry -> !mode.isReadOnly() || !entry.getValue()
+                                 || READ_CALLS_IN_READ_ONLY_MODES.contains(entry.getKey()))
                 .map(Map.Entry::getKey)
                 .toList());
         assertThat(offered).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AiAgentMode.class, names = {"ASK", "PLAN"})
+    void memoryIsReadButNotChangedInReadOnlyModes(final AiAgentMode mode) {
+        Mockito.when(aiDao.getAgentMode(1)).thenReturn(mode);
+        Mockito.when(memoryService.read(1, "/memories/remembered.md")).thenReturn("the fact");
+        final List<ChatRequest> requests = requests(1, "system\n\n" + AiMemoryService.GUIDANCE,
+                AiMessage.from(List.of(
+                        memoryCall("a", "{\"command\":\"read\",\"path\":\"/memories/remembered.md\"}"),
+                        memoryCall("b", "{\"command\":\"append\",\"path\":\"/memories/session/plan.md\","
+                                        + "\"content\":\"step 1\"}"))),
+                AiMessage.from("an answer"));
+
+        assertThat(offered(requests.getFirst())).contains("memory");
+        // The prompt says memory can only be read, and doesn't ask for a plan.md the model can't write.
+        assertThat(systemPrompt(requests.getFirst()))
+                .contains(AiMemoryService.READ_ONLY_GUIDANCE)
+                .doesNotContain(AiMemoryService.GUIDANCE)
+                .doesNotContain("plan.md");
+        assertThat(toolResult(requests.get(1), "a")).isEqualTo("the fact");
+        assertThat(toolResult(requests.get(1), "b")).startsWith("Not run: in " + mode.getDisplayValue() + " mode");
+        Mockito.verify(memoryService, Mockito.never()).append(Mockito.anyInt(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void agentModeKeepsTheMemoryGuidanceForATool() {
+        Mockito.when(aiDao.getAgentMode(1)).thenReturn(AiAgentMode.AGENT);
+
+        final ChatRequest request = firstRequest(1, "system\n\n" + AiMemoryService.GUIDANCE);
+
+        assertThat(offered(request)).contains("memory");
+        assertThat(systemPrompt(request)).contains(AiMemoryService.GUIDANCE);
     }
 
     @Test
@@ -417,6 +457,8 @@ class TestAgentModeTools {
     // The requests a run of the chat makes of the model, which replies with each message in turn.
     private List<ChatRequest> requests(final int chatId, final String systemPrompt, final AiMessage... replies) {
         final ToolConsent toolConsent = Mockito.mock(ToolConsent.class);
+        Mockito.when(toolConsent.decide(Mockito.anyInt(), Mockito.anyString(), Mockito.any(),
+                Mockito.any(), Mockito.any(), Mockito.anyBoolean())).thenReturn(ToolConsent.Verdict.RUN);
         final AiChatRunManager runManager = Mockito.mock(AiChatRunManager.class);
         final McpAgentChat agentChat = new McpAgentChat(aiService, builtInTools,
                 runManager, Mockito.mock(WorkspaceStore.class),
@@ -440,6 +482,24 @@ class TestAgentModeTools {
                 McpToolset.EMPTY, 99, new AtomicBoolean(false), Mockito.mock(TaskContext.class), 1,
                 new StringBuilder(), 0, ContextBudget.UNKNOWN);
         return requests;
+    }
+
+    private static ToolExecutionRequest memoryCall(final String id, final String arguments) {
+        return ToolExecutionRequest.builder()
+                .id(id)
+                .name("memory")
+                .arguments(arguments)
+                .build();
+    }
+
+    // What the model was given as the result of the call.
+    private static String toolResult(final ChatRequest request, final String callId) {
+        return request.messages().stream()
+                .filter(message -> message instanceof final ToolExecutionResultMessage result
+                                   && result.id().equals(callId))
+                .map(message -> ((ToolExecutionResultMessage) message).text())
+                .findFirst()
+                .orElseThrow();
     }
 
     private static Set<String> offered(final ChatRequest request) {
