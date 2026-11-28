@@ -298,7 +298,7 @@ class TestActivityCharacterisation {
                 .containsExactly("Q3 finance proposal", "most of its time on the proposal document");
         assertThat(result.activities().stream().filter(Activity::fromModel).findFirst().orElseThrow().reason())
                 .isNull();
-        assertThat(ActivityCharacterisation.NAMING).contains("\"reason\"");
+        assertThat(ActivityCharacterisation.NAMING).contains("\"<reason>\"");
         // A re-run reads both from the cache.
         asked.clear();
         final Characterised again = characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(),
@@ -342,7 +342,7 @@ class TestActivityCharacterisation {
             final String whole = answers(question);
             // The first answer stops part way through its last entry.
             return askedFor.size() == 1
-                    ? whole.substring(0, whole.lastIndexOf('{') + 8)
+                    ? whole.substring(0, whole.lastIndexOf('[') + 8)
                     : whole;
         }));
 
@@ -364,6 +364,76 @@ class TestActivityCharacterisation {
                 .containsEntry("reason", "a [bracket] and a } brace");
         assertThat(read.get("x2")).containsEntry("activity", "not_work");
         assertThat(read.get("x3")).containsEntry("reason", "the model's answer left it out");
+    }
+
+    @Test
+    void aCompactAnswerIsReadItsReasonsCutToEightWords() {
+        final Map<String, Map<String, Object>> read = ActivityCharacterisation.read("""
+                {"answers": [["x1", "a1", "high", "one two three four five six seven eight nine ten"],
+                ["x2", "new", "medium", "a holiday booking", "Personal travel"],
+                ["x3", "a1", "low", "no document"],
+                ["x4", "a1"]]}""", List.of(item("x1"), item("x2"), item("x3"), item("x4")), Set.of("a1"));
+
+        assertThat(read.get("x1")).containsEntry("activity", "a1")
+                .containsEntry("reason", "one two three four five six seven eight…");
+        assertThat(read.get("x2")).containsEntry("activity", "new").containsEntry("name", "Personal travel")
+                .containsEntry("reason", "a holiday booking");
+        assertThat(read.get("x3")).containsEntry("activity", "unclear")
+                .containsEntry("reason", "low confidence in a1: no document");
+        // An entry with no confidence is unclear, as an object's is.
+        assertThat(read.get("x4")).containsEntry("activity", "unclear");
+    }
+
+    @Test
+    void theWholeEntriesOfACutOffCompactListAreRead() {
+        final Map<String, Map<String, Object>> read = ActivityCharacterisation.read("""
+                {"answers": [["x1", "a1", "high", "a [bracket] and a } brace"],
+                ["x2", "not_work", "medium", "personal"],
+                ["x3", "a1", "hi""", List.of(item("x1"), item("x2"), item("x3")), Set.of("a1"));
+
+        assertThat(read.get("x1")).containsEntry("activity", "a1")
+                .containsEntry("reason", "a [bracket] and a } brace");
+        assertThat(read.get("x2")).containsEntry("activity", "not_work");
+        assertThat(read.get("x3")).containsEntry("reason", "the model's answer left it out");
+    }
+
+    @Test
+    void eachCallAsksForTheCompactFormWithItsSchema() {
+        characterise(settings(50, 500, List.of()), model(this::answers));
+
+        final ModelSideCalls.Question batch = asked.stream()
+                .filter(question -> question.system().equals(ActivityCharacterisation.SYSTEM))
+                .findFirst().orElseThrow();
+        assertThat(batch.system()).contains("[\"<item id>\", \"<activity>\", \"<confidence>\", \"<reason>\"]")
+                .contains("at most 8 words");
+        assertThat(JsonUtil.readValue(batch.schema(), Map.class)).containsKey("properties");
+        final ModelSideCalls.Question naming = asked.stream()
+                .filter(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
+                .findFirst().orElseThrow();
+        assertThat(naming.system()).contains("[\"<name>\", \"<reason>\"]");
+        assertThat(naming.schema()).isNotBlank();
+    }
+
+    @Test
+    void aCompactNameIsReadWithItsReason() {
+        final ModelSideCalls named = model(question -> {
+            if (!question.system().equals(ActivityCharacterisation.NAMING)) {
+                return answers(question);
+            }
+            final Map<String, Object> names = new LinkedHashMap<>();
+            for (final Object profile : JsonUtil.readValue(question.user(), List.class)) {
+                final String id = String.valueOf(((Map<?, ?>) profile).get("id"));
+                names.put(id, List.of("a1".equals(id)
+                        ? "Q3 finance proposal"
+                        : "Personal travel", "most of its time on the proposal document and more"));
+            }
+            return JsonUtil.writeValueAsString(names, false);
+        });
+
+        final Characterised result = characterise(settings(50, 500, List.of()), named);
+
+        assertThat(activity(result, "a1")).extracting(Activity::label, Activity::reason)
+                .containsExactly("Q3 finance proposal", "most of its time on the proposal document…");
     }
 
     @Test
@@ -768,19 +838,17 @@ class TestActivityCharacterisation {
             return JsonUtil.writeValueAsString(names, false);
         }
         final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
-        final List<Map<String, Object>> answers = new ArrayList<>();
+        // In the compact form the instructions ask for (the keyed form is still read: see the read tests).
+        final List<List<String>> answers = new ArrayList<>();
         for (final Object item : JsonUtil.readValue(items, List.class)) {
             final String id = String.valueOf(((Map<?, ?>) item).get("item"));
             answers.add(switch (id) {
-                case "prompt" -> Map.of("item", id, "activity", "a1", "confidence", "high", "reason",
-                        "asks for a pricing clause while the proposal was being researched");
-                case "flights", "s4" -> Map.of("item", id, "activity", "new", "name", "Personal travel",
-                        "confidence", "medium", "reason", "booking a holiday");
-                default -> Map.of("item", id, "activity", "a1", "confidence", "low", "reason",
-                        "no document named");
+                case "prompt" -> List.of(id, "a1", "high", "pricing clause during the proposal research");
+                case "flights", "s4" -> List.of(id, "new", "medium", "booking a holiday", "Personal travel");
+                default -> List.of(id, "a1", "low", "no document named");
             });
         }
-        return "```json\n" + JsonUtil.writeValueAsString(answers, false) + "\n```";
+        return "```json\n" + JsonUtil.writeValueAsString(Map.of("answers", answers), false) + "\n```";
     }
 
     private ModelSideCalls model(final Function<ModelSideCalls.Question, String> answer) {
