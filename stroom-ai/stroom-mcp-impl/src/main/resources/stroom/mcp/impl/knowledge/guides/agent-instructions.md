@@ -84,7 +84,9 @@ most 10 a source; a field the index doesn't have is left out and said.
 A `## Characterise` section says how the indexes' fields are used when `activity_timeline` characterises what a
 person worked on: `- use: <fields>`, `- ignore: url.query`, `- transform url.original: query names only; mask
 tokens` and `- by event type <type>: object <field>, title <field>` (the skills guide has every operation). Applied
-to what the model is given and the text signatures only, never the tables or evidence; the most specific doc's line
+to what the model is given and the text signatures, and a transform to the event and span labels too (e.g.
+`- transform EventDetail/*/Action: replace /^ScreenLock$/ with Lock screen`), never the tables' other columns or
+evidence; the most specific doc's line
 of each kind is used, and a running skill's line of a kind overrides it, but ignores are joined (a field any doc
 ignores stays ignored).
 An `## Accounts` section tells a person's other accounts where they don't carry the person id (an index read by

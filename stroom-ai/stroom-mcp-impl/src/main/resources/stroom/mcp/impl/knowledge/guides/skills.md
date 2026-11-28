@@ -87,9 +87,11 @@ A table in the chat, in time order.
   either), `- ignore: <field>, <field>` (never given; over use), `- transform <field>: <operation>; <operation>`
   (in order: `query names only` keeps a `?k=v&...` query's names and drops its values, `mask tokens [<n>]` makes
   runs of at least n (default 24) letters, digits, `+`, `_` or `-` holding a letter and a digit `<token>`,
-  `cut middle <n>`, `lowercase`, `replace /<regex>/ with <text>`) and `- by event type <type>: <role> <field>, ...`
-  (a type's TypeId, element/Action or kind; roles application, title, object, text: read from that field, fetched
-  with the events; action: the verb the type's event labels lead with, read as it is). Each kind of line overrides
+  `cut middle <n>`, `lowercase`, `replace /<regex>/ with <text>`; also applied to the event and span labels, use
+  and ignore aside, an Events XML Action by `EventDetail/<element>/Action` or `EventDetail/*/Action`) and
+  `- by event type <type>: <role> <field>, ...` (a type's TypeId, element/Action or kind; roles application, title,
+  object, text: read from that field, fetched with the events; action: the verb the type's event labels lead
+  with). Each kind of line overrides
   the AGENTS doc's (a transform a field, a by event type line a type), but ignores are joined: a field an AGENTS doc
   ignores stays ignored; without any, characterising is as without the section. The result names the lines that
   shaped it and any field no source has or reads; check_skill checks the lines and the fields of the indexes its
