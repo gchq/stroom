@@ -2074,7 +2074,8 @@ unnamed, as the timeline's do.
   significant terms they share (in 2 or more spans and at most half), and by being close in time (2 minutes, each
   next span to start; built from an index of each shared artifact and significant term to the sessions holding it,
   never by comparing every pair: `SessionGraph`, 2026-11-28; bounded by the user's choice: shared terms link only
-  spans starting within 7 days of each other, and each span keeps its 20 strongest links (in either end's top) plus
+  spans starting within 7 days of each other, and each span keeps its strongest links, `characteriseTopLinks` (default 20; fewer is faster and lighter on long
+  timelines, and may split activities sharing only common words), in either end's top, plus
   every artifact and time link; otherwise the same links, weights and clusters); its clusters by
   `Leiden` (the chart analytics' algorithm, ported from the generic
   visualisations, deterministic) of 2 or more spans with an artifact or term link are the anchor activities, with a

@@ -1287,8 +1287,9 @@ data and, when a question or a skill asks, the backing Event XML.
   placing items finds the session before by binary search and the strong links by an index, not every session or
   anchor. Bounded (decided by the user 2026-11-28, over an on-disk graph or a frequency cap): shared terms link two
   sessions only where their starts are within 7 days (`SessionGraph.TERM_WINDOW_MS`; posting lists in start order,
-  so pairs further apart are never visited; artifacts and time unbounded), and each session keeps its 20 strongest
-  links (`SessionGraph.TOP_K`; by weight, then the partner's id number), a link kept where it is in either end's
+  so pairs further apart are never visited; artifacts and time unbounded), and each session keeps its strongest
+  links, as many as `stroom.ai.workspace.characteriseTopLinks` (default 20, at least 1; by weight, then the
+  partner's id number), a link kept where it is in either end's
   top, links by a shared artifact or by time always kept (they rank too, taking slots); a bounded heap per session
   while the pairs are weighed (20,000 sessions in one week with a term in 40%: about 4 s and under 300 MB, where it
   ran out of heap). Where no session has over 20 links and no term link spans over 7 days, the links, weights and
