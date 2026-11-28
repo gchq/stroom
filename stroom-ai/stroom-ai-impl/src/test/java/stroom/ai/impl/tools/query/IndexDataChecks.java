@@ -19,6 +19,8 @@ package stroom.ai.impl.tools.query;
 import stroom.docref.DocRef;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
@@ -36,12 +38,28 @@ public final class IndexDataChecks {
     /// @param empty The indexes holding no data, each with why; every other holds data.
     /// @return A check saying so.
     public static IndexDataCheck holding(final Map<DocRef, String> empty) {
+        return holding(empty, Map.of(), null);
+    }
+
+    /// @param empty   The indexes holding no data, each with why.
+    /// @param unknown The indexes that couldn't be checked, each with why; every other holds data.
+    /// @param periods Each check's period, `[from, to]` (either null for none), added as checked; null for none.
+    /// @return A check saying so.
+    public static IndexDataCheck holding(final Map<DocRef, String> empty,
+                                         final Map<DocRef, String> unknown,
+                                         final List<List<Instant>> periods) {
         return new IndexDataCheck(() -> null, () -> null, null) {
             @Override
             public Holding check(final DocRef doc,
                                  final Instant from,
                                  final Instant to,
                                  final BooleanSupplier stopped) {
+                if (periods != null) {
+                    periods.add(Arrays.asList(from, to));
+                }
+                if (unknown.containsKey(doc)) {
+                    return new Holding(doc, State.UNKNOWN, unknown.get(doc));
+                }
                 return empty.containsKey(doc)
                         ? new Holding(doc, State.EMPTY, empty.get(doc))
                         : new Holding(doc, State.DATA, null);

@@ -70,8 +70,10 @@ class TestTimelineSourceChoice {
     private final DataSourceAccess dataSourceAccess = Mockito.mock(DataSourceAccess.class);
     private final TabSnapshots tabSnapshots = Mockito.mock(TabSnapshots.class);
     private final Map<DocRef, String> empty = new LinkedHashMap<>();
+    private final Map<DocRef, String> unknown = new LinkedHashMap<>();
+    private final List<List<Instant>> periods = new ArrayList<>();
     private final TimelineSourceChoice choice = new TimelineSourceChoice(dataSourceAccess, () -> tabSnapshots,
-            IndexDataChecks.holding(empty));
+            IndexDataChecks.holding(empty, unknown, periods));
 
     @Test
     void withADashboardAttachedItsDataSourceIsTheFirstChoice() {
@@ -190,7 +192,7 @@ class TestTimelineSourceChoice {
     }
 
     @Test
-    void indexesHoldingNoDocumentsInThePeriodAreNeitherChoicesNorReadAndTheFormSaysSo() {
+    void indexesHoldingNoDocumentsInThePeriodAreNeitherChoicesNorReadNorNamedInTheForm() {
         // Seen in testing: the form offered indexes with no data at all.
         supported();
         empty.put(WINDOWS, IndexDataCheck.NO_DOCUMENTS_IN_PERIOD);
@@ -206,8 +208,10 @@ class TestTimelineSourceChoice {
 
         final Chosen chosen = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", FROM, TO);
 
-        assertThat(intros.getFirst()).contains("Supported: the 2 Elastic Index(es) you can use holding documents "
-                                               + "in the period. Left out, holding none: Windows events.");
+        // The form says nothing of the empty ones (the user, 2026-11-28).
+        assertThat(intros.getFirst()).endsWith("Supported: the 2 Elastic Index(es) you can use holding documents "
+                                               + "in the period.");
+        assertThat(intros.getFirst()).doesNotContain("Windows events").doesNotContain("Left out");
         assertThat(chosen.indexes()).containsExactly(PROXY, ENDPOINT);
         assertThat(chosen.how()).contains("left out, holding no data: Windows events (no documents in the period)");
     }
@@ -270,6 +274,90 @@ class TestTimelineSourceChoice {
 
         assertThat(all.indexes()).containsExactly(PROXY, WINDOWS);
         assertThat(all.how()).contains("Endpoint events (no documents in the period)");
+    }
+
+    @Test
+    void indexesThatCouldntBeCheckedAreLeftOutAndNotNamed() {
+        // Seen in chat 197: three indexes on a cluster refusing authentication were kept as supported, and the
+        // timeline then failed on each.
+        supported();
+        unknown.put(WINDOWS, "security_exception: unable to authenticate user");
+        final List<String> intros = new ArrayList<>();
+        final Answers answers = new Answers(Map.of("sources", TimelineSourceChoice.ALL)) {
+            @Override
+            public ElicitResult ask(final String toolName, final String callId, final String intro,
+                                    final Map<String, Object> form) {
+                intros.add(intro);
+                return super.ask(toolName, callId, intro, form);
+            }
+        };
+
+        final Chosen chosen = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", FROM, TO);
+
+        assertThat(chosen.indexes()).containsExactly(PROXY, ENDPOINT);
+        assertThat(intros.getFirst()).contains("Supported: the 2 Elastic Index(es)").doesNotContain("Windows");
+        assertThat(chosen.how()).doesNotContain("Windows").doesNotContain("authenticate");
+    }
+
+    @Test
+    void whereNoFormCanAskIndexesThatCouldntBeCheckedAreNeitherTakenNorNamed() {
+        supported();
+        unknown.put(WINDOWS, "Connection refused");
+
+        final Chosen all = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(UserQuestions.NONE), "t",
+                FROM, TO);
+
+        assertThat(all.indexes()).containsExactly(PROXY, ENDPOINT);
+        assertThat(all.how()).doesNotContain("Windows").doesNotContain("refused").doesNotContain("couldn't check");
+    }
+
+    @Test
+    void whenNoIndexCouldBeCheckedTheRefusalSaysSoBriefly() {
+        supported();
+        unknown.put(PROXY, "Connection refused");
+        unknown.put(WINDOWS, "Connection refused");
+        empty.put(ENDPOINT, IndexDataCheck.NO_DOCUMENTS_IN_PERIOD);
+        final Answers answers = new Answers(Map.of("sources", TimelineSourceChoice.ALL));
+
+        assertThatThrownBy(() -> choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", FROM,
+                TO))
+                .isInstanceOf(WorkspaceException.class)
+                .hasMessageContaining("None of the 3 Elastic Index(es) you can use")
+                .hasMessageContaining("2 couldn't be checked (Connection refused)");
+        assertThat(answers.forms).isEmpty();
+    }
+
+    @Test
+    void withAPeriodTheIndexesAreCheckedOverIt() {
+        supported();
+
+        choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(UserQuestions.NONE), "t", FROM, TO);
+
+        assertThat(periods).isNotEmpty().allSatisfy(period -> assertThat(period).containsExactly(FROM, TO));
+    }
+
+    @Test
+    void withNoPeriodGivenTheIndexesAreCheckedForDocumentsAtAnyTime() {
+        // An index holding the person's older events isn't left out before a period is chosen (the user,
+        // 2026-11-28).
+        supported();
+        empty.put(WINDOWS, IndexDataCheck.NO_DOCUMENTS);
+        final List<String> intros = new ArrayList<>();
+        final Answers answers = new Answers(Map.of("sources", TimelineSourceChoice.ALL)) {
+            @Override
+            public ElicitResult ask(final String toolName, final String callId, final String intro,
+                                    final Map<String, Object> form) {
+                intros.add(intro);
+                return super.ask(toolName, callId, intro, form);
+            }
+        };
+
+        final Chosen chosen = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", null,
+                null);
+
+        assertThat(periods).hasSize(3).allSatisfy(period -> assertThat(period).containsOnlyNulls());
+        assertThat(chosen.indexes()).containsExactly(PROXY, ENDPOINT);
+        assertThat(intros.getFirst()).endsWith("Supported: the 2 Elastic Index(es) you can use holding documents.");
     }
 
     private void supported() {

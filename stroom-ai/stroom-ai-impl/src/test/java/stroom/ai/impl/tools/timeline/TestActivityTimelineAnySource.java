@@ -132,6 +132,8 @@ class TestActivityTimelineAnySource {
     private final Map<String, String> xml = new LinkedHashMap<>();
     private final StreamProvenance streamProvenance = Mockito.mock(StreamProvenance.class);
     private final IndexingTrace indexingTrace = Mockito.mock(IndexingTrace.class);
+    // Each index data check's period, [from, to].
+    private final List<List<Instant>> checkedPeriods = new ArrayList<>();
     private FakeTabWorkspace files;
     private ActivityTimelineTool tool;
     private List<Map<String, Object>> events;
@@ -208,7 +210,7 @@ class TestActivityTimelineAnySource {
                 Mockito.mock(AiAuditLog.class), eventXml, new TimelineFields(agentInstructions, dataSourceAccess,
                 Optional.empty(), () -> plans),
                 new TimelineSourceChoice(dataSourceAccess, () -> Mockito.mock(TabSnapshots.class),
-                        IndexDataChecks.allHoldData()),
+                        IndexDataChecks.holding(Map.of(), Map.of(), checkedPeriods)),
                 () -> skillCatalogue, documentAccess, agentInstructions, () -> elasticEsql,
                 () -> plans, () -> streamProvenance, () -> indexingTrace);
     }
@@ -1584,6 +1586,33 @@ class TestActivityTimelineAnySource {
         assertThat((List<Map<String, Object>>) result.get("left_out")).singleElement().satisfies(left ->
                 assertThat(left).containsEntry("index", "Codes").containsEntry("why", "no events of pat in the "
                                                                                       + "period"));
+    }
+
+    @Test
+    void withAPeriodGivenTheSupportedIndexesAreCheckedForDocumentsInIt() {
+        week();
+        final Map<String, Object> arguments = arguments(Map.of());
+        arguments.remove("sources");
+
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)), mcp());
+
+        assertThat(checkedPeriods).hasSize(2).allSatisfy(period -> assertThat(period).containsExactly(
+                Instant.parse("2026-11-10T00:00:00Z"), Instant.parse("2026-11-10T18:00:00Z")));
+    }
+
+    @Test
+    void withNoPeriodGivenTheSupportedIndexesAreCheckedForDocumentsAtAnyTime() {
+        // Chat 197: with the default 7 days, the indexes holding the person's older events were left out as
+        // empty before any period was chosen (the user, 2026-11-28).
+        week();
+        final Map<String, Object> arguments = arguments(Map.of());
+        arguments.remove("sources");
+        arguments.remove("timeFrom");
+        arguments.remove("timeTo");
+
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)), mcp());
+
+        assertThat(checkedPeriods).hasSize(2).allSatisfy(period -> assertThat(period).containsOnlyNulls());
     }
 
     @Test

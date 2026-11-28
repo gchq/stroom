@@ -1289,8 +1289,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             ruled.indexes().forEach(doc -> specs.add(Map.of(INDEX_KEY, doc.getUuid())));
             chosen = ruled.how();
         } else if (ask || (given instanceof final String text && ALL_SOURCES.equalsIgnoreCase(text.strip()))) {
-            final Instant from = Instant.ofEpochMilli(period.fromMs());
-            final Instant to = Instant.ofEpochMilli(period.toMs());
+            // Where the call gives no period, an index is supported if it holds documents at any time: one holding
+            // the person's older events isn't left out before a period is chosen (the user, 2026-11-28).
+            final boolean periodGiven = stringArg(request, TIME_FROM_ARG) != null
+                                        || stringArg(request, TIME_TO_ARG) != null;
+            final Instant from = periodGiven
+                    ? Instant.ofEpochMilli(period.fromMs())
+                    : null;
+            final Instant to = periodGiven
+                    ? Instant.ofEpochMilli(period.toMs())
+                    : null;
             final TimelineSourceChoice.Chosen choice;
             if (ask) {
                 choice = sourceChoice.choose(request, context, NAME, from, to);

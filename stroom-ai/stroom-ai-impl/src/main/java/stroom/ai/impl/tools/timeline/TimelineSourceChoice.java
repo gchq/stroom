@@ -53,8 +53,9 @@ import java.util.regex.Pattern;
 /// form (with a dashboard attached, only its data source, all supported data sources, or the user's own words;
 /// without one, all supported by default, or the user's own words, matched to the indexes and shown to confirm);
 /// over MCP, with no form, all supported, said in the result. Supported: every Elastic Index the user can use that
-/// holds documents in the period (or couldn't be checked); those holding none are left out, said in the form and the
-/// result.
+/// holds documents in the period (where the call gives none, at any time); those holding none are left out, said in
+/// the result but not the form, and those that couldn't be checked (a cluster that can't be reached or refuses) are
+/// left out unnamed.
 class TimelineSourceChoice {
 
     /// The form's key.
@@ -75,7 +76,7 @@ class TimelineSourceChoice {
 
     /// @param dataSourceAccess     Lists the Elastic Indexes the user can use.
     /// @param tabSnapshotsProvider Gives the dashboard attached to the chat's question.
-    /// @param indexDataCheck       Says which of them hold documents in the period.
+    /// @param indexDataCheck       Says which of them hold documents (in the period, where one is given).
     @Inject
     TimelineSourceChoice(final DataSourceAccess dataSourceAccess,
                          final Provider<TabSnapshots> tabSnapshotsProvider,
@@ -92,28 +93,63 @@ class TimelineSourceChoice {
                 .toList();
     }
 
-    /// The supported indexes: every Elastic Index the user can use that holds documents in the period, or couldn't
-    /// be checked.
+    /// The supported indexes: every Elastic Index the user can use that holds documents in the period, or at any
+    /// time where no period is given. One that couldn't be checked is left out too, and not named: a timeline would
+    /// fail on it.
     ///
-    /// @param from    The period's start.
-    /// @param to      The period's end.
+    /// @param from    The period's start, or null where the call gives no period.
+    /// @param to      The period's end, or null where the call gives no period.
     /// @param context The call's context, for its progress and stop.
-    /// @return Those supported, and those left out or not checked.
-    /// @throws WorkspaceException if the user can use none, or none holds documents in the period.
+    /// @return Those supported, and those left out holding none (those not checked aren't listed).
+    /// @throws WorkspaceException if the user can use none, or none holds documents (in the period).
     IndexDataCheck.Checked supported(final Instant from, final Instant to, final ToolCallContext context) {
         final List<DocRef> usable = usable();
         if (usable.isEmpty()) {
             throw new WorkspaceException("You can't use any Elastic Index, so there is nothing to build a timeline "
                                          + "from.");
         }
-        context.progress().report("Checking " + usable.size() + " Elastic Index(es) for documents in the period");
+        context.progress().report("Checking " + usable.size() + " Elastic Index(es) for documents"
+                                  + inPeriod(from, to));
         final IndexDataCheck.Checked checked = indexDataCheck.checkAll(usable, from, to, context.stopped());
-        if (checked.kept().isEmpty()) {
-            throw new WorkspaceException("None of the " + usable.size() + " Elastic Index(es) you can use holds "
-                                         + "documents in the period, so there is nothing to build a timeline from: "
-                                         + IndexDataCheck.describe(checked.empty()) + ".");
+        final List<DocRef> unchecked = checked.unchecked().stream().map(IndexDataCheck.Holding::doc).toList();
+        final List<DocRef> kept = checked.kept().stream().filter(doc -> !unchecked.contains(doc)).toList();
+        if (kept.isEmpty()) {
+            throw new WorkspaceException(noneSupported(usable.size(), checked, from, to));
         }
-        return checked;
+        return new IndexDataCheck.Checked(kept, checked.empty(), List.of());
+    }
+
+    // Why there is nothing to read: the empty ones named, those that couldn't be checked counted, with the first's
+    // reason.
+    private static String noneSupported(final int usable,
+                                        final IndexDataCheck.Checked checked,
+                                        final Instant from,
+                                        final Instant to) {
+        final StringBuilder sb = new StringBuilder("None of the ").append(usable)
+                .append(" Elastic Index(es) you can use holds documents").append(inPeriod(from, to));
+        if (!checked.unchecked().isEmpty()) {
+            sb.append(" that could be checked");
+        }
+        sb.append(", so there is nothing to build a timeline from");
+        final List<String> why = new ArrayList<>();
+        if (!checked.empty().isEmpty()) {
+            why.add(IndexDataCheck.describe(checked.empty()));
+        }
+        if (!checked.unchecked().isEmpty()) {
+            why.add(checked.unchecked().size() + " couldn't be checked (" + checked.unchecked().getFirst().why()
+                    + ")");
+        }
+        if (!why.isEmpty()) {
+            sb.append(": ").append(String.join("; ", why));
+        }
+        return sb.append('.').toString();
+    }
+
+    // How the check's period is worded: ` in the period`, or nothing where none is given.
+    private static String inPeriod(final Instant from, final Instant to) {
+        return from == null && to == null
+                ? ""
+                : " in the period";
     }
 
     /// Asks the user which sources to read, or takes them all where they can't be asked.
@@ -121,8 +157,8 @@ class TimelineSourceChoice {
     /// @param request  The call.
     /// @param context  The call's context.
     /// @param toolName The tool asking.
-    /// @param from     The period's start.
-    /// @param to       The period's end.
+    /// @param from     The period's start, or null where the call gives no period.
+    /// @param to       The period's end, or null where the call gives no period.
     /// @return The indexes chosen and how.
     Chosen choose(final ToolCall request,
                   final ToolCallContext context,
@@ -134,8 +170,8 @@ class TimelineSourceChoice {
         final String notes = checked.notes();
         if (!context.session().isChat() || !context.userQuestions().canAsk()) {
             return new Chosen(supported, true, "all supported data sources (" + supported.size() + " Elastic "
-                                               + "Index(es) you can use holding documents in the period): no form "
-                                               + "could ask which" + notes);
+                                               + "Index(es) you can use holding documents" + inPeriod(from, to)
+                                               + "): no form could ask which" + notes);
         }
         final List<DocRef> dashboard = dashboardSources(context).stream()
                 .filter(supported::contains)
@@ -158,10 +194,7 @@ class TimelineSourceChoice {
         form.put("required", List.of(CHOICE));
         final ElicitResult answer = context.userQuestions().ask(toolName, UserQuestions.formCallId(request.id(),
                 FORM), "Which data sources should the timeline read? Supported: the " + supported.size()
-                       + " Elastic Index(es) you can use holding documents in the period." + (checked.empty().isEmpty()
-                ? ""
-                : " Left out, holding none: " + String.join(", ", checked.empty().stream()
-                        .map(holding -> holding.doc().getName()).toList()) + "."), form);
+                       + " Elastic Index(es) you can use holding documents" + inPeriod(from, to) + ".", form);
         McpElicitations.unlessSentInstead(answer, "Which data sources should the timeline read?", toolName, "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             throw new WorkspaceException("The user didn't choose the data sources, so no timeline was built: ask "
