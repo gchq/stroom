@@ -395,8 +395,10 @@ class TestActivityTimelineTool {
                         gantt
                             title jsmith spans by host (times in UTC)
                         """)
-                // A span labelled by its events (its commonest actions and thing) and their count, cut by the chart.
-                .contains("    Clipboard copy Q3 Proposal.docx - Word… :2026-11-10 09:00:00, 2026-11-10 09:20:00\n");
+                // A span labelled by its events (its commonest actions and thing) and their count, cut from the
+                // middle by the chart, its count kept whole.
+                .contains("    Clipboard copy…al.docx - Word (2 events) :2026-11-10 09:00:00, "
+                          + "2026-11-10 09:20:00\n");
         // Chat 197: the chart's title names what its lanes are in a word, not by the host field's description
         // (cut short, with the zone given twice).
         assertThat(block).doesNotContain("spans by Computer");

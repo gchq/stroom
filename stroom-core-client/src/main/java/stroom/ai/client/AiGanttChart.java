@@ -44,9 +44,10 @@ import java.util.Set;
 /// Colours: a chart without levels colours each task by its name less the count of events it ends in
 /// ([MermaidGantt#withoutCount]; eight colours in the order the names first appear, the rest grey). A chart with
 /// levels colours each task by its level-1 activity (the task it belongs to at the broadest level: a family shares a
-/// colour, so colours never change between levels), or, as the chart's colour scheme chooses, by its kind (`%% level`'s third part: a theme, a run, a focus session...). The order of the
-/// colours is of the whole chart, every level, so a series keeps its colour; the legend lists only the series of
-/// the tasks the span and level drawn show (decided by the user, 2026-11-28).
+/// colour, so colours never change between levels), or, as the chart's colour scheme chooses, by its kind
+/// (`%% level`'s third part: a theme, a run, a focus session...). The order of the colours is of the whole chart,
+/// every level, so a series keeps its colour; the legend lists only the series of the tasks the span and level drawn
+/// show (decided by the user, 2026-11-28).
 ///
 /// Lanes: tasks are packed into as few rows as don't overlap, a parent always above its children and each family
 /// (a task and the tasks under it in its lane) in rows of its own, side by side with other families where they
