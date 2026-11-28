@@ -18,6 +18,7 @@ package stroom.search.elastic.template;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
+import stroom.ai.api.ElasticIndexResolver.Resolved;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.ComponentTemplate;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.IndexTemplate;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.OverlappingTemplate;
@@ -546,6 +547,90 @@ class TestElasticIndexTemplateService {
         };
 
         assertThatThrownBy(() -> service.presence("ecs-acme-v1", unreachable))
+                .isInstanceOf(ConnectException.class);
+    }
+
+    @Test
+    void testConcreteIndices_patternIndicesDataStreamsAndAliases() throws IOException {
+        // A pattern's indices, a data stream's backing indices and an alias's targets are all concrete indices
+        final FakeElastic elastic = new FakeElastic()
+                .ok("/_resolve/index/x-*", """
+                        {"indices": [{"name": "x-mail"}, {"name": "x-proxy"}],
+                         "aliases": [{"name": "x-all", "indices": ["x-mail", "y-old"]}],
+                         "data_streams": [{"name": "x-exchange",
+                                           "backing_indices": [".ds-x-exchange-2026.11.01-000001",
+                                                               ".ds-x-exchange-2026.11.08-000002"]}]}""");
+
+        final Resolved resolved = service.concreteIndices("cluster-uuid", "x-*", elastic);
+
+        assertThat(resolved.resolved()).isTrue();
+        assertThat(resolved.cluster()).isEqualTo("cluster-uuid");
+        assertThat(resolved.indices()).containsExactly(".ds-x-exchange-2026.11.01-000001",
+                ".ds-x-exchange-2026.11.08-000002", "x-mail", "x-proxy", "y-old");
+    }
+
+    @Test
+    void testConcreteIndices_dataStreamByNameIsItsBackingIndices() throws IOException {
+        final FakeElastic elastic = new FakeElastic()
+                .ok("/_resolve/index/x-exchange", """
+                        {"indices": [], "aliases": [],
+                         "data_streams": [{"name": "x-exchange",
+                                           "backing_indices": [".ds-x-exchange-2026.11.01-000001"]}]}""");
+
+        assertThat(service.concreteIndices("c", "x-exchange", elastic).indices())
+                .containsExactly(".ds-x-exchange-2026.11.01-000001");
+    }
+
+    @Test
+    void testConcreteIndices_aliasOfADataStreamResolvesItsBackingIndices() throws IOException {
+        final FakeElastic elastic = new FakeElastic()
+                .ok("/_resolve/index/mail", """
+                        {"indices": [], "data_streams": [],
+                         "aliases": [{"name": "mail", "data_streams": ["x-exchange"]}]}""")
+                .ok("/_resolve/index/x-exchange", """
+                        {"indices": [], "aliases": [],
+                         "data_streams": [{"name": "x-exchange",
+                                           "backing_indices": [".ds-x-exchange-2026.11.01-000001"]}]}""");
+
+        assertThat(service.concreteIndices("c", "mail", elastic).indices())
+                .containsExactly(".ds-x-exchange-2026.11.01-000001");
+    }
+
+    @Test
+    void testConcreteIndices_nothingOfThatName() throws IOException {
+        final FakeElastic notFound = new FakeElastic()
+                .respond("/_resolve/index/x-none", 404, """
+                        {"error": {"type": "index_not_found_exception", "reason": "no such index"}, "status": 404}""");
+
+        final Resolved resolved = service.concreteIndices("c", "x-none", notFound);
+
+        assertThat(resolved.resolved()).isTrue();
+        assertThat(resolved.indices()).isEmpty();
+    }
+
+    @Test
+    void testConcreteIndices_failedWhenRefusedOrUnreadable() throws IOException {
+        final FakeElastic refused = new FakeElastic()
+                .forbidden("/_resolve/index/x-mail", FORBIDDEN_REASON);
+        final FakeElastic unreadable = new FakeElastic()
+                .ok("/_resolve/index/x-mail", "not json");
+
+        final Resolved forbidden = service.concreteIndices("c", "x-mail", refused);
+        assertThat(forbidden.resolved()).isFalse();
+        assertThat(forbidden.failure()).isEqualTo(FORBIDDEN_REASON);
+        assertThat(forbidden.indices()).isEmpty();
+        final Resolved garbled = service.concreteIndices("c", "x-mail", unreadable);
+        assertThat(garbled.resolved()).isFalse();
+        assertThat(garbled.failure()).startsWith("Unable to read the _resolve/index response");
+    }
+
+    @Test
+    void testConcreteIndices_unreachable() {
+        final ElasticGet unreachable = endpoint -> {
+            throw new ConnectException("Connection refused");
+        };
+
+        assertThatThrownBy(() -> service.concreteIndices("c", "x-mail", unreachable))
                 .isInstanceOf(ConnectException.class);
     }
 

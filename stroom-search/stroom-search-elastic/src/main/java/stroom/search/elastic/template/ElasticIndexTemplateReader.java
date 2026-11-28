@@ -17,6 +17,7 @@
 package stroom.search.elastic.template;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexResolver.Resolved;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
 import stroom.docstore.api.DocumentResourceHelper;
@@ -144,6 +145,38 @@ public class ElasticIndexTemplateReader {
                 try {
                     return elasticIndexTemplateServiceProvider.get()
                             .presence(indexName, endpoint -> get(restClient, endpoint));
+                } catch (final IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        } catch (final UncheckedIOException e) {
+            LOGGER.debug(() -> LogUtil.message("Unable to reach Elasticsearch cluster '{}': {}",
+                    cluster.getName(), e.getCause().getMessage()), e);
+            throw new ReadFailure(Failure.CLUSTER_UNREACHABLE, e.getCause().getMessage());
+        }
+    }
+
+    /// Resolves an Elastic Index doc's index name to the concrete indices it stands for on its cluster, as the
+    /// caller, with the doc's cluster connection as a search uses it.
+    ///
+    /// @param docRef The Elastic Index doc, of type [ElasticIndexDoc#TYPE].
+    /// @return Its cluster doc's uuid and the concrete indices, or why they aren't known.
+    /// @throws stroom.util.shared.PermissionException if the caller may not read the index doc.
+    /// @throws ReadFailure                            if the doc has no index name or cluster, or the cluster can't
+    ///                                                be reached.
+    public Resolved concreteIndices(final DocRef docRef) {
+        final ElasticIndexDoc index = readIndexDoc(docRef);
+        final String indexName = index.getIndexName();
+        if (NullSafe.isBlankString(indexName)) {
+            throw new ReadFailure(Failure.NO_INDEX_NAME, "Elasticsearch index name not specified");
+        }
+        final ElasticClusterDoc cluster = readClusterDoc(index);
+        try {
+            return elasticClientCacheProvider.get().contextResult(cluster.getConnection(), client -> {
+                final Rest5Client restClient = getRestClient(client);
+                try {
+                    return elasticIndexTemplateServiceProvider.get().concreteIndices(cluster.getUuid(),
+                            indexName.strip(), endpoint -> get(restClient, endpoint));
                 } catch (final IOException e) {
                     throw new UncheckedIOException(e);
                 }

@@ -18,6 +18,7 @@ package stroom.search.elastic.template;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
+import stroom.ai.api.ElasticIndexResolver;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.ComponentTemplate;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.IndexTemplate;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.OverlappingTemplate;
@@ -60,7 +61,8 @@ import java.util.stream.Collectors;
 /// at all fails the whole read.
 ///
 /// It also says whether an index name already stands for something on the cluster, and how many documents it
-/// holds ([#presence]), from the same `_resolve/index` request.
+/// holds ([#presence]), from the same `_resolve/index` request, and which concrete indices an index name stands for
+/// ([#concreteIndices]), so Stroom AI can tell two Elastic Index docs over the same indices.
 public class ElasticIndexTemplateService {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticIndexTemplateService.class);
@@ -140,6 +142,52 @@ public class ElasticIndexTemplateService {
         }
         return new Presence(State.PRESENT, names.dataStreams(), names.indices(), names.aliases(), documents,
                 message);
+    }
+
+    /// The concrete indices an index name stands for on the cluster: an index by its name, a data stream by its
+    /// backing indices, an alias by what it points at, a pattern by all it matches (as a search expands it).
+    ///
+    /// @param cluster    The uuid of the cluster's Elastic Cluster doc, said in the answer.
+    /// @param indexName  An Elastic Index doc's index name, which may be a pattern, an alias or a list.
+    /// @param elasticGet Makes the GET requests to the cluster.
+    /// @return The concrete indices (none where the name stands for nothing), or why they aren't known.
+    /// @throws IOException If the cluster could not be reached at all.
+    public ElasticIndexResolver.Resolved concreteIndices(final String cluster,
+                                                         final String indexName,
+                                                         final ElasticGet elasticGet) throws IOException {
+        final ElasticGetResponse response = elasticGet.get("/_resolve/index/" + encode(indexName));
+        if (!response.isSuccess()) {
+            return response.statusCode() == HTTP_NOT_FOUND
+                    ? ElasticIndexResolver.Resolved.of(cluster, List.of())
+                    : ElasticIndexResolver.Resolved.failed(errorMessage(response));
+        }
+        final List<String> indices = new ArrayList<>();
+        final List<String> aliasDataStreams = new ArrayList<>();
+        try {
+            final JsonNode root = JsonUtil.getMapper().readTree(response.body());
+            final List<String> dataStreams = new ArrayList<>();
+            for (final JsonNode dataStream : root.path("data_streams")) {
+                addIfNamed(dataStreams, dataStream.path("name"));
+                dataStream.path("backing_indices").forEach(index -> addIfNamed(indices, index));
+            }
+            root.path("indices").forEach(index -> addIfNamed(indices, index.path("name")));
+            for (final JsonNode alias : root.path("aliases")) {
+                alias.path("indices").forEach(index -> addIfNamed(indices, index));
+                alias.path("data_streams").forEach(dataStream -> addIfNamed(aliasDataStreams, dataStream));
+            }
+            aliasDataStreams.removeAll(dataStreams);
+        } catch (final JacksonException e) {
+            return ElasticIndexResolver.Resolved.failed(unreadableMessage("_resolve/index", e));
+        }
+        // An alias of data streams names them, not their backing indices: each resolved on its own.
+        for (final String dataStream : aliasDataStreams) {
+            final ElasticIndexResolver.Resolved backing = concreteIndices(cluster, dataStream, elasticGet);
+            if (!backing.resolved()) {
+                return backing;
+            }
+            backing.indices().forEach(index -> addIfAbsent(indices, index));
+        }
+        return ElasticIndexResolver.Resolved.of(cluster, indices);
     }
 
     /// Whether a name matches an Elasticsearch index pattern, as Elasticsearch matches them: `*` stands for
