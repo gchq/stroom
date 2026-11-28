@@ -98,8 +98,11 @@ final class AiGanttInteraction {
     // The chart whose pinned task's tooltip is shown, or null.
     private Element pinnedTooltipChart;
     private final List<Element> pinned = new ArrayList<>();
+    // The charts a series is picked out in.
+    private final List<Element> picked = new ArrayList<>();
     private HandlerRegistration drag;
-    // Unpins the charts pinned on Escape, while any is.
+    // Unpins the charts pinned, and clears what is picked out, on Escape, while any chart has either; so an Escape
+    // closes the Maximise dialog only when there is nothing to clear.
     private HandlerRegistration escape;
     // True from a drag's zoom until the click its mouse up gives, which isn't a pick.
     private boolean zoomed;
@@ -448,6 +451,8 @@ final class AiGanttInteraction {
             }
             // What is picked out is of the other scheme's colours.
             chart.removeAttribute(AiMermaidCharts.HIGHLIGHT_ATTRIBUTE);
+            picked.remove(chart);
+            updateEscape();
         } else {
             return;
         }
@@ -529,9 +534,7 @@ final class AiGanttInteraction {
         if (Document.get().getBody().isOrHasChild(chart)) {
             applyFocus(chart);
         }
-        if (pinned.isEmpty()) {
-            endEscape();
-        }
+        updateEscape();
     }
 
     // Pins (or unpins) the task clicked in a chart with levels, where it has an id. True if it did.
@@ -567,17 +570,38 @@ final class AiGanttInteraction {
         } else {
             showPinnedTooltip(chart);
         }
-        if (pinned.isEmpty()) {
+        updateEscape();
+        return true;
+    }
+
+    // Listens for Escape while a chart has a task pinned or a series picked out, and not otherwise.
+    private void updateEscape() {
+        if (pinned.isEmpty() && picked.isEmpty()) {
             endEscape();
         } else if (escape == null) {
             escape = Event.addNativePreviewHandler(preview -> {
                 if (preview.getTypeInt() == Event.ONKEYDOWN
-                    && preview.getNativeEvent().getKeyCode() == KeyCodes.KEY_ESCAPE && unpinAll()) {
+                    && preview.getNativeEvent().getKeyCode() == KeyCodes.KEY_ESCAPE && clearOnEscape()) {
                     preview.cancel();
                 }
             });
         }
-        return true;
+    }
+
+    // Unpins every chart pinned and clears what is picked out in each. True if any still shown had either.
+    private boolean clearOnEscape() {
+        final boolean unpinned = unpinAll();
+        boolean cleared = false;
+        for (final Element chart : picked) {
+            chart.removeAttribute(AiMermaidCharts.HIGHLIGHT_ATTRIBUTE);
+            if (Document.get().getBody().isOrHasChild(chart)) {
+                applyHighlight(chart);
+                cleared = true;
+            }
+        }
+        picked.clear();
+        updateEscape();
+        return unpinned || cleared;
     }
 
     // Unpins every chart pinned. True if any still shown was.
@@ -592,7 +616,7 @@ final class AiGanttInteraction {
         }
         pinned.clear();
         hidePinnedTooltip();
-        endEscape();
+        updateEscape();
         return any;
     }
 
@@ -877,7 +901,7 @@ final class AiGanttInteraction {
 
     // Picks out the series of what was clicked (a bar, a marker or a legend item), or clears what is picked out for
     // a click on the chart's background. True if what is picked out changed.
-    private static boolean pick(final Element target) {
+    private boolean pick(final Element target) {
         final Element svg = findSvg(target);
         final Element chart = findChart(svg);
         if (chart == null) {
@@ -889,15 +913,20 @@ final class AiGanttInteraction {
                 ? null
                 : item.getAttribute(AiGanttChart.SERIES_ATTRIBUTE);
         final String current = highlightOf(chart);
-        final String picked = AiGanttChart.toggled(current, series);
-        if (picked == null && current == null) {
+        final String pickedNow = AiGanttChart.toggled(current, series);
+        if (pickedNow == null && current == null) {
             return false;
         }
-        if (picked == null) {
+        if (pickedNow == null) {
             chart.removeAttribute(AiMermaidCharts.HIGHLIGHT_ATTRIBUTE);
+            picked.remove(chart);
         } else {
-            chart.setAttribute(AiMermaidCharts.HIGHLIGHT_ATTRIBUTE, picked);
+            chart.setAttribute(AiMermaidCharts.HIGHLIGHT_ATTRIBUTE, pickedNow);
+            if (!picked.contains(chart)) {
+                picked.add(chart);
+            }
         }
+        updateEscape();
         // Not drawn again: the legend item keeps the keyboard's focus.
         applyHighlight(chart);
         return true;
