@@ -266,6 +266,51 @@ class TestAiGanttChart {
     }
 
     @Test
+    void anEndOrAMarkerWhoseEventIsInStroomKeepsTheLinkOpeningItAndNoOtherDoes() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    logged on :2026-11-23 09:00:00, 2026-11-23 17:00:00
+                    %% events Logon-User | Logoff-User
+                    %% refs 10:1 | 10:9
+                    Chrome :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    %% refs | 12:2
+                    Copy :milestone, 2026-11-23 11:00:00, 0d
+                    %% refs 11:4 |
+                    Paste :milestone, 2026-11-23 12:00:00, 0d
+                """);
+        final List<Task> tasks = gantt.getSections().getFirst().tasks();
+
+        assertThat(AiGanttChart.eventLink(tasks.get(0), true)).isEqualTo("?action=open-stream&id=10&recordNo=1");
+        assertThat(AiGanttChart.eventLink(tasks.get(0), false)).isEqualTo("?action=open-stream&id=10&recordNo=9");
+        assertThat(AiGanttChart.eventLink(tasks.get(1), true)).isNull();
+        assertThat(AiGanttChart.eventLink(tasks.get(1), false)).isEqualTo("?action=open-stream&id=12&recordNo=2");
+        // A marker's own event; it has no end.
+        assertThat(AiGanttChart.eventLink(tasks.get(2), true)).isEqualTo("?action=open-stream&id=11&recordNo=4");
+        assertThat(AiGanttChart.eventLink(tasks.get(2), false)).isNull();
+        assertThat(AiGanttChart.eventLink(tasks.get(3), true)).isNull();
+
+        final String svg = AiGanttChart.svg(gantt);
+        // Escaped as attributes are: three ends and one marker.
+        assertThat(count(svg, AiGanttChart.EVENT_LINK_ATTRIBUTE + "=")).isEqualTo(4);
+        assertThat(svg).contains(AiGanttChart.EDGE_ATTRIBUTE + "=\"" + AiGanttChart.START + "\" "
+                                 + AiGanttChart.EVENT_LINK_ATTRIBUTE
+                                 + "=\"?action=open-stream&amp;id=10&amp;recordNo=1\"")
+                .contains(AiGanttChart.EDGE_ATTRIBUTE + "=\"" + AiGanttChart.END + "\" "
+                          + AiGanttChart.EVENT_LINK_ATTRIBUTE + "=\"?action=open-stream&amp;id=12&amp;recordNo=2\"")
+                .contains("ai-gantt-marker ai-gantt-c3\" " + AiGanttChart.SERIES_ATTRIBUTE + "=\"ai-gantt-c3\" "
+                          + AiGanttChart.EVENT_LINK_ATTRIBUTE + "=\"?action=open-stream&amp;id=11&amp;recordNo=4\"");
+        // A chart naming none has none.
+        assertThat(AiGanttChart.svg(MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    logged on :2026-11-23 09:00:00, 2026-11-23 17:00:00
+                    %% events Logon-User | Logoff-User
+                    Copy :milestone, 2026-11-23 11:00:00, 0d
+                """))).doesNotContain(AiGanttChart.EVENT_LINK_ATTRIBUTE);
+    }
+
+    @Test
     void eachBarHasAStartAndAnEndMarkerNamingItsEventAndWhenItHappened() {
         final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
                 gantt

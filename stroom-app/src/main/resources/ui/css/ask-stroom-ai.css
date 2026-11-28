@@ -2825,6 +2825,30 @@ a.ai-stroom-link::after {
     font-weight: normal;
 }
 
+/* What a click on an end, or a marker, does where its event is in Stroom. */
+.ai-gantt-tooltip-hint {
+    padding: 4px var(--row__padding--horizontal) 0;
+    color: var(--control__text-color--disabled);
+    font-style: italic;
+}
+
+/* A pinned bar's tooltip, kept open beside it: it takes the focus (for Tab to reach its links) without an outline,
+   and its links open the events it starts and ends at. */
+.ai-gantt-tooltip:focus {
+    outline: none;
+}
+
+.ai-gantt-tooltip-link {
+    color: var(--link__text-color);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.ai-gantt-tooltip-link:focus-visible {
+    outline: 2px solid var(--focus-border);
+    outline-offset: 1px;
+}
+
 /* A bar's title, in a box its size (so cut to it); the pointer goes through it to the bar. */
 .ai-gantt-bar-label-box {
     overflow: hidden;

@@ -63,6 +63,74 @@ class TestAiGanttTooltips {
                 VPN :active, 2026-11-23 10:00:00, 2026-11-23 11:00:00
             """);
 
+    private static final MermaidGantt WITH_REFS = MermaidGanttParser.parse("""
+            gantt
+                dateFormat YYYY-MM-DD HH:mm:ss
+                Word :2026-11-23 09:00:00, 2026-11-23 09:30:00
+                %% events Open-File | Close-File
+                %% refs 10:1 | 10:9
+                Chrome :2026-11-23 10:00:00, 2026-11-23 10:30:00
+                %% refs | 12:2
+                Copy :milestone, 2026-11-23 11:00:00, 0d
+                %% events Copy-File |
+                %% refs 11:4 |
+                Paste :milestone, 2026-11-23 12:00:00, 0d
+                Excel :2026-11-23 13:00:00, 2026-11-23 13:30:00
+            """);
+
+    @Test
+    void anEndOrAMarkerWhoseEventIsInStroomSaysAClickOpensIt() {
+        final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
+
+        assertThat(AiGanttTooltips.hint(tasks.get(0), true)).isEqualTo(AiGanttTooltips.OPEN_HINT)
+                .isEqualTo("Click to open the event");
+        assertThat(AiGanttTooltips.hint(tasks.get(0), false)).isEqualTo(AiGanttTooltips.OPEN_HINT);
+        assertThat(AiGanttTooltips.hint(tasks.get(1), true)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(1), false)).isEqualTo(AiGanttTooltips.OPEN_HINT);
+        // A bar itself pins its hierarchy; a marker opens its event.
+        assertThat(AiGanttTooltips.hint(tasks.get(0), null)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(2), null)).isEqualTo(AiGanttTooltips.OPEN_HINT);
+        // Nothing to open, no hint.
+        assertThat(AiGanttTooltips.hint(tasks.get(3), null)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(4), true)).isNull();
+        assertThat(AiGanttTooltips.hint(tasks.get(4), false)).isNull();
+        assertThat(AiGanttTooltips.edge(tasks.get(0), true, "ai-gantt-c1").asString())
+                .contains("Click to open the event");
+        assertThat(AiGanttTooltips.edge(tasks.get(4), true, "ai-gantt-c1").asString())
+                .doesNotContain("Click to open the event");
+        assertThat(AiGanttTooltips.task(tasks.get(2), WITH_REFS, "ai-gantt-c3").asString())
+                .contains("Click to open the event");
+    }
+
+    @Test
+    void aPinnedTasksTooltipListsTheEventsItStartsAndEndsAtAsLinksOpeningThem() {
+        final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
+
+        assertThat(AiGanttTooltips.eventLinks(tasks.get(0))).containsExactly(
+                new AiGanttTooltips.EventLink("Start event", "Open-File", "?action=open-stream&id=10&recordNo=1"),
+                new AiGanttTooltips.EventLink("End event", "Close-File", "?action=open-stream&id=10&recordNo=9"));
+        // An end with no event named is called by which end it is.
+        assertThat(AiGanttTooltips.eventLinks(tasks.get(1))).containsExactly(
+                new AiGanttTooltips.EventLink("End event", "End", "?action=open-stream&id=12&recordNo=2"));
+        assertThat(AiGanttTooltips.eventLinks(tasks.get(2))).containsExactly(
+                new AiGanttTooltips.EventLink("Event", "Copy-File", "?action=open-stream&id=11&recordNo=4"));
+        assertThat(AiGanttTooltips.eventLinks(tasks.get(4))).isEmpty();
+
+        final String pinned = AiGanttTooltips.pinned(tasks.get(0), WITH_REFS, "ai-gantt-c1").asString();
+        // Its links, escaped, and it can take the focus so Tab reaches them.
+        assertThat(pinned).contains("<a href=\"?action=open-stream&amp;id=10&amp;recordNo=1\" class=\""
+                                    + AiGanttTooltips.LINK_CLASS + "\">Open-File</a>")
+                .contains("<a href=\"?action=open-stream&amp;id=10&amp;recordNo=9\" class=\""
+                          + AiGanttTooltips.LINK_CLASS + "\">Close-File</a>")
+                .contains("tabindex=\"-1\"")
+                .contains("When")
+                .doesNotContain("Click to open the event");
+        assertThat(AiGanttTooltips.pinned(tasks.get(4), WITH_REFS, "ai-gantt-c1").asString())
+                .doesNotContain("<a ", "tabindex");
+        // A hover tooltip has no links: it closes as the pointer leaves.
+        assertThat(AiGanttTooltips.task(tasks.get(0), WITH_REFS, "ai-gantt-c1").asString()).doesNotContain("<a ");
+    }
+
     @Test
     void aTaskWithChildrenSaysWhenWhatItIsItsEventsAndWhatItContains() {
         assertThat(AiGanttTooltips.lines(task("m1"), GANTT)).containsExactly(

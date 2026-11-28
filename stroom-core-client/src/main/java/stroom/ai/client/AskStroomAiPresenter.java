@@ -596,8 +596,9 @@ public class AskStroomAiPresenter
 
         // An answer's charts: zoomed by a drag, reset, shown larger in a dialog, and their tooltips (handlers on the
         // conversation, not the charts, which are drawn again as answers are).
+        // A chart's events open as a link to them in an answer does.
         for (final HandlerRegistration registration : new AiGanttInteraction(chart ->
-                ganttPopupPresenterProvider.get().show(chart), ganttTooltip)
+                ganttPopupPresenterProvider.get().show(chart, this::onLinkClick), ganttTooltip, this::onLinkClick)
                 .bind(getView().getMarkdownContainer())) {
             registerHandler(registration);
         }
@@ -773,10 +774,10 @@ public class AskStroomAiPresenter
                         return;
                     }
 
-                    // Capture copy click events.
+                    // Capture copy click events: an answer's charts copied at the level of detail each is drawn at.
                     final String data = button.getAttribute("data");
                     if (NullSafe.isNonBlankString(data)) {
-                        if (ClipboardUtil.copy(AiChatTexts.forClipboard(data))) {
+                        if (ClipboardUtil.copy(AiChatTexts.forClipboard(chartsAtTheirLevels(button, data)))) {
                             flashCopied(button);
                         }
                     }
@@ -5505,6 +5506,17 @@ public class AskStroomAiPresenter
                 appendMessageHtml(hb, "ai-message", msg.getMessage(), timeMs, nowMs, false, 0, false);
                 break;
         }
+    }
+
+    // The Markdown a copy button copies, its answer's charts drawn with levels each at the level it is drawn at.
+    private static String chartsAtTheirLevels(final Element button, final String markdown) {
+        final Element message = ElementUtil.findParent(button, element -> element.hasClassName("ai-message"), 6);
+        final Element content = message == null
+                ? null
+                : ElementUtil.findChild(message, "ai-message-content");
+        return content == null
+                ? markdown
+                : AiChartCopies.atLevels(markdown, AiGanttInteraction.drawnIn(content));
     }
 
     // An answer with each chart marker in it as the chart a tool result kept for it (gantt_chart's, as a Mermaid

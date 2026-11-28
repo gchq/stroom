@@ -29,6 +29,7 @@ import com.google.gwt.safehtml.shared.SafeHtmlUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /// The HTML of the tooltips of the chat's charts ([AiGanttChart]), shown in Stroom's own tooltip
 /// ([AiGanttTooltip]): a task's name in bold with a swatch of its colour, then at most a few short lines, each a
@@ -39,9 +40,11 @@ import java.util.List;
 ///   what it contains (its first few children's names);
 /// * for any other: the events it starts and ends at and what they were of, then what it is and its events.
 ///
-/// A bar's end has its own: its event, when, what it was of, and its bar. A legend item cut short shows its whole
-/// name; the chart's help button, how to use the chart. The lines are worked out apart from the markup, so they can
-/// be tested.
+/// A bar's end has its own: its event, when, what it was of, and its bar. An end, or a marker, whose event is in
+/// Stroom (the block's `%% refs`) adds that a click opens it. A bar pinned by a click has its tooltip kept open by
+/// it ([#pinned]), listing the events it starts and ends at (a marker's own) as links, which open them. A legend
+/// item cut short shows its whole name; the chart's help button, how to use the chart. The lines are worked out
+/// apart from the markup, so they can be tested.
 final class AiGanttTooltips {
 
     /// The most lines a task's tooltip has, below its name.
@@ -56,6 +59,11 @@ final class AiGanttTooltips {
     private static final String DAY_FORMAT = "%Y-%m-%d";
     private static final String SEPARATOR = " · ";
     private static final String LABEL_CLASS = "ai-gantt-tooltip-label";
+    /// What an end's, or a marker's, tooltip adds where its event is in Stroom.
+    static final String OPEN_HINT = "Click to open the event";
+    /// The class of a link in a pinned tooltip, opening an event.
+    static final String LINK_CLASS = "ai-gantt-tooltip-link";
+    private static final String HINT_CLASS = "ai-gantt-tooltip-hint";
 
     private AiGanttTooltips() {
         // Static only.
@@ -66,7 +74,16 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour ([AiGanttChart#colourClass]).
     /// @return Its tooltip.
     static SafeHtml task(final Task task, final MermaidGantt gantt, final String colour) {
-        return html(task.name(), colour, lines(task, gantt));
+        return html(task.name(), colour, lines(task, gantt), hint(task, null), List.of());
+    }
+
+    /// @param task   A task pinned by a click.
+    /// @param gantt  The whole chart it is in (every level).
+    /// @param colour The class of its colour.
+    /// @return Its tooltip as it stays open while it is pinned: its lines, then the events it starts and ends at (a
+    /// marker's own) as links opening them ([#eventLinks]), reached by Tab.
+    static SafeHtml pinned(final Task task, final MermaidGantt gantt, final String colour) {
+        return html(task.name(), colour, lines(task, gantt), null, eventLinks(task));
     }
 
     /// @param task   A bar.
@@ -74,13 +91,46 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour.
     /// @return The tooltip of its end: the event it is (or "Start" or "End"), when, what it was of, and the bar.
     static SafeHtml edge(final Task task, final boolean start, final String colour) {
-        return html(edgeName(task, start), colour, edgeLines(task, start));
+        return html(edgeName(task, start), colour, edgeLines(task, start), hint(task, start), List.of());
+    }
+
+    /// @param task  A task.
+    /// @param start For one of a bar's ends, true for its start and false for its end; null for the task itself.
+    /// @return What its tooltip adds where a click opens its event ([#OPEN_HINT]): for an end whose event is in
+    /// Stroom, or a marker whose is; null otherwise (a bar itself pins its hierarchy).
+    static String hint(final Task task, final Boolean start) {
+        if (start == null) {
+            return task.isMarker() && AiGanttChart.eventLink(task, true) != null
+                    ? OPEN_HINT
+                    : null;
+        }
+        return AiGanttChart.eventLink(task, start) != null
+                ? OPEN_HINT
+                : null;
+    }
+
+    /// @param task A task.
+    /// @return The links a pinned tooltip lists, opening the events it starts and ends at in Stroom (a marker's
+    /// own), each labelled by what it is and named by its event (or "Start" or "End"); empty for none.
+    static List<EventLink> eventLinks(final Task task) {
+        final List<EventLink> links = new ArrayList<>();
+        final String start = AiGanttChart.eventLink(task, true);
+        if (start != null) {
+            links.add(new EventLink(task.isMarker()
+                    ? "Event"
+                    : "Start event", edgeName(task, true), start));
+        }
+        final String end = AiGanttChart.eventLink(task, false);
+        if (end != null) {
+            links.add(new EventLink("End event", edgeName(task, false), end));
+        }
+        return links;
     }
 
     /// @param levels True for a chart with levels (its detail and colour drop-downs and Show links).
     /// @return The tooltip of a chart's help button: how to use it.
     static SafeHtml help(final boolean levels) {
-        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels));
+        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels), null, List.of());
     }
 
     /// @param levels True for a chart with levels.
@@ -92,8 +142,9 @@ final class AiGanttTooltips {
         lines.add(new Line("Time", "Point at the chart away from a bar to see the time under the pointer."));
         if (levels) {
             lines.add(new Line("Spans", "Point at a bar to see what it holds, with its parent and children "
-                                        + "outlined; click it to keep that (click it again, or press Escape, to "
-                                        + "let go)."));
+                                        + "outlined; click it to keep that and its tooltip, with links to its "
+                                        + "events (click it again, or press Escape, to let go)."));
+            lines.add(new Line("Events", "Click a bar's end, or a marker, to open its event, where it has one."));
             lines.add(new Line("Detail", "Activities, Themes or Full detail: the spans at that level."));
             lines.add(new Line("Colours", "By relation colours each span as the activity it is part of; By kind "
                                           + "colours it by what kind of span it is."));
@@ -102,6 +153,7 @@ final class AiGanttTooltips {
         } else {
             lines.add(new Line("Bars", "Point at a bar to see what it holds; click it, or a name in the legend, "
                                        + "to pick its bars out."));
+            lines.add(new Line("Events", "Click a bar's end, or a marker, to open its event, where it has one."));
         }
         return lines;
     }
@@ -110,7 +162,7 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour.
     /// @return Its tooltip: its text alone.
     static SafeHtml legend(final String text, final String colour) {
-        return html(text, colour, List.of());
+        return html(text, colour, List.of(), null, List.of());
     }
 
     /// @param task  A task drawn.
@@ -246,10 +298,16 @@ final class AiGanttTooltips {
     }
 
     // The tooltip: a swatch (where there is a colour) and the name in bold, then the lines as a table, labels
-    // muted, values wrapped.
-    private static SafeHtml html(final String name, final String colour, final List<Line> lines) {
+    // muted, values wrapped; then the hint, and the links to the events, where there are any. One with links can
+    // take the focus (to Tab to them).
+    private static SafeHtml html(final String name,
+                                 final String colour,
+                                 final List<Line> lines,
+                                 final String hint,
+                                 final List<EventLink> links) {
         final HtmlBuilder html = new HtmlBuilder();
-        html.div(content -> {
+        final Attribute className = Attribute.className("infoTable " + TOOLTIP_CLASS);
+        final Consumer<HtmlBuilder> body = content -> {
             content.div(title -> {
                 if (colour != null) {
                     title.appendTrustedString("<svg class=\"ai-gantt-tooltip-swatch\" width=\"10\" height=\"10\" "
@@ -267,7 +325,26 @@ final class AiGanttTooltips {
                 }
                 table.write(content);
             }
-        }, Attribute.className("infoTable " + TOOLTIP_CLASS));
+            if (hint != null) {
+                content.div(hint, Attribute.className(HINT_CLASS));
+            }
+            if (!links.isEmpty()) {
+                final TableBuilder table = new TableBuilder();
+                for (final EventLink link : links) {
+                    final HtmlBuilder anchor = new HtmlBuilder();
+                    anchor.elem(link.name(), SafeHtmlUtils.fromSafeConstant("a"), new Attribute("href", link.href()),
+                            Attribute.className(LINK_CLASS));
+                    table.row(TableCell.builder().value(link.label()).addClass(LABEL_CLASS).build(),
+                            TableCell.builder().value(anchor.toSafeHtml()).addClass(TableCell.WRAP_CLASS).build());
+                }
+                table.write(content);
+            }
+        };
+        if (links.isEmpty()) {
+            html.div(body, className);
+        } else {
+            html.div(body, className, new Attribute("tabindex", "-1"));
+        }
         return html.toSafeHtml();
     }
 
@@ -280,6 +357,19 @@ final class AiGanttTooltips {
     /// @param label What it says, muted (e.g. "When").
     /// @param value Its value.
     record Line(String label, String value) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A link in a pinned tooltip, opening an event in Stroom.
+    ///
+    /// @param label What event it is, muted (e.g. "Start event").
+    /// @param name  The event's name, its text.
+    /// @param href  The chat's link opening it ([ChatLinks#openStreamLink]).
+    record EventLink(String label, String name, String href) {
 
     }
 }

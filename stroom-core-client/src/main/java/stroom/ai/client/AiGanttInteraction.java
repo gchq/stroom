@@ -59,7 +59,10 @@ import java.util.function.Consumer;
 /// ([AiGanttTooltips]; a legend item focused by the keyboard shows its too). In a chart with levels, pointing at a
 /// task with an id puts it in focus: its parent and children outlined and connected to it, the rest faded
 /// ([AiGanttHierarchy]); a click on it pins that (instead of picking its name out, which its legend item still
-/// does) until it is clicked again, another is, or Escape is pressed. Its "Show links" button shows every
+/// does) until it is clicked again, another is, or Escape is pressed, its tooltip kept open beside it while it is,
+/// listing the events it starts and ends at as links (a press outside it and the chart lets it go too). A click on
+/// a bar's end, or on a marker, whose event is in Stroom (the block's `%% refs`) opens that event, by the chat's own
+/// link handling, rather than pinning or picking out. Its "Show links" button shows every
 /// child-to-parent connector of the level shown; its "Detail" drop-down draws it at another level, its "Colours"
 /// drop-down in another colour scheme.
 ///
@@ -91,6 +94,9 @@ final class AiGanttInteraction {
 
     private final Consumer<Element> onMaximise;
     private final Tooltip tooltip;
+    private final Consumer<String> onOpen;
+    // The chart whose pinned task's tooltip is shown, or null.
+    private Element pinnedTooltipChart;
     private final List<Element> pinned = new ArrayList<>();
     private HandlerRegistration drag;
     // Unpins the charts pinned on Escape, while any is.
@@ -108,10 +114,12 @@ final class AiGanttInteraction {
     private HandlerRegistration help;
 
     /// @param onMaximise Shows a chart (its element) in a larger dialog.
-    /// @param tooltip    Shows the tooltip of what is pointed at.
-    AiGanttInteraction(final Consumer<Element> onMaximise, final Tooltip tooltip) {
+    /// @param tooltip    Shows the tooltip of what is pointed at, and of the task pinned.
+    /// @param onOpen     Opens a link to an event ([AiGanttChart#eventLink]) as the chat opens a link in an answer.
+    AiGanttInteraction(final Consumer<Element> onMaximise, final Tooltip tooltip, final Consumer<String> onOpen) {
         this.onMaximise = onMaximise;
         this.tooltip = tooltip;
+        this.onOpen = onOpen;
     }
 
     /// Handles the charts in a container.
@@ -133,6 +141,7 @@ final class AiGanttInteraction {
         registrations.add(() -> {
             endDrag(null);
             hideTooltip();
+            hidePinnedTooltip();
             endEscape();
         });
         return registrations;
@@ -178,6 +187,19 @@ final class AiGanttInteraction {
                 reset.removeAttribute("hidden");
             }
         }
+    }
+
+    /// @param root An element charts are drawn in, e.g. an answer's.
+    /// @return Each chart drawn in it, in order: its block's text and the level of detail it is drawn at, for
+    /// copying it at that level ([AiChartCopies]).
+    static List<AiChartCopies.Drawn> drawnIn(final Element root) {
+        final List<AiChartCopies.Drawn> drawn = new ArrayList<>();
+        final NodeList<Element> found = charts(root, "[" + AiMermaidCharts.SOURCE_ATTRIBUTE + "]");
+        for (int i = 0; i < found.getLength(); i++) {
+            final Element chart = found.getItem(i);
+            drawn.add(new AiChartCopies.Drawn(chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE), levelOf(chart)));
+        }
+        return drawn;
     }
 
     /// Draws each chart in an element again at the width it has room for ([AiGanttChart#fitWidth]), keeping the
@@ -317,7 +339,7 @@ final class AiGanttInteraction {
         if (chart != null && viewOf(chart) != null
             && isInPlot(svg, svgX(svg, event.getClientX()), svgY(svg, event.getClientY()))) {
             event.preventDefault();
-            draw(chart, null, widthOf(chart));
+            redraw(chart, null);
         }
     }
 
@@ -331,7 +353,7 @@ final class AiGanttInteraction {
         final Element button = ElementUtil.findParent(target, element ->
                 element.getTagName().equalsIgnoreCase("button"), 4);
         if (button == null) {
-            if (!afterZoom && !pin(target)) {
+            if (!afterZoom && !open(target) && !pin(target)) {
                 pick(target);
             }
             return;
@@ -342,7 +364,7 @@ final class AiGanttInteraction {
             return;
         }
         if (button.hasClassName(AiMermaidCharts.RESET_CLASS)) {
-            draw(chart, null, widthOf(chart));
+            redraw(chart, null);
             // The button is hidden once the whole period is shown, so the focus goes to the chart's next button.
             final Element maximise = ElementUtil.findChild(chart, AiMermaidCharts.MAXIMISE_CLASS);
             if (maximise != null) {
@@ -430,7 +452,86 @@ final class AiGanttInteraction {
             return;
         }
         hideTooltip();
-        draw(chart, viewOf(chart), widthOf(chart));
+        redraw(chart, viewOf(chart));
+    }
+
+    // Draws a chart again in place, its pinned task's tooltip by it again where it is still drawn.
+    private void redraw(final Element chart, final long[] view) {
+        draw(chart, view, widthOf(chart));
+        if (chart == pinnedTooltipChart) {
+            showPinnedTooltip(chart);
+        }
+    }
+
+    // Opens the event of a bar's end, or a marker, clicked, where it is in Stroom. True if it did.
+    private boolean open(final Element target) {
+        if (target == null || findChart(findSvg(target)) == null) {
+            return false;
+        }
+        final Element openable = ElementUtil.findParent(target, element ->
+                element.hasAttribute(AiGanttChart.EVENT_LINK_ATTRIBUTE), 1);
+        if (openable == null) {
+            return false;
+        }
+        hideTooltip();
+        onOpen.accept(openable.getAttribute(AiGanttChart.EVENT_LINK_ATTRIBUTE));
+        return true;
+    }
+
+    // Shows the tooltip of a chart's pinned task beside it, kept open until it is let go; hidden if it isn't drawn.
+    private void showPinnedTooltip(final Element chart) {
+        final String id = chart.getAttribute(AiMermaidCharts.PINNED_ATTRIBUTE);
+        final MermaidGantt gantt = ganttOf(chart);
+        final Element svg = svgOf(chart);
+        final Element taskElement = id == null || id.isEmpty() || svg == null
+                ? null
+                : firstTaskElement(svg, id);
+        final Task task = taskElement == null || gantt == null
+                ? null
+                : AiGanttChart.taskOf(drawnOf(chart, gantt), taskElement.getAttribute(AiGanttChart.TASK_ATTRIBUTE));
+        if (task == null) {
+            hidePinnedTooltip();
+            return;
+        }
+        hideTooltip();
+        pinnedTooltipChart = chart;
+        final SafeHtml html = AiGanttTooltips.pinned(task, gantt, AiGanttChart.seriesClass(task, gantt,
+                schemeOf(chart)));
+        // Closed by a press outside it and the chart: the task let go too.
+        tooltip.showPinned(html, taskElement, chart, onOpen, () -> onPinnedTooltipClosed(chart));
+    }
+
+    private void onPinnedTooltipClosed(final Element chart) {
+        pinnedTooltipChart = null;
+        unpin(chart);
+    }
+
+    private void hidePinnedTooltip() {
+        pinnedTooltipChart = null;
+        tooltip.hidePinned();
+    }
+
+    // The first task drawn of an id in a chart's SVG, or null.
+    private static Element firstTaskElement(final Element svg, final String id) {
+        final NodeList<Element> tasks = charts(svg, "[" + AiGanttChart.TASK_ID_ATTRIBUTE + "]");
+        for (int i = 0; i < tasks.getLength(); i++) {
+            if (id.equals(tasks.getItem(i).getAttribute(AiGanttChart.TASK_ID_ATTRIBUTE))) {
+                return tasks.getItem(i);
+            }
+        }
+        return null;
+    }
+
+    // Lets a chart's pinned task go.
+    private void unpin(final Element chart) {
+        chart.removeAttribute(AiMermaidCharts.PINNED_ATTRIBUTE);
+        pinned.remove(chart);
+        if (Document.get().getBody().isOrHasChild(chart)) {
+            applyFocus(chart);
+        }
+        if (pinned.isEmpty()) {
+            endEscape();
+        }
     }
 
     // Pins (or unpins) the task clicked in a chart with levels, where it has an id. True if it did.
@@ -449,12 +550,23 @@ final class AiGanttInteraction {
             chart.removeAttribute(AiMermaidCharts.PINNED_ATTRIBUTE);
             pinned.remove(chart);
         } else {
+            // One task pinned at a time, its tooltip with it: another chart's is let go.
+            for (final Element other : new ArrayList<>(pinned)) {
+                if (other != chart) {
+                    unpin(other);
+                }
+            }
             chart.setAttribute(AiMermaidCharts.PINNED_ATTRIBUTE, pinnedNow);
             if (!pinned.contains(chart)) {
                 pinned.add(chart);
             }
         }
         applyFocus(chart);
+        if (pinnedNow == null) {
+            hidePinnedTooltip();
+        } else {
+            showPinnedTooltip(chart);
+        }
         if (pinned.isEmpty()) {
             endEscape();
         } else if (escape == null) {
@@ -479,6 +591,7 @@ final class AiGanttInteraction {
             }
         }
         pinned.clear();
+        hidePinnedTooltip();
         endEscape();
         return any;
     }
@@ -495,6 +608,11 @@ final class AiGanttInteraction {
     private void onMouseOver(final MouseOverEvent event) {
         if (drag != null) {
             return;
+        }
+        // A chart drawn again with its answer (a new element) leaves its pinned task's tooltip of nothing shown.
+        if (pinnedTooltipChart != null && !Document.get().getBody().isOrHasChild(pinnedTooltipChart)) {
+            pinned.remove(pinnedTooltipChart);
+            hidePinnedTooltip();
         }
         final Element target = event.getNativeEvent().getEventTarget().cast();
         final Element chart = findChart(findSvg(target));
@@ -665,7 +783,9 @@ final class AiGanttInteraction {
         }
         final MermaidGantt drawn = drawnOf(chart, gantt);
         final Task task = AiGanttChart.taskOf(drawn, taskElement.getAttribute(AiGanttChart.TASK_ATTRIBUTE));
-        if (task == null) {
+        // While a task is pinned, its tooltip is the one shown beside it: a bar pointed at shows none (its ends and
+        // the markers still do, saying a click opens their events).
+        if (task == null || (chart == pinnedTooltipChart && edge == null && !task.isMarker())) {
             hideTooltip();
             return;
         }
@@ -881,7 +1001,7 @@ final class AiGanttInteraction {
                             svgX(svg, nativeEvent.getClientX()));
                     // Not if the chart was drawn again (its answer re-rendered) during the drag.
                     if (range != null && Document.get().getBody().isOrHasChild(svg)) {
-                        draw(chart, range, widthOf(chart));
+                        redraw(chart, range);
                         // The click this mouse up gives is the drag's, not a pick.
                         zoomed = true;
                     }
@@ -1067,5 +1187,20 @@ final class AiGanttInteraction {
 
         /// Hides the tooltip, if it is shown.
         void hide();
+
+        /// Shows the tooltip of a task pinned by a click beside it, apart from the one of what is pointed at, in
+        /// place of any pinned one shown: it stays open as the pointer moves, and as the chart is pressed, until
+        /// [#hidePinned]; a press outside it and the chart closes it. A click on a link in it is passed on, not
+        /// followed. It takes the focus, so Tab reaches its links.
+        ///
+        /// @param html     Its content.
+        /// @param anchor   What it is of.
+        /// @param chart    The chart it is in, a press in which leaves it open.
+        /// @param onLink   Opens a link clicked in it (its `href`).
+        /// @param onClosed Called if it is closed by a press outside it and the chart (not by [#hidePinned]).
+        void showPinned(SafeHtml html, Element anchor, Element chart, Consumer<String> onLink, Runnable onClosed);
+
+        /// Hides the pinned task's tooltip, if it is shown.
+        void hidePinned();
     }
 }

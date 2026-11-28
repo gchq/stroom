@@ -129,16 +129,17 @@ class TestAiMermaidCharts {
     @Test
     void theHelpSaysHowToUseTheChartsControls() {
         assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::label)
-                .containsExactly("Zoom", "Time", "Spans", "Detail", "Colours", "Links", "Legend");
+                .containsExactly("Zoom", "Time", "Spans", "Events", "Detail", "Colours", "Links", "Legend");
         assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::value)
                 .anySatisfy(value -> assertThat(value).contains("times at the band's edges"))
                 .anySatisfy(value -> assertThat(value).contains("time under the pointer"))
                 .anySatisfy(value -> assertThat(value).contains("Activities, Themes or Full detail"))
                 .anySatisfy(value -> assertThat(value).contains("By relation", "By kind"))
-                .anySatisfy(value -> assertThat(value).contains("Show links"));
+                .anySatisfy(value -> assertThat(value).contains("Show links"))
+                .anySatisfy(value -> assertThat(value).contains("open its event"));
         // Without levels: no drop-downs or links to explain.
         assertThat(AiGanttTooltips.helpLines(false)).extracting(AiGanttTooltips.Line::label)
-                .containsExactly("Zoom", "Time", "Bars");
+                .containsExactly("Zoom", "Time", "Bars", "Events");
         assertThat(AiGanttTooltips.help(false).asString()).contains("How to use this chart")
                 .doesNotContain("ai-gantt-tooltip-swatch");
     }

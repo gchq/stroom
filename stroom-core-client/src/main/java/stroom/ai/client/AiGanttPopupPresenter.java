@@ -18,6 +18,7 @@ package stroom.ai.client;
 
 import stroom.ai.client.AiGanttPopupPresenter.AiGanttPopupView;
 import stroom.ai.shared.MermaidGantt;
+import stroom.widget.popup.client.event.HidePopupEvent;
 import stroom.widget.popup.client.event.ShowPopupEvent;
 import stroom.widget.popup.client.presenter.PopupSize;
 import stroom.widget.popup.client.presenter.PopupType;
@@ -30,17 +31,22 @@ import com.google.web.bindery.event.shared.EventBus;
 import com.gwtplatform.mvp.client.MyPresenterWidget;
 import com.gwtplatform.mvp.client.View;
 
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /// A chart from the chat shown larger, in a dialog of its own (Stroom's popup, as the chat's other dialogs are):
 /// drawn at the dialog's width, again as the dialog is resized, starting at the span the chat's chart shows, and
-/// zoomed and reset as it is in the chat ([AiGanttInteraction]). Closing it leaves the chat's chart as it was.
+/// zoomed and reset as it is in the chat ([AiGanttInteraction]). Closing it leaves the chat's chart as it was. An
+/// event opened from it is opened by the chat's link handling, the dialog closed so it is seen.
 public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
 
     private static final int INITIAL_WIDTH = 1200;
     private static final int INITIAL_HEIGHT = 700;
 
     private final AiGanttTooltip tooltip;
+    // Opens a link to an event, as the chat does; nothing until a chart is shown.
+    private Consumer<String> onLink = href -> {
+    };
 
     /// @param eventBus The event bus.
     /// @param view     The dialog's view.
@@ -59,7 +65,7 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
         super.onBind();
         // Nothing to maximise in the dialog itself.
         for (final HandlerRegistration registration : new AiGanttInteraction(chart -> {
-        }, tooltip).bind(getView().getContainer())) {
+        }, tooltip, this::onOpen).bind(getView().getContainer())) {
             registerHandler(registration);
         }
     }
@@ -67,7 +73,9 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
     /// Shows a chart from the chat in the dialog.
     ///
     /// @param chatChart The chart's element in the chat (of [AiMermaidCharts#CHART_CLASS]).
-    public void show(final Element chatChart) {
+    /// @param onLink    Opens a link to one of its events, as the chat opens a link in an answer.
+    public void show(final Element chatChart, final Consumer<String> onLink) {
+        this.onLink = onLink;
         final String text = chatChart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE);
         final MermaidGantt gantt = AiMermaidCharts.parse(text);
         if (gantt == null) {
@@ -86,6 +94,12 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
                 .caption(caption)
                 .onShow(event -> onResize(getView().getChartWidth()))
                 .fire();
+    }
+
+    // An event opened from the chart: the dialog closed, so the data it opens in is seen.
+    private void onOpen(final String href) {
+        HidePopupEvent.builder(this).fire();
+        onLink.accept(href);
     }
 
     // Draws the chart again at the dialog's width, keeping its span.

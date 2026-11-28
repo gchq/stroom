@@ -94,4 +94,12 @@ class TestChatLinks {
         assertThat(ChatLinks.isStroomLink("https://example.com/?id=12")).isFalse();
     }
 
+
+    @Test
+    void aChartsLinkToAnEventIsTheOneTheModelWritesAndOpensTheEvent() {
+        final String link = ChatLinks.openStreamLink(1234, 5);
+
+        assertThat(link).isEqualTo("?action=open-stream&id=1234&recordNo=5");
+        assertThat(ChatLinks.openStreamTarget(link)).isEqualTo(new ChatLinks.StreamTarget(1234, 5L));
+    }
 }

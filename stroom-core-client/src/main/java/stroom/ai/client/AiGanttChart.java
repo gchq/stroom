@@ -34,9 +34,10 @@ import java.util.Set;
 /// a time axis below and a legend. A bar shows its title in it where it fits, and a small diamond at each end for its
 /// start and end events. Each task, and each of its ends, says which it is (data attributes) for
 /// [AiGanttInteraction] to show Stroom's own tooltip of it ([AiGanttTooltips]) when it is pointed at; a legend item
-/// cut short keeps its whole name for its tooltip. Every text is escaped; the colours and lines are CSS classes,
-/// themed for light and dark (`ask-stroom-ai.css`). The layout's maths are here, apart from the markup, so they can
-/// be tested.
+/// cut short keeps its whole name for its tooltip. An end, or a marker, whose event the block names in Stroom
+/// (`%% refs`) keeps the chat's link opening it, for a click to follow. Every text is escaped; the colours and
+/// lines are CSS classes, themed for light and dark (`ask-stroom-ai.css`). The layout's maths are here, apart from
+/// the markup, so they can be tested.
 ///
 /// Colours: a chart without levels colours each task by its name (eight colours in the order the names first
 /// appear, the rest grey). A chart with levels colours each task by its level-1 activity (the task it belongs to at
@@ -137,6 +138,9 @@ final class AiGanttChart {
     static final String START = "start";
     /// A bar's end, as [#EDGE_ATTRIBUTE] says it.
     static final String END = "end";
+    /// The attribute on a bar's end marker, or a marker, whose event is in Stroom: the chat's link opening it
+    /// ([#eventLink]), which a click on it follows.
+    static final String EVENT_LINK_ATTRIBUTE = "data-event-link";
     /// The attribute on a legend item cut short giving its whole text, for its tooltip.
     static final String FULL_TEXT_ATTRIBUTE = "data-full-text";
     /// The class of the task in focus (pointed at or pinned).
@@ -971,7 +975,8 @@ final class AiGanttChart {
         drawing.boxes().add(new Box(task, left, right, centre, task.isMarker(), laneIndex, piece.continued()));
         if (task.isMarker()) {
             sb.append("<path class=\"ai-gantt-marker ").append(classes).append('"').append(seriesAttribute)
-                    .append(" d=\"").append(diamond(scale.position(piece.from()), centre, MARKER_RADIUS))
+                    .append(eventLinkAttribute(task, true)).append(" d=\"")
+                    .append(diamond(scale.position(piece.from()), centre, MARKER_RADIUS))
                     .append("\"/></g>");
             return;
         }
@@ -993,10 +998,12 @@ final class AiGanttChart {
         // Its start and end, where the span drawn shows them: a diamond each, its tooltip naming its event and
         // when it was.
         if (piece.startShown() && piece.from() >= scale.from()) {
-            appendEdge(sb, scale.position(piece.from()), centre, START, series, highlight);
+            appendEdge(sb, scale.position(piece.from()), centre, START, series, highlight,
+                    eventLinkAttribute(task, true));
         }
         if (piece.endShown() && piece.to() <= scale.to()) {
-            appendEdge(sb, scale.position(piece.to()), centre, END, series, highlight);
+            appendEdge(sb, scale.position(piece.to()), centre, END, series, highlight,
+                    eventLinkAttribute(task, false));
         }
         sb.append("</g>");
     }
@@ -1006,12 +1013,14 @@ final class AiGanttChart {
                                    final int centre,
                                    final String edge,
                                    final String series,
-                                   final String highlight) {
+                                   final String highlight,
+                                   final String eventLink) {
         // Of its bar's colour, ringed by the page's background so it shows on the bar (asked for by the user,
         // 2026-11-26).
         sb.append("<path class=\"ai-gantt-edge ").append(series).append(dimmed(series, highlight)).append("\" ")
                 .append(SERIES_ATTRIBUTE).append("=\"").append(series).append("\" ").append(EDGE_ATTRIBUTE)
-                .append("=\"").append(edge).append("\" d=\"").append(diamond(x, centre, EDGE_RADIUS))
+                .append("=\"").append(edge).append('"').append(eventLink).append(" d=\"")
+                .append(diamond(x, centre, EDGE_RADIUS))
                 .append("\"/>");
     }
 
@@ -1054,6 +1063,25 @@ final class AiGanttChart {
             }
         }
         return first;
+    }
+
+    /// @param task  A task.
+    /// @param start True for the event it starts at (a marker's own), false for the one it ends at.
+    /// @return The chat's link opening that event in Stroom's data viewer ([ChatLinks#openStreamLink]), or null if
+    /// the block names none (no `%% refs`; a marker has no end).
+    static String eventLink(final Task task, final boolean start) {
+        final MermaidGantt.Ref ref = task.refOf(start);
+        return ref == null
+                ? null
+                : ChatLinks.openStreamLink(ref.streamId(), ref.eventId());
+    }
+
+    // The attribute giving the link opening an end's (or a marker's) event, with a space before it; empty for none.
+    private static String eventLinkAttribute(final Task task, final boolean start) {
+        final String link = eventLink(task, start);
+        return link == null
+                ? ""
+                : " " + EVENT_LINK_ATTRIBUTE + "=\"" + AiChatOverview.escape(link) + "\"";
     }
 
     // A diamond's path about a point.

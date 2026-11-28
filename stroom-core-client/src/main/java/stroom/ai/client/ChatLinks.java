@@ -85,6 +85,15 @@ public final class ChatLinks {
         return new StreamTarget(id, record);
     }
 
+    /// @param streamId A stream's id, from 1.
+    /// @param recordNo The number of one of its events, from 1.
+    /// @return The chat's link opening the event in Stroom's data viewer, as the model is told to write one
+    /// (`?action=open-stream&id=…&recordNo=…`), for [#openStreamTarget] to read.
+    public static String openStreamLink(final long streamId, final long recordNo) {
+        return "?" + UrlParameters.ACTION + "=" + OPEN_STREAM_ACTION + "&" + STREAM_ID_PARAM + "=" + streamId + "&"
+               + RECORD_NO_PARAM + "=" + recordNo;
+    }
+
     /// @return True if the link opens something in Stroom: a document or a stream.
     public static boolean isStroomLink(final String href) {
         return openDocTarget(href) != null || openStreamTarget(href) != null;
