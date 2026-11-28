@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiChartMarkers;
+import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGanttParser;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -190,6 +191,36 @@ class TestGanttChartTool {
         // A count that isn't one, and no text, say nothing.
         assertThat(result).endsWith("%% level 3 | m1\n");
         assertThat(MermaidGanttParser.parse(result).taskCount()).isEqualTo(4);
+    }
+
+    @Test
+    void aLevelsTablesKindAndActiveMinutesAreWrittenForTheChatToColourAndShowOnABar() {
+        // An activity of seven hours, 42 minutes of it active; each row's kind for the chat to colour it by.
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), """
+                id,level,parent,start,end,bar_label,lane,kind,description,active_minutes
+                a1,1,,2026-11-23T09:00:00Z,2026-11-23T16:09:00Z,Finance,day,activity,month-end work,42
+                m1,2,a1,2026-11-23T09:10:00Z,2026-11-23T09:40:00Z,Searching,day,theme,,12.5
+                s3,3,m1,2026-11-23T09:10:00Z,2026-11-23T09:20:00Z,Report,day,focus session,,
+                s4,3,m1,2026-11-23T09:20:00Z,2026-11-23T09:30:00Z,Odd,day,"<b>odd; kind</b>",,n/a
+                """, null);
+
+        final String result = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"UTC\"}"));
+
+        assertThat(result).contains("%% level 1 | | activity\n    %% about month-end work |  |  |  | 2520\n",
+                "%% level 2 | a1 | theme\n    %% about |  |  |  | 750\n",
+                "%% level 3 | m1 | focus session\n",
+                // A kind's syntax taken out; minutes that aren't a number say nothing.
+                "%% level 3 | m1 | b odd kind b\n");
+        final MermaidGantt gantt = MermaidGanttParser.parse(result);
+        assertThat(gantt.getSections().getFirst().tasks().getFirst().about().activeSeconds()).isEqualTo(2_520);
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(MermaidGantt.Task::id,
+                        MermaidGantt.Task::kind)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("a1", "activity"),
+                        org.assertj.core.groups.Tuple.tuple("m1", "theme"),
+                        org.assertj.core.groups.Tuple.tuple("s3", "focus session"),
+                        org.assertj.core.groups.Tuple.tuple("s4", "b odd kind b"));
     }
 
     @Test

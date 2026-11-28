@@ -278,10 +278,35 @@ class TestMermaidGanttParser {
         assertThat(tasks).extracting(Task::parent).containsExactly(null, "a1", "m1", null);
         assertThat(tasks.get(1).startEvent()).isEqualTo("View");
         assertThat(gantt.maxLevel()).isEqualTo(3);
+        // A task of no level in a chart with levels is a detail, of the deepest: never drawn as an activity (chat
+        // 197's answer had a span's line copied without its comments).
         assertThat(gantt.atLevel(1).getSections().getFirst().tasks()).extracting(Task::name)
-                .containsExactly("Finance proposal", "No level");
-        assertThat(gantt.atLevel(2).taskCount()).isEqualTo(3);
+                .containsExactly("Finance proposal");
+        assertThat(gantt.atLevel(2).taskCount()).isEqualTo(2);
+        assertThat(gantt.atLevel(3).getSections().getFirst().tasks()).extracting(Task::name)
+                .endsWith("No level");
         assertThat(MermaidGanttParser.parse(CHART).maxLevel()).isZero();
+    }
+
+    @Test
+    void aTasksKindIsReadFromItsLevelsThirdPartWhereGiven() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Reviewing :a1, 2026-11-23 09:00:00, 2026-11-23 16:09:00
+                    %% level 1 | | activity
+                    Searching :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                    %% level 2 | a1 | theme
+                    Chrome :s1, 2026-11-23 09:10:00, 2026-11-23 09:20:00
+                    %% level 3 | m1 | focus session
+                    Unkinded :s2, 2026-11-23 09:10:00, 2026-11-23 09:20:00
+                    %% level 3 | m1
+                """);
+
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::kind)
+                .containsExactly("activity", "theme", "focus session", null);
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::parent)
+                .containsExactly(null, "a1", "m1", "m1");
     }
 
     /// A level belongs to the task just before it, once, a number from 1 with an id or nothing after it.
@@ -293,7 +318,9 @@ class TestMermaidGanttParser {
             "gantt\nt :2026-11-23, 1d\n%% level 0 |",
             "gantt\nt :2026-11-23, 1d\n%% level 12 |",
             "gantt\nt :2026-11-23, 1d\n%% level 2",
-            "gantt\nt :2026-11-23, 1d\n%% level 2 | not an id"})
+            "gantt\nt :2026-11-23, 1d\n%% level 2 | not an id",
+            "gantt\nt :2026-11-23, 1d\n%% level 2 | a1 | theme | more",
+            "gantt\nt :2026-11-23, 1d\n%% level 2 | a1 | the_me"})
     void aLevelOutOfPlaceOrMalformedIsOutsideTheSubset(final String text) {
         assertThatThrownBy(() -> MermaidGanttParser.parse(text)).isInstanceOf(IllegalArgumentException.class);
     }
@@ -329,6 +356,30 @@ class TestMermaidGanttParser {
         assertThat(gantt.atLevel(2).getSections().getFirst().tasks().getFirst().about().events()).isEqualTo(12);
     }
 
+    @Test
+    void aTasksActiveTimeIsReadFromItsAboutCommentsFifthPartWhereGiven() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Reviewing :a1, 2026-11-23 09:00:00, 2026-11-23 16:09:00
+                    %% level 1 |
+                    %% about the mailbox | 34 |  |  | 2520
+                    Searching :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                    %% level 2 | a1
+                    %% about the same domain | 12 |  |
+                    Only active :m2, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                    %% about  |  |  |  | 60
+                """);
+
+        final List<Task> tasks = gantt.getSections().getFirst().tasks();
+        assertThat(tasks.getFirst().about())
+                .isEqualTo(new MermaidGantt.About("the mailbox", 34, null, null, 2_520));
+        // Not given: not known.
+        assertThat(tasks.get(1).about().activeSeconds()).isEqualTo(-1);
+        // An about comment saying only its active time says something.
+        assertThat(tasks.get(2).about()).isEqualTo(new MermaidGantt.About(null, -1, null, null, 60));
+    }
+
     /// An about comment belongs to the task just before it (after its events and level), once, has its four parts,
     /// a count of events, only text, and is no longer than the most.
     @ParameterizedTest
@@ -340,6 +391,8 @@ class TestMermaidGanttParser {
             "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c\n%% level 1 |",
             "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b",
             "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | d",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | 60 | 2",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | -60",
             "gantt\nt :2026-11-23, 1d\n%% about a | many | b | c",
             "gantt\nt :2026-11-23, 1d\n%% about a | -1 | b | c",
             "gantt\nt :2026-11-23, 1d\n%% about <b>a</b> | 1 | b | c",

@@ -42,13 +42,15 @@ import java.util.List;
 ///   number and `ms`, `s`, `m`, `h`, `d` or `w`); a milestone or a task with no length is a marker;
 /// * `%% events <start> | <end>`, straight after a task, at most once: the names of the events it starts and ends
 ///   at, either may be empty. A Mermaid comment, so other apps draw the block as if it weren't there.
-/// * `%% level <n> | <parent id>`, after a task (and its events), at most once: its level of detail, from 1 to
-///   [#MAX_LEVEL], and the id of the task one level broader it belongs to, which may be empty. Also a comment, so
-///   other apps draw every level at once; the chat draws one level at a time.
-/// * `%% about <text> | <events> | <start detail> | <end detail>`, after a task (and its events and level), at
-///   most once, at most [#MAX_ABOUT_CHARS] characters after `about`: what more is known of it, for the chat to show
-///   when it is pointed at: what it is or how it was made, how many events it holds (digits), and what the events
-///   it starts and ends at were of; any may be empty. A comment too.
+/// * `%% level <n> | <parent id> [| <kind>]`, after a task (and its events), at most once: its level of detail,
+///   from 1 to [#MAX_LEVEL], the id of the task one level broader it belongs to, which may be empty, and,
+///   optionally, what kind of span it is (letters, digits, spaces and `-`, e.g. `focus session`), which the chat
+///   can colour it by. Also a comment, so other apps draw every level at once; the chat draws one level at a time.
+/// * `%% about <text> | <events> | <start detail> | <end detail> [| <active seconds>]`, after a task (and its
+///   events and level), at most once, at most [#MAX_ABOUT_CHARS] characters after `about`: what more is known of
+///   it, for the chat to show when it is pointed at: what it is or how it was made, how many events it holds
+///   (digits), what the events it starts and ends at were of, and, optionally, how many seconds of its time were
+///   active (digits); any may be empty. A comment too.
 ///
 /// Anything else is outside it: other comments and directives (`%%`, so never `%%{init}%%`), `click`, `call` and
 /// callbacks, `after` and `until`, `excludes`, `todayMarker` and Mermaid's other statements, front matter, and
@@ -231,19 +233,44 @@ public final class MermaidGanttParser {
     private static void level(final String text, final Builder builder) {
         checkCharacters(text, "");
         final int separator = text.indexOf(EVENTS_SEPARATOR);
-        if (separator < 0 || text.indexOf(EVENTS_SEPARATOR, separator + 1) >= 0) {
+        final int kindSeparator = separator < 0
+                ? -1
+                : text.indexOf(EVENTS_SEPARATOR, separator + 1);
+        if (separator < 0 || (kindSeparator >= 0 && text.indexOf(EVENTS_SEPARATOR, kindSeparator + 1) >= 0)) {
             throw new IllegalArgumentException("a level needs one '" + EVENTS_SEPARATOR + "' between it and its "
-                                               + "parent");
+                                               + "parent (and one more before its kind, if given)");
         }
         final String number = text.substring(0, separator).trim();
-        final String parent = text.substring(separator + 1).trim();
+        final String parent = (kindSeparator < 0
+                ? text.substring(separator + 1)
+                : text.substring(separator + 1, kindSeparator)).trim();
+        final String kind = kindSeparator < 0
+                ? ""
+                : text.substring(kindSeparator + 1).trim();
+        if (!isKind(kind)) {
+            throw new IllegalArgumentException("'" + kind + "' isn't a kind: letters, digits, spaces and '-'");
+        }
         if (number.length() != 1 || number.charAt(0) < '1' || number.charAt(0) > (char) ('0' + MAX_LEVEL)) {
             throw new IllegalArgumentException("a level is a number from 1 to " + MAX_LEVEL);
         }
         if (!parent.isEmpty() && !isId(parent)) {
             throw new IllegalArgumentException("'" + parent + "' isn't an id");
         }
-        builder.level(number.charAt(0) - '0', parent);
+        builder.level(number.charAt(0) - '0', parent, kind);
+    }
+
+    // True for a kind of span: letters, digits, spaces and '-', at most 40 of them; or none.
+    private static boolean isKind(final String kind) {
+        if (kind.length() > 40) {
+            return false;
+        }
+        for (int i = 0; i < kind.length(); i++) {
+            final char c = kind.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != ' ' && c != '-') {
+                return false;
+            }
+        }
+        return true;
     }
 
     // What more is known of a task, ` <text> | <events> | <start detail> | <end detail>`.
@@ -260,17 +287,26 @@ public final class MermaidGanttParser {
                 from = i + 1;
             }
         }
-        if (parts.size() != ABOUT_PARTS) {
+        if (parts.size() != ABOUT_PARTS && parts.size() != ABOUT_PARTS + 1) {
             throw new IllegalArgumentException("an about comment needs " + (ABOUT_PARTS - 1) + " '"
-                                               + EVENTS_SEPARATOR + "' between its text, events, start and end");
+                                               + EVENTS_SEPARATOR + "' between its text, events, start and end "
+                                               + "(and one more before its active seconds, if given)");
         }
         final String events = parts.get(1);
         if (!events.isEmpty() && (events.length() > 9 || !digits(events, 0, events.length()))) {
             throw new IllegalArgumentException("an about comment's events are a count");
         }
+        final String active = parts.size() > ABOUT_PARTS
+                ? parts.get(ABOUT_PARTS)
+                : "";
+        if (!active.isEmpty() && (active.length() > 9 || !digits(active, 0, active.length()))) {
+            throw new IllegalArgumentException("an about comment's active seconds are a count");
+        }
         builder.about(new MermaidGantt.About(parts.get(0), events.isEmpty()
                 ? -1
-                : Integer.parseInt(events), parts.get(2), parts.get(3)));
+                : Integer.parseInt(events), parts.get(2), parts.get(3), active.isEmpty()
+                ? -1
+                : Long.parseLong(active)));
     }
 
     // Refuses a line with a character Mermaid reads as syntax in text, but those allowed.
@@ -612,13 +648,13 @@ public final class MermaidGanttParser {
             tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withEvents(startEvent, endEvent));
         }
 
-        private void level(final int level, final String parent) {
+        private void level(final int level, final String parent, final String kind) {
             if (!levelMayFollow) {
                 throw new IllegalArgumentException("a level must follow a task, once");
             }
             levelMayFollow = false;
             eventsMayFollow = false;
-            tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withLevel(level, parent));
+            tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withLevel(level, parent).withKind(kind));
         }
 
         private void about(final MermaidGantt.About about) {

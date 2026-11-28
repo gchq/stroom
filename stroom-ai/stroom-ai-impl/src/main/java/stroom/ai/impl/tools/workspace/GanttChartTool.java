@@ -74,6 +74,11 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     static final List<String> ABOUT_COLUMNS = List.of("description", "reason", "how");
     /// The column of how many events a row holds, shown when its bar is pointed at.
     static final String EVENTS_COLUMN = "events";
+    /// The column of what kind of span a row of a level is (e.g. `theme`), which the chat can colour it by.
+    static final String KIND_COLUMN = "kind";
+    /// The column of how many minutes of a row's time were active (e.g. a timeline's activity, from its first span
+    /// to its last), shown with its length when its bar is pointed at.
+    static final String ACTIVE_COLUMN = "active_minutes";
     /// The column saying what the event a row starts at was of (its object or title).
     static final String START_DETAIL_COLUMN = "start_detail";
     /// The column saying what the event a row ends at was of.
@@ -134,8 +139,9 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                                  + "per day, a colour per label). Large tables are folded to stay readable (bars "
                                  + "of a label merged, short ones left out, the top labels kept and the rest as "
                                  + "Other), the result saying how. A table with level, id and parent columns is "
-                                 + "drawn a level of detail at a time; its description (or reason, or how), events, "
-                                 + "start_detail and end_detail columns show when a bar is pointed at. Never write "
+                                 + "drawn a level of detail at a time (its kind column colouring it by kind); its "
+                                 + "description (or reason, or how), events, active_minutes, start_detail and "
+                                 + "end_detail columns show when a bar is pointed at. Never write "
                                  + "chart code yourself.")
                         .chatOnly(" Where a timeline is asked for and the user hasn't said where, ask them "
                                   + "(ask_user): in the chat, or a dashboard (propose_visualisation, kind "
@@ -210,7 +216,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         // A table with levels of detail (its level, id and parent columns, as a timeline's activity levels have) is
         // drawn a level at a time in the chat.
         final int[] levels = {named(LEVEL_COLUMN, columns), named(ID_COLUMN, columns), named(PARENT_COLUMN,
-                columns)};
+                columns), named(KIND_COLUMN, columns)};
         final AboutColumns about = AboutColumns.in(columns);
 
         if (table.rows().isEmpty()) {
@@ -304,12 +310,14 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                     ? null
                     : cell(row, levels[1]), levels[0] < 0 || levels[2] < 0
                     ? null
-                    : cell(row, levels[2]), false, about.aboutOf(row)));
+                    : cell(row, levels[2]), false, about.aboutOf(row), levels[0] < 0 || levels[3] < 0
+                    ? null
+                    : cell(row, levels[3])));
         }
         for (final int i : open) {
             final Row row = rows.get(i);
             rows.set(i, new Row(row.start(), Math.max(row.start(), latest), row.label(), row.lane(), row.startEvent(),
-                    null, row.level(), row.id(), row.parent(), true, row.about()));
+                    null, row.level(), row.id(), row.parent(), true, row.about(), row.kind()));
         }
         if (!open.isEmpty()) {
             folded.add("Drew " + open.size() + " row(s) with no end in " + columns.get(end) + " to the end of the "
@@ -460,12 +468,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
 
 
     // The table's columns of what more a row says of itself, each -1 where it has none.
-    private record AboutColumns(List<Integer> text, int events, int startDetail, int endDetail) {
+    private record AboutColumns(List<Integer> text, int events, int startDetail, int endDetail, int active) {
 
         private static AboutColumns in(final List<String> columns) {
             return new AboutColumns(ABOUT_COLUMNS.stream().map(name -> named(name, columns)).filter(i -> i >= 0)
                     .toList(), named(EVENTS_COLUMN, columns), named(START_DETAIL_COLUMN, columns),
-                    named(END_DETAIL_COLUMN, columns));
+                    named(END_DETAIL_COLUMN, columns), named(ACTIVE_COLUMN, columns));
         }
 
         // What a row says of itself, or null for nothing: the first of its about columns with a value, its count
@@ -474,7 +482,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
             final String about = text.stream().map(i -> cell(row, i)).filter(NullSafe::isNonBlankString)
                     .findFirst().map(String::strip).orElse(null);
             final MermaidGantt.About known = new MermaidGantt.About(about, count(at(row, events)),
-                    stripped(at(row, startDetail)), stripped(at(row, endDetail)));
+                    stripped(at(row, startDetail)), stripped(at(row, endDetail)), seconds(at(row, active)));
             return known.isEmpty()
                     ? null
                     : known;
@@ -492,6 +500,21 @@ public class GanttChartTool extends AbstractWorkspaceTool {
             }
             try {
                 return Math.max(-1, Integer.parseInt(value.strip()));
+            } catch (final NumberFormatException e) {
+                return -1;
+            }
+        }
+
+        // Minutes (a decimal) as whole seconds; -1 for none, or none that can be read.
+        private static long seconds(final String minutes) {
+            if (NullSafe.isBlankString(minutes)) {
+                return -1;
+            }
+            try {
+                final double value = Double.parseDouble(minutes.strip());
+                return value < 0 || Double.isNaN(value) || Double.isInfinite(value)
+                        ? -1
+                        : Math.round(value * 60);
             } catch (final NumberFormatException e) {
                 return -1;
             }

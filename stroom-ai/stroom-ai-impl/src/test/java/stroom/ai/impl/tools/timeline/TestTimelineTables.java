@@ -127,6 +127,32 @@ class TestTimelineTables {
         return new Item(id, text, at(time), "ws-01", "Messages", null, null);
     }
 
+    @Test
+    void howARowWasMadeIsSaidInPlainWordsForItsTooltipTheModelsReasonFirst() {
+        assertThat(TimelineTables.described("mail.pst accounts for all active time", "characterisation"))
+                .isEqualTo("mail.pst accounts for all active time");
+        assertThat(TimelineTables.described("", "code: sharing pull request"))
+                .isEqualTo("Grouped in code: spans sharing pull request");
+        assertThat(TimelineTables.described(null, "code: a run by host within the idle cap"))
+                .isEqualTo("Grouped in code: events by host, each within the idle cap of the one before");
+        assertThat(TimelineTables.described(null, "code: every event of the run has one text signature"))
+                .isEqualTo("Grouped in code: every event of the run has the same text pattern");
+        assertThat(TimelineTables.described(null, "model (high): example.com.au"))
+                .isEqualTo("Grouped by the model (high confidence): example.com.au");
+        assertThat(TimelineTables.described(null, "pair Focus-Window to Unfocus-Window (inferred)"))
+                .isEqualTo("From Focus-Window to Unfocus-Window, a pair inferred from the events");
+        assertThat(TimelineTables.described(null, "pair Process/Execute to Process/Terminate (schema)"))
+                .isEqualTo("From Process/Execute to Process/Terminate, a pair the event schema defines");
+        assertThat(TimelineTables.described(null, "by: activity"))
+                .isEqualTo("Actions in one place, none further apart than the idle cap");
+        assertThat(TimelineTables.described(null, "focus")).isEqualTo("A window in focus");
+        assertThat(TimelineTables.described(null, "characterisation")).isEqualTo("Named by the model from its events");
+        assertThat(TimelineTables.described(null, "event of the run")).isEqualTo("One event of the run");
+        // Anything else as it is.
+        assertThat(TimelineTables.described(null, "something new")).isEqualTo("something new");
+        assertThat(TimelineTables.described(null, null)).isEmpty();
+    }
+
     private static long at(final String time) {
         return Instant.parse("2026-11-19T" + time + ":00Z").toEpochMilli();
     }

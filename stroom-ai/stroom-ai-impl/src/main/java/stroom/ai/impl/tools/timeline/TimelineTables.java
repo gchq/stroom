@@ -74,10 +74,13 @@ final class TimelineTables {
     static final String PERIOD_KIND = "period";
     /// The columns of `activity-levels.csv`: every level of the activities view, each row with its id, level and
     /// parent, how its members were chosen and how many events it holds; a finest span's also what the events it
-    /// starts and ends at were of (their object, else their title), shown when its bar in the chat is pointed at.
+    /// starts and ends at were of (their object, else their title), shown when its bar in the chat is pointed at;
+    /// then its kind (an activity, a period, a theme, a run, a focus session...), what it is in plain words (the
+    /// model's reason, else how it was made) and the minutes of it that were active (an activity's or a theme's
+    /// spans' time), for the chat's chart.
     static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "activity", "activity_label", "day",
             "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
-            "reason", "start_detail", "end_detail");
+            "reason", "start_detail", "end_detail", "kind", "description", "active_minutes");
     /// The most ids a level's row lists of what it was made from; the rest are counted.
     static final int MADE_OF_LISTED = 50;
     /// The membership columns of `events.csv`: each event's detail spans, its thematic span or run, its activity,
@@ -597,7 +600,16 @@ final class TimelineTables {
                             ? "period"
                             : "characterisation", String.valueOf(events), String.join("; ", row.evidence()),
                     NullSafe.string(row.startEvent()), NullSafe.string(row.endEvent()), madeOf(row.spans()),
-                    NullSafe.string(reasons.get(row.activity())), "", ""));
+                    NullSafe.string(reasons.get(row.activity())), "", "", row.marker()
+                            ? "minor part"
+                            : row.activity().startsWith("pr")
+                                    ? "period"
+                                    : "activity", described(reasons.get(row.activity()), row.activity()
+                            .startsWith("pr")
+                            ? "period"
+                            : "characterisation"), row.marker()
+                            ? ""
+                            : minutes(row.activeMs())));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             final String activity = NullSafe.string(unit.activity());
@@ -617,7 +629,13 @@ final class TimelineTables {
                     "", madeOf(ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? unit.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
                             .map(Event::ref).toList()
-                            : unit.spans()), unit.reason(), "", ""));
+                            : unit.spans()), unit.reason(), "", "", ThematicSpans.Unit.RUN.equals(unit.kind())
+                            ? "run"
+                            : "theme", described(unit.reason(), unit.how()),
+                    ThematicSpans.Unit.RUN.equals(unit.kind())
+                            ? ""
+                            : minutes(Interval.covered(unit.spans().stream().map(spansById::get)
+                                    .filter(Objects::nonNull).toList(), unit.start(), unit.end()))));
         }
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
@@ -640,7 +658,7 @@ final class TimelineTables {
                             ? ""
                             : detail(events.getFirst()), events.isEmpty()
                             ? ""
-                            : detail(events.getLast())));
+                            : detail(events.getLast()), kindWords(span.kind()), described(null, span.how()), ""));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             if (!ThematicSpans.Unit.RUN.equals(unit.kind())) {
@@ -658,11 +676,67 @@ final class TimelineTables {
                                 : labels.getOrDefault(activity, activity), day(event.time(), zone),
                         iso(event.time()), iso(event.time()), eventLabel(event), NullSafe.nonBlankStringElse(
                                 event.host(), run.sourceName(event.source())), "event of the run", "1", event.ref(),
-                        "", "", "", "", "", ""));
+                        "", "", "", "", "", "", "event", described(null, "event of the run"), ""));
             }
         }
         rows.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
         return rows;
+    }
+
+    // A span's kind as a level's row says it, for the chat to colour it by.
+    private static String kindWords(final Kind kind) {
+        return switch (kind) {
+            case FOCUS -> "focus session";
+            case PAIR -> "pair";
+            case ACTIVITY -> "activity period";
+            case KEY -> "key span";
+        };
+    }
+
+    /// @param reason The model's reason for a row's description, or null or empty for none.
+    /// @param how    How its members were chosen, as the `how` column says it.
+    /// @return What the row is, in plain words, for its bar's tooltip in the chat: the model's reason where it gave
+    /// one, else how it was made, e.g. `Grouped in code: spans sharing pull request` for `code: sharing pull
+    /// request` (asked for by the user, 2026-11-28: the tooltip read "About: code: sharing pull request").
+    static String described(final String reason, final String how) {
+        if (NullSafe.isNonBlankString(reason)) {
+            return reason.strip();
+        }
+        final String text = NullSafe.string(how).strip();
+        final String run = "code: a run by ";
+        final String cap = " within the idle cap";
+        if (text.startsWith("code: sharing ")) {
+            return "Grouped in code: spans sharing " + text.substring("code: sharing ".length());
+        } else if (text.startsWith(run) && text.endsWith(cap)) {
+            return "Grouped in code: events by " + text.substring(run.length(), text.length() - cap.length())
+                   + ", each within the idle cap of the one before";
+        } else if (text.equals("code: every event of the run has one text signature")) {
+            return "Grouped in code: every event of the run has the same text pattern";
+        } else if (text.startsWith("model (") && text.contains("): ")) {
+            final int close = text.indexOf("): ");
+            return "Grouped by the model (" + text.substring("model (".length(), close) + " confidence): "
+                   + text.substring(close + 3);
+        } else if (text.startsWith("pair ") && text.contains(" to ") && text.endsWith(")")
+                   && text.lastIndexOf(" (") > text.indexOf(" to ")) {
+            final int open = text.lastIndexOf(" (");
+            final String origin = text.substring(open + 2, text.length() - 1);
+            return "From " + text.substring("pair ".length(), open) + ", a pair "
+                   + switch (origin) {
+                case "schema" -> "the event schema defines";
+                case "inferred" -> "inferred from the events";
+                case "skill" -> "the timeline skill holds";
+                case "call" -> "the call gave";
+                default -> "from " + origin;
+            };
+        }
+        return switch (text) {
+            case "by: activity" -> "Actions in one place, none further apart than the idle cap";
+            case "focus" -> "A window in focus";
+            case "characterisation" -> "Named by the model from its events";
+            case "period" -> "A period, from its start event to its end";
+            case "event of the run" -> "One event of the run";
+            default -> text;
+        };
     }
 
     // How many loose items of a row's activity (one of loose items alone) fall in its interval.

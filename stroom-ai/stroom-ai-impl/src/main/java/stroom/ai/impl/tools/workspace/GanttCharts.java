@@ -183,6 +183,25 @@ final class GanttCharts {
                 : clean(text.replace('|', ' '));
     }
 
+    /// @param text What kind of span a row is, from the data, or null.
+    /// @return It as a `%% level` comment may hold it: letters, digits, spaces and `-` (anything else as a space),
+    /// its spaces collapsed, cut to 40 characters; empty for none.
+    static String kindName(final String text) {
+        if (text == null) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (final char c : text.toCharArray()) {
+            sb.append(Character.isLetterOrDigit(c) || c == '-'
+                    ? c
+                    : ' ');
+        }
+        final String kind = sb.toString().strip().replaceAll(" +", " ");
+        return kind.length() > 40
+                ? kind.substring(0, 40).strip()
+                : kind;
+    }
+
     /// @param text A value from the data, or null.
     /// @return It as a task's name: [#clean(String)], [#NONE] if nothing is left, and prefixed if Mermaid would
     /// read it as a statement or a date (e.g. one starting "click" or "2026-11-23"), so it is read as a name.
@@ -274,7 +293,7 @@ final class GanttCharts {
                     : row.end(), eventName(row.startEvent()), row.end() == null
                     ? ""
                     : eventName(row.endEvent()), row.level(), uniqueId(row.id(), ids), taskId(row.parent()),
-                    row.open(), row.about()));
+                    row.open(), row.about(), kindName(row.kind())));
         }
         return items;
     }
@@ -435,7 +454,9 @@ final class GanttCharts {
                     sb.append(INDENT).append("%% level ").append(item.level()).append(" |")
                             .append(item.parent() == null
                                     ? ""
-                                    : " " + item.parent()).append('\n');
+                                    : " " + item.parent()).append(item.kind().isEmpty()
+                                    ? ""
+                                    : " | " + item.kind()).append('\n');
                 }
                 final String about = about(item.about());
                 if (about != null) {
@@ -446,8 +467,8 @@ final class GanttCharts {
         return sb.toString();
     }
 
-    // What more is known of an item, as its `%% about` comment's parts (`<text> | <events> | <start> | <end>`, no
-    // space at the line's end), or null for nothing.
+    // What more is known of an item, as its `%% about` comment's parts (`<text> | <events> | <start> | <end>`, then
+    // `| <active seconds>` where known; no space at the line's end), or null for nothing.
     private static String about(final MermaidGantt.About about) {
         if (about == null) {
             return null;
@@ -458,10 +479,13 @@ final class GanttCharts {
                 : String.valueOf(about.events());
         final String start = aboutText(about.startDetail(), MAX_ABOUT_DETAIL_CHARS);
         final String end = aboutText(about.endDetail(), MAX_ABOUT_DETAIL_CHARS);
-        if (text.isEmpty() && events.isEmpty() && start.isEmpty() && end.isEmpty()) {
+        final String active = about.activeSeconds() < 0
+                ? ""
+                : " | " + about.activeSeconds();
+        if (text.isEmpty() && events.isEmpty() && start.isEmpty() && end.isEmpty() && active.isEmpty()) {
             return null;
         }
-        return (text + " | " + events + " | " + start + " | " + end).strip();
+        return (text + " | " + events + " | " + start + " | " + end + active).strip();
     }
 
     // The ticks' format: times of day over a day or less, with the date over a week or less, else dates.
@@ -545,6 +569,8 @@ final class GanttCharts {
     ///                   chart draws it).
     /// @param about      What more the row says of itself (its description or how it was made, how many events it
     ///                   holds, what its start and end events were of), or null for nothing.
+    /// @param kind       What kind of span a row of a level is (e.g. `theme`), written with its level for the chat
+    ///                   to colour it by, or null.
     record Row(long start,
                Long end,
                String label,
@@ -555,7 +581,35 @@ final class GanttCharts {
                String id,
                String parent,
                boolean open,
-               MermaidGantt.About about) {
+               MermaidGantt.About about,
+               String kind) {
+
+        /// A row of no kind.
+        ///
+        /// @param start      When it starts, in epoch milliseconds.
+        /// @param end        When it ends, or null for a marker.
+        /// @param label      What it is.
+        /// @param lane       The lane it is in, or null.
+        /// @param startEvent The name of the event it starts at, or null.
+        /// @param endEvent   The name of the event it ends at, or null.
+        /// @param level      Its level of detail, or 0 for none.
+        /// @param id         Its id, or null.
+        /// @param parent     The id of its parent, or null.
+        /// @param open       True for a row with no end at all.
+        /// @param about      What more the row says of itself, or null.
+        Row(final long start,
+            final Long end,
+            final String label,
+            final String lane,
+            final String startEvent,
+            final String endEvent,
+            final int level,
+            final String id,
+            final String parent,
+            final boolean open,
+            final MermaidGantt.About about) {
+            this(start, end, label, lane, startEvent, endEvent, level, id, parent, open, about, null);
+        }
 
         /// A row with nothing more known of it.
         ///
@@ -681,23 +735,25 @@ final class GanttCharts {
                         String id,
                         String parent,
                         boolean open,
-                        MermaidGantt.About about) {
+                        MermaidGantt.About about,
+                        String kind) {
 
         private boolean isMarker() {
             return end == start && !open;
         }
 
         private Item in(final String otherSection) {
-            return new Item(label, otherSection, start, end, startEvent, endEvent, level, id, parent, open, about);
+            return new Item(label, otherSection, start, end, startEvent, endEvent, level, id, parent, open, about,
+                    kind);
         }
 
         private Item endingAt(final long otherEnd, final String otherEndEvent) {
             return new Item(label, section, start, otherEnd, startEvent, otherEndEvent, level, id, parent, open,
-                    about);
+                    about, kind);
         }
 
         private Item withoutAbout() {
-            return new Item(label, section, start, end, startEvent, endEvent, level, id, parent, open, null);
+            return new Item(label, section, start, end, startEvent, endEvent, level, id, parent, open, null, kind);
         }
     }
 }
