@@ -128,8 +128,8 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         return ToolDefinition.builder()
                 .name(NAME)
                 .description(ToolDescription.builder()
-                        .general("Draws a table of times as a timeline in the chat: gives a marker to put in "
-                                 + "your reply, where the chat draws the chart (a bar from each "
+                        .general("Draws a table of times as a timeline in the chat: gives a [chart:<id>] line "
+                                 + "to put in your reply, where the chat draws the chart (a bar from each "
                                  + "row's start to its end, a marker where it has no end, a section per lane or "
                                  + "per day, a colour per label). Large tables are folded to stay readable (bars "
                                  + "of a label merged, short ones left out, the top labels kept and the rest as "

@@ -13,7 +13,7 @@
     {"name":"*"}
     ~~~~~~~~
 #7 TOOL_RESULT
-    ToolResultRecord[callId=call-1, tool=stroom__find_feeds, error=false, text=Found 2 feeds: ACME, FW, path=null, chars=23, durationMs=15, userActions=null]
+    ToolResultRecord[callId=call-1, tool=stroom__find_feeds, error=false, text=Found 2 feeds: ACME, FW, path=null, chars=23, durationMs=15, userActions=null, charts=null]
     Exported as:
     `stroom__find_feeds`
     
@@ -62,7 +62,7 @@
     OTHER,0
     OTHER,0
     
-    If you need more of it, read it from the workspace file with the workspace tools, if you have them., path=/outputs/turn-2/call-8.txt, chars=24027, durationMs=1200, userActions=null]
+    If you need more of it, read it from the workspace file with the workspace tools, if you have them., path=/outputs/turn-2/call-8.txt, chars=24027, durationMs=1200, userActions=null, charts=null]
     Exported as:
     `run_stroomql`
     
@@ -119,7 +119,7 @@
 #17 TOOL_RESULT
     ToolResultRecord[callId=call-3, tool=propose_query, error=false, text=The user has been offered a 'Create query…' button for 'ACME errors', reading View 'Errors' (uuid errors-uuid)., path=null, chars=98, durationMs=40, userActions=[UserActionRecord[id=create-query-3, action=create_query, label=Create query 'ACME errors', reading View 'Errors', details=The ACME errors, warning=null, filterId=null, doc=DocRef{type='View', uuid='errors-uuid', name='Errors'}, request=from Errors
     where Feed = 'ACME'
-    select Feed, Count, after=[], expiresMs=1767312000000, status=DONE, outcome=Created query 'ACME errors', name=ACME errors, codeChange=null, dashboardChange=null, newDashboard=null]]]
+    select Feed, Count, after=[], expiresMs=1767312000000, status=DONE, outcome=Created query 'ACME errors', name=ACME errors, codeChange=null, dashboardChange=null, newDashboard=null]], charts=null]
     Exported as:
     `propose_query`
     
@@ -138,7 +138,7 @@
     MemoryChange[kind=MEMORY, operation=CREATE, path=/memories/role.md, baseVersion=null, before=null, after=Looks after ACME.
     , status=APPROVED, reason=The agent had read tool output or data in this chat, which could have told it to make this change., undone=false]
 #24 TOOL_RESULT
-    ToolResultRecord[callId=call-4, tool=memory, error=false, text=The user has been asked to approve this change to /memories/role.md. It is not saved unless they approve it, so do not rely on it. Carry on with your work., path=null, chars=150, durationMs=5, userActions=null]
+    ToolResultRecord[callId=call-4, tool=memory, error=false, text=The user has been asked to approve this change to /memories/role.md. It is not saved unless they approve it, so do not rely on it. Carry on with your work., path=null, chars=150, durationMs=5, userActions=null, charts=null]
     Exported as:
     `memory`
     
@@ -165,7 +165,7 @@
 #32 ELICITATION
     ElicitationRecord[kind=ELICITATION, status=ACCEPTED, server=stroom, tool=null, message=Which filter?, schema={type=object, properties={filter={type=string, enum=[31, 32]}}}, expiresMs=1767226200000, content={filter=31}, callId=null]
 #33 TOOL_RESULT
-    ToolResultRecord[callId=call-5, tool=stroom__describe_filter, error=false, text=Filter 31 reads ACME, and is enabled., path=null, chars=36, durationMs=9000, userActions=null]
+    ToolResultRecord[callId=call-5, tool=stroom__describe_filter, error=false, text=Filter 31 reads ACME, and is enabled., path=null, chars=36, durationMs=9000, userActions=null, charts=null]
     Exported as:
     `stroom__describe_filter`
     
@@ -193,7 +193,7 @@
     {"feed":"ACME-EVENTS"}
     ~~~~~~~~
 #40 TOOL_RESULT
-    ToolResultRecord[callId=call-6, tool=create_feed, error=false, text=Feed ACME-EVENTS created., path=null, chars=25, durationMs=300, userActions=null]
+    ToolResultRecord[callId=call-6, tool=create_feed, error=false, text=Feed ACME-EVENTS created., path=null, chars=25, durationMs=300, userActions=null, charts=null]
     Exported as:
     `create_feed`
     
