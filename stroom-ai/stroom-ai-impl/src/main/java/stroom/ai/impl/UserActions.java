@@ -19,8 +19,10 @@ package stroom.ai.impl;
 import stroom.ai.impl.UserActionRecord.Status;
 import stroom.ai.impl.extraction.ExtractionField;
 import stroom.ai.impl.extraction.ExtractionPlan;
+import stroom.ai.impl.tools.ChatToolCallContexts;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.skills.SkillDoc;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.timeline.TimelineDashboardPlan;
 import stroom.ai.impl.vis.VisualisationPlan;
 import stroom.dashboard.shared.DashboardDoc;
@@ -30,7 +32,6 @@ import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.processor.shared.QueryData;
 import stroom.query.shared.QueryDoc;
-import stroom.util.date.DateUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -166,6 +167,7 @@ public class UserActions {
     private static final String VARIABLE_VALUE = "[a-z0-9._-]+";
 
     private final UserActionLookup lookup;
+    private ChatToolCallContexts chatToolCallContexts;
 
     @Inject
     public UserActions(final UserActionLookup lookup) {
@@ -189,10 +191,50 @@ public class UserActions {
     /// @param builtInActions The actions one of Stroom's own tools offered, as maps of the same form.
     /// @param nowMs          The time now.
     /// @return The actions that may be offered, in the order given (an MCP server's first), each with Stroom's own
-    /// text. Empty if there are none.
+    /// text, its times in UTC. Empty if there are none.
     public List<UserActionRecord> check(final Object userActions,
                                         final List<? extends Map<?, ?>> builtInActions,
                                         final long nowMs) {
+        return check(userActions, builtInActions, nowMs, ToolTimeZone.UTC);
+    }
+
+    /// @param chatToolCallContexts Gives the zone a chat shows times in. Optional: a module of the chat alone (e.g.
+    ///                             in a test) may not have it, so its buttons' times are in UTC.
+    @com.google.inject.Inject(optional = true)
+    void setChatToolCallContexts(final ChatToolCallContexts chatToolCallContexts) {
+        this.chatToolCallContexts = chatToolCallContexts;
+    }
+
+    /// Checks the user actions a tool result gave in a chat, a button's times in the zone the chat shows times in
+    /// (the user's Stroom time zone preference).
+    ///
+    /// @param userActions    The result's `user_actions`, as an MCP server sent them, or null.
+    /// @param builtInActions The actions one of Stroom's own tools offered, as maps of the same form.
+    /// @param nowMs          The time now.
+    /// @param chatId         The chat.
+    /// @return The actions that may be offered, as [#check(Object, List, long, ToolTimeZone)] gives them.
+    public List<UserActionRecord> check(final Object userActions,
+                                        final List<? extends Map<?, ?>> builtInActions,
+                                        final long nowMs,
+                                        final int chatId) {
+        return check(userActions, builtInActions, nowMs, chatToolCallContexts == null
+                ? ToolTimeZone.UTC
+                : chatToolCallContexts.timeZone(chatId));
+    }
+
+    /// Checks the user actions a tool result gave: those an MCP server sent, and those one of Stroom's own tools
+    /// offered.
+    ///
+    /// @param userActions    The result's `user_actions`, as an MCP server sent them, or null.
+    /// @param builtInActions The actions one of Stroom's own tools offered, as maps of the same form.
+    /// @param nowMs          The time now.
+    /// @param zone           The zone a button's details show times in (the user's), saying so.
+    /// @return The actions that may be offered, in the order given (an MCP server's first), each with Stroom's own
+    /// text. Empty if there are none.
+    public List<UserActionRecord> check(final Object userActions,
+                                        final List<? extends Map<?, ?>> builtInActions,
+                                        final long nowMs,
+                                        final ToolTimeZone zone) {
         final List<Map<?, ?>> maps = new ArrayList<>();
         if (userActions instanceof final List<?> entries) {
             for (final Object entry : entries.subList(0, Math.min(entries.size(), MAX_ACTIONS))) {
@@ -234,8 +276,8 @@ public class UserActions {
             final String action = string(map.get("action"));
             final long expiresMs = nowMs + EXPIRY.toMillis();
             final Optional<UserActionRecord> record = switch (NullSafe.string(action)) {
-                case ENABLE_PROCESSOR_FILTER -> filterAction(id, map, true, expiresMs);
-                case DISABLE_PROCESSOR_FILTER -> filterAction(id, map, false, expiresMs);
+                case ENABLE_PROCESSOR_FILTER -> filterAction(id, map, true, expiresMs, zone);
+                case DISABLE_PROCESSOR_FILTER -> filterAction(id, map, false, expiresMs, zone);
                 case OPEN_DOCUMENT -> openDocument(id, map, expiresMs);
                 case ELASTICSEARCH_REQUEST -> elasticsearchRequest(id, map, pipelines, expiresMs);
                 case CREATE_QUERY -> builtIn.contains(map)
@@ -339,7 +381,8 @@ public class UserActions {
     private Optional<UserActionRecord> filterAction(final String id,
                                                     final Map<?, ?> map,
                                                     final boolean enable,
-                                                    final long expiresMs) {
+                                                    final long expiresMs,
+                                                    final ToolTimeZone zone) {
         final Integer filterId = integer(map.get("filter_id"));
         final DocRef named = docRef(map.get("doc"));
         if (filterId == null || named == null || !PipelineDoc.TYPE.equals(named.getType())) {
@@ -372,7 +415,7 @@ public class UserActions {
                         ? ENABLE_PROCESSOR_FILTER
                         : DISABLE_PROCESSOR_FILTER)
                 .label(label)
-                .details(describe(filter))
+                .details(describe(filter, zone))
                 .warning(warning)
                 .filterId(filterId)
                 .doc(pipeline)
@@ -1070,22 +1113,25 @@ public class UserActions {
     }
 
     /// @return What a filter selects and how fast it processes, as Stroom has it.
-    private static String describe(final ProcessorFilter filter) {
+    private static String describe(final ProcessorFilter filter, final ToolTimeZone zone) {
         final String selection = ExpressionDescriber.describe(
                 NullSafe.get(filter.getQueryData(), QueryData::getExpression));
         final StringBuilder sb = new StringBuilder(selection == null
                 ? "Processes all data"
                 : "Processes data where " + selection);
         NullSafe.consume(filter.getMinMetaCreateTimeMs(), ms -> sb.append(", created after ")
-                .append(DateUtil.createNormalDateTimeString(ms)));
+                .append(zone.dateTime(ms)));
         NullSafe.consume(filter.getMaxMetaCreateTimeMs(), ms -> sb.append(", created before ")
-                .append(DateUtil.createNormalDateTimeString(ms)));
+                .append(zone.dateTime(ms)));
         if (filter.isReprocess()) {
             sb.append(", processing it again");
         }
         sb.append(filter.getMaxProcessingTasks() > 0
                 ? ". At most " + filter.getMaxProcessingTasks() + " tasks at a time."
                 : ". No limit on tasks at a time.");
+        if (filter.getMinMetaCreateTimeMs() != null || filter.getMaxMetaCreateTimeMs() != null) {
+            sb.append(' ').append(zone.stated());
+        }
         return truncate(sb.toString(), MAX_DETAILS_CHARS);
     }
 

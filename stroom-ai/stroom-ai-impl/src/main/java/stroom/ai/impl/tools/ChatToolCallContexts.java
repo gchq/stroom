@@ -20,6 +20,8 @@ import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.time.ChatBrowserZones;
 import stroom.ai.impl.tools.time.PreferredTimeZones;
+import stroom.ai.impl.tools.time.ToolTimeZone;
+import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 
@@ -102,6 +104,22 @@ public class ChatToolCallContexts {
                         ? null
                         : preferredTimeZones.forCurrentUser())
                 .build();
+    }
+
+    /// The zone the chat's own lines show times in, outside a tool call (e.g. a button's details, the chat's
+    /// download): the user's Stroom time zone preference, as a tool call without `timeZone` has it.
+    ///
+    /// @param chatId The chat.
+    /// @return The zone, read as the current user.
+    public ToolTimeZone timeZone(final int chatId) {
+        return UserTimeZones.preference(ToolCallContext.builder(ToolSession.chat(chatId))
+                .localZoneId(browserZones == null
+                        ? null
+                        : browserZones.get(chatId))
+                .preferredTimeZone(preferredTimeZones == null
+                        ? null
+                        : preferredTimeZones.forCurrentUser())
+                .build());
     }
 
     /// @param memoryId The memory id langchain4j gives a tool executor: the chat's id, in a chat.

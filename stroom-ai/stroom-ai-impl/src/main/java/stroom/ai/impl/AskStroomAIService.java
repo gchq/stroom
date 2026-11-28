@@ -25,11 +25,13 @@ import stroom.ai.impl.ChatCompactor.CompactionMode;
 import stroom.ai.impl.memory.AiMemoryService;
 import stroom.ai.impl.memory.MemoryChange.ApprovalStatus;
 import stroom.ai.impl.memory.MemoryPath;
+import stroom.ai.impl.tools.ChatToolCallContexts;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.skills.SkillCatalogue;
 import stroom.ai.impl.tools.skills.SkillDoc;
 import stroom.ai.impl.tools.skills.SkillInvocations;
 import stroom.ai.impl.tools.time.ChatBrowserZones;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.TableProfiler;
 import stroom.ai.impl.workspace.WorkspaceFileUnavailableException;
 import stroom.ai.impl.workspace.WorkspaceStore;
@@ -129,7 +131,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -228,6 +229,7 @@ public class AskStroomAIService {
     private final TaskContextFactory taskContextFactory;
     private final HttpServletRequestHolder requestHolder;
     private ChatBrowserZones chatBrowserZones;
+    private ChatToolCallContexts chatToolCallContexts;
     private final TableSummariserImpl tableSummariser;
     private final McpToolServerFactory mcpToolServerFactory;
     private final McpClientCache mcpClientCache;
@@ -726,6 +728,13 @@ public class AskStroomAIService {
     @Inject
     void setAnswerLinks(final AnswerLinks answerLinks) {
         this.answerLinks = answerLinks;
+    }
+
+    /// @param chatToolCallContexts Gives the zone the chat's download shows times in. Optional: a module of the
+    ///                             chat alone (e.g. in a test) may not have it, so its times are in UTC.
+    @com.google.inject.Inject(optional = true)
+    void setChatToolCallContexts(final ChatToolCallContexts chatToolCallContexts) {
+        this.chatToolCallContexts = chatToolCallContexts;
     }
 
     /// @param chatBrowserZones The time zone of the browser each chat was last asked from.
@@ -2694,11 +2703,13 @@ public class AskStroomAIService {
         final String title = chat != null && chat.getTitle() != null
                 ? chat.getTitle()
                 : "chat-" + chatId;
-        final String timestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'")
-                .withZone(ZoneOffset.UTC)
-                .format(Instant.now());
-        final DateTimeFormatter msgFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'")
-                .withZone(ZoneOffset.UTC);
+        // In the user's Stroom time zone preference, as the chat shows times, each time with its zone.
+        final ToolTimeZone zone = chatToolCallContexts == null
+                ? ToolTimeZone.UTC
+                : chatToolCallContexts.timeZone(chatId);
+        final DateTimeFormatter msgFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss '" + zone.id() + "'",
+                Locale.ROOT);
+        final String timestamp = zone.format(msgFmt, Instant.now());
 
         final String filename = sanitiseFilename(title) + ".md";
         final ResourceKey key = resourceStore.createTempFile(filename);
@@ -2756,7 +2767,7 @@ public class AskStroomAIService {
                         continue;
                 }
 
-                final String ts = msgFmt.format(Instant.ofEpochMilli(msg.getCreateTimeMs()));
+                final String ts = zone.format(msgFmt, Instant.ofEpochMilli(msg.getCreateTimeMs()));
                 writer.write(label);
                 writer.write(" _(");
                 writer.write(ts);

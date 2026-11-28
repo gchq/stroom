@@ -825,7 +825,7 @@ class McpAgentChat {
                 .map(ToolUserAction::toMap)
                 .toList();
         final List<UserActionRecord> actions = userActions.check(toolset.takeUserActions(toolRequest.id()),
-                builtInActions, System.currentTimeMillis());
+                builtInActions, System.currentTimeMillis(), chatId);
         aiService.storeMessage(chatId, AiMessageType.TOOL_RESULT,
                 JsonUtil.writeValueAsString(new ToolResultRecord(toolRequest.id(), toolRequest.name(),
                         error, forModel, path, result.length(), durationMs, actions.isEmpty()

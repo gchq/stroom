@@ -19,6 +19,7 @@ package stroom.ai.impl;
 import stroom.ai.impl.UserActionRecord.Status;
 import stroom.ai.impl.extraction.ExtractionField;
 import stroom.ai.impl.extraction.ExtractionPlan;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.timeline.TimelineDashboardPlan;
 import stroom.ai.impl.vis.VisualisationPlan;
 import stroom.ai.impl.vis.VisualisationPlan.Replace;
@@ -34,6 +35,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -82,6 +85,26 @@ class TestUserActions {
             assertThat(action.status()).isEqualTo(Status.PENDING);
             assertThat(action.expiresMs()).isEqualTo(NOW + UserActions.EXPIRY.toMillis());
         });
+    }
+
+    @Test
+    void aFilterButtonsTimesAreInTheZoneGivenAndSaidSo() {
+        Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(31, false).copy()
+                .minMetaCreateTimeMs(Instant.parse("2026-11-20T14:00:00Z").toEpochMilli())
+                .build()));
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.PREFERENCE,
+                null);
+
+        final List<UserActionRecord> actions = userActions.check(List.of(Map.of(
+                "id", "enable-31",
+                "action", "enable_processor_filter",
+                "filter_id", 31,
+                "doc", doc("Pipeline", PIPELINE_UUID, "Acme-Events"))), List.of(), NOW, sydney);
+
+        assertThat(actions).singleElement().satisfies(action -> assertThat(action.details())
+                .startsWith("Processes data where Feed is 'ACME', created after 2026-11-21T01:00:00.000+11:00. At "
+                            + "most 4 tasks at a time. Times are in Australia/Sydney (")
+                .endsWith("the user's Stroom time zone preference."));
     }
 
     @Test
