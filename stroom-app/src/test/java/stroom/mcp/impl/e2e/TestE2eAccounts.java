@@ -119,6 +119,18 @@ class TestE2eAccounts extends AbstractE2eTest {
         assertThat(events).contains(",ws-js (admin jsmith_a),", ",srv-01 (ops7),", ",ws-js,")
                 .doesNotContain("ws-j1");
 
+        // The admin account given in the call itself (eval case 124): still linked by the rule, in lanes of its own.
+        final Map<String, Object> given = json("activity_timeline", args("entity", "jsmith", "logonIds",
+                List.of("jsmith_a"), "sources", List.of(index.getName()), "timeFrom",
+                LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
+                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone", ZONE.getId()));
+        LOGGER.info(() -> "activity_timeline, the admin account given: " + JsonUtil.writeValueAsString(given, true));
+        assertThat(list(map(given, "other_accounts_found"), "linked")).anySatisfy(one -> {
+            assertThat(one).containsEntry("account", "jsmith_a").containsEntry("label", "admin");
+            assertThat(String.valueOf(one.get("by"))).contains(ADMIN_LINE);
+        });
+        assertThat(read("/outputs/timelines/jsmith/events.csv")).contains(",ws-js (admin jsmith_a),", ",ws-js,");
+
         // The comparison: the admin account against its own baseline, its findings under the person naming it.
         final Map<String, Object> compare = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
                 List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),

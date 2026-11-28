@@ -124,6 +124,7 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /// `compare_activity` - compares one person's activity in a window with their own baseline (and, when asked, with
 /// their peers'), from
@@ -2505,11 +2506,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 .filter(source -> source.usable() && source.label().startsWith(PersonScope.By.LOGON.label()))
                 .map(Planned::doc)
                 .toList(), logonIds, to, notes);
-        final List<String> held = identity == null
-                ? List.of()
-                : identity.otherAccounts(logonIds);
         final List<AggregateQuery> asked = new ArrayList<>();
         final Map<Integer, List<AccountRules.Line>> linesAt = new LinkedHashMap<>();
+        final Map<Integer, List<String>> ownAt = new LinkedHashMap<>();
         final Set<String> looked = new LinkedHashSet<>(logonIds);
         for (int i = 0; i < planned.size(); i++) {
             final Planned source = planned.get(i);
@@ -2517,8 +2516,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 continue;
             }
             final List<AccountRules.Line> lines = timelineFields.accounts(context.session(), source.doc());
-            final List<String> candidates = new ArrayList<>(CompareAccounts.candidates(logonIds, lines, kept));
-            held.stream()
+            // A logon id given that a rule or the identity source links to the person is one of their other
+            // accounts, compared as one, not their own.
+            final List<String> givenLinked = AccountLinking.givenLinked(logonIds, lines, kept, identity);
+            final List<String> own = logonIds.stream().filter(account -> !givenLinked.contains(account)).toList();
+            final List<String> candidates = new ArrayList<>(CompareAccounts.candidates(own, lines, kept));
+            final List<String> held = identity == null
+                    ? List.of()
+                    : identity.otherAccounts(own);
+            Stream.concat(givenLinked.stream(), held.stream())
                     .filter(account -> candidates.stream().noneMatch(one -> AccountRules.sameAccount(one, account)))
                     .forEach(candidates::add);
             if (candidates.isEmpty()) {
@@ -2536,6 +2542,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     candidates.stream().map(account -> Transform.applyAll(transforms, account)).distinct().toList(),
                     from, to).withTransformed(source.scope().field(), transforms));
             linesAt.put(i, lines);
+            ownAt.put(i, own);
         }
         if (asked.isEmpty()) {
             return planned;
@@ -2554,14 +2561,25 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         int at = 0;
         for (int i = 0; i < planned.size(); i++) {
             final Planned source = planned.get(i);
-            out.add(source);
             if (!linesAt.containsKey(i)) {
+                out.add(source);
                 continue;
             }
+            final List<String> own = ownAt.get(i);
+            // The ids given that are linked accounts are read in scopes of their own, not with the person's.
+            final List<String> linkedValues = logonIds.stream()
+                    .filter(account -> !own.contains(account))
+                    .map(account -> Transform.applyAll(source.scope().transforms(), account))
+                    .toList();
+            out.add(linkedValues.isEmpty()
+                    ? source
+                    : source.withScope(new Scope(source.scope().field(), source.scope().values().stream()
+                            .filter(value -> !linkedValues.contains(value))
+                            .toList(), source.scope().transforms())));
             final Table table = tables.get(at++);
             notes.addAll(table.notes());
             int linked = 0;
-            for (final CompareAccounts.Found found : CompareAccounts.decide(table, logonIds, linesAt.get(i), kept,
+            for (final CompareAccounts.Found found : CompareAccounts.decide(table, own, linesAt.get(i), kept,
                     deciding)) {
                 final AccountLinking.Decision decision = found.decision();
                 final String name = source.source().name() + " (" + decision.account() + ")";
@@ -3344,6 +3362,14 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         Planned forScreen(final String rare, final List<String> keywords, final List<String> all) {
             return new Planned(doc, source, scope, fields, label, hasEventIds, leftOut, categoryField, accessField,
                     countryField, pointField, targeted, categories, location, defaults, feedBy, rare, keywords, all);
+        }
+
+        /// @param other Whose events, in place of its own.
+        /// @return It, reading those events.
+        Planned withScope(final Scope other) {
+            return new Planned(doc, source, other, fields, label, hasEventIds, leftOut, categoryField, accessField,
+                    countryField, pointField, targeted, categories, location, defaults, feedBy, rareField,
+                    keywordFields, allFields);
         }
 
         /// @param doc The index.

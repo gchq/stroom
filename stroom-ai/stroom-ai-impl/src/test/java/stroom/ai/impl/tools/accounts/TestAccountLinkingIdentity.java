@@ -128,6 +128,16 @@ class TestAccountLinkingIdentity {
         assertThat(decision.by()).endsWith("held by person P2");
     }
 
+    @Test
+    void aLogonIdGivenThatTheSourceHoldsAsThePersonsIsALinkedAccountAndOneAnotherHoldsIsNot() {
+        final List<Line> lines = AccountRules.parse("- any domain: admin {user}_a", "the doc");
+
+        assertThat(AccountLinking.givenLinked(List.of("jsmith", "ops-js"), List.of(), Kept.NONE, IDENTITY))
+                .containsExactly("ops-js");
+        // The rule would link jsmith_a, but the source holds it as P2's: given, it stays as the call gave it.
+        assertThat(AccountLinking.givenLinked(List.of("jsmith", "jsmith_a"), lines, Kept.NONE, IDENTITY)).isEmpty();
+    }
+
     private static Decision decide(final String account, final List<Line> lines, final Kept kept) {
         return AccountLinking.decide(new Candidate(account, null, Evidence.NONE), OWN, lines, kept, IDENTITY);
     }

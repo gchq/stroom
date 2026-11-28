@@ -110,29 +110,36 @@ final class TimelineAccounts {
 
     /// Finds each logon source's other accounts, by aggregates, and adds them to what it reads.
     ///
-    /// @param asked     What the call, the docs and the chat give.
+    /// @param called    What the call, the docs and the chat give.
     /// @param sources   The sources, as planned.
     /// @param timeRange The period.
     /// @param deadline  When the call must end.
     /// @param stopped   True once the user stops the call.
     /// @return The sources with the other accounts to read, and what was found.
-    Prepared prepare(final Asked asked,
+    Prepared prepare(final Asked called,
                      final List<Source> sources,
                      final TimeRange timeRange,
                      final Instant deadline,
                      final BooleanSupplier stopped) {
         final List<Source> out = new ArrayList<>();
         final Map<Integer, Found> found = new LinkedHashMap<>();
-        final List<String> notes = new ArrayList<>(asked.identityNotes());
+        final List<String> notes = new ArrayList<>(called.identityNotes());
+        // The user's answers given in the call, kept for the chat first: they come before every rule.
+        final List<Entry> answered = new ArrayList<>();
+        called.given().forEach((account, linked) -> answered.add(new Entry(account, closestOwn(account,
+                called.own()), linked, By.USER, null)));
+        AccountLinksKept.keep(called.workspace(), answered);
+        final Kept kept = AccountLinksKept.read(called.workspace());
+        // A logon id given that a rule or the identity source links to the person is one of their other accounts,
+        // decided and labelled as one, not their own.
+        final List<String> givenLinked = AccountLinking.givenLinked(called.own(), called.lines(), kept,
+                called.identity());
+        final Asked asked = called.withOwn(called.own().stream()
+                .filter(account -> !givenLinked.contains(account))
+                .toList());
         final List<String> own = asked.own();
         // Every account the identity source says the person holds is read with theirs.
         final List<String> held = identityAccounts(asked.identity(), own);
-        // The user's answers given in the call, kept for the chat first: they come before every rule.
-        final List<Entry> answered = new ArrayList<>();
-        asked.given().forEach((account, linked) -> answered.add(new Entry(account, closestOwn(account, own), linked,
-                By.USER, null)));
-        AccountLinksKept.keep(asked.workspace(), answered);
-        final Kept kept = AccountLinksKept.read(asked.workspace());
         for (int i = 0; i < sources.size(); i++) {
             final Source source = sources.get(i);
             if (source.by() != PersonScope.By.LOGON || own.isEmpty()) {
@@ -177,7 +184,9 @@ final class TimelineAccounts {
             NullSafe.consume(runAs, more::add);
             NullSafe.consume(domain, more::add);
             out.add(source.withValues(List.copyOf(read)).withMoreFields(more));
-            found.put(i, new Found(runAs, domain, elevated, source.values(), shared));
+            found.put(i, new Found(runAs, domain, elevated, source.values().stream()
+                    .filter(value -> givenLinked.stream().noneMatch(one -> AccountRules.sameAccount(one, value)))
+                    .toList(), shared));
         }
         return new Prepared(out, found, asked, notes);
     }
@@ -648,6 +657,13 @@ final class TimelineAccounts {
               final Map<Integer, String> domainFields,
               final SessionWorkspace workspace) {
             this(own, lines, given, runAsFields, domainFields, workspace, null, List.of(), List.of(), null);
+        }
+
+        /// @param accounts The person's own accounts.
+        /// @return This with those as the person's own.
+        Asked withOwn(final List<String> accounts) {
+            return new Asked(accounts, lines, given, runAsFields, domainFields, workspace, identity, identityNotes,
+                    identityOffers, lookup);
         }
     }
 

@@ -240,6 +240,42 @@ class TestActivityTimelineAccounts {
     }
 
     @Test
+    void aLogonIdGivenInTheCallThatARuleWouldLinkIsStillLabelledLinked() {
+        // Case 124: the model passed the admin account itself, which the ## Accounts rule links.
+        Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse("""
+                - any domain: admin {user}_a
+                """, "the AGENTS doc in /Indexes"));
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of(ActivityTimelineTool.LOGON_IDS_ARG,
+                List.of("jsmith_a"))));
+
+        final Map<String, Object> found = (Map<String, Object>) result.get("other_accounts_found");
+        assertThat(found).as(String.valueOf(result)).isNotNull();
+        assertThat((List<Map<String, Object>>) found.get("linked")).anySatisfy(one -> assertThat(one)
+                .containsEntry("account", "jsmith_a").containsEntry("to", "jsmith").containsEntry("label", "admin")
+                .containsEntry("by", "the line '- any domain: admin {user}_a' (the AGENTS doc in /Indexes)"));
+        assertThat((List<String>) result.get("hosts")).contains("ws-01", "ws-01 (admin jsmith_a)");
+    }
+
+    @Test
+    void aLogonIdGivenInTheCallThatNothingWouldLinkStaysTheirOwn() {
+        Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse("""
+                - any domain: admin {user}_a
+                """, "the AGENTS doc in /Indexes"));
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of(ActivityTimelineTool.LOGON_IDS_ARG,
+                List.of("bob"))));
+
+        final Map<String, Object> found = (Map<String, Object>) result.get("other_accounts_found");
+        assertThat((List<Map<String, Object>>) found.get("linked")).noneMatch(one -> "bob".equals(
+                one.get("account")));
+        // bob's event is the person's own: on its host's lane, not one of a linked account.
+        assertThat((List<String>) result.get("hosts")).noneMatch(host -> host.contains("(bob)"));
+        assertThat((Map<String, Object>) ((List<Map<String, Object>>) result.get("sources")).getFirst()
+                .get("accounts")).containsKey("bob");
+    }
+
+    @Test
     void aNameCandidateTheUserConfirmsInTheChatsFormIsLinkedAndKeptForTheChat() {
         final FormAnswers answers = FormAnswers.answering(Map.of("account_1", TimelineAccounts.THEIRS));
 
@@ -290,24 +326,7 @@ class TestActivityTimelineAccounts {
 
     @Test
     void anIdentitySourceLinksEveryAccountThePersonHoldsAndAnotherPersonsAccountIsNotTheirs() {
-        // The site's identity source: jsmith holds ops-js (no name in common, never run as); jsmith1 is P2's.
-        final IdentityLine line = IdentityLine.parse("- identity: Elastic Index People {people-uuid}, person "
-                                                     + "Persona.Id, accounts Persona.Accounts.Name",
-                "the AGENTS doc in /").orElseThrow();
-        Mockito.when(agentInstructions.identityRuled(Mockito.any(), Mockito.any())).thenReturn(Optional.of(line));
-        final IndexFieldNames indexFieldNames = Mockito.mock(IndexFieldNames.class);
-        Mockito.when(indexFieldNames.identityIndexes()).thenReturn((type, nameOrUuid) -> List.of(
-                new IdentityIndexes.Candidate(IdentityLine.ELASTIC, "People", "people-uuid", Set.of())));
-        final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
-        Mockito.when(documents.nestedFields(Mockito.any())).thenReturn(Set.of("Persona.Accounts"));
-        Mockito.when(documents.page(Mockito.any())).thenReturn(new ElasticDocumentPages.Page(List.of(
-                new ElasticDocumentPages.Hit("1", Map.of("Persona", Map.of("Id", "P1", "Accounts", List.of(
-                        Map.of("Name", "jsmith"), Map.of("Name", "ops-js"))))),
-                new ElasticDocumentPages.Hit("2", Map.of("Persona", Map.of("Id", "P2", "Accounts", List.of(
-                        Map.of("Name", "jsmith1")))))), null, "{}", 1));
-        tool.setIdentitySources(new IdentitySources(agentInstructions, indexFieldNames, dataSourceAccess,
-                () -> documents, () -> Mockito.mock(ElasticEsql.class), Mockito.mock(IndexSearches.class),
-                () -> Mockito.mock(TimelineFields.class)));
+        identitySource();
         event("ops-js", "10", "16:00", "srv-02", "psql", "db shell", null);
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of()));
@@ -326,6 +345,24 @@ class TestActivityTimelineAccounts {
         assertThat(found).doesNotContainKey("to_ask");
         assertThat((List<String>) result.get("hosts")).contains("srv-02 (ops-js)");
         assertThat(streams.scanned().getFirst().terms().getFirst()).contains("ops-js");
+    }
+
+    @Test
+    void aLogonIdGivenInTheCallThatTheIdentitySourceWouldLinkIsStillLabelledLinked() {
+        // Case 125: the model passed the account the identity source holds as the person's itself.
+        identitySource();
+        event("ops-js", "10", "16:00", "srv-02", "psql", "db shell", null);
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of(ActivityTimelineTool.LOGON_IDS_ARG,
+                List.of("ops-js"))));
+
+        final Map<String, Object> found = (Map<String, Object>) result.get("other_accounts_found");
+        assertThat((List<Map<String, Object>>) found.get("linked")).anySatisfy(one -> assertThat(one)
+                .containsEntry("account", "ops-js").containsEntry("to", "jsmith")
+                .containsEntry("by", "the identity source '- identity: Elastic Index People {people-uuid}, person "
+                                     + "Persona.Id, accounts Persona.Accounts.Name' (the AGENTS doc in /): held by "
+                                     + "person P1"));
+        assertThat((List<String>) result.get("hosts")).contains("srv-02 (ops-js)");
     }
 
     @Test
@@ -437,6 +474,27 @@ class TestActivityTimelineAccounts {
                 .map(cells -> cells.get(header.indexOf(column)))
                 .distinct()
                 .toList();
+    }
+
+    // The site's identity source: jsmith holds ops-js (no name in common, never run as); jsmith1 is P2's.
+    private void identitySource() {
+        final IdentityLine line = IdentityLine.parse("- identity: Elastic Index People {people-uuid}, person "
+                                                     + "Persona.Id, accounts Persona.Accounts.Name",
+                "the AGENTS doc in /").orElseThrow();
+        Mockito.when(agentInstructions.identityRuled(Mockito.any(), Mockito.any())).thenReturn(Optional.of(line));
+        final IndexFieldNames indexFieldNames = Mockito.mock(IndexFieldNames.class);
+        Mockito.when(indexFieldNames.identityIndexes()).thenReturn((type, nameOrUuid) -> List.of(
+                new IdentityIndexes.Candidate(IdentityLine.ELASTIC, "People", "people-uuid", Set.of())));
+        final ElasticDocumentPages documents = Mockito.mock(ElasticDocumentPages.class);
+        Mockito.when(documents.nestedFields(Mockito.any())).thenReturn(Set.of("Persona.Accounts"));
+        Mockito.when(documents.page(Mockito.any())).thenReturn(new ElasticDocumentPages.Page(List.of(
+                new ElasticDocumentPages.Hit("1", Map.of("Persona", Map.of("Id", "P1", "Accounts", List.of(
+                        Map.of("Name", "jsmith"), Map.of("Name", "ops-js"))))),
+                new ElasticDocumentPages.Hit("2", Map.of("Persona", Map.of("Id", "P2", "Accounts", List.of(
+                        Map.of("Name", "jsmith1")))))), null, "{}", 1));
+        tool.setIdentitySources(new IdentitySources(agentInstructions, indexFieldNames, dataSourceAccess,
+                () -> documents, () -> Mockito.mock(ElasticEsql.class), Mockito.mock(IndexSearches.class),
+                () -> Mockito.mock(TimelineFields.class)));
     }
 
     private SessionWorkspace workspace() {

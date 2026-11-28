@@ -147,6 +147,18 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         assertThat(read("/outputs/timelines/jsmith/events.csv")).contains(",srv-02 (privileged ops-js),")
                 .doesNotContain("(jsmith_a)");
 
+        // ops-js given in the call itself (eval case 125): still linked by the source, in lanes of its own.
+        final Map<String, Object> given = json("activity_timeline", args("entity", "jsmith", "logonIds",
+                List.of("ops-js"), "sources", List.of(activity.getName()), "timeFrom",
+                LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
+                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone", ZONE.getId()));
+        LOGGER.info(() -> "activity_timeline, ops-js given: " + JsonUtil.writeValueAsString(given, true));
+        assertThat(list(map(given, "other_accounts_found"), "linked")).anySatisfy(one -> {
+            assertThat(one).containsEntry("account", "ops-js").containsEntry("label", "privileged");
+            assertThat(String.valueOf(one.get("by"))).contains("the identity source", "held by person P1");
+        });
+        assertThat(read("/outputs/timelines/jsmith/events.csv")).contains(",srv-02 (privileged ops-js),");
+
         // The comparison: ops-js against its own baseline, its findings under the person.
         final Map<String, Object> compare = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
                 List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),

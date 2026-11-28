@@ -203,6 +203,31 @@ class TestAccountLinking {
                 tuple("jsmith_a", Basis.BEHAVIOUR), tuple("svc_x", Basis.NEVER));
     }
 
+    @Test
+    void aLogonIdGivenThatALineLinksToTheFirstIsALinkedAccountAndTheRestStayTheirOwn() {
+        final List<Line> lines = lines("""
+                - any domain: admin {user}_a
+                - linked: ops-js to jsmith
+                - never: svc_*""");
+
+        assertThat(AccountLinking.givenLinked(List.of("jsmith", "jsmith_a", "bob", "ops-js", "svc_jsmith"), lines,
+                Kept.NONE, null)).containsExactly("jsmith_a", "ops-js");
+        // Only the first is the person: one given alone, or the person's admin account given first, links nothing.
+        assertThat(AccountLinking.givenLinked(List.of("jsmith_a"), lines, Kept.NONE, null)).isEmpty();
+        assertThat(AccountLinking.givenLinked(List.of("jsmith_a", "jsmith"), lines, Kept.NONE, null)).isEmpty();
+        assertThat(AccountLinking.givenLinked(null, lines, Kept.NONE, null)).isEmpty();
+        // Without a line, nothing links an id given: the evidence isn't read before the call's own ids are.
+        assertThat(AccountLinking.givenLinked(List.of("jsmith", "jsmith_a"), List.of(), Kept.NONE, null)).isEmpty();
+    }
+
+    @Test
+    void aLogonIdGivenThatTheUserSaidInTheChatIsntTheirsStaysTheirOwn() {
+        final Kept kept = new Kept(List.of(new Entry("jsmith_a", "jsmith", false, By.USER, null)));
+
+        assertThat(AccountLinking.givenLinked(List.of("jsmith", "jsmith_a"), lines("- any domain: admin {user}_a"),
+                kept, null)).isEmpty();
+    }
+
     private static Decision decide(final String account,
                                    final String domain,
                                    final Evidence evidence,

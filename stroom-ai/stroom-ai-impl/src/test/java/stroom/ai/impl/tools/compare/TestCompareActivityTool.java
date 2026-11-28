@@ -521,6 +521,31 @@ class TestCompareActivityTool {
     }
 
     @Test
+    void aLogonIdGivenThatARuleWouldLinkIsStillComparedAsALinkedAccount() {
+        fields.removeIf(field -> field.getFldName().equals("user.id"));
+        fixtures.workdays("p1_a", FROM, WINDOW_TO, 10, 12, date -> date.isBefore(STEP)
+                ? 1
+                : 30, date -> Map.of("host.name", "srv-1"));
+        fixtures.aggregates().source(CompareFixtures.PROXY.getUuid()).forEach(event ->
+                event.put("user.name", event.get("user.id")));
+        Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse(
+                "- any domain: admin {user}_a\n", "the AGENTS doc in /Security"));
+        final Map<String, Object> arguments = arguments();
+        arguments.remove(CompareActivityTool.PERSON_ARG);
+        // The admin account given in the call itself, as a weak model does.
+        arguments.put(CompareActivityTool.LOGON_IDS_ARG, List.of("p1", "p1_a"));
+
+        final Map<String, Object> json = json(mcp(), arguments);
+
+        assertThat(sources(json)).extracting(source -> source.get("values")).containsExactly(List.of("p1"),
+                List.of("p1_a"));
+        assertThat(String.valueOf(sources(json).get(1).get("by"))).endsWith("; linked account p1_a");
+        assertThat(String.valueOf(json.get("notes"))).contains("Proxy: p1_a: linked to p1 (admin), by the line '- "
+                                                               + "any domain: admin {user}_a' (the AGENTS doc in "
+                                                               + "/Security) (");
+    }
+
+    @Test
     void logonIdsAreMatchedExactlyUnlessLogonFormsAskForOtherWrittenForms() {
         fields.removeIf(field -> field.getFldName().equals("user.id"));
         // The index writes the account with its domain, in capitals.

@@ -196,6 +196,44 @@ public final class AccountLinking {
         return out;
     }
 
+    /// The logon ids given in a call that an `## Accounts` line or the identity source links to the first given (the
+    /// person): each is still one of their other accounts, reported and labelled as linked, not one of their own
+    /// (decided by the user 2026-11-29). Ids nothing would link stay their own, as does one the user said in the chat
+    /// isn't theirs.
+    ///
+    /// @param given    The logon ids given, the person's first.
+    /// @param lines    The `## Accounts` lines that apply.
+    /// @param kept     The links kept in the chat.
+    /// @param identity The identity source read, or null for none.
+    /// @return The ids given that are linked accounts, in the order given; none where fewer than two are given.
+    public static List<String> givenLinked(final List<String> given,
+                                           final List<Line> lines,
+                                           final Kept kept,
+                                           final Identity identity) {
+        final List<String> ids = NullSafe.list(given);
+        if (ids.size() < 2) {
+            return List.of();
+        }
+        final Kept chat = kept == null
+                ? Kept.NONE
+                : kept;
+        final List<String> person = List.of(ids.getFirst());
+        final List<String> linked = new ArrayList<>();
+        for (final String id : ids.subList(1, ids.size())) {
+            final Decision decision = withoutTheUser(new Candidate(id, null, null), person, NullSafe.list(lines),
+                    Kept.NONE, identity);
+            final boolean rejected = chat.answered(id, ids).map(entry -> !entry.linked()).orElse(false);
+            if (decision.linked() && (decision.basis().rule() || decision.basis() == Basis.IDENTITY) && !rejected) {
+                linked.add(id);
+            }
+        }
+        // Each still linked against the ids that stay their own, as the later decision is made.
+        final List<String> own = ids.stream().filter(id -> !linked.contains(id)).toList();
+        return linked.stream()
+                .filter(id -> decide(new Candidate(id, null, null), own, lines, chat, identity).linked())
+                .toList();
+    }
+
     // The decision without the user's answer in the chat: the exceptions, the identity source, never, the shapes,
     // then the evidence.
     private static Decision withoutTheUser(final Candidate candidate,
