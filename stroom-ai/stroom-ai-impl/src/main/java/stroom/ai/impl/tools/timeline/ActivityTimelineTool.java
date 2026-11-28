@@ -937,8 +937,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Map<String, Map<String, String>> xmlLanes = lanes == null || !lanes.readsXml()
                 ? Map.of()
                 : xmlLaneValues(context, config, lanes, kept, xmlReads, xmlPaths, laneNotes);
-        final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, read.accountOf(),
-                accountsDecided.linked(), read.extras(), xmlLanes, read.multi());
+        // Lanes by account show the logon accounts: a source read by person id gives each event its account field's
+        // value (decided by the user 2026-11-28).
+        final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, TimelineLanes.logonAccounts(kept,
+                read.accountOf(), sources, read.extras()), accountsDecided.linked(), read.extras(), xmlLanes,
+                read.multi());
         final List<String> candidateFields = new ArrayList<>(keptFields.columns());
         NullSafe.list(lanes == null
                 ? null
@@ -950,7 +953,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? names.get(i)
                 : "");
         final TimelineLaneAdvice.Advice laneAdvice = TimelineLaneAdvice.advise(built.spans(), laneValues,
-                laneCandidates, accountsDecided.linked());
+                laneCandidates, accountsDecided.linked(), sources.stream()
+                        .anyMatch(source -> source.by() == PersonScope.By.PERSON && source.accountField() != null));
         // Asked only where the call names no lanes, the detail view is drawn, and a form can be shown.
         final LaneQuestion laneQuestion = asked == null && view != View.ACTIVITIES && laneAdvice.asks()
                                           && context.session().isChat() && context.userQuestions().canAsk()
@@ -1003,6 +1007,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final String hostLanes = TimelineLaneTitles.hosts(sources, (source, field) -> fieldDescription(context,
                 source.doc(), field));
         multiLaneNote(drawn, laneValues, built, byId, names).ifPresent(laneNotes::add);
+        TimelineLanes.personIdNote(drawn, sources, who.person()).ifPresent(laneNotes::add);
         final TimelineLanes.Applied laneChoice = new TimelineLanes.Applied(drawn, laneValues, laneCandidates,
                 laneNotes, laneAdvice, laneQuestion != null && laneQuestion.chosen() != null);
         // The objects kept whole, read by the kept events' ids, for events.jsonl.
@@ -1820,8 +1825,28 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         ? scope.by()
                         : PersonScope.By.LOGON, scope.usable()
                         ? scope.values()
-                        : who.logons(), scope.leftOut(), List.copyOf(suggestions), mapped, hints);
+                        : who.logons(), scope.leftOut(), List.copyOf(suggestions), mapped, hints,
+                accountField(context, doc, scope, givenUser, mapping));
         return new Prepared(spec, null, automatic);
+    }
+
+    // Read by person id, the field holding the person's logon accounts (the call's or skill's user field, else one
+    // found as a logon source's is, [TimelineFields]), for lanes by account; null where none is found, it is the
+    // person field itself, or the source is read by logon id.
+    private String accountField(final ToolCallContext context,
+                                final DocRef doc,
+                                final Scope scope,
+                                final List<String> givenUser,
+                                final Map<String, ElasticEql.Field> mapping) {
+        if (!scope.usable() || scope.by() != PersonScope.By.PERSON) {
+            return null;
+        }
+        final String person = userKey(scope.field().field(), mapping);
+        return timelineFields.find(context.session(), doc, InstructionRules.USER_FIELD, givenUser,
+                        field -> userKey(field, mapping) != null)
+                .map(Found::field)
+                .filter(field -> !Objects.equals(userKey(field, mapping), person))
+                .orElse(null);
     }
 
     // One thing's field found by TimelineFields, the call's first; one found by a guess adds its ## Fields line to
@@ -4343,7 +4368,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                              String leftOut,
                              List<String> suggestions,
                              Map<String, Found> mapped,
-                             Map<String, List<String>> hints) {
+                             Map<String, List<String>> hints,
+                             String account) {
 
         Automatic withUser(final Found found) {
             final Map<String, Found> withIt = new LinkedHashMap<>(mapped);
@@ -4351,7 +4377,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final Map<String, List<String>> hinted = new LinkedHashMap<>(hints);
             hinted.remove(InstructionRules.USER_FIELD);
             return new Automatic(name, doc, mapping, types, found, host, element, action, eventType, object,
-                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted);
+                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted, account);
         }
 
         // It with the field the user gave for its event type.
@@ -4361,7 +4387,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final Map<String, List<String>> hinted = new LinkedHashMap<>(hints);
             hinted.remove(InstructionRules.EVENT_TYPE_FIELD);
             return new Automatic(name, doc, mapping, types, user, host, element, action, found.field(), object,
-                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted);
+                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted, account);
         }
 
         // The ## Fields lines to offer, with the one of a field found by a guess or given by the user.
@@ -4389,10 +4415,17 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     }
                 });
             }
+            // Read by person id: the logon account fetched too, for lanes by account.
+            final String accountField = by == PersonScope.By.PERSON
+                    ? account
+                    : null;
+            if (accountField != null && !fetched.contains(accountField)) {
+                fetched.add(accountField);
+            }
             return new Source(name, doc, user.field(), JoinKeys.kind(mapping.get(user.field()).nativeType()),
                     sourceTransforms, host, described.process(), described.title(), described.window(), object,
                     described.text(), ids, List.of(new RoleRead(Role.ACTION, null, null)), true, fetched, values,
-                    by, otherUserFields(), varied);
+                    by, otherUserFields(), varied, accountField);
         }
 
         // The other fields the feeding pipelines' plans put the user in, as keys of the same kind.

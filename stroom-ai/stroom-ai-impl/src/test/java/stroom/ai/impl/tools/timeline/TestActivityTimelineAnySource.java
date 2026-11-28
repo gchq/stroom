@@ -109,6 +109,8 @@ class TestActivityTimelineAnySource {
     private static final DocRef FLAT = new DocRef(ElasticIndexDoc.TYPE, "flat-uuid", "Flat");
     private static final DocRef SKILLS = new DocRef(DocumentationDoc.TYPE, "skills-uuid", "SKILLS");
     private static final String FOLDER = "/outputs/timelines/pat/";
+    // A person's timeline's folder, by their person id.
+    private static final String PERSON_FOLDER = "/outputs/timelines/P1/";
     // The form's field asking for the detail view's lanes, and its choices where the person's events are all on one
     // host and a kept url field has two values.
     private static final String LANES = "lanes";
@@ -153,6 +155,9 @@ class TestActivityTimelineAnySource {
     // True to index each event's element and Action besides its XML (the index then holds its type, so its XML isn't
     // read to classify it).
     private boolean elementInIndex;
+    // The account and host each event added holds.
+    private String eventUser = "pat";
+    private String eventHost = "ws-09";
 
     @BeforeEach
     void setUp() {
@@ -169,9 +174,12 @@ class TestActivityTimelineAnySource {
         Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(EVENTS, CODES));
         // The index holds the user as its pipeline normalised it, lower case without the domain; its element and
         // Action besides the XML; no StreamId in the codes index, which wasn't built from Events.
-        final Map<String, String> eventsMapping = Map.of("EventTime", "date", "UserId", "keyword", "HostName",
-                "keyword", "SchemaAction", "keyword", "event.action", "keyword", "StreamId", "long", "EventId",
-                "long", "TypeId", "keyword", "host.name", "keyword", "url", "keyword");
+        // A person id besides, for reading by person id.
+        final Map<String, String> eventsMapping = Map.ofEntries(Map.entry("EventTime", "date"),
+                Map.entry("UserId", "keyword"), Map.entry("HostName", "keyword"), Map.entry("SchemaAction", "keyword"),
+                Map.entry("event.action", "keyword"), Map.entry("StreamId", "long"), Map.entry("EventId", "long"),
+                Map.entry("TypeId", "keyword"), Map.entry("host.name", "keyword"), Map.entry("url", "keyword"),
+                Map.entry("PersonId", "keyword"));
         final Map<String, String> codesMapping = Map.ofEntries(Map.entry("@timestamp", "date"),
                 Map.entry("user", "keyword"), Map.entry("code", "keyword"), Map.entry("client", "keyword"),
                 Map.entry("staff", "keyword"), Map.entry("Site", "keyword"), Map.entry("Zone", "keyword"),
@@ -1508,6 +1516,29 @@ class TestActivityTimelineAnySource {
                 .toList();
     }
 
+    // The distinct values of a column of the person P1's own spans (not periods) in spans.csv.
+    private List<String> personColumn(final String column) {
+        return csv(files.content(PERSON_FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow()).stream()
+                .filter(row -> "actor".equals(row.get("role")) && !"period".equals(row.get("kind")))
+                .map(row -> row.get(column))
+                .distinct()
+                .toList();
+    }
+
+    // The week's events of pat (person P1), and their admin account's (carrying the same person id) on a server.
+    private void personWithAdminAccount() {
+        docExtras.put("PersonId", "P1");
+        week();
+        eventUser = "adm-pat";
+        eventHost = "ws-01";
+        event("11:00", "View", null, null, Map.of("Resource/URL", "https://admin.example.org/users"),
+                "https://admin.example.org/users");
+        event("11:05", "View", null, null, Map.of("Resource/URL", "https://admin.example.org/groups"),
+                "https://admin.example.org/groups");
+        eventUser = "pat";
+        eventHost = "ws-09";
+    }
+
     // A CSV table's rows by its header's names (no quoted commas in these tables' tested columns).
     private static List<Map<String, String>> csv(final String text) {
         final List<String> lines = text.lines().toList();
@@ -2171,6 +2202,58 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void lanesByAccountOfASourceReadByPersonIdAreItsLogonAccountsNotThePersonId() {
+        personWithAdminAccount();
+        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "personField", "PersonId", "lanes",
+                "account"));
+
+        final Map<String, Object> result = json(mcp(), arguments);
+
+        assertThat((List<Map<String, Object>>) result.get("sources")).singleElement().satisfies(source ->
+                assertThat(source).containsEntry("by", "by person id").containsEntry("user_field", "PersonId"));
+        // One lane per account carrying the person id, the account column likewise.
+        assertThat(personColumn("lane")).containsExactlyInAnyOrder("pat", "adm-pat");
+        assertThat(personColumn("account")).containsExactlyInAnyOrder("pat", "adm-pat");
+        assertThat(String.valueOf(((Map<String, Object>) result.get("view")).get("lanes")))
+                .doesNotContain("show the person id");
+
+        json(mcp(), arguments(Map.of("person", "P1", "personField", "PersonId", "lanes", "host+account")));
+        assertThat(personColumn("lane")).containsExactlyInAnyOrder("ws-09 / pat", "ws-01 / adm-pat");
+    }
+
+    @Test
+    void theLogonAccountsOfASourceReadByPersonIdAreRecommendedAsLanes() {
+        personWithAdminAccount();
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("person", "P1", "personField",
+                "PersonId")));
+
+        final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) result.get("view"))
+                .get("lanes");
+        assertThat(lanes).containsEntry("by", "host");
+        assertThat((List<String>) lanes.get("recommended")).first().isEqualTo("account");
+        assertThat(String.valueOf(lanes.get("said"))).contains("Recommended: account (2 accounts: pat, adm-pat)");
+    }
+
+    @Test
+    void lanesByAccountOfASourceReadByPersonIdWithNoAccountFieldShowThePersonIdAndSaySo() {
+        personWithAdminAccount();
+        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "personField", "PersonId", "lanes",
+                "account"));
+        // No user field given, and none an AGENTS doc, plan or convention gives.
+        arguments.remove("userField");
+
+        final Map<String, Object> result = json(mcp(), arguments);
+
+        assertThat(personColumn("lane")).containsOnly("P1");
+        assertThat((List<String>) ((Map<String, Object>) ((Map<String, Object>) result.get("view")).get("lanes"))
+                .get("notes")).contains("Lanes by account show the person id (P1) for Events: it is read by person "
+                                        + "id and no field holding the logon account was found (name it with "
+                                        + "userField, or a ## Fields 'user:' line in the AGENTS doc), so its "
+                                        + "accounts aren't told apart.");
+    }
+
+    @Test
     void aSourceWhereNoLogonIdMatchesIsLeftOutWithAHintAndNoSearchForOtherForms() {
         week();
         Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.eq(CODES))).thenReturn(Map.of(
@@ -2756,8 +2839,8 @@ class TestActivityTimelineAnySource {
         final long id = ++eventId;
         final Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("EventTime", at(time));
-        doc.put("UserId", "pat");
-        doc.put("HostName", "ws-09");
+        doc.put("UserId", eventUser);
+        doc.put("HostName", eventHost);
         if (elementInIndex) {
             doc.put("SchemaAction", element);
             if (action != null) {

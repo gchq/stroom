@@ -29,7 +29,8 @@ import java.util.Map;
 /// What the detail view's lanes are recommended to be (decided by the user 2026-11-28). The default lanes (by host)
 /// stay the default; where they collapse (one lane, or one lane holding at least [#COLLAPSED_SHARE] of the spans)
 /// and the call names no lanes, the timeline's form asks how to lay them out, its recommendation first: by account
-/// where the person has linked accounts, else the candidate with few values covering most events
+/// where the person has several accounts (linked ones, or the logon accounts of a source read by person id), else the
+/// candidate with few values covering most events
 /// ([TimelineLanes#candidates]). The result always names the recommendation, so an agent with no form has
 /// something to offer.
 final class TimelineLaneAdvice {
@@ -55,11 +56,14 @@ final class TimelineLaneAdvice {
     /// @param values     Each event's values of the lanes' parts.
     /// @param candidates The choices a recommendation is made from, in the order recommended.
     /// @param linked     The person's linked accounts' decisions.
+    /// @param byAccount  True if a source read by person id gives each event its logon account (its account field),
+    ///                   so the accounts the lanes by account draw are the person's own, as linked ones are.
     /// @return The advice.
     static Advice advise(final List<Span> spans,
                          final TimelineLanes.Values values,
                          final List<Candidate> candidates,
-                         final List<Decision> linked) {
+                         final List<Decision> linked,
+                         final boolean byAccount) {
         final Map<String, Integer> byLane = new LinkedHashMap<>();
         NullSafe.list(spans).forEach(span -> byLane.merge(NullSafe.string(span.lane()), 1, Integer::sum));
         final Map.Entry<String, Integer> top = byLane.entrySet().stream()
@@ -68,7 +72,7 @@ final class TimelineLaneAdvice {
         final List<Option> recommended = new ArrayList<>();
         final List<Option> others = new ArrayList<>();
         final List<String> accounts = accounts(values);
-        if (!NullSafe.list(linked).isEmpty() && accounts.size() > 1) {
+        if ((byAccount || !NullSafe.list(linked).isEmpty()) && accounts.size() > 1) {
             recommended.add(new Option(TimelineLanes.ACCOUNT, TimelineLanes.ACCOUNT + " (" + accounts.size()
                                                               + " accounts: " + String.join(", ", accounts) + ")"));
         }

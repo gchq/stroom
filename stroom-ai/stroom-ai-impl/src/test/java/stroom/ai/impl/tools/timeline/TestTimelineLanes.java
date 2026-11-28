@@ -23,10 +23,15 @@ import stroom.ai.impl.tools.timeline.TimelineLanes.Choice;
 import stroom.ai.impl.tools.timeline.TimelineLanes.Kind;
 import stroom.ai.impl.tools.timeline.TimelineLanes.Part;
 import stroom.ai.impl.tools.timeline.TimelineLanes.Values;
+import stroom.ai.impl.tools.timeline.TimelineReader.Source;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+import stroom.ai.impl.tools.sequence.JoinKeys;
 import stroom.ai.impl.workspace.WorkspaceException;
+import stroom.docref.DocRef;
+import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.util.shared.NullSafe;
 
 import org.junit.jupiter.api.Test;
 
@@ -223,6 +228,55 @@ class TestTimelineLanes {
     }
 
     @Test
+    void aSourceReadByPersonIdGivesEachEventItsLogonAccountAndOneReadByLogonIdItsMatchedAccount() {
+        // Source 0 read by person id with an account field, source 1 by logon id.
+        final List<Source> sources = List.of(source("Endpoint", "user.id", PersonScope.By.PERSON, "user.name"),
+                source("Proxy", "UserId", PersonScope.By.LOGON, null));
+        final Map<String, Event> byId = events(event("e1", 0, "ws-01"), event("e2", 0, "ws-01"),
+                event("e3", 0, "ws-01"), event("e4", 1, "ws-01"));
+        final Map<String, String> accountOf = Map.of("e1", "P1", "e2", "P1", "e3", "P1", "e4", "pat");
+        final Map<String, Map<String, String>> extras = Map.of("e1", Map.of("user.name", "pat"), "e2",
+                Map.of("user.name", "adm-pat"), "e3", Map.of(), "e4", Map.of("user.name", "someone"));
+
+        final Map<String, String> accounts = TimelineLanes.logonAccounts(List.copyOf(byId.values()), accountOf,
+                sources, extras);
+
+        // The account field's value; the person id where an event has none; a logon source's as matched.
+        assertThat(accounts).containsExactlyInAnyOrderEntriesOf(Map.of("e1", "pat", "e2", "adm-pat", "e3", "P1",
+                "e4", "pat"));
+        final Values values = TimelineLanes.values("P1", List.copyOf(byId.values()), accounts, List.of(),
+                extras, Map.of());
+        assertThat(lane("account", span(List.of("e1"), "ws-01", "Endpoint"), byId, values)).isEqualTo("pat");
+        assertThat(lane("account", span(List.of("e2"), "ws-01", "Endpoint"), byId, values)).isEqualTo("adm-pat");
+        assertThat(lane("host+account", span(List.of("e2"), "ws-01", "Endpoint"), byId, values))
+                .isEqualTo("ws-01 / adm-pat");
+
+        // No account field: the person id, as before.
+        final List<Source> noField = List.of(source("Endpoint", "user.id", PersonScope.By.PERSON, null));
+        assertThat(TimelineLanes.logonAccounts(List.of(byId.get("e1")), Map.of("e1", "P1"), noField, extras))
+                .containsExactlyEntriesOf(Map.of("e1", "P1"));
+    }
+
+    @Test
+    void lanesByAccountSayWhereASourceReadByPersonIdShowsThePersonId() {
+        final List<Source> sources = List.of(source("Endpoint", "user.id", PersonScope.By.PERSON, null),
+                source("Proxy", "user.id", PersonScope.By.PERSON, "user.name"),
+                source("Mail", "UserId", PersonScope.By.LOGON, null));
+
+        assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("account"), sources, "P1")).hasValue(
+                "Lanes by account show the person id (P1) for Endpoint: it is read by person id and no field "
+                + "holding the logon account was found (name it with userField, or a ## Fields 'user:' line in "
+                + "the AGENTS doc), so its accounts aren't told apart.");
+        assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("host+account"), sources, "P1")).isPresent();
+        assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("combined"), sources, "P1")).isPresent();
+        // Not by account, or every person source with its account field: nothing to say.
+        assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("host"), sources, "P1")).isEmpty();
+        assertThat(TimelineLanes.personIdNote(null, sources, "P1")).isEmpty();
+        assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("account"), sources.subList(1, 3), "P1"))
+                .isEmpty();
+    }
+
+    @Test
     void theLanesTitleNamesEachPart() {
         assertThat(TimelineLaneTitles.spans(null, "Device host name (host.name)"))
                 .isEqualTo("Device host name (host.name)");
@@ -238,6 +292,15 @@ class TestTimelineLanes {
                                final Values values) {
         final Choice choice = TimelineLanes.parse(lanes);
         return TimelineLanes.lane(choice, span, byId, values, SOURCE_NAMES);
+    }
+
+    private static Source source(final String name,
+                                 final String userField,
+                                 final PersonScope.By by,
+                                 final String accountField) {
+        return new Source(name, new DocRef(ElasticIndexDoc.TYPE, name), userField, JoinKeys.Kind.TEXT, List.of(),
+                "host.name", null, null, null, null, null, false, List.of(), true,
+                NullSafe.singletonList(accountField), List.of("P1"), by, List.of(), Map.of(), accountField);
     }
 
     private static Map<String, Event> events(final Event... events) {

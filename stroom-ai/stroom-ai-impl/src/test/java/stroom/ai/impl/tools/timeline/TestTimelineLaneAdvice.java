@@ -33,7 +33,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// What the detail view's lanes are recommended to be: asked where the default (by host) collapses, account first
-/// where the person has linked accounts, else the candidate with few values covering most events.
+/// where the person has several accounts (linked ones, or a person-read source's logon accounts), else the candidate
+/// with few values covering most events.
 class TestTimelineLaneAdvice {
 
     private static final Values ONE_ACCOUNT = new Values("pat", Map.of("e1", "pat", "e2", "pat"), Map.of(),
@@ -43,7 +44,8 @@ class TestTimelineLaneAdvice {
 
     @Test
     void oneHostCollapsesAndAsksTheBestCandidateFirstThenCombinedAndKeepingHost() {
-        final Advice advice = TimelineLaneAdvice.advise(spans("ws-09", 12), ONE_ACCOUNT, CANDIDATES, List.of());
+        final Advice advice = TimelineLaneAdvice.advise(spans("ws-09", 12), ONE_ACCOUNT, CANDIDATES, List.of(),
+                false);
 
         assertThat(advice.collapsed()).isTrue();
         assertThat(advice.asks()).isTrue();
@@ -61,7 +63,7 @@ class TestTimelineLaneAdvice {
     void oneHostHoldingNinetyPercentOfTheSpansCollapsesAndLessDoesNot() {
         final List<Span> nearly = new ArrayList<>(spans("ws-09", 9));
         nearly.addAll(spans("ws-10", 1));
-        final Advice ninety = TimelineLaneAdvice.advise(nearly, ONE_ACCOUNT, CANDIDATES, List.of());
+        final Advice ninety = TimelineLaneAdvice.advise(nearly, ONE_ACCOUNT, CANDIDATES, List.of(), false);
         assertThat(ninety.asks()).isTrue();
         assertThat(ninety.why()).isEqualTo("90% of the 10 spans are on one host (ws-09), so the detail view would "
                                            + "be nearly one lane");
@@ -69,7 +71,7 @@ class TestTimelineLaneAdvice {
 
         final List<Span> several = new ArrayList<>(spans("ws-09", 8));
         several.addAll(spans("ws-10", 2));
-        final Advice eighty = TimelineLaneAdvice.advise(several, ONE_ACCOUNT, CANDIDATES, List.of());
+        final Advice eighty = TimelineLaneAdvice.advise(several, ONE_ACCOUNT, CANDIDATES, List.of(), false);
         assertThat(eighty.collapsed()).isFalse();
         assertThat(eighty.asks()).isFalse();
         // Still recommended, for the result to name.
@@ -85,7 +87,8 @@ class TestTimelineLaneAdvice {
         final List<Candidate> candidates = List.of(new Candidate("application", 4, 0.98),
                 new Candidate("account", 2, 1.0), new Candidate("host", 1, 1.0));
 
-        final Advice advice = TimelineLaneAdvice.advise(spans("ws-09", 5), accounts, candidates, List.of(admin));
+        final Advice advice = TimelineLaneAdvice.advise(spans("ws-09", 5), accounts, candidates, List.of(admin),
+                false);
 
         assertThat(advice.recommended()).extracting(Option::said).containsExactly(
                 "account (2 accounts: pat, adm-pat)", "application (4 values, 98% of events)");
@@ -94,22 +97,45 @@ class TestTimelineLaneAdvice {
     }
 
     @Test
+    void theLogonAccountsOfASourceReadByPersonIdAreRecommendedFirstAsLinkedOnesAre() {
+        final Values accounts = new Values("P1", Map.of("e1", "pat", "e2", "pat", "e3", "adm-pat"), Map.of(),
+                Map.of(), Map.of());
+        final List<Candidate> candidates = List.of(new Candidate("application", 4, 0.98),
+                new Candidate("account", 2, 1.0), new Candidate("host", 1, 1.0));
+
+        final Advice advice = TimelineLaneAdvice.advise(spans("ws-09", 5), accounts, candidates, List.of(), true);
+
+        assertThat(advice.recommended()).extracting(Option::said).containsExactly(
+                "account (2 accounts: pat, adm-pat)", "application (4 values, 98% of events)");
+
+        // Without the account field (the person id alone) or linked accounts: account isn't recommended.
+        final Advice byPersonId = TimelineLaneAdvice.advise(spans("ws-09", 5), accounts, candidates, List.of(),
+                false);
+        assertThat(byPersonId.recommended()).extracting(Option::lanes).containsExactly("application");
+
+        // One account only: nothing to tell apart.
+        assertThat(TimelineLaneAdvice.advise(spans("ws-09", 5), ONE_ACCOUNT, candidates, List.of(), true)
+                .recommended()).extracting(Option::lanes).containsExactly("application");
+    }
+
+    @Test
     void nothingIsAskedWhereNoCandidateFitsOrCoversMostEvents() {
         final Advice none = TimelineLaneAdvice.advise(spans("ws-09", 5), ONE_ACCOUNT, List.of(
                 new Candidate("host", 1, 1.0), new Candidate("account", 1, 1.0), new Candidate("ip", 400, 1.0)),
-                List.of());
+                List.of(), false);
         assertThat(none.collapsed()).isTrue();
         assertThat(none.asks()).isFalse();
         assertThat(none.recommended()).isEmpty();
 
         // A field few events have is offered, not recommended.
         final Advice rare = TimelineLaneAdvice.advise(spans("ws-09", 5), ONE_ACCOUNT, List.of(
-                new Candidate("vpn.zone", 2, 0.1)), List.of());
+                new Candidate("vpn.zone", 2, 0.1)), List.of(), false);
         assertThat(rare.asks()).isFalse();
         assertThat(rare.others()).extracting(Option::lanes).containsExactly("vpn.zone");
 
         // No spans: nothing collapsed.
-        assertThat(TimelineLaneAdvice.advise(List.of(), ONE_ACCOUNT, CANDIDATES, List.of()).collapsed()).isFalse();
+        assertThat(TimelineLaneAdvice.advise(List.of(), ONE_ACCOUNT, CANDIDATES, List.of(), false).collapsed())
+                .isFalse();
     }
 
     private static List<Span> spans(final String lane, final int count) {

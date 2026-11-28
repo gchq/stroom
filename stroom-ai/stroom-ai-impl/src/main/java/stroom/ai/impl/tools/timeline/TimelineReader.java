@@ -394,6 +394,10 @@ final class TimelineReader {
     /// @param varied       The things whose field the pipelines feeding the index differ on (by `## Fields` key,
     ///                     e.g. `host`), each with its field per pipeline: every one is fetched (in `extraFields`) and
     ///                     each event takes its own pipeline's ([StreamFields]).
+    /// @param accountField The field holding the logon account where `userField` holds the person id (read by
+    ///                     person id, decided by the user 2026-11-28): fetched (in `extraFields`), so lanes by account
+    ///                     show each event's account, not the person id; null where none is known, or read by logon
+    ///                     id (`userField` holds the account then).
     record Source(String name,
                   DocRef doc,
                   String userField,
@@ -412,7 +416,8 @@ final class TimelineReader {
                   List<String> values,
                   PersonScope.By by,
                   List<String> alsoUserFields,
-                  Map<String, Varied> varied) {
+                  Map<String, Varied> varied,
+                  String accountField) {
 
         /// Copies the collections.
         Source {
@@ -422,6 +427,50 @@ final class TimelineReader {
             values = List.copyOf(values);
             alsoUserFields = List.copyOf(NullSafe.list(alsoUserFields));
             varied = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(varied)));
+        }
+
+        /// A source with no account field apart from its user field.
+        ///
+        /// @param name           Its name in the result.
+        /// @param doc            Its Elastic Index.
+        /// @param userField      The field holding the user.
+        /// @param kind           How the user field's values compare.
+        /// @param transforms     What is done to the user's value before it is compared.
+        /// @param hostField      The host's field, or null.
+        /// @param processField   The application's field, or null.
+        /// @param titleField     The window title's field, or null.
+        /// @param windowField    The window id's field, or null.
+        /// @param objectField    The object's field, or null.
+        /// @param textField      The free text's field, or null.
+        /// @param hasStreamIds   True if the index has StreamId and EventId fields.
+        /// @param roles          Its roles.
+        /// @param automatic      True if its events are classified.
+        /// @param extraFields    More fields fetched.
+        /// @param values         The values its user field is filtered on.
+        /// @param by             Whether `userField` holds the person id or the logon id.
+        /// @param alsoUserFields Other fields holding the user.
+        /// @param varied         The things whose field the feeding pipelines differ on.
+        Source(final String name,
+               final DocRef doc,
+               final String userField,
+               final JoinKeys.Kind kind,
+               final List<Transform> transforms,
+               final String hostField,
+               final String processField,
+               final String titleField,
+               final String windowField,
+               final String objectField,
+               final String textField,
+               final boolean hasStreamIds,
+               final List<RoleRead> roles,
+               final boolean automatic,
+               final List<String> extraFields,
+               final List<String> values,
+               final PersonScope.By by,
+               final List<String> alsoUserFields,
+               final Map<String, Varied> varied) {
+            this(name, doc, userField, kind, transforms, hostField, processField, titleField, windowField, objectField,
+                    textField, hasStreamIds, roles, automatic, extraFields, values, by, alsoUserFields, varied, null);
         }
 
         /// A source whose fields every feeding pipeline agrees on.
@@ -461,7 +510,7 @@ final class TimelineReader {
                final List<String> values,
                final PersonScope.By by) {
             this(name, doc, userField, kind, transforms, hostField, processField, titleField, windowField, objectField,
-                    textField, hasStreamIds, roles, automatic, extraFields, values, by, List.of(), Map.of());
+                    textField, hasStreamIds, roles, automatic, extraFields, values, by, List.of(), Map.of(), null);
         }
 
         /// @return Every field holding the user, the first `userField`.
@@ -477,7 +526,7 @@ final class TimelineReader {
         Source withTransforms(final List<Transform> newTransforms) {
             return new Source(name, doc, userField, kind, newTransforms, hostField, processField, titleField,
                     windowField, objectField, textField, hasStreamIds, roles, automatic, extraFields, values, by,
-                    alsoUserFields, varied);
+                    alsoUserFields, varied, accountField);
         }
 
         /// @param newValues The values its user field is filtered on, e.g. with the person's other accounts.
@@ -485,7 +534,7 @@ final class TimelineReader {
         Source withValues(final List<String> newValues) {
             return new Source(name, doc, userField, kind, transforms, hostField, processField, titleField,
                     windowField, objectField, textField, hasStreamIds, roles, automatic, extraFields, newValues, by,
-                    alsoUserFields, varied);
+                    alsoUserFields, varied, accountField);
         }
 
         /// @param more Fields to fetch too (the fields kept with its events, [TimelineKeptFields]).
@@ -498,7 +547,7 @@ final class TimelineReader {
             more.stream().filter(field -> !fields.contains(field)).forEach(fields::add);
             return new Source(name, doc, userField, kind, transforms, hostField, processField, titleField,
                     windowField, objectField, textField, hasStreamIds, roles, automatic, fields, values, by,
-                    alsoUserFields, varied);
+                    alsoUserFields, varied, accountField);
         }
 
         /// @return The fields a scan fetches for its events (without those its roles' conditions read).

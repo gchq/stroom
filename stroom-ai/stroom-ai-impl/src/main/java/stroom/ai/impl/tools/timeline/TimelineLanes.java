@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.accounts.AccountLinking.Decision;
 import stroom.ai.impl.tools.instructions.AccountRules;
+import stroom.ai.impl.tools.timeline.TimelineReader.Source;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
 import stroom.ai.impl.workspace.WorkspaceException;
@@ -31,11 +32,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
 
 /// The lanes of a timeline's detail view, as the user chooses them (decided by the user 2026-11-27): by `host` (the
-/// default) or `source` as before; by `account` (the person's own and each linked one, across hosts); `combined`
+/// default) or `source` as before; by `account` (the logon account: the person's own and each linked one, across
+/// hosts; a source read by person id by its account field, [#logonAccounts]); `combined`
 /// (one lane, each bar's label naming its host, source and account); a pair of those or of fields (e.g.
 /// `host+account`); or any field: an indexed field (fetched in the one scan, as kept fields are) or an Events XML
 /// value by its path below `Event` (e.g. `EventSource/Device/IPAddress`, read from each event's XML within the cap,
@@ -214,6 +217,64 @@ final class TimelineLanes {
         final Values values = values(entity, events, accountOf, linked, extras, xml);
         return new Values(values.entity(), values.accounts(), values.hosts(), values.extras(), values.xml(),
                 NullSafe.map(multi));
+    }
+
+    /// Each event's account as lanes by account show it (decided by the user 2026-11-28): the logon account. An event
+    /// of a source read by logon id has the account it was matched on (as `accountOf` gives it); one of a source read
+    /// by person id has its value of the source's account field ([Source#accountField], e.g. `user.name`), so the
+    /// person's own and each other account carrying the person id is a lane of its own; the person id where the
+    /// source has no account field or the event no value of it.
+    ///
+    /// @param events    The timeline's events.
+    /// @param accountOf Each event's account, by event id: the value its user (or person) field was matched on.
+    /// @param sources   The sources, by the events' places.
+    /// @param extras    Each event's more fields, by event id (a person source's account field among them).
+    /// @return Each event's account, by event id.
+    static Map<String, String> logonAccounts(final List<Event> events,
+                                             final Map<String, String> accountOf,
+                                             final List<Source> sources,
+                                             final Map<String, Map<String, String>> extras) {
+        final Map<String, String> out = new LinkedHashMap<>(NullSafe.map(accountOf));
+        for (final Event event : NullSafe.list(events)) {
+            final Source source = event.source() >= 0 && event.source() < NullSafe.size(sources)
+                    ? sources.get(event.source())
+                    : null;
+            if (source == null || source.by() != PersonScope.By.PERSON || source.accountField() == null) {
+                continue;
+            }
+            final String account = NullSafe.map(extras).getOrDefault(event.id(), Map.of())
+                    .get(source.accountField());
+            if (!NullSafe.isBlankString(account)) {
+                out.put(event.id(), account);
+            }
+        }
+        return out;
+    }
+
+    /// Says where lanes by account show the person id, not the logon account: a source read by person id whose index
+    /// has no account field known (one the call's `userField` or an AGENTS doc's `## Fields` `user:` line names).
+    ///
+    /// @param choice  The lanes drawn, or null.
+    /// @param sources The sources.
+    /// @param person  The person id.
+    /// @return The note, or empty where the lanes aren't by account or every source shows the account.
+    static Optional<String> personIdNote(final Choice choice, final List<Source> sources, final String person) {
+        if (choice == null || (!choice.combined()
+                               && choice.parts().stream().noneMatch(part -> part.kind() == Kind.ACCOUNT))) {
+            return Optional.empty();
+        }
+        final List<String> named = NullSafe.list(sources).stream()
+                .filter(source -> source.by() == PersonScope.By.PERSON && source.accountField() == null)
+                .map(Source::name)
+                .distinct()
+                .toList();
+        if (named.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of("Lanes by account show the person id (" + person + ") for " + String.join(", ", named)
+                           + ": it is read by person id and no field holding the logon account was found (name it "
+                           + "with userField, or a ## Fields 'user:' line in the AGENTS doc), so its accounts "
+                           + "aren't told apart.");
     }
 
     /// The lanes a span is drawn in: its one lane ([#lane]); or, where the lanes are by a field some event holds
@@ -427,7 +488,7 @@ final class TimelineLanes {
         HOST,
         /// The source's name.
         SOURCE,
-        /// The account: the person's own, or a linked one with its label.
+        /// The logon account: the person's own, or a linked one with its label ([TimelineLanes#logonAccounts]).
         ACCOUNT,
         /// An indexed field, fetched in the one scan.
         FIELD,
