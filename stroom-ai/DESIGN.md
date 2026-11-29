@@ -1803,6 +1803,20 @@ is the user's choice.
     left for its dashboards and a new one written beside it; the button refuses an older table.
   * Unchanged: side-call prompts and their answer keys (internal; rewording would change cache keys), internal Java
     names (ActivityCharacterisation, ThematicSpans, Kind.ACTIVITY), the server instructions.
+* **Four tiers (decided by the user 2026-11-29, replacing the rename above)**: from the broadest, **Themes** (level 1),
+  **Tasks** (level 2: thematic groups and runs), **Activities** (level 3: the finest spans, each with a start and end:
+  focus sessions, pairs, activity periods, key spans) and **Events** (one per Events XML document: the chart's
+  markers and a bar's events dialog, titled "Events of <bar>"). "Actions" was dropped: it reads as a single act,
+  which an event is. `view`: `levels | spans | both` (default `spans`); `activities` still reads as `levels`,
+  `actions` and `detail` as `spans`, so no value changes meaning. events.csv membership `span, task, theme, periods`
+  (`merged` read from older tables); levels.csv level-2 kind `task`. Result keys `levels.tasks`,
+  `left_to_code.task_questions`. check_skill also flags view `actions` (to `spans`) and `merged` (to `task`). Kind
+  `activity`, "activity period" and "Activity (N events)" stay, matching tier 3. A period's rows carry
+  `events_during` (the events in its time, as its events table lists them; a piece's in its own time) and its
+  tooltip shows its start and end events, then "N events during it" linking to them. A code-labelled theme drawn in
+  pieces (a bar per day) labels each piece by its own children, most events first; a named theme keeps its name on
+  every piece. Old Data Connections are left for their dashboards; a within-day zoom keeps the date at its first
+  tick.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from

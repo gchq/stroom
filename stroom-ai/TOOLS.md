@@ -2118,7 +2118,7 @@ unnamed, as the timeline's do.
   shaped it; a transform also changes the event and span labels (an Events XML Action by
   `EventDetail/<element>/Action` or `EventDetail/*/Action`). Characterising, a source mapping neither an object nor a title field (and
   none from the Events XML) gets one line saying it has nothing to group into thematic spans or themes, naming up to
-  three likely fields (JSON `no_object_or_title`). `lanes: combined` draws both views in one lane. Levels from the broadest: Themes, Activities, Actions (`view` `levels` | `actions` | `both`, `lanes` `theme`; old `activities`/`detail`/`activity` still read; tables `themes.csv`, `levels.csv`, columns `theme`/`theme_label`). Events carry an imperative `label` (action + title, else object) in `actions.csv` and `events.csv`;
+  three likely fields (JSON `no_object_or_title`). `lanes: combined` draws both views in one lane. Tiers from the broadest: Themes, Tasks, Activities, Events (`view` `levels` | `spans` | `both`, `lanes` `theme`; old `activities`, `actions`, `detail`, `activity` still read; tables `themes.csv`, `levels.csv`, columns `theme`/`theme_label`, `task`). Events carry an imperative `label` (action + title, else object) in `actions.csv` and `events.csv`;
   a base span's shown label is its main actions and thing with a count; the model's span phrases are activity
   phrases ("Review Q3 board report"). The activities roll up from their spans: an activity's spans within the idle cap of each other,
   across sources and hosts, merge into one interval, split at midnight in the user's zone.
