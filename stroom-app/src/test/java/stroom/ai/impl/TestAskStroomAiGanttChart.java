@@ -132,7 +132,8 @@ class TestAskStroomAiGanttChart extends AbstractAiIntegrationTest {
                 .doesNotContain("```", "section ws-01")
                 .endsWith("never a chat chart that approximates it.");
         final String block = chart.charts().get(id);
-        assertThat(block).contains("title Window focus of alice (times in Australia/Canberra)",
+        // The title gives the rows' range of time and the zone's offset (decided by the user 2026-11-29).
+        assertThat(block).contains("title Window focus of alice (2026-11-23 09:00 – 2026-11-23 10:30 (GMT +11:00))",
                 "section ws-01",
                 "Outlook :2026-11-23 09:00:00, 2026-11-23 09:40:00",
                 "USB copy :active, 2026-11-23 09:45:00, 2026-11-23 10:30:00",
