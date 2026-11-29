@@ -81,6 +81,38 @@ class TestTableTool {
                 .isEqualTo(" Its expressions' dates are in UTC. " + UserTimeZones.DEVICE_NOT_KNOWN);
     }
 
+    /// Chat 200 (2026-11-29): a timeline's first and last times, read with table, were reported in UTC to a
+    /// user in Australia/Sydney. The result shows each instant in UTC in the call's zone (the user's by default),
+    /// the min and max of them too, the zone said once; the file keeps them as written.
+    @Test
+    void instantsInUtcAreShownInTheCallsZoneAndTheFileKeepsThemAsWritten() {
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/themes.csv"), """
+                theme,start,day,local
+                a1,2026-09-30T23:45:00Z,2026-10-01,2026-10-01T09:45:00+10:00
+                a1,2026-10-30T06:42:58Z,2026-10-30,2026-10-30T17:42:58+11:00
+                a2,2026-10-01T06:24Z,2026-10-01,
+                """, null);
+
+        final String rows = run("{\"path\":\"/outputs/themes.csv\",\"timeZone\":\"Australia/Sydney\"}");
+        assertThat(rows).contains("| a1 | 2026-10-01T09:45:00+10:00 | 2026-10-01 | 2026-10-01T09:45:00+10:00 |",
+                        "| a1 | 2026-10-30T17:42:58+11:00 | 2026-10-30 | 2026-10-30T17:42:58+11:00 |",
+                        "| a2 | 2026-10-01T16:24:00+10:00 | 2026-10-01 |  |")
+                .containsOnlyOnce("Times (UTC in the file) are shown in Australia/Sydney (+10:00 to +11:00).");
+
+        final String grouped = run("{\"path\":\"/outputs/themes.csv\",\"timeZone\":\"Australia/Sydney\","
+                                   + "\"groupBy\":[\"theme\"],\"aggregates\":[{\"function\":\"min\",\"column\":"
+                                   + "\"start\",\"as\":\"first\"},{\"function\":\"max\",\"column\":\"start\",\"as\":"
+                                   + "\"last\"}],\"out\":\"/outputs/first-last.csv\"}");
+        assertThat(grouped).contains("| a1 | 2026-10-01T09:45:00+10:00 | 2026-10-30T17:42:58+11:00 |");
+        assertThat(files.content("/outputs/first-last.csv").orElseThrow())
+                .contains("a1,2026-09-30T23:45:00Z,2026-10-30T06:42:58Z");
+
+        // In UTC, as written, with nothing said of it.
+        assertThat(run("{\"path\":\"/outputs/themes.csv\",\"timeZone\":\"UTC\"}"))
+                .contains("| a1 | 2026-09-30T23:45:00Z |")
+                .doesNotContain("UTC in the file");
+    }
+
     @Test
     void aFileOfAKindThatIsNeverATableIsNotReadAsOne() {
         // Seen: a survey's JSON given to table, read as CSV, and refused for a stray quote on its first line.

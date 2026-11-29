@@ -541,10 +541,10 @@ public class TableTool extends AbstractWorkspaceTool {
         if (out != null) {
             final String capped = writeTable(workspace, out, result, workspace.sourceDocUuid(path));
             return "Wrote the result to " + out + ". " + summary + capped + " The first rows:\n\n"
-                   + markdown(context, result.columns(), result.rows(), PREVIEW_ROWS);
+                   + markdown(context, result.columns(), result.rows(), PREVIEW_ROWS, zone);
         }
         return summary + "\n\n" + markdown(context, result.columns(), result.rows(),
-                limits(context).getMaxLinesPerRead());
+                limits(context).getMaxLinesPerRead(), zone);
     }
 
     /// @param query The query.
@@ -600,10 +600,10 @@ public class TableTool extends AbstractWorkspaceTool {
             if (out != null) {
                 final String capped = writeTable(workspace, out, result, sourceDoc);
                 return "Wrote the result to " + out + ". " + summary + capped + " The first rows:\n\n"
-                       + markdown(context, result.columns(), result.rows(), PREVIEW_ROWS);
+                       + markdown(context, result.columns(), result.rows(), PREVIEW_ROWS, zone);
             }
             return summary + "\n\n" + markdown(context, result.columns(), result.rows(),
-                    limits(context).getMaxLinesPerRead());
+                    limits(context).getMaxLinesPerRead(), zone);
         } finally {
             ChatWorkspace.deleteQuietly(temp);
         }
@@ -748,16 +748,21 @@ public class TableTool extends AbstractWorkspaceTool {
                 .orElse("");
     }
 
+    // The rows shown, each instant in UTC in the call's zone (TableTimes), the zone said once after them.
     private static String markdown(final ToolCallContext context,
                                    final List<String> columns,
                                    final List<List<String>> rows,
-                                   final int maxRows) {
+                                   final int maxRows,
+                                   final ToolTimeZone zone) {
+        final TableTimes times = new TableTimes(zone);
         final StringBuilder sb = new StringBuilder(row(columns));
         sb.append("|").append(" --- |".repeat(columns.size())).append('\n');
         int shown = 0;
         for (final List<String> row : rows) {
-            final String line = row(row);
-            if (shown >= maxRows || sb.length() + line.length() > limits(context).getMaxCharsPerRead()) {
+            final String line = shown >= maxRows
+                    ? null
+                    : row(times.shown(row));
+            if (line == null || sb.length() + line.length() > limits(context).getMaxCharsPerRead()) {
                 sb.append("\n(").append(rows.size() - shown).append(" more rows not shown. Give out to write them "
                                                                     + "all to a file.)");
                 break;
@@ -765,7 +770,10 @@ public class TableTool extends AbstractWorkspaceTool {
             sb.append(line);
             shown++;
         }
-        return sb.toString().strip();
+        final String said = times.said();
+        return sb.toString().strip() + (said.isEmpty()
+                ? ""
+                : "\n\n" + said);
     }
 
     private static String row(final List<String> cells) {
