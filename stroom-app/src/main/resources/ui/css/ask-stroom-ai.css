@@ -3177,6 +3177,8 @@ a.ai-stroom-link::after {
 .ai-gantt-select-label {
     display: flex;
     align-items: center;
+    /* No Bootstrap label margin (.5rem below), which lifted the selects 1.9px above the buttons. */
+    margin: 0;
     gap: 4px;
     color: var(--control__text-color--disabled);
 }
