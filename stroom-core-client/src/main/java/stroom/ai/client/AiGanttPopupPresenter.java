@@ -47,6 +47,9 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
     // Opens a link to an event, as the chat does; nothing until a chart is shown.
     private Consumer<String> onLink = href -> {
     };
+    // Lists a bar's events, as the chat does; nothing until a chart is shown.
+    private Consumer<AiGanttInteraction.EventsOf> onEvents = of -> {
+    };
 
     /// @param eventBus The event bus.
     /// @param view     The dialog's view.
@@ -65,7 +68,7 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
         super.onBind();
         // Nothing to maximise in the dialog itself.
         for (final HandlerRegistration registration : new AiGanttInteraction(chart -> {
-        }, tooltip, this::onOpen).bind(getView().getContainer())) {
+        }, tooltip, this::onOpen, this::onEventsOf).bind(getView().getContainer())) {
             registerHandler(registration);
         }
     }
@@ -74,8 +77,12 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
     ///
     /// @param chatChart The chart's element in the chat (of [AiMermaidCharts#CHART_CLASS]).
     /// @param onLink    Opens a link to one of its events, as the chat opens a link in an answer.
-    public void show(final Element chatChart, final Consumer<String> onLink) {
+    /// @param onEvents  Lists the events one of its bars is made of, as the chat does.
+    public void show(final Element chatChart,
+                     final Consumer<String> onLink,
+                     final Consumer<AiGanttInteraction.EventsOf> onEvents) {
         this.onLink = onLink;
+        this.onEvents = onEvents;
         final String text = chatChart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE);
         final MermaidGantt gantt = AiMermaidCharts.parse(text);
         if (gantt == null) {
@@ -94,6 +101,12 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
                 .caption(caption)
                 .onShow(event -> onResize(getView().getChartWidth()))
                 .fire();
+    }
+
+    // A bar's events listed from the chart: the dialog closed, so their dialog is seen.
+    private void onEventsOf(final AiGanttInteraction.EventsOf of) {
+        HidePopupEvent.builder(this).fire();
+        onEvents.accept(of);
     }
 
     // An event opened from the chart: the dialog closed, so the data it opens in is seen.

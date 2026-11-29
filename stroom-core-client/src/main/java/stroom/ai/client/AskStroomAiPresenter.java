@@ -322,6 +322,7 @@ public class AskStroomAiPresenter
     private final Provider<AskStroomAiTabPresenter> askStroomAiTabPresenterProvider;
     private final Provider<AiCommandErrorPresenter> commandErrorPresenterProvider;
     private final Provider<AiGanttPopupPresenter> ganttPopupPresenterProvider;
+    private final Provider<AiSpanEventsPresenter> spanEventsPresenterProvider;
     private final AiGanttTooltip ganttTooltip;
     private final Provider<DocSelectionPopup> docSelectionPopupProvider;
     private final Provider<CodeChangeReviewPresenter> codeChangeReviewPresenterProvider;
@@ -502,6 +503,7 @@ public class AskStroomAiPresenter
                                 final Provider<AskStroomAiTabPresenter> askStroomAiTabPresenterProvider,
                                 final Provider<AiCommandErrorPresenter> commandErrorPresenterProvider,
                                 final Provider<AiGanttPopupPresenter> ganttPopupPresenterProvider,
+                                final Provider<AiSpanEventsPresenter> spanEventsPresenterProvider,
                                 final AiGanttTooltip ganttTooltip,
                                 final Provider<DocSelectionPopup> docSelectionPopupProvider,
                                 final Provider<CodeChangeReviewPresenter> codeChangeReviewPresenterProvider,
@@ -523,6 +525,7 @@ public class AskStroomAiPresenter
         this.askStroomAiTabPresenterProvider = askStroomAiTabPresenterProvider;
         this.commandErrorPresenterProvider = commandErrorPresenterProvider;
         this.ganttPopupPresenterProvider = ganttPopupPresenterProvider;
+        this.spanEventsPresenterProvider = spanEventsPresenterProvider;
         this.ganttTooltip = ganttTooltip;
         this.docSelectionPopupProvider = docSelectionPopupProvider;
         this.codeChangeReviewPresenterProvider = codeChangeReviewPresenterProvider;
@@ -598,7 +601,8 @@ public class AskStroomAiPresenter
         // conversation, not the charts, which are drawn again as answers are).
         // A chart's events open as a link to them in an answer does.
         for (final HandlerRegistration registration : new AiGanttInteraction(chart ->
-                ganttPopupPresenterProvider.get().show(chart, this::onLinkClick), ganttTooltip, this::onLinkClick)
+                ganttPopupPresenterProvider.get().show(chart, this::onLinkClick, this::onChartEvents), ganttTooltip,
+                this::onLinkClick, this::onChartEvents)
                 .bind(getView().getMarkdownContainer())) {
             registerHandler(registration);
         }
@@ -1029,6 +1033,13 @@ public class AskStroomAiPresenter
                         ? DockType.DOCK
                         : DockType.TAB,
                 dockBehaviour.getDockLocation())));
+    }
+
+    // The events a chart's bar is made of, in a dialog of their own, read from this chat's workspace.
+    private void onChartEvents(final AiGanttInteraction.EventsOf of) {
+        if (currentChat != null) {
+            spanEventsPresenterProvider.get().show(currentChat.getId(), of, this::onLinkClick);
+        }
     }
 
     /// Opens a link from the chat without leaving Stroom: a link to a Stroom document opens it here, an

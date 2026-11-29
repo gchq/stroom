@@ -169,7 +169,7 @@ class TestAiGanttTooltips {
                 .contains("<a href=\"?action=open-stream&amp;id=10&amp;recordNo=9\" class=\""
                           + AiGanttTooltips.LINK_CLASS + "\">Close-File</a>")
                 .contains("tabindex=\"-1\"")
-                .contains("When")
+                .contains("From")
                 .doesNotContain("Click to open the event");
         assertThat(AiGanttTooltips.pinned(tasks.get(4), WITH_REFS, "ai-gantt-c1").asString())
                 .doesNotContain("<a ", "tabindex");
@@ -180,10 +180,11 @@ class TestAiGanttTooltips {
     @Test
     void aTaskWithChildrenSaysWhenWhatItIsItsEventsAndWhatItContains() {
         assertThat(AiGanttTooltips.lines(task("m1"), GANTT)).containsExactly(
-                new Line("When", "23 Nov 2026 09:10:00 to 09:40:00"),
-                new Line("Lasted", "30 min"),
+                new Line("From", "23 Nov 2026 09:10:00"),
+                new Line("To", "09:40:00"),
+                new Line("Duration", "30 min"),
                 new Line("About", "the same domain: search.example"),
-                new Line("Events", "12"),
+                new Line(AiGanttTooltips.MADE_OF, "12 events"),
                 // Its first three children's names, each once, and how many more.
                 new Line("Contains", "one.example, two.example, three.example and 3 more"));
         assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).contains(new Line("About", "month-end work"),
@@ -193,16 +194,19 @@ class TestAiGanttTooltips {
     @Test
     void aDetailSaysTheEventsItStartsAndEndsAtAndWhatTheyWereOf() {
         assertThat(AiGanttTooltips.lines(task("s6"), GANTT)).containsExactly(
-                new Line("When", "23 Nov 2026 09:20:00 to 09:22:00"),
-                new Line("Lasted", "2 min"),
+                new Line("From", "23 Nov 2026 09:20:00"),
+                new Line("To", "09:22:00"),
+                new Line("Duration", "2 min"),
                 new Line("Starts at", "Open-File \u00b7 Q3 report.docx"),
                 new Line("Ends at", "Close-File \u00b7 Q3 report.docx - Word"),
-                // At most five lines: its events count left out.
-                new Line("About", "pair"));
-        // With nothing more known: when and how long only, the end's date where it is another day.
+                new Line("About", "pair"),
+                new Line(AiGanttTooltips.MADE_OF, "2 events"));
+        // With nothing more known: when and how long only, the end's date where it is another day (chat 197,
+        // 2026-11-29: From and To on rows of their own).
         assertThat(AiGanttTooltips.lines(task("s7"), GANTT)).containsExactly(
-                new Line("When", "23 Nov 2026 23:00:00 to 24 Nov 2026 01:30:00"),
-                new Line("Lasted", "2 h 30 min"));
+                new Line("From", "23 Nov 2026 23:00:00"),
+                new Line("To", "24 Nov 2026 01:30:00"),
+                new Line("Duration", "2 h 30 min"));
     }
 
     @Test
@@ -213,7 +217,7 @@ class TestAiGanttTooltips {
                 new Line("At", "23 Nov 2026 09:30:00"),
                 new Line("Event", "Copy-File"));
         assertThat(AiGanttTooltips.lines(tasks.getLast(), GANTT)).contains(
-                new Line("Lasted", "no end, still open: at least 1 h"));
+                new Line("Duration", "no end, still open: at least 1 h"));
     }
 
     @Test
@@ -242,10 +246,12 @@ class TestAiGanttTooltips {
 
         final String html = AiGanttTooltips.task(task, gantt, "ai-gantt-c3").asString();
 
-        assertThat(html).startsWith("<div class=\"infoTable " + AiGanttTooltips.TOOLTIP_CLASS + "\">")
+        // A hover one: see-through, the pointer passing through it (chat 197, 2026-11-29).
+        assertThat(html).startsWith("<div class=\"infoTable " + AiGanttTooltips.TOOLTIP_CLASS + " "
+                                    + AiGanttTooltips.HOVER_CLASS + "\">")
                 .contains("<rect class=\"ai-gantt-c3\"", "<b>R&amp;D review</b>",
                         "<td class=\"ai-gantt-tooltip-label\">About</td><td class=\"wrap\">made by Q&amp;A</td>",
-                        "<td class=\"ai-gantt-tooltip-label\">Events</td><td class=\"wrap\">3</td>")
+                        "<td class=\"ai-gantt-tooltip-label\">Made of</td><td class=\"wrap\">3 events</td>")
                 .doesNotContain("R&D", "Q&A");
         // A colour's class can't break out of its attribute.
         assertThat(AiGanttTooltips.legend("a <b>", "\"><script>").asString())
@@ -274,14 +280,106 @@ class TestAiGanttTooltips {
                 """);
         final List<Task> tasks = gantt.getSections().getFirst().tasks();
 
-        assertThat(AiGanttTooltips.lines(tasks.get(0), gantt)).contains(new Line("Lasted", "7 h 9 min, 42 min active"),
+        assertThat(AiGanttTooltips.lines(tasks.get(0), gantt)).contains(new Line("Duration",
+                        "7 h 9 min (active 42 min)"),
                 new Line("About", "mail.pst accounts for all active time"));
-        assertThat(AiGanttTooltips.lines(tasks.get(1), gantt)).contains(new Line("Lasted", "2 h 51 min, 10 min active"),
+        assertThat(AiGanttTooltips.lines(tasks.get(1), gantt)).contains(new Line("Duration",
+                        "2 h 51 min (active 10 min)"),
                 new Line("About", "Grouped in code: spans sharing pull request"));
         // A span with no children: its length alone, its active time being all of it.
-        assertThat(AiGanttTooltips.lines(tasks.get(2), gantt)).contains(new Line("Lasted", "10 min"));
+        assertThat(AiGanttTooltips.lines(tasks.get(2), gantt)).contains(new Line("Duration", "10 min"));
         // Its active time not known: its length alone.
         assertThat(AiGanttTooltips.lasted(tasks.get(0).withAbout(null), true)).isEqualTo("7 h 9 min");
+    }
+
+    @Test
+    void aPinnedTooltipSaysEachLinkedEventOnceAsItsLinkAndAPlainLineWhereThereIsNone() {
+        // Chat 197 (2026-11-29): "Start at" and "Start event" said the same thing.
+        final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
+
+        final List<Line> pinned = AiGanttTooltips.lines(tasks.get(0), WITH_REFS, true);
+        assertThat(pinned).extracting(Line::label).doesNotContain("Starts at", "Ends at");
+        assertThat(AiGanttTooltips.pinned(tasks.get(0), WITH_REFS, "ai-gantt-c1").asString())
+                .contains(">Start event<", ">End event<").doesNotContain(">Starts at<", ">Ends at<");
+        // Only its end linked: its start a plain line, once.
+        final List<Line> endOnly = AiGanttTooltips.lines(tasks.get(1), WITH_REFS, true);
+        assertThat(endOnly).extracting(Line::label).doesNotContain("Ends at");
+        // A marker linked: no plain Event line.
+        assertThat(AiGanttTooltips.lines(tasks.get(2), WITH_REFS, true)).extracting(Line::label)
+                .doesNotContain("Event");
+    }
+
+    @Test
+    void aPinnedBarsCountOfEventsIsALinkToATableOfThemWhereTheChartNamesItsTable() {
+        // Chat 197 (2026-11-29): "Events 11" became "11 events", opening the bar's events.
+        final MermaidGantt withTable = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    %% table /outputs/timelines/pat/spans.csv
+                    View mail (11 events) :s4, 2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% about  | 11 |  |
+                    No id (1 event) :2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% about  | 1 |  |
+                """);
+        final List<Task> tasks = withTable.getSections().getFirst().tasks();
+
+        assertThat(AiGanttTooltips.eventsLink(tasks.get(0), withTable)).isEqualTo(new AiGanttTooltips.EventLink(
+                AiGanttTooltips.MADE_OF, "11 events", "?action=span-events&id=s4&count=11"));
+        assertThat(AiGanttTooltips.pinned(tasks.get(0), withTable, "ai-gantt-c1").asString())
+                .contains(">11 events</a>").doesNotContain("<td class=\"wrap\">11 events</td>");
+        assertThat(AiGanttTooltips.lines(tasks.get(0), withTable, true)).extracting(Line::label)
+                .doesNotContain(AiGanttTooltips.MADE_OF);
+        // Hovering: plain.
+        assertThat(AiGanttTooltips.lines(tasks.get(0), withTable)).contains(new Line(AiGanttTooltips.MADE_OF,
+                "11 events"));
+        // No id, or no table: plain too.
+        assertThat(AiGanttTooltips.eventsLink(tasks.get(1), withTable)).isNull();
+        assertThat(AiGanttTooltips.eventsLink(task("m1"), GANTT)).isNull();
+        assertThat(AiGanttTooltips.eventCount(1)).isEqualTo("1 event");
+    }
+
+    @Test
+    void aPinnedTooltipHasAButtonCopyingItsWholeNameAndAHoverOneNone() {
+        final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
+
+        assertThat(AiGanttTooltips.pinned(tasks.get(0), WITH_REFS, "ai-gantt-c1").asString())
+                .contains("<button type=\"button\" class=\"" + AiGanttTooltips.COPY_CLASS + "\" "
+                          + AiGanttTooltips.COPY_TEXT_ATTRIBUTE + "=\"")
+                .contains("aria-label=\"Copy label\"")
+                .doesNotContain(AiGanttTooltips.HOVER_CLASS);
+        assertThat(AiGanttTooltips.task(tasks.get(0), WITH_REFS, "ai-gantt-c1").asString())
+                .doesNotContain(AiGanttTooltips.COPY_CLASS);
+        // Its name escaped in the attribute.
+        final MermaidGantt odd = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    R&D review :r1, 2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% refs 1:2 |
+                """);
+        assertThat(AiGanttTooltips.pinned(odd.getSections().getFirst().tasks().getFirst(), odd, "c").asString())
+                .contains(AiGanttTooltips.COPY_TEXT_ATTRIBUTE + "=\"R&amp;D review\"");
+    }
+
+    @Test
+    void aHoverTooltipGoesAboveOrBelowTheRowPointedAtWhereThereIsMoreRoomHeldInsideTheChart() {
+        // Chat 197 (2026-11-29): the tooltip hid the bars around the one pointed at.
+        final AiGanttTooltips.Box chart = new AiGanttTooltips.Box(100, 700, 50, 950);
+
+        // Near the top: below it.
+        final AiGanttTooltips.Placement top = AiGanttTooltips.placement(new AiGanttTooltips.Box(120, 140, 300, 400),
+                chart);
+        assertThat(top.above()).isFalse();
+        assertThat(top.band()).isEqualTo(new AiGanttTooltips.Box(120, 140, 300, 400));
+        // Near the bottom: above it.
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(660, 680, 300, 400), chart).above()).isTrue();
+        // Running off the left or right (a zoomed bar): its sides held inside the chart.
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, -200, 120), chart).band())
+                .isEqualTo(new AiGanttTooltips.Box(300, 320, 50, 120));
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, 900, 1400), chart).band())
+                .isEqualTo(new AiGanttTooltips.Box(300, 320, 900, 950));
+        // Wholly right of it: at its right edge.
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, 1000, 1100), chart).band())
+                .isEqualTo(new AiGanttTooltips.Box(300, 320, 950, 950));
     }
 
     private static Task task(final String id) {

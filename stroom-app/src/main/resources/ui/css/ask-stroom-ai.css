@@ -2611,6 +2611,8 @@ a.ai-stroom-link::after {
 /* The chart's own controls, above it: a hint, Less and More detail (a chart with levels), Reset zoom (only when
    zoomed) and Maximise. */
 .ai-gantt-tools {
+    /* Every control of the row the same height: its buttons, drop-downs and help button (chat 197, 2026-11-29). */
+    --ai-gantt-control-height: 22px;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -2625,16 +2627,27 @@ a.ai-stroom-link::after {
 }
 
 .ai-gantt-button {
+    box-sizing: border-box;
+    height: var(--ai-gantt-control-height, 22px);
     color: var(--control__text-color--disabled);
     background: none;
     border: 1px solid var(--control__border-color);
     border-radius: .25rem;
-    padding: 2px 6px;
+    padding: 0 6px;
     display: flex;
     gap: 5px;
     align-items: center;
+    font-family: inherit;
     font-size: inherit;
+    line-height: 1;
     cursor: pointer;
+}
+
+/* The help button: square, its icon centred. */
+.ai-gantt-button.ai-gantt-help {
+    width: var(--ai-gantt-control-height, 22px);
+    padding: 0;
+    justify-content: center;
 }
 
 .ai-gantt-button[hidden] {
@@ -2691,9 +2704,9 @@ a.ai-stroom-link::after {
     fill: var(--control__text-color);
 }
 
-/* The notes the tools add to a title (incomplete, the time zone), below it. */
+/* The notes the tools add to a title (incomplete, the range of time and its zone), below it, a little apart. */
 .ai-gantt-title-note {
-    font-size: 11px;
+    font-size: 12px;
     fill: var(--control__text-color--disabled);
 }
 
@@ -2801,6 +2814,38 @@ a.ai-stroom-link::after {
     stroke-dasharray: 3 2;
 }
 
+/* A parent's children in shades of its colour, taken in turn (AiGanttHierarchy#shadeOf), so they read as its own
+   in both themes: lighter, darker, lighter still. */
+.ai-gantt-bar.ai-gantt-shade-1,
+.ai-gantt-marker.ai-gantt-shade-1 {
+    filter: brightness(1.18) saturate(0.9);
+}
+
+.ai-gantt-bar.ai-gantt-shade-2,
+.ai-gantt-marker.ai-gantt-shade-2 {
+    filter: brightness(0.82);
+}
+
+.ai-gantt-bar.ai-gantt-shade-3,
+.ai-gantt-marker.ai-gantt-shade-3 {
+    filter: brightness(1.36) saturate(0.8);
+}
+
+.stroom-theme-dark .ai-gantt-bar.ai-gantt-shade-1,
+.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-1 {
+    filter: brightness(1.25);
+}
+
+.stroom-theme-dark .ai-gantt-bar.ai-gantt-shade-2,
+.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-2 {
+    filter: brightness(0.75);
+}
+
+.stroom-theme-dark .ai-gantt-bar.ai-gantt-shade-3,
+.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-3 {
+    filter: brightness(1.5) saturate(0.85);
+}
+
 .ai-gantt-links {
     pointer-events: none;
 }
@@ -2872,6 +2917,104 @@ a.ai-stroom-link::after {
 .ai-gantt-tooltip-link:focus-visible {
     outline: 2px solid var(--focus-border);
     outline-offset: 1px;
+}
+
+/* A hover tooltip (not pinned) lets the bars behind show through and the pointer pass to them (chat 197,
+   2026-11-29); a pinned one, with links to use, stays opaque. */
+.simplePopup-popup:has(.ai-gantt-tooltip--hover) {
+    pointer-events: none;
+}
+
+.simplePopup-popup:has(.ai-gantt-tooltip--hover) .simplePopup-background-behind {
+    background-color: color-mix(in srgb, var(--dialog__background-color) 85%, transparent);
+}
+
+/* The pinned tooltip's button copying its name, beside it. */
+.ai-gantt-tooltip-copy {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    margin-left: auto;
+    color: var(--control__text-color--disabled);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: .25rem;
+    cursor: pointer;
+}
+
+.ai-gantt-tooltip-copy:hover,
+.ai-gantt-tooltip-copy:focus-visible {
+    color: var(--control__text-color);
+    border-color: var(--control__border-color);
+}
+
+.ai-gantt-tooltip-copy:focus-visible {
+    outline: 0;
+    border-color: var(--focus-border);
+    box-shadow: var(--focus-shadow);
+}
+
+.ai-gantt-tooltip-copy .svgIcon,
+.ai-gantt-tooltip-copy .svgIcon svg {
+    width: 12px;
+    height: 12px;
+    fill: currentColor;
+}
+
+/* The events a chart's bar is made of, in their own dialog (AiSpanEventsPresenter): a table scrolled both ways,
+   its head kept in view. */
+.ai-span-events {
+    box-sizing: border-box;
+    padding: 12px;
+    overflow: auto;
+    background-color: var(--page__background-color);
+    color: var(--control__text-color);
+}
+
+.ai-span-events-note {
+    margin-bottom: 8px;
+    color: var(--control__text-color--disabled);
+}
+
+.ai-span-events-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: var(--ai-font-size--small);
+}
+
+.ai-span-events-table th {
+    position: sticky;
+    top: -12px;
+    text-align: left;
+    font-weight: 600;
+    background-color: var(--page__background-color);
+    border-bottom: 1px solid var(--control__border-color);
+}
+
+.ai-span-events-table th,
+.ai-span-events-table td {
+    padding: 3px 8px;
+    vertical-align: top;
+}
+
+.ai-span-events-table td {
+    border-bottom: 1px solid var(--control__border-color);
+    overflow-wrap: anywhere;
+}
+
+.ai-span-events-table td:first-child {
+    white-space: nowrap;
+}
+
+.ai-span-events-link {
+    color: var(--link__text-color);
+    text-decoration: underline;
+    cursor: pointer;
+    white-space: nowrap;
 }
 
 /* A bar's title, in a box its size (so cut to it); the pointer goes through it to the bar. */
@@ -3031,14 +3174,30 @@ a.ai-stroom-link::after {
     color: var(--control__text-color--disabled);
 }
 
+/* Styled as the buttons beside them are: their height, border, radius, font and colours. */
 .ai-gantt-select {
-    color: var(--control__text-color);
-    background-color: var(--page__background-color);
+    box-sizing: border-box;
+    height: var(--ai-gantt-control-height, 22px);
+    color: var(--control__text-color--disabled);
+    background-color: transparent;
     border: 1px solid var(--control__border-color);
     border-radius: .25rem;
-    padding: 1px 4px;
+    padding: 0 6px;
+    font-family: inherit;
     font-size: inherit;
+    line-height: 1;
     cursor: pointer;
+}
+
+.ai-gantt-select:hover {
+    color: var(--control__text-color);
+    border-color: var(--control__text-color);
+}
+
+/* Its options in the page's colours (a transparent select's list would be the browser's). */
+.ai-gantt-select option {
+    color: var(--control__text-color);
+    background-color: var(--page__background-color);
 }
 
 .ai-gantt-select:focus-visible {

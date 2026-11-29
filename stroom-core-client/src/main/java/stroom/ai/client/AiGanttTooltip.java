@@ -16,6 +16,8 @@
 
 package stroom.ai.client;
 
+import stroom.svg.shared.SvgImage;
+import stroom.util.client.ClipboardUtil;
 import stroom.widget.popup.client.event.HidePopupEvent;
 import stroom.widget.popup.client.event.ShowPopupEvent;
 import stroom.widget.popup.client.presenter.PopupPosition;
@@ -29,6 +31,7 @@ import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.safehtml.shared.SafeHtml;
+import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.Window;
 import com.google.inject.Inject;
 
@@ -45,6 +48,9 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
 
     // The room between what is pointed at and its tooltip, in pixels.
     private static final int GAP = 4;
+    // What the copy button says once it has copied, and for how long.
+    private static final String COPIED = "Copied";
+    private static final int COPIED_MS = 1_500;
 
     private final TooltipPresenter tooltipPresenter;
     private final TooltipPresenter pinnedPresenter;
@@ -101,9 +107,20 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
         }
     }
 
-    // A link clicked in the pinned tooltip, opened by the chat rather than followed.
+    // A link clicked in the pinned tooltip, opened by the chat rather than followed; its copy button copying its
+    // name.
     private void onPinnedClick(final ClickEvent event) {
         final Element target = event.getNativeEvent().getEventTarget().cast();
+        final Element copy = target == null
+                ? null
+                : ElementUtil.findParent(target, element -> element.hasClassName(AiGanttTooltips.COPY_CLASS), 4);
+        if (copy != null) {
+            event.preventDefault();
+            if (ClipboardUtil.copy(copy.getAttribute(AiGanttTooltips.COPY_TEXT_ATTRIBUTE))) {
+                flashCopied(copy);
+            }
+            return;
+        }
         final Element link = target == null
                 ? null
                 : ElementUtil.findParent(target, element -> element.getTagName().equalsIgnoreCase("a"), 4);
@@ -113,6 +130,30 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
                 onLink.accept(link.getAttribute("href"));
             }
         }
+    }
+
+    // Shows for a moment that the copy button copied: its icon a tick, its title and label "Copied".
+    private static void flashCopied(final Element button) {
+        final Element icon = ElementUtil.findChild(button, "svgIcon");
+        final String iconHtml = icon == null
+                ? null
+                : icon.getInnerHTML();
+        final String title = button.getTitle();
+        if (icon != null) {
+            icon.setInnerHTML(SvgImage.OK.getSvg());
+        }
+        button.setTitle(COPIED);
+        button.setAttribute("aria-label", COPIED);
+        new Timer() {
+            @Override
+            public void run() {
+                if (icon != null) {
+                    icon.setInnerHTML(iconHtml);
+                }
+                button.setTitle(title);
+                button.setAttribute("aria-label", title);
+            }
+        }.schedule(COPIED_MS);
     }
 
     // The pinned tooltip's content takes the focus, so the next Tab reaches its first link.
@@ -132,8 +173,32 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
         tooltipPresenter.getView().setHTML(html);
         ShowPopupEvent.builder(tooltipPresenter)
                 .popupType(PopupType.POPUP)
-                .popupPosition(new PopupPosition(boundsOf(anchor).grow(GAP), PopupLocation.BELOW))
+                .popupPosition(position(anchor))
                 .fire();
+    }
+
+    // Where a tooltip goes: one of a chart's bar or marker out of the way of its row (AiGanttTooltips#placement),
+    // above or below it; one of anything else (a legend item, the help button) below it.
+    private static PopupPosition position(final Element anchor) {
+        final Rect bounds = boundsOf(anchor);
+        final Element chart = ElementUtil.findParent(anchor, element ->
+                element.hasClassName(AiMermaidCharts.CHART_CLASS), 12);
+        if (chart == null || (!anchor.hasAttribute(AiGanttChart.TASK_ATTRIBUTE)
+                              && !anchor.hasAttribute(AiGanttChart.EDGE_ATTRIBUTE))) {
+            return new PopupPosition(bounds.grow(GAP), PopupLocation.BELOW);
+        }
+        final Rect chartBounds = boundsOf(chart);
+        final double scrollTop = Window.getScrollTop();
+        final AiGanttTooltips.Placement placement = AiGanttTooltips.placement(
+                new AiGanttTooltips.Box(bounds.getTop(), bounds.getBottom(), bounds.getLeft(), bounds.getRight()),
+                new AiGanttTooltips.Box(Math.max(chartBounds.getTop(), scrollTop),
+                        Math.min(chartBounds.getBottom(), scrollTop + Window.getClientHeight()),
+                        chartBounds.getLeft(), chartBounds.getRight()));
+        final AiGanttTooltips.Box band = placement.band();
+        return new PopupPosition(new Rect(band.top(), band.bottom(), band.left(), band.right()).grow(GAP),
+                placement.above()
+                        ? PopupLocation.ABOVE
+                        : PopupLocation.BELOW);
     }
 
     @Override

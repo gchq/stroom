@@ -29,6 +29,23 @@ class TestChatLinks {
     private static final String UUID = "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90";
 
     @Test
+    void aBarsEventsLinkReadsBackAndNoOtherDoes() {
+        // Chat 197 (2026-11-29): a bar's count of events lists them.
+        final String link = ChatLinks.spanEventsLink("a1_2", 11);
+        assertThat(link).isEqualTo("?action=span-events&id=a1_2&count=11");
+        assertThat(ChatLinks.spanEventsTarget(link)).isEqualTo(new ChatLinks.SpanEventsTarget("a1_2", 11));
+        assertThat(ChatLinks.spanEventsTarget(ChatLinks.spanEventsLink("73369:80498", 1)))
+                .isEqualTo(new ChatLinks.SpanEventsTarget("73369:80498", 1));
+        assertThat(ChatLinks.spanEventsLink("a b", 1)).isNull();
+        assertThat(ChatLinks.spanEventsLink(null, 1)).isNull();
+        assertThat(ChatLinks.spanEventsTarget("?action=span-events&id=a1")).isNull();
+        assertThat(ChatLinks.spanEventsTarget("?action=span-events&id=<b>&count=1")).isNull();
+        assertThat(ChatLinks.spanEventsTarget("?action=open-stream&id=1&recordNo=2")).isNull();
+        assertThat(ChatLinks.spanEventsTarget(null)).isNull();
+        assertThat(ChatLinks.isStroomLink(link)).isFalse();
+    }
+
+    @Test
     void openDocLinksAreRecognisedWhateverTheirHost() {
         final DocRef expected = new DocRef("Pipeline", UUID);
 

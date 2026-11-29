@@ -60,10 +60,11 @@ import java.util.function.Consumer;
 /// a task with an id puts it in focus: its parent and children outlined and connected to it, the rest faded
 /// ([AiGanttHierarchy]); a click on it, a bar or a marker alike, pins that (instead of picking its name out, which
 /// its legend item still does) until it is clicked again, another is, or Escape is pressed, its tooltip kept open
-/// beside it while it is, listing the events it starts and ends at (a marker's own) as links (a press outside it and
-/// the chart lets it go too). A click on a bar's end, or on a marker that doesn't pin (in a chart without levels),
-/// whose event is in Stroom (the block's `%% refs`) opens that event, by the chat's own link handling, rather than
-/// pinning or picking out. Its "Show links" button shows every
+/// beside it while it is, listing the events it starts and ends at (a marker's own) as links, and its count of
+/// events as a link to a table of them (a press outside it and the chart, or on the chart's empty area, lets it go
+/// too). A click on a bar's end, or on a marker that doesn't pin (in a chart without levels), whose event is in
+/// Stroom (the block's `%% refs`) opens that event, by the chat's own link handling, rather than pinning or picking
+/// out. Its "Show links" button shows every
 /// child-to-parent connector of the level shown; its "Detail" drop-down draws it at another level, its "Colours"
 /// drop-down in another colour scheme.
 ///
@@ -96,6 +97,7 @@ final class AiGanttInteraction {
     private final Consumer<Element> onMaximise;
     private final Tooltip tooltip;
     private final Consumer<String> onOpen;
+    private final Consumer<EventsOf> onEvents;
     // The chart whose pinned task's tooltip is shown, or null.
     private Element pinnedTooltipChart;
     private final List<Element> pinned = new ArrayList<>();
@@ -120,10 +122,16 @@ final class AiGanttInteraction {
     /// @param onMaximise Shows a chart (its element) in a larger dialog.
     /// @param tooltip    Shows the tooltip of what is pointed at, and of the task pinned.
     /// @param onOpen     Opens a link to an event ([AiGanttChart#eventLink]) as the chat opens a link in an answer.
-    AiGanttInteraction(final Consumer<Element> onMaximise, final Tooltip tooltip, final Consumer<String> onOpen) {
+    /// @param onEvents   Lists the events a pinned bar is made of, from its count's link in its tooltip
+    ///                   ([AiGanttTooltips#eventsLink]).
+    AiGanttInteraction(final Consumer<Element> onMaximise,
+                       final Tooltip tooltip,
+                       final Consumer<String> onOpen,
+                       final Consumer<EventsOf> onEvents) {
         this.onMaximise = onMaximise;
         this.tooltip = tooltip;
         this.onOpen = onOpen;
+        this.onEvents = onEvents;
     }
 
     /// Handles the charts in a container.
@@ -357,7 +365,7 @@ final class AiGanttInteraction {
         final Element button = ElementUtil.findParent(target, element ->
                 element.getTagName().equalsIgnoreCase("button"), 4);
         if (button == null) {
-            if (!afterZoom && !open(target) && !pin(target)) {
+            if (!afterZoom && !open(target) && !pin(target) && !closePinned(target)) {
                 pick(target);
             }
             return;
@@ -391,6 +399,29 @@ final class AiGanttInteraction {
                 toggleClass(svg, AiGanttChart.LINKS_SHOWN_CLASS, shown);
             }
         }
+    }
+
+    // A click on a chart's empty area (no bar, marker or legend item) lets its pinned task go, closing its tooltip
+    // (asked for by the user 2026-11-29). True if it did.
+    private boolean closePinned(final Element target) {
+        final Element chart = findChart(findSvg(target));
+        final boolean onSeries = ElementUtil.findParent(target, element ->
+                element.hasAttribute(AiGanttChart.SERIES_ATTRIBUTE), 3) != null;
+        if (chart == null || !closesPinned(taskElement(target) != null, onSeries,
+                chart.hasAttribute(AiMermaidCharts.PINNED_ATTRIBUTE))) {
+            return false;
+        }
+        hidePinnedTooltip();
+        unpin(chart);
+        return true;
+    }
+
+    /// @param onTask    True for a click on a bar or a marker.
+    /// @param onSeries  True for a click on a legend item (or what picks a series out).
+    /// @param hasPinned True if the chart has a task pinned.
+    /// @return True if the click lets the pinned task go: one on the chart's empty area while one is pinned.
+    static boolean closesPinned(final boolean onTask, final boolean onSeries, final boolean hasPinned) {
+        return hasPinned && !onTask && !onSeries;
     }
 
     // Shows how to use a chart in the tooltip by its help button, or hides it if it is shown; Escape, a press
@@ -503,8 +534,17 @@ final class AiGanttInteraction {
         pinnedTooltipChart = chart;
         final SafeHtml html = AiGanttTooltips.pinned(task, gantt, AiGanttChart.seriesClass(task, gantt,
                 schemeOf(chart)));
-        // Closed by a press outside it and the chart: the task let go too.
-        tooltip.showPinned(html, taskElement, chart, onOpen, () -> onPinnedTooltipClosed(chart));
+        // Closed by a press outside it and the chart: the task let go too. Its count of events lists them; its other
+        // links open as the chat opens links.
+        final String table = gantt.getTable();
+        tooltip.showPinned(html, taskElement, chart, href -> {
+            final ChatLinks.SpanEventsTarget events = ChatLinks.spanEventsTarget(href);
+            if (events != null && table != null) {
+                onEvents.accept(new EventsOf(table, events.id(), task.name(), events.events()));
+            } else {
+                onOpen.accept(href);
+            }
+        }, () -> onPinnedTooltipClosed(chart));
     }
 
     private void onPinnedTooltipClosed(final Element chart) {
@@ -1212,6 +1252,20 @@ final class AiGanttInteraction {
     private static native double boxHeight(Element element) /*-{
         return element.getBoundingClientRect().height;
     }-*/;
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The events a pinned bar is made of, to list.
+    ///
+    /// @param table  The chart's table (its `%% table`).
+    /// @param id     The bar's id.
+    /// @param name   Its name.
+    /// @param events How many events the chart says it is made of.
+    record EventsOf(String table, String id, String name, int events) {
+
+    }
 
 
     // --------------------------------------------------------------------------------

@@ -34,7 +34,12 @@ public final class ChatLinks {
     static final String OPEN_STREAM_ACTION = "open-stream";
     static final String STREAM_ID_PARAM = "id";
     static final String RECORD_NO_PARAM = "recordNo";
+    /// The action of a link listing the events a bar of a chart is made of, which the chart's own handling opens.
+    static final String SPAN_EVENTS_ACTION = "span-events";
+    static final String SPAN_ID_PARAM = "id";
+    static final String COUNT_PARAM = "count";
     // A doc type is a short name, e.g. 'Pipeline' or 'XMLSchema'.
+    private static final String SPAN_ID_PATTERN = "[A-Za-z0-9_.:-]{1,64}";
     private static final String DOC_TYPE_PATTERN = "[A-Za-z][A-Za-z0-9]{0,63}";
     private static final String UUID_PATTERN =
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
@@ -92,6 +97,37 @@ public final class ChatLinks {
     public static String openStreamLink(final long streamId, final long recordNo) {
         return "?" + UrlParameters.ACTION + "=" + OPEN_STREAM_ACTION + "&" + STREAM_ID_PARAM + "=" + streamId + "&"
                + RECORD_NO_PARAM + "=" + recordNo;
+    }
+
+    /// @param id     A bar's id (letters, digits, `_`, `-`, `:` and `.`).
+    /// @param events How many events it is made of.
+    /// @return The link listing them (`?action=span-events&id=…&count=…`), for [#spanEventsTarget] to read; null
+    /// for an id that can't be one.
+    public static String spanEventsLink(final String id, final int events) {
+        if (id == null || !id.matches(SPAN_ID_PATTERN)) {
+            return null;
+        }
+        return "?" + UrlParameters.ACTION + "=" + SPAN_EVENTS_ACTION + "&" + SPAN_ID_PARAM + "=" + id + "&"
+               + COUNT_PARAM + "=" + Math.max(0, events);
+    }
+
+    /// @param href A link's `href`.
+    /// @return The bar whose events the link lists, if it is a chart's span-events link ([#spanEventsLink]), or
+    /// null.
+    public static SpanEventsTarget spanEventsTarget(final String href) {
+        if (href == null) {
+            return null;
+        }
+        final Map<String, String> query = query(href.trim());
+        if (query == null || !SPAN_EVENTS_ACTION.equals(query.get(UrlParameters.ACTION))) {
+            return null;
+        }
+        final String id = query.get(SPAN_ID_PARAM);
+        final String count = query.get(COUNT_PARAM);
+        if (id == null || !id.matches(SPAN_ID_PATTERN) || count == null || !count.matches("[0-9]{1,9}")) {
+            return null;
+        }
+        return new SpanEventsTarget(id, Integer.parseInt(count));
     }
 
     /// @return True if the link opens something in Stroom: a document or a stream.
@@ -154,6 +190,18 @@ public final class ChatLinks {
     /// @param streamId The stream's id.
     /// @param recordNo The event's number in the stream, from 1, or null for the stream as a whole.
     public record StreamTarget(long streamId, Long recordNo) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A bar of a chart whose events a chat link lists.
+    ///
+    /// @param id     The bar's id.
+    /// @param events How many events it is made of, as the chart says.
+    public record SpanEventsTarget(String id, int events) {
 
     }
 }

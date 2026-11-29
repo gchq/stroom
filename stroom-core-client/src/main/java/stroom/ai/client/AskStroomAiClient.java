@@ -31,6 +31,7 @@ import stroom.ai.shared.AiMcpPromptText;
 import stroom.ai.shared.AiMemory;
 import stroom.ai.shared.AiMemoryListResponse;
 import stroom.ai.shared.AiSkill;
+import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.AiToolApprovalsResponse;
 import stroom.ai.shared.AiUserActionResult;
 import stroom.ai.shared.AiWriteExtractionRequest;
@@ -46,6 +47,7 @@ import stroom.ai.shared.DeleteAiMemoryRequest;
 import stroom.ai.shared.DownloadChatHistoryRequest;
 import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.GetAiMcpPromptRequest;
+import stroom.ai.shared.GetAiSpanEventsRequest;
 import stroom.ai.shared.GetAttachmentDataRequest;
 import stroom.ai.shared.SaveAiMemoryRequest;
 import stroom.ai.shared.SearchAiChatsRequest;
@@ -1064,6 +1066,20 @@ public class AskStroomAiClient {
                 .method(res -> res.downloadChatHistory(request))
                 .onSuccess(consumer)
                 .onFailure(errorHandler)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
+    /// @param request            The chat, a chart's table and a bar's id.
+    /// @param consumer           Given the bar's events.
+    /// @param taskMonitorFactory Shows the read in progress.
+    void getSpanEvents(final GetAiSpanEventsRequest request,
+                       final Consumer<AiSpanEvents> consumer,
+                       final TaskMonitorFactory taskMonitorFactory) {
+        restFactory
+                .create(RESOURCE)
+                .method(res -> res.getSpanEvents(request))
+                .onSuccess(consumer)
                 .taskMonitorFactory(taskMonitorFactory)
                 .exec();
     }

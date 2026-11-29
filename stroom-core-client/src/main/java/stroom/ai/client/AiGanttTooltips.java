@@ -19,6 +19,7 @@ package stroom.ai.client;
 import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGantt.About;
 import stroom.ai.shared.MermaidGantt.Task;
+import stroom.svg.shared.SvgImage;
 import stroom.widget.util.client.HtmlBuilder;
 import stroom.widget.util.client.HtmlBuilder.Attribute;
 import stroom.widget.util.client.TableBuilder;
@@ -33,23 +34,32 @@ import java.util.function.Consumer;
 
 /// The HTML of the tooltips of the chat's charts ([AiGanttChart]), shown in Stroom's own tooltip
 /// ([AiGanttTooltip]): a task's name in bold with a swatch of its colour, then at most a few short lines, each a
-/// muted label and a plain value, every text escaped. A task's lines are when it was and how long it lasted (with
-/// how much of that was active, for one holding finer spans whose active time is known), then:
+/// muted label and a plain value, every text escaped. A task's lines are when it was from and to and its duration
+/// (with how much of that was active, for one holding finer spans whose active time is known), then:
 ///
-/// * for a task with children (an activity, a theme or a run): what it is or how it was made, its events, and
-///   what it contains (its first few children's names);
+/// * for a task with children (an activity, a theme or a run): what it is or how it was made, how many events it
+///   is made of, and what it contains (its first few children's names);
 /// * for any other: the events it starts and ends at and what they were of, then what it is and its events.
 ///
 /// A bar's end has its own: its event, when, what it was of, and its bar. An end, or a marker a click doesn't pin
 /// ([AiGanttChart#pins]), whose event is in Stroom (the block's `%% refs`) adds that a click opens it. A bar or a
-/// marker pinned by a click has its tooltip kept open by it ([#pinned]), listing the events it starts and ends at
-/// (a marker's own) as links, which open them. A legend item or a lane's label cut short shows its whole name; the
-/// chart's help button, how to use the chart. The lines are worked out
-/// apart from the markup, so they can be tested.
+/// marker pinned by a click has its tooltip kept open by it ([#pinned]): a button copying its name, the events it
+/// starts and ends at (a marker's own) as links, which open them (each said once, as its link), and its count of
+/// events as a link to a table of them. A hover tooltip is see-through and placed off the row pointed at
+/// ([#placement]). A legend item or a lane's label cut short shows its whole name; the chart's help button, how to
+/// use the chart. The lines are worked out apart from the markup, so they can be tested.
 final class AiGanttTooltips {
 
     /// The most lines a task's tooltip has, below its name.
-    static final int MAX_LINES = 5;
+    static final int MAX_LINES = 7;
+    /// The label of the line of how many events a task is made of.
+    static final String MADE_OF = "Made of";
+    /// The class of the button copying a pinned tooltip's name.
+    static final String COPY_CLASS = "ai-gantt-tooltip-copy";
+    /// The attribute holding the text the copy button copies.
+    static final String COPY_TEXT_ATTRIBUTE = "data-copy-text";
+    /// The class of a hover tooltip's content (not pinned): see-through, letting the pointer through.
+    static final String HOVER_CLASS = "ai-gantt-tooltip--hover";
     /// The most children named in a task's "Contains" line; the rest are counted.
     static final int MAX_CHILDREN_NAMED = 3;
     /// The class of the tooltip's content.
@@ -75,16 +85,48 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour ([AiGanttChart#colourClass]).
     /// @return Its tooltip.
     static SafeHtml task(final Task task, final MermaidGantt gantt, final String colour) {
-        return html(task.name(), colour, lines(task, gantt), hint(task, null, gantt), List.of());
+        return html(task.name(), colour, lines(task, gantt), hint(task, null, gantt), List.of(), true);
     }
 
     /// @param task   A task pinned by a click.
     /// @param gantt  The whole chart it is in (every level).
     /// @param colour The class of its colour.
-    /// @return Its tooltip as it stays open while it is pinned: its lines, then the events it starts and ends at (a
-    /// marker's own) as links opening them ([#eventLinks]), reached by Tab.
+    /// @return Its tooltip as it stays open while it is pinned: its name with a button copying it, its lines (but
+    /// those of the events linked below, said once: chat 197, 2026-11-29), then the events it starts and ends at (a
+    /// marker's own) as links opening them ([#eventLinks]) and its count of events as a link to a table of them
+    /// ([#eventsLink]), reached by Tab.
     static SafeHtml pinned(final Task task, final MermaidGantt gantt, final String colour) {
-        return html(task.name(), colour, lines(task, gantt), null, eventLinks(task));
+        final List<EventLink> links = new ArrayList<>(eventLinks(task));
+        final EventLink events = eventsLink(task, gantt);
+        if (events != null) {
+            links.add(events);
+        }
+        return html(task.name(), colour, lines(task, gantt, true), null, links, false);
+    }
+
+    /// @param task  A task pinned.
+    /// @param gantt The whole chart it is in.
+    /// @return The link to a table of the events it is made of ([ChatLinks#spanEventsLink]), labelled
+    /// [#MADE_OF] and named by their count (e.g. `11 events`); null where the chart doesn't say which table it is
+    /// of, or the task has no id or no events.
+    static EventLink eventsLink(final Task task, final MermaidGantt gantt) {
+        final About about = task.about();
+        if (gantt == null || gantt.getTable() == null || task.id() == null || about == null
+            || about.events() <= 0) {
+            return null;
+        }
+        final String href = ChatLinks.spanEventsLink(task.id(), about.events());
+        return href == null
+                ? null
+                : new EventLink(MADE_OF, eventCount(about.events()), href);
+    }
+
+    /// @param events How many events.
+    /// @return Them counted, e.g. `1 event`, `11 events`.
+    static String eventCount(final int events) {
+        return events + (events == 1
+                ? " event"
+                : " events");
     }
 
     /// @param task   A bar.
@@ -92,7 +134,8 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour.
     /// @return The tooltip of its end: the event it is (or "Start" or "End"), when, what it was of, and the bar.
     static SafeHtml edge(final Task task, final boolean start, final String colour) {
-        return html(edgeName(task, start), colour, edgeLines(task, start), hint(task, start, null), List.of());
+        return html(edgeName(task, start), colour, edgeLines(task, start), hint(task, start, null), List.of(),
+                true);
     }
 
     /// @param task  A task.
@@ -135,7 +178,7 @@ final class AiGanttTooltips {
     /// @param levels True for a chart with levels (its detail and colour drop-downs and Show links).
     /// @return The tooltip of a chart's help button: how to use it.
     static SafeHtml help(final boolean levels) {
-        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels), null, List.of());
+        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels), null, List.of(), false);
     }
 
     /// @param levels True for a chart with levels.
@@ -168,13 +211,25 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour, or null for none (a lane's).
     /// @return Its tooltip: its text alone.
     static SafeHtml legend(final String text, final String colour) {
-        return html(text, colour, List.of(), null, List.of());
+        return html(text, colour, List.of(), null, List.of(), true);
     }
 
     /// @param task  A task drawn.
     /// @param gantt The whole chart it is in (every level).
     /// @return Its tooltip's lines below its name, at most [#MAX_LINES].
     static List<Line> lines(final Task task, final MermaidGantt gantt) {
+        return lines(task, gantt, false);
+    }
+
+    /// @param task   A task drawn.
+    /// @param gantt  The whole chart it is in (every level).
+    /// @param pinned True for its pinned tooltip: the lines of its events that are links below left out (an event
+    ///               said once, as its link), and its count of events too where that is a link
+    ///               ([#eventsLink]).
+    /// @return Its tooltip's lines below its name, at most [#MAX_LINES]: when it was from and to (a marker's
+    /// time), how long (with how much was active, where known), its events, what it is, and how many events it is
+    /// made of.
+    static List<Line> lines(final Task task, final MermaidGantt gantt, final boolean pinned) {
         final List<Line> lines = new ArrayList<>();
         if (task.isMarker()) {
             lines.add(new Line("At", AiGanttChart.format(task.start(), TIME_FORMAT)));
@@ -182,16 +237,19 @@ final class AiGanttTooltips {
         final About about = task.about();
         final List<Task> children = AiGanttHierarchy.childrenOf(task, gantt);
         if (!task.isMarker()) {
-            lines.add(new Line("When", when(task.start(), task.end())));
-            lines.add(new Line("Lasted", lasted(task, !children.isEmpty())));
+            lines.add(new Line("From", AiGanttChart.format(task.start(), TIME_FORMAT)));
+            lines.add(new Line("To", to(task.start(), task.end())));
+            lines.add(new Line("Duration", lasted(task, !children.isEmpty())));
         }
         if (children.isEmpty()) {
-            addEvent(lines, task.isMarker()
-                    ? "Event"
-                    : "Starts at", task.startEvent(), about == null
-                    ? null
-                    : about.startDetail());
-            if (!task.isMarker()) {
+            if (!pinned || AiGanttChart.eventLink(task, true) == null) {
+                addEvent(lines, task.isMarker()
+                        ? "Event"
+                        : "Starts at", task.startEvent(), about == null
+                        ? null
+                        : about.startDetail());
+            }
+            if (!task.isMarker() && (!pinned || AiGanttChart.eventLink(task, false) == null)) {
                 addEvent(lines, "Ends at", task.endEvent(), about == null
                         ? null
                         : about.endDetail());
@@ -200,8 +258,8 @@ final class AiGanttTooltips {
         if (about != null && about.text() != null) {
             lines.add(new Line("About", about.text()));
         }
-        if (about != null && about.events() >= 0) {
-            lines.add(new Line("Events", String.valueOf(about.events())));
+        if (about != null && about.events() >= 0 && (!pinned || eventsLink(task, gantt) == null)) {
+            lines.add(new Line(MADE_OF, eventCount(about.events())));
         }
         if (!children.isEmpty()) {
             lines.add(new Line("Contains", contains(children)));
@@ -236,7 +294,7 @@ final class AiGanttTooltips {
     /// @param task        A bar.
     /// @param hasChildren True if it holds finer spans.
     /// @return How long it lasted: from its start to its end, and, for one holding finer spans whose active time is
-    /// known, how much of that was active, e.g. "7 h 9 min, 42 min active" (asked for by the user, 2026-11-28: an
+    /// known, how much of that was active, e.g. "7 h 9 min (active 42 min)" (asked for by the user, 2026-11-28: an
     /// activity's first-to-last read as time spent); "no end, still open: at least ..." for one still open.
     static String lasted(final Task task, final boolean hasChildren) {
         final String length = AiGanttChart.duration(task.end() - task.start());
@@ -247,7 +305,7 @@ final class AiGanttTooltips {
                 ? -1
                 : task.about().activeSeconds();
         return hasChildren && active >= 0
-                ? length + ", " + AiGanttChart.duration(active * 1_000L) + " active"
+                ? length + " (active " + AiGanttChart.duration(active * 1_000L) + ")"
                 : length;
     }
 
@@ -271,10 +329,36 @@ final class AiGanttTooltips {
     /// @return From and to, e.g. "23 Nov 2026 09:00:00 to 09:30:00", the end's date said only where it is another
     /// day.
     static String when(final long start, final long end) {
+        return AiGanttChart.format(start, TIME_FORMAT) + " to " + to(start, end);
+    }
+
+    /// @param start When something starts.
+    /// @param end   When it ends.
+    /// @return When it ends, e.g. "09:30:00", its date said only where it is another day than its start's.
+    static String to(final long start, final long end) {
         final boolean sameDay = AiGanttChart.format(start, DAY_FORMAT).equals(AiGanttChart.format(end, DAY_FORMAT));
-        return AiGanttChart.format(start, TIME_FORMAT) + " to " + AiGanttChart.format(end, sameDay
+        return AiGanttChart.format(end, sameDay
                 ? CLOCK_FORMAT
                 : TIME_FORMAT);
+    }
+
+    /// Where a hover tooltip goes (asked for by the user 2026-11-29: it hid the bars around the one pointed at):
+    /// never over the row of what is pointed at, but above or below it, on the side with more of the chart (and
+    /// the window) free, its left at what is pointed at held inside them.
+    ///
+    /// @param bar  What is pointed at, on the page.
+    /// @param area The chart, as much of it as is in the window, on the page.
+    /// @return The band to show the tooltip by, and whether above it (else below).
+    static Placement placement(final Box bar, final Box area) {
+        final double roomAbove = bar.top() - area.top();
+        final double roomBelow = area.bottom() - bar.bottom();
+        final double left = clamp(bar.left(), area.left(), area.right());
+        final double right = clamp(bar.right(), left, area.right());
+        return new Placement(new Box(bar.top(), bar.bottom(), left, right), roomAbove > roomBelow);
+    }
+
+    private static double clamp(final double value, final double min, final double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     // An end's name: its event's, else "Start" or "End".
@@ -317,14 +401,18 @@ final class AiGanttTooltips {
 
     // The tooltip: a swatch (where there is a colour) and the name in bold, then the lines as a table, labels
     // muted, values wrapped; then the hint, and the links to the events, where there are any. One with links can
-    // take the focus (to Tab to them).
+    // take the focus (to Tab to them), and has a button copying its name. A hover one is see-through, the pointer
+    // passing through it to the bars behind (chat 197, 2026-11-29).
     private static SafeHtml html(final String name,
                                  final String colour,
                                  final List<Line> lines,
                                  final String hint,
-                                 final List<EventLink> links) {
+                                 final List<EventLink> links,
+                                 final boolean hover) {
         final HtmlBuilder html = new HtmlBuilder();
-        final Attribute className = Attribute.className("infoTable " + TOOLTIP_CLASS);
+        final Attribute className = Attribute.className("infoTable " + TOOLTIP_CLASS + (hover
+                ? " " + HOVER_CLASS
+                : ""));
         final Consumer<HtmlBuilder> body = content -> {
             content.div(title -> {
                 if (colour != null) {
@@ -334,6 +422,14 @@ final class AiGanttTooltips {
                                               + "\" width=\"10\" height=\"10\" rx=\"2\"/></svg>");
                 }
                 title.bold(name);
+                if (!links.isEmpty()) {
+                    // Its whole name copied (to paste into a question): Stroom's copy icon, a button for the keyboard.
+                    title.appendTrustedString("<button type=\"button\" class=\"" + COPY_CLASS + "\" "
+                                              + COPY_TEXT_ATTRIBUTE + "=\"" + SafeHtmlUtils.htmlEscape(name)
+                                              + "\" title=\"Copy label\" aria-label=\"Copy label\"><div "
+                                              + "class=\"svgIcon " + SvgImage.COPY.getClassName() + "\">"
+                                              + SvgImage.COPY.getSvg() + "</div></button>");
+                }
             }, Attribute.className("ai-gantt-tooltip-name"));
             if (!lines.isEmpty()) {
                 final TableBuilder table = new TableBuilder();
@@ -375,6 +471,32 @@ final class AiGanttTooltips {
     /// @param label What it says, muted (e.g. "When").
     /// @param value Its value.
     record Line(String label, String value) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A box on the page.
+    ///
+    /// @param top    Its top.
+    /// @param bottom Its bottom.
+    /// @param left   Its left.
+    /// @param right  Its right.
+    record Box(double top, double bottom, double left, double right) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Where a hover tooltip goes.
+    ///
+    /// @param band  What to show it by: the row band of what is pointed at, its sides held to the chart.
+    /// @param above True to show it above the band, false below.
+    record Placement(Box band, boolean above) {
 
     }
 
