@@ -2274,13 +2274,14 @@ class TestEvalScore {
                         "children_at_least", 2),
                 "members_answer", true));
         final String levels = """
-                id,level,parent,bar_label,how
-                a1,1,,Budget,characterisation
-                m1,2,a1,budget,code: sharing budget
-                t1,2,a2,viewed property listing sites,model (high): example.com.au
-                s1,3,m1,doc.edit,by: activity
-                s2,3,t1,web.get · homes.example.com.au,by: activity
-                s3,3,t1,web.get · rentals.example.org,by: activity
+                id,level,parent,bar_label,how,start,end
+                a1,1,,Budget,characterisation,2026-11-18T09:00:00Z,2026-11-18T09:00:00Z
+                m1,2,a1,budget,code: sharing budget,2026-11-18T09:00:00Z,2026-11-18T09:00:00Z
+                t1,2,a2,viewed property listing sites,model (high): example.com.au,2026-11-18T13:00:00Z,\
+                2026-11-18T13:05:00Z
+                s1,3,m1,doc.edit,by: activity,2026-11-18T09:00:00Z,2026-11-18T09:00:00Z
+                s2,3,t1,web.get · homes.example.com.au,by: activity,2026-11-18T13:00:00Z,2026-11-18T13:01:00Z
+                s3,3,t1,web.get · rentals.example.org,by: activity,2026-11-18T13:05:00Z,2026-11-18T13:05:00Z
                 """;
         final String events = """
                 time,object,StreamId,EventId,span,task,theme
@@ -2336,11 +2337,11 @@ class TestEvalScore {
         final Map<String, Object> evalCase = timelineCase(Map.of(
                 "theme", Map.of("matches", "budget", "level", 1, "exactly", true, "children_at_least", 2)));
         final String levels = """
-                id,level,parent,theme,bar_label,how
-                a1,1,,a1,Budget,characterisation
-                a1_2,1,,a1,Budget,characterisation
-                m1,2,a1,a1,budget,code: sharing budget
-                m2,2,a1_2,a1,budget,code: sharing budget
+                id,level,parent,theme,bar_label,how,start,end
+                a1,1,,a1,Budget,characterisation,2026-11-18T23:50:00Z,2026-11-19T00:00:00Z
+                a1_2,1,,a1,Budget,characterisation,2026-11-19T00:00:00Z,2026-11-19T00:10:00Z
+                m1,2,a1,a1,budget,code: sharing budget,2026-11-18T23:50:00Z,2026-11-18T23:50:00Z
+                m2,2,a1_2,a1,budget,code: sharing budget,2026-11-19T00:10:00Z,2026-11-19T00:10:00Z
                 """;
         final String events = """
                 time,object,StreamId,EventId,span,task,theme
@@ -2364,16 +2365,19 @@ class TestEvalScore {
                 "runs_under_activity", true,
                 "runs_parent_rows", true));
         final String levels = """
-                id,level,parent,theme,theme_label,bar_label,how
-                a1,1,,a1,Rota,Rota,characterisation
-                a2,1,,a2,Certificate,Certificate,characterisation
-                pr1,1,,pr1,remote session,remote session,period
-                r1-1,2,a1,a1,Rota,arranged the rota,"model (high): e1, e2"
-                r1-2,2,a2,a2,Certificate,renewed the certificate,model (high): e3
-                1:1,3,r1-1,a1,Rota,Can you cover the rota?,event of the run
-                1:2,3,r1-1,a1,Rota,"Rota sorted, thanks",event of the run
-                1:3,3,r1-2,a2,Certificate,The certificate expires,event of the run
-                1:4,3,r1-2,a2,Certificate,Certificate renewed,event of the run
+                id,level,parent,theme,theme_label,bar_label,how,start,end
+                a1,1,,a1,Rota,Rota,characterisation,2026-11-19T10:00:00Z,2026-11-19T10:02:00Z
+                a2,1,,a2,Certificate,Certificate,characterisation,2026-11-19T10:04:00Z,2026-11-19T10:06:00Z
+                pr1,1,,pr1,remote session,remote session,period,2026-11-19T10:00:00Z,2026-11-19T10:06:00Z
+                r1-1,2,a1,a1,Rota,arranged the rota,"model (high): e1, e2",2026-11-19T10:00:00Z,2026-11-19T10:02:00Z
+                r1-2,2,a2,a2,Certificate,renewed the certificate,model (high): e3,2026-11-19T10:04:00Z,\
+                2026-11-19T10:06:00Z
+                1:1,3,r1-1,a1,Rota,Can you cover the rota?,event of the run,2026-11-19T10:00:00Z,2026-11-19T10:00:00Z
+                1:2,3,r1-1,a1,Rota,"Rota sorted, thanks",event of the run,2026-11-19T10:02:00Z,2026-11-19T10:02:00Z
+                1:3,3,r1-2,a2,Certificate,The certificate expires,event of the run,2026-11-19T10:04:00Z,\
+                2026-11-19T10:04:00Z
+                1:4,3,r1-2,a2,Certificate,Certificate renewed,event of the run,2026-11-19T10:06:00Z,\
+                2026-11-19T10:06:00Z
                 """;
         final String events = """
                 time,StreamId,EventId,span,task,theme
@@ -2389,9 +2393,11 @@ class TestEvalScore {
         assertThat(score.passed()).as(score.summary()).isTrue();
 
         // A run under a later piece of its activity (split at midnight, its own id) is under the activity.
-        final String inPieces = levels.replace("a2,1,,a2,Certificate,Certificate,characterisation\n",
-                        "a2,1,,a2,Certificate,Certificate,characterisation\na2_2,1,,a2,Certificate,Certificate,"
-                        + "characterisation\n")
+        final String inPieces = levels.replace("a2,1,,a2,Certificate,Certificate,characterisation,"
+                                               + "2026-11-19T10:04:00Z,2026-11-19T10:06:00Z\n",
+                        "a2,1,,a2,Certificate,Certificate,characterisation,2026-11-18T16:00:00Z,"
+                        + "2026-11-18T16:30:00Z\na2_2,1,,a2,Certificate,Certificate,characterisation,"
+                        + "2026-11-19T10:04:00Z,2026-11-19T10:06:00Z\n")
                 .replace("r1-2,2,a2,a2,", "r1-2,2,a2_2,a2,");
         final EvalScore pieces = new EvalScore("t");
         pieces.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("levels.csv", inPieces, "events.csv",
@@ -2405,14 +2411,14 @@ class TestEvalScore {
                 .replace("r1-2,2,a2,a2,Certificate,renewed the certificate,model (high): e3",
                         "r1-2,2,pr1,pr1,remote session,renewed the certificate,code: a run by host within the idle "
                         + "cap")
-                .replace("a1,1,,a1,Rota,Rota,characterisation\n", "");
+                .replace("a1,1,,a1,Rota,Rota,characterisation,2026-11-19T10:00:00Z,2026-11-19T10:02:00Z\n", "");
         final EvalScore wrong = new EvalScore("t");
         wrong.scoreTimeline(evalCase, timelineRun(List.of(), Map.of("levels.csv", wrongLevels,
                 "events.csv", events)));
         assertThat(wrong.passed()).isFalse();
         assertThat(wrong.summary()).contains("run r1-1 cites [e3], not events of its own")
                 .contains("run r1-2 wasn't described by the model")
-                .contains("run r1-2's parent is 'pr1', not an activity")
+                .contains("run r1-2's parent is 'pr1', not a piece of its activity holding its time")
                 .contains("run r1-1's parent 'a1' is no level-1 row ([a2])");
 
         // One run for the whole thread: neither topic's run is there.

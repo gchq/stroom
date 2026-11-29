@@ -214,8 +214,8 @@ public final class TimelineDataConnection {
                + (snapshot.sources().isEmpty()
                 ? "its sources"
                 : String.join(", ", snapshot.sources()))
-               + ". It holds the user's activity, and isn't updated: building the timeline again writes a new one beside it. Times are "
-               + "UTC.";
+               + ". It holds the user's activity, and isn't updated: building the timeline again writes a new one "
+               + "beside it. Times are UTC.";
     }
 
     /// A Data Connection's settings holding a timeline's table.
