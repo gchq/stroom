@@ -1842,6 +1842,9 @@ is the user's choice.
     test builds it in a child injector as Stroom does.
   * The run-description side call asks for parts only where the subject changes, not for the steps of one task
     (eval case 115: Haiku split export, zip and copy of one file in two).
+  * An event opened from a chart's tooltip or a bar's events dialog opens in a data dialog over the chat, not a tab
+    (decided by the user 2026-11-29: with the chat docked as a tab, opening the event's tab hid the chat, so its
+    pinned tooltip or the events dialog closed at the click); links in an answer's text still open in tabs.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
