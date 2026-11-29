@@ -169,7 +169,7 @@ final class AiGanttChart {
     static final String LINKS_SHOWN_CLASS = "ai-gantt-svg--links";
     /// The class of the SVG.
     static final String SVG_CLASS = "ai-gantt-svg";
-    /// The colour scheme colouring a chart with levels by each task's level-1 activity (the default).
+    /// The colour scheme colouring a chart with levels by each task's level-1 theme (the default).
     static final String BY_RELATION = "relation";
     /// The colour scheme colouring a chart with levels by each task's kind.
     static final String BY_KIND = "kind";
@@ -252,15 +252,15 @@ final class AiGanttChart {
 
     /// @param level  A level of detail.
     /// @param levels The chart's deepest level.
-    /// @return What the detail drop-down calls it: "Activities" for the broadest, "Full detail" for the deepest,
-    /// "Themes" for the second of three or more, else "Level n".
+    /// @return What the detail drop-down calls it: "Themes" for the broadest, "Actions" for the deepest,
+    /// "Activities" for the second of three or more, else "Level n" (decided by the user 2026-11-29).
     static String levelName(final int level, final int levels) {
         if (level <= FIRST_LEVEL) {
-            return "Activities";
-        } else if (level >= levels) {
-            return "Full detail";
-        } else if (level == 2) {
             return "Themes";
+        } else if (level >= levels) {
+            return "Actions";
+        } else if (level == 2) {
+            return "Activities";
         }
         return "Level " + level;
     }

@@ -67,7 +67,7 @@ class TestAiChartCopies {
         assertThat(activities).isEqualTo("Here is the timeline.\n\n```mermaid\n" + ACTIVITIES
                                          + "```\n\nThat is all.");
         assertThat(MermaidGanttParser.parse(ACTIVITIES).taskCount()).isOne();
-        // Full detail: every bar, as it was.
+        // Actions, the finest level: every bar, as it was.
         assertThat(AiChartCopies.atLevels(answer, List.of(new AiChartCopies.Drawn(CHART, 3)))).isEqualTo(answer);
         assertThat(AiChartCopies.atLevels(answer, List.of(new AiChartCopies.Drawn(CHART, 2))))
                 .contains("Searching :m1").doesNotContain("Word :s1");
