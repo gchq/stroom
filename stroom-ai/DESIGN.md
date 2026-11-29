@@ -1750,6 +1750,11 @@ is the user's choice.
   supported data sources" counts as offering every Elastic Index of the case holding documents, where the form said
   as many were supported (case 117; the form unchanged). Case 122 is scored like 123: the skill found and its steps
   run for the user, not find_skills' arguments.
+* **Browser time zone on edits (chat 197, 2026-11-29)**: the chat's browser sends its time zone with every
+  question, attachment, resume, edit and Ask again (`EditAiMessageRequest.localZoneId`, added after chat 197's edited
+  first question ran its tools in UTC "as the user's time zone isn't known here"), and the node keeps the last one
+  for the chat in memory. A run carried on after a form or approval uses the zone kept for the chat; after a node
+  restart with no new question it doesn't know it, so Local times are in UTC and the result says so.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
