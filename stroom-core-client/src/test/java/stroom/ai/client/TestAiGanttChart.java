@@ -156,6 +156,56 @@ class TestAiGanttChart {
     }
 
     @Test
+    void aThemesPiecesEachWithALabelOfItsOwnShareTheColourOfTheirSeries() {
+        // Decided by the user 2026-11-29: a theme drawn a bar a day, each piece labelled by its own children, is
+        // one series (`%% series`), its pieces one colour and its children theirs; a block without one is coloured
+        // by name, as before.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Build agent, Review PR :a1, 2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% level 1 |
+                    %% series Browse and build +3
+                    Run tests :a1_2, 2026-11-24 09:00:00, 2026-11-24 10:00:00
+                    %% level 1 |
+                    %% series Browse and build +3
+                    Edit notes (3 events) :s1, 2026-11-24 09:10:00, 2026-11-24 09:20:00
+                    %% level 3 | a1_2
+                    View mail :a2, 2026-11-24 11:00:00, 2026-11-24 12:00:00
+                    %% level 1 |
+                """);
+        final List<MermaidGantt.Task> tasks = gantt.getSections().getFirst().tasks();
+
+        assertThat(AiGanttChart.seriesClass(tasks.get(0), gantt, AiGanttChart.BY_RELATION))
+                .isEqualTo("ai-gantt-c1")
+                .isEqualTo(AiGanttChart.seriesClass(tasks.get(1), gantt, AiGanttChart.BY_RELATION))
+                .isEqualTo(AiGanttChart.seriesClass(tasks.get(2), gantt, AiGanttChart.BY_RELATION));
+        assertThat(AiGanttChart.seriesClass(tasks.get(3), gantt, AiGanttChart.BY_RELATION))
+                .isEqualTo("ai-gantt-c2");
+        // The legend names the series once; each bar keeps its own label.
+        final String svg = AiGanttChart.svg(gantt);
+        assertThat(svg).contains(">Browse and build +3<");
+        assertThat(count(svg, ">Browse and build +3<")).isOne();
+
+        // Without levels too: bars of one series share its colour whatever their names.
+        final MermaidGantt flat = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Build agent :2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% series Work
+                    View mail :2026-11-23 10:30:00, 2026-11-23 11:00:00
+                    Run tests :2026-11-23 11:30:00, 2026-11-23 12:00:00
+                    %% series Work
+                """);
+        final List<MermaidGantt.Task> flatTasks = flat.getSections().getFirst().tasks();
+        assertThat(AiGanttChart.seriesClass(flatTasks.get(0), flat, AiGanttChart.BY_RELATION))
+                .isEqualTo("ai-gantt-c1")
+                .isEqualTo(AiGanttChart.seriesClass(flatTasks.get(2), flat, AiGanttChart.BY_RELATION));
+        assertThat(AiGanttChart.seriesClass(flatTasks.get(1), flat, AiGanttChart.BY_RELATION))
+                .isEqualTo("ai-gantt-c2");
+    }
+
+    @Test
     void aChartIsDrawnWithALanePerSectionBarsMarkersAnAxisAndALegend() {
         final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
                 gantt

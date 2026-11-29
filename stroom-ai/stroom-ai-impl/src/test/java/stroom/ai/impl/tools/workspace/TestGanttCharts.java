@@ -293,6 +293,41 @@ class TestGanttCharts {
     }
 
     @Test
+    void aThemesPiecesEachLabelledByItsOwnAreKeptAsOneLabelOfTheirSeries() {
+        // Decided by the user 2026-11-29: a theme drawn in 5 pieces, each labelled by its own children, took 5 of
+        // the top labels (85 of 100 bars shown as Other in the unnamed run); its series keeps them as one, each
+        // bar with its own label, and names it for the chat to colour them as one.
+        final List<Row> rows = new ArrayList<>();
+        for (int n = 1; n <= 5; n++) {
+            rows.add(new Row(hour(n), hour(n) + 10 * 60_000L, "Piece " + n + " (" + n + " events)", "h", null,
+                    null, 1, "a1" + (n == 1
+                    ? ""
+                    : "_" + n), null).withSeries("Browse and build +3"));
+        }
+        rows.add(new Row(hour(6), hour(6) + 15 * 60_000L, "Read mail", "h", null, null, 1, "a2", null));
+        rows.add(new Row(hour(7), hour(7) + 12 * 60_000L, "Plan sprint", "h", null, null, 1, "a3", null));
+        rows.add(new Row(hour(8), hour(8) + 5 * 60_000L, "Print", "h", null, null, 1, "a4", null)
+                .withSeries("Print things"));
+
+        final Chart chart = GanttCharts.write(rows, new Options(null, UTC, true, 3, 0, 0));
+
+        assertThat(taskNames(chart)).containsExactly("Piece 1 (1 events)", "Piece 2 (2 events)",
+                "Piece 3 (3 events)", "Piece 4 (4 events)", "Piece 5 (5 events)", "Read mail", "Plan sprint",
+                "Other");
+        assertThat(chart.folded()).containsExactly("Kept 3 label(s) (those with the most time, and of markers the "
+                                                   + "most rows); the other 1 (Print things) are shown as Other.");
+        // Each piece names its series; a row of none, or shown as Other, names none.
+        assertThat(MermaidGanttParser.parse(chart.mermaid()).getSections().getFirst().tasks())
+                .extracting(Task::series).containsExactly("Browse and build +3", "Browse and build +3",
+                        "Browse and build +3", "Browse and build +3", "Browse and build +3", null, null, null);
+        // Without the series, each piece is a label of its own, below the others.
+        final List<Row> unnamed = rows.stream().map(row -> row.withSeries(null)).toList();
+        assertThat(taskNames(GanttCharts.write(unnamed, new Options(null, UTC, true, 3, 0, 0))))
+                .containsExactly("Piece 1 (1 events)", "Other", "Other", "Other", "Other", "Read mail",
+                        "Plan sprint", "Other");
+    }
+
+    @Test
     void theLabelsWithTheMostTimeAreKeptAndTheRestShownAsOther() {
         final List<Row> rows = new ArrayList<>();
         // Ten applications, the nth used for n minutes, an hour apart.

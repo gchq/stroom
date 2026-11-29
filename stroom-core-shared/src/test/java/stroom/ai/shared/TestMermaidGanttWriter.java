@@ -37,6 +37,7 @@ class TestMermaidGanttWriter {
                 %% events Logon-User |
                 %% refs 10:1 |
                 %% level 1 | | activity
+                %% series Month-end
                 %% about month-end work | 20 |  |  | 2520
                 Searching :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
                 %% level 2 | a1 | theme
@@ -124,6 +125,7 @@ class TestMermaidGanttWriter {
                     %% events Logon-User |
                     %% refs 10:1 |
                     %% level 1 | | activity
+                    %% series Month-end
                     %% about month-end work | 20 |  |  | 2520
                 """);
         assertThat(MermaidGanttParser.parse(activities).getSections())

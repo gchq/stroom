@@ -23,8 +23,8 @@ import stroom.ai.shared.MermaidGantt.Task;
 
 /// Writes a chart of the subset [MermaidGanttParser] reads back out as a Mermaid `gantt` block, laid out as the
 /// `gantt_chart` tool writes one: its title, date format, axis format and table, then each section with its tasks, each
-/// task followed by its `%% events`, `%% refs`, `%% level` and `%% about` comments where it has them. What it writes
-/// reads back as the same chart. Used by the chat to copy a chart at the level of detail it is drawn at
+/// task followed by its `%% events`, `%% refs`, `%% level`, `%% series` and `%% about` comments where it has them.
+/// What it writes reads back as the same chart. Used by the chat to copy a chart at the level of detail it is drawn at
 /// ([MermaidGantt#atLevel]). Plain Java, as it runs in the browser too (GWT).
 public final class MermaidGanttWriter {
 
@@ -126,6 +126,9 @@ public final class MermaidGanttWriter {
                 sb.append(" | ").append(task.kind());
             }
             sb.append('\n');
+        }
+        if (task.series() != null) {
+            sb.append(INDENT).append("%% series ").append(task.series()).append('\n');
         }
         final String about = about(task.about());
         if (about != null) {

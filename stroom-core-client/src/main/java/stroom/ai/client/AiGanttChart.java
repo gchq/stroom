@@ -41,9 +41,10 @@ import java.util.Set;
 /// is escaped; the colours and lines are CSS classes, themed for light and dark (`ask-stroom-ai.css`). The layout's
 /// maths are here, apart from the markup, so they can be tested.
 ///
-/// Colours: a chart without levels colours each task by its name less the count of events it ends in
-/// ([MermaidGantt#withoutCount]; eight colours in the order the names first appear, the rest grey). A chart with
-/// levels colours each task by its level-1 activity (the task it belongs to at the broadest level: a family shares a
+/// Colours: a chart without levels colours each task by its series (`%% series`) or, without one, by its name less
+/// the count of events it ends in ([MermaidGantt#withoutCount]; eight colours in the order the series first appear,
+/// the rest grey). A chart with levels colours each task by its level-1 activity (the task it belongs to at the
+/// broadest level, by that task's series where it names one, so a theme's pieces share a colour: a family shares a
 /// colour, so colours never change between levels), or, as the chart's colour scheme chooses, by its kind
 /// (`%% level`'s third part: a theme, a run, a focus session...). The order of the colours is of the whole chart,
 /// every level, so a series keeps its colour; the legend lists only the series of the tasks the span and level drawn
@@ -1697,22 +1698,33 @@ final class AiGanttChart {
                     : null;
         }
 
-        // A task's series: its name in a chart without levels, less the count of events it ends in (so a span's
-        // label with 2 events and with 4 share a colour, as gantt_chart keeps them as one label); by kind, its kind
-        // (Other for none); by relation, the name of the level-1 task it belongs to (its own for one), Other for a
-        // finer task in none.
+        // A task's series: in a chart without levels, the series it names (`%% series`), else its name less the
+        // count of events it ends in (so a span's label with 2 events and with 4 share a colour, as gantt_chart
+        // keeps them as one label); by kind, its kind (Other for none); by relation, the level-1 task it belongs to
+        // (itself for one): the series that names, else its name (so a theme's pieces, a bar a day each labelled by
+        // its own, share a colour, as gantt_chart keeps them as one label), Other for a finer task in none.
         String seriesOf(final Task task) {
             if (!levels) {
-                return MermaidGantt.withoutCount(task.name());
+                return ownSeries(task);
             } else if (byKind) {
                 return task.kind() == null
                         ? OTHER
                         : task.kind();
             }
             final Task root = rootOf(task);
-            return root == null
-                    ? OTHER
-                    : root.name();
+            if (root == null) {
+                return OTHER;
+            }
+            return root.series() == null
+                    ? root.name()
+                    : root.series();
+        }
+
+        // The series a task names, else its name less its count of events.
+        private static String ownSeries(final Task task) {
+            return task.series() == null
+                    ? MermaidGantt.withoutCount(task.name())
+                    : task.series();
         }
     }
 

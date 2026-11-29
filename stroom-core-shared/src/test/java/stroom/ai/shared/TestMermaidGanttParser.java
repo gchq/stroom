@@ -352,6 +352,44 @@ class TestMermaidGanttParser {
                 .containsExactly(null, "a1", "m1", "m1");
     }
 
+    @Test
+    void aTasksSeriesIsReadFromItsSeriesCommentAfterItsLevelAndABlockWithoutOneHasNone() {
+        // Decided by the user 2026-11-29: a theme's pieces, each labelled by its own children, name the theme's
+        // series, which the chat colours them by.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Build agent, Review PR :a1, 2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% refs 10:1 |
+                    %% level 1 | | theme
+                    %% series Browse and build +3
+                    %% about Labelled in code | 4 |  |
+                    Run tests :a1_2, 2026-11-24 09:00:00, 2026-11-24 10:00:00
+                    %% series Browse and build +3
+                    Old :a2, 2026-11-24 11:00:00, 2026-11-24 12:00:00
+                    %% level 1 |
+                """);
+
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::series)
+                .containsExactly("Browse and build +3", "Browse and build +3", null);
+        assertThat(gantt.getSections().getFirst().tasks().getFirst().about().events()).isEqualTo(4);
+    }
+
+    /// A series belongs to the task just before it, once, after its events, refs and level and before its about,
+    /// with a name of no syntax.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "gantt\n%% series a",
+            "gantt\nt :2026-11-23, 1d\n%% series",
+            "gantt\nt :2026-11-23, 1d\n%% series a\n%% series b",
+            "gantt\nt :2026-11-23, 1d\n%% series a\n%% level 1 |",
+            "gantt\nt :2026-11-23, 1d\n%% series a\n%% events x | y",
+            "gantt\nt :2026-11-23, 1d\n%% about x | 1 |  |\n%% series a",
+            "gantt\nt :2026-11-23, 1d\n%% series a;b"})
+    void aSeriesOutOfPlaceOrMalformedIsOutsideTheSubset(final String text) {
+        assertThatThrownBy(() -> MermaidGanttParser.parse(text)).isInstanceOf(IllegalArgumentException.class);
+    }
+
     /// A level belongs to the task just before it, once, a number from 1 with an id or nothing after it.
     @ParameterizedTest
     @ValueSource(strings = {

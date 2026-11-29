@@ -316,9 +316,11 @@ public final class MermaidGantt {
     ///                   the chat to colour it by, or null.
     /// @param startRef   The event it starts at in Stroom (`%% refs`), for the chat to open, or null.
     /// @param endRef     The event it ends at in Stroom, or null; none for a marker.
+    /// @param series     The series it is part of (`%% series`, e.g. the theme a day's piece of it is of), which it
+    ///                   is coloured by in place of its name, so the pieces of one theme share a colour; or null.
     public record Task(String name, String id, List<String> tags, long start, long end, String startEvent,
                        String endEvent, int level, String parent, About about, String kind, Ref startRef,
-                       Ref endRef) {
+                       Ref endRef, String series) {
 
         /// The tag that makes a task a marker.
         public static final String MILESTONE = "milestone";
@@ -336,6 +338,7 @@ public final class MermaidGantt {
         /// @param kind       What kind of span it is, or null (empty is held as null).
         /// @param startRef   The event it starts at in Stroom, or null.
         /// @param endRef     The event it ends at in Stroom, or null.
+        /// @param series     The series it is part of, or null (empty is held as null).
         public Task {
             tags = Collections.unmodifiableList(new ArrayList<>(tags));
             startEvent = startEvent == null || startEvent.isEmpty()
@@ -353,6 +356,40 @@ public final class MermaidGantt {
             kind = kind == null || kind.isEmpty()
                     ? null
                     : kind;
+            series = series == null || series.isEmpty()
+                    ? null
+                    : series;
+        }
+
+        /// A task of no series.
+        ///
+        /// @param name       What it is called.
+        /// @param id         Its id, or null.
+        /// @param tags       Its tags, in the order given.
+        /// @param start      When it starts.
+        /// @param end        When it ends, not before its start.
+        /// @param startEvent The name of the event it starts at, or null.
+        /// @param endEvent   The name of the event it ends at, or null.
+        /// @param level      Its level of detail, or 0 for none.
+        /// @param parent     The id of its parent task, or null.
+        /// @param about      What more is known of it, or null.
+        /// @param kind       What kind of span it is, or null.
+        /// @param startRef   The event it starts at in Stroom, or null.
+        /// @param endRef     The event it ends at in Stroom, or null.
+        public Task(final String name,
+                    final String id,
+                    final List<String> tags,
+                    final long start,
+                    final long end,
+                    final String startEvent,
+                    final String endEvent,
+                    final int level,
+                    final String parent,
+                    final About about,
+                    final String kind,
+                    final Ref startRef,
+                    final Ref endRef) {
+            this(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef, endRef, null);
         }
 
         /// A task with no events in Stroom to open.
@@ -447,7 +484,7 @@ public final class MermaidGantt {
         /// @return It with those events.
         public Task withEvents(final String otherStartEvent, final String otherEndEvent) {
             return new Task(name, id, tags, start, end, otherStartEvent, otherEndEvent, level, parent, about, kind,
-                    startRef, endRef);
+                    startRef, endRef, series);
         }
 
         /// @param otherLevel  Its level of detail, from 1.
@@ -455,21 +492,21 @@ public final class MermaidGantt {
         /// @return It at that level.
         public Task withLevel(final int otherLevel, final String otherParent) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, otherLevel, otherParent, about, kind,
-                    startRef, endRef);
+                    startRef, endRef, series);
         }
 
         /// @param otherKind What kind of span it is, or null.
         /// @return It of that kind.
         public Task withKind(final String otherKind) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, otherKind,
-                    startRef, endRef);
+                    startRef, endRef, series);
         }
 
         /// @param otherAbout What more is known of it, or null.
         /// @return It with that.
         public Task withAbout(final About otherAbout) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, otherAbout, kind,
-                    startRef, endRef);
+                    startRef, endRef, series);
         }
 
         /// @param otherStartRef The event it starts at in Stroom, or null.
@@ -477,7 +514,14 @@ public final class MermaidGantt {
         /// @return It with those events to open.
         public Task withRefs(final Ref otherStartRef, final Ref otherEndRef) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind,
-                    otherStartRef, otherEndRef);
+                    otherStartRef, otherEndRef, series);
+        }
+
+        /// @param otherSeries The series it is part of, or null.
+        /// @return It in that series.
+        public Task withSeries(final String otherSeries) {
+            return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
+                    endRef, otherSeries);
         }
 
         /// @param start True for the event it starts at (a marker's own), false for the one it ends at.

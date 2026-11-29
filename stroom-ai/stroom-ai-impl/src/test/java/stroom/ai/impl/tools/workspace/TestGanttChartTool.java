@@ -312,6 +312,36 @@ class TestGanttChartTool {
     }
 
     @Test
+    void aLevelsTablesThemeLabelIsEachRowsSeriesAndATableWithoutLevelsHasNone() {
+        // Decided by the user 2026-11-29: a theme's pieces, each labelled by its own children, are one label and
+        // colour, the theme's (its theme_label); a table without levels (spans.csv has a theme_label too) as before.
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), """
+                id,level,parent,theme,theme_label,start,end,bar_label,lane
+                a1,1,,a1,Browse and build +3,2026-11-23T09:00:00Z,2026-11-23T10:00:00Z,Build agent,ws-01
+                a1_2,1,,a1,Browse and build +3,2026-11-24T09:00:00Z,2026-11-24T10:00:00Z,Run tests,ws-01
+                s1,3,a1_2,a1,Browse and build +3,2026-11-24T09:10:00Z,2026-11-24T09:20:00Z,Edit notes,ws-01
+                """, null);
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/spans.csv"), """
+                span,start,end,label,lane,theme_label
+                s1,2026-11-23T09:00:00Z,2026-11-23T10:00:00Z,Edit notes,ws-01,Browse and build +3
+                """, null);
+
+        final String levels = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"UTC\"}"));
+        final String spans = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":"
+                                         + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":"
+                                         + "\"UTC\"}"));
+
+        assertThat(MermaidGanttParser.parse(levels).getSections()).flatExtracting(MermaidGantt.Section::tasks)
+                .extracting(MermaidGantt.Task::name, MermaidGantt.Task::series)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Build agent", "Browse and build +3"),
+                        org.assertj.core.groups.Tuple.tuple("Run tests", "Browse and build +3"),
+                        org.assertj.core.groups.Tuple.tuple("Edit notes", null));
+        assertThat(spans).doesNotContain("%% series");
+    }
+
+    @Test
     void aLaneOfDatesIsDrawnAsTheDaysOfTheChartsZoneAsItsTimesAre() {
         // Days cut at UTC midnight, drawn in Sydney (11 hours ahead): the 11:00 cut is merged away.
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/activities.csv"), """

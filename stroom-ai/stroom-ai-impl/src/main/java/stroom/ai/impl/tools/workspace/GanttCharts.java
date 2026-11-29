@@ -303,12 +303,12 @@ final class GanttCharts {
     // markers (e.g. a file copied), which have no time, by the most rows, then by name, up to half the labels kept
     // where there are bars too, so a chart of long sessions keeps its markers' labels. A label is kept, and
     // coloured, by its series (MermaidGantt.withoutCount): labels differing only in their counts of events are one,
-    // each bar still shown with its own count.
+    // each bar still shown with its own count; rows naming a series (a theme's pieces, each labelled by its own
+    // children) are kept, and coloured, by it instead, as one label (decided by the user 2026-11-29).
     private static List<Item> labelled(final List<Row> rows, final Options options, final List<String> folded) {
         final Map<String, long[]> totals = new HashMap<>();
         for (final Row row : rows.stream().filter(row -> row.level() <= 1).toList()) {
-            final long[] total = totals.computeIfAbsent(MermaidGantt.withoutCount(taskName(row.label())),
-                    label -> new long[2]);
+            final long[] total = totals.computeIfAbsent(seriesOf(row), label -> new long[2]);
             total[0] += row.end() == null
                     ? 0
                     : row.end() - row.start();
@@ -337,7 +337,7 @@ final class GanttCharts {
         for (final Row row : rows) {
             final String label = taskName(row.label());
             // A finer level's row keeps its own label: it is what the user drills down to.
-            items.add(new Item(kept.contains(MermaidGantt.withoutCount(label)) || row.level() > 1
+            items.add(new Item(kept.contains(seriesOf(row)) || row.level() > 1
                     ? label
                     : OTHER, lane(row, options), row.start(), row.end() == null
                     ? row.start()
@@ -346,9 +346,17 @@ final class GanttCharts {
                     : eventName(row.endEvent()), row.level(), uniqueId(row.id(), ids), taskId(row.parent()),
                     row.open(), row.about(), kindName(row.kind()), row.startRef(), row.end() == null
                     ? null
-                    : row.endRef()));
+                    : row.endRef(), clean(row.series())));
         }
         return items;
+    }
+
+    // What a row is kept, and coloured, by: the series it names, else its label less its count of events.
+    private static String seriesOf(final Row row) {
+        final String series = clean(row.series());
+        return series.isEmpty()
+                ? MermaidGantt.withoutCount(taskName(row.label()))
+                : series;
     }
 
     // The items by section, in the order the sections start (then by name), the lanes past the most a chart has
@@ -530,6 +538,9 @@ final class GanttCharts {
                                     ? ""
                                     : " | " + item.kind()).append('\n');
                 }
+                if (!item.series().isEmpty() && item.level() <= 1 && !OTHER.equals(item.label())) {
+                    sb.append(INDENT).append("%% series ").append(item.series()).append('\n');
+                }
                 final String about = about(item.about());
                 if (about != null) {
                     sb.append(INDENT).append("%% about ").append(about).append('\n');
@@ -663,6 +674,9 @@ final class GanttCharts {
     ///                   to colour it by, or null.
     /// @param startRef   The event in Stroom it starts at (a marker's own), for the chat to open, or null.
     /// @param endRef     The event in Stroom it ends at, or null; none for a marker.
+    /// @param series     The series it is part of (e.g. the theme a day's piece of it is of), which it is kept (or
+    ///                   shown as Other) and coloured by in place of its label, so a theme's pieces, each with a
+    ///                   label of its own, take one of the top labels and one colour; or null for its label's.
     record Row(long start,
                Long end,
                String label,
@@ -676,7 +690,42 @@ final class GanttCharts {
                MermaidGantt.About about,
                String kind,
                MermaidGantt.Ref startRef,
-               MermaidGantt.Ref endRef) {
+               MermaidGantt.Ref endRef,
+               String series) {
+
+        /// A row of no series.
+        ///
+        /// @param start      When it starts, in epoch milliseconds.
+        /// @param end        When it ends, or null for a marker.
+        /// @param label      What it is.
+        /// @param lane       The lane it is in, or null.
+        /// @param startEvent The name of the event it starts at, or null.
+        /// @param endEvent   The name of the event it ends at, or null.
+        /// @param level      Its level of detail, or 0 for none.
+        /// @param id         Its id, or null.
+        /// @param parent     The id of its parent, or null.
+        /// @param open       True for a row with no end at all.
+        /// @param about      What more the row says of itself, or null.
+        /// @param kind       What kind of span a row of a level is, or null.
+        /// @param startRef   The event in Stroom it starts at, or null.
+        /// @param endRef     The event in Stroom it ends at, or null.
+        Row(final long start,
+            final Long end,
+            final String label,
+            final String lane,
+            final String startEvent,
+            final String endEvent,
+            final int level,
+            final String id,
+            final String parent,
+            final boolean open,
+            final MermaidGantt.About about,
+            final String kind,
+            final MermaidGantt.Ref startRef,
+            final MermaidGantt.Ref endRef) {
+            this(start, end, label, lane, startEvent, endEvent, level, id, parent, open, about, kind, startRef, endRef,
+                    null);
+        }
 
         /// A row with no events in Stroom to open.
         ///
@@ -712,7 +761,14 @@ final class GanttCharts {
         /// @return It with those events to open.
         Row withRefs(final MermaidGantt.Ref otherStartRef, final MermaidGantt.Ref otherEndRef) {
             return new Row(start, end, label, lane, startEvent, endEvent, level, id, parent, open, about, kind,
-                    otherStartRef, otherEndRef);
+                    otherStartRef, otherEndRef, series);
+        }
+
+        /// @param otherSeries The series it is part of, or null.
+        /// @return It in that series.
+        Row withSeries(final String otherSeries) {
+            return new Row(start, end, label, lane, startEvent, endEvent, level, id, parent, open, about, kind,
+                    startRef, endRef, otherSeries);
         }
 
         /// A row of no kind.
@@ -881,8 +937,8 @@ final class GanttCharts {
 
 
     // A bar or marker as it is drawn: its label (or Other) and section, its events' names (empty for none), its
-    // level, id and parent (0 and nulls for none), what more is known of it (null for nothing), and the events in
-    // Stroom it starts and ends at (nulls for none).
+    // level, id and parent (0 and nulls for none), what more is known of it (null for nothing), the events in
+    // Stroom it starts and ends at (nulls for none), and the series it is part of, as written (empty for none).
     private record Item(String label,
                         String section,
                         long start,
@@ -896,7 +952,8 @@ final class GanttCharts {
                         MermaidGantt.About about,
                         String kind,
                         MermaidGantt.Ref startRef,
-                        MermaidGantt.Ref endRef) {
+                        MermaidGantt.Ref endRef,
+                        String series) {
 
         private boolean isMarker() {
             return end == start && !open;
@@ -904,17 +961,17 @@ final class GanttCharts {
 
         private Item in(final String otherSection) {
             return new Item(label, otherSection, start, end, startEvent, endEvent, level, id, parent, open, about,
-                    kind, startRef, endRef);
+                    kind, startRef, endRef, series);
         }
 
         private Item endingAt(final long otherEnd, final String otherEndEvent, final MermaidGantt.Ref otherEndRef) {
             return new Item(label, section, start, otherEnd, startEvent, otherEndEvent, level, id, parent, open,
-                    about, kind, startRef, otherEndRef);
+                    about, kind, startRef, otherEndRef, series);
         }
 
         private Item withoutAbout() {
             return new Item(label, section, start, end, startEvent, endEvent, level, id, parent, open, null, kind,
-                    startRef, endRef);
+                    startRef, endRef, series);
         }
     }
 }
