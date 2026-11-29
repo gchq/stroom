@@ -1511,7 +1511,7 @@ final class EvalScore {
             return;
         }
         question = true;
-        EvalTimelineScore.score(expected, run, new EvalTimelineScore.Checks() {
+        final EvalTimelineScore.Checks checks = new EvalTimelineScore.Checks() {
             @Override
             public void check(final String check, final boolean passed, final String problem) {
                 questionCheck(check, passed, problem);
@@ -1521,7 +1521,8 @@ final class EvalScore {
             public void note(final String note) {
                 EvalScore.this.note(note);
             }
-        });
+        };
+        EvalTimelineScore.score(expected, run, () -> EvalCases.elasticIndexesHoldingDocuments(evalCase), checks);
     }
 
     /// Scores what a hand-written case's build did besides its Events ([AbstractEvalTest#scoreHandWritten]):

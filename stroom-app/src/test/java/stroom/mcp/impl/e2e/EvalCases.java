@@ -212,6 +212,29 @@ final class EvalCases {
                 : maps(given);
     }
 
+    /// The names of a question's Elastic Indexes holding documents: its `elastic_index` (one with records, or
+    /// the proxy uploads where it gives none) and each of its `more_elastic_indexes` with records (one with only
+    /// `fields` holds none), as [AbstractEvalTest#questionData] makes them.
+    ///
+    /// @param evalCase The case.
+    /// @return Their names, in the case's order; none where it has no Elastic Index.
+    static List<String> elasticIndexesHoldingDocuments(final Map<String, Object> evalCase) {
+        final List<String> names = new ArrayList<>();
+        if (evalCase.get("elastic_index") instanceof final Map<?, ?> spec) {
+            final QuestionTable table = table((Map<String, Object>) spec);
+            if (table == null || !table.records().isEmpty()) {
+                names.add(String.valueOf(spec.get("name")));
+            }
+        }
+        for (final Map<String, Object> spec : maps(evalCase.get("more_elastic_indexes"))) {
+            final QuestionTable table = table(spec);
+            if (table != null && !table.records().isEmpty()) {
+                names.add(String.valueOf(spec.get("name")));
+            }
+        }
+        return names;
+    }
+
     /// @param value A list of strings in a case, or null.
     /// @return Its items as text, none for null.
     static List<String> strings(final Object value) {

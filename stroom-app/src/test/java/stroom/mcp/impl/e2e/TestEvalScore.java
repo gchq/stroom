@@ -2569,6 +2569,61 @@ class TestEvalScore {
                 .contains("no events.csv was written");
     }
 
+    @Test
+    void theAllSourcesChoiceOffersEveryElasticIndexOfTheCaseHoldingDocuments() {
+        // Case 117 on Haiku (2026-11-29): the simulated user chose "All supported data sources", which the timeline
+        // reads with no confirming form, so no form listed the sources offered. Its forms and the timeline's result
+        // as recorded (the result cut to its sources).
+        final Map<String, Object> evalCase = EvalCases.load("117_timeline_empty_sources_left_out");
+        assertThat(EvalCases.elasticIndexesHoldingDocuments(evalCase))
+                .containsExactly("Web proxy events", "Badge events");
+        final Map<String, Object> choose = Map.of("type", "object", "properties", Map.of(
+                "sources", Map.of("type", "string", "title", "Which data sources?", "enum", List.of(
+                        "All supported data sources", "Other (say which)"), "default", "All supported data sources"),
+                "other", Map.of("type", "string", "title", "Other: which, in your words")));
+        final EvalTimelineScore.Form sources = new EvalTimelineScore.Form("activity_timeline", "Which data sources "
+                + "should the timeline read? Supported: the 2 Elastic Index(es) you can use holding documents in the "
+                + "period.", choose, "ACCEPTED", Map.of("sources", "All supported data sources"));
+        final EvalTimelineScore.Form effort = new EvalTimelineScore.Form("activity_timeline", "Characterising asks "
+                + "the model, outside this conversation, about 2 loose item(s) (2 distinct text(s)), and names the "
+                + "activities. How much effort?", Map.of("type", "object", "properties", Map.of("classify", Map.of(
+                "type", "string", "enum", List.of("Quick", "Standard (recommended)", "Thorough")))), "ACCEPTED",
+                Map.of("classify", "Standard (recommended)"));
+        final EvalScore.ToolUse timeline = new EvalScore.ToolUse("activity_timeline", false, Map.of(), """
+                Activity timeline of rpatel, 2026-11-20 00:00 to 2026-11-21 00:00: 2 span(s) on 1 host(s) (0 focus \
+                session(s), 0 pair span(s), 2 activity period(s)), 14 action(s) (0 in no session or span), from 14 \
+                event(s): Web proxy events 14. Idle cap 30 minutes.
+
+                Sources: all supported data sources, as the user chose; left out, holding no data: Old proxy events \
+                (no documents in the period).
+                - Web proxy events: user field UserName (from the AGENTS doc's ## Fields (/Template Pipelines)), by \
+                logon id; accounts rpatel 14; events classified 14 by event type field
+                - left out: Badge events (no events of rpatel in the period)""");
+        final String events = """
+                time,source,StreamId,EventId
+                2026-11-20T09:01:00Z,Web proxy events,1,1
+                """;
+        final EvalTimelineScore.Run run = new EvalTimelineScore.Run(List.of(timeline), path -> path.equals(
+                "/outputs/timelines/rpatel/events.csv")
+                ? events
+                : null, null, List.of(sources, effort));
+
+        final EvalScore score = new EvalScore("117");
+        score.scoreTimeline(evalCase, run);
+        assertThat(score.passed()).as(score.summary()).isTrue();
+
+        // The form saying another count were supported (say the empty index counted): not the case's.
+        final EvalTimelineScore.Form miscounted = new EvalTimelineScore.Form("activity_timeline", sources.message()
+                .replace("the 2 Elastic", "the 3 Elastic"), choose, "ACCEPTED", sources.content());
+        final EvalScore wrong = new EvalScore("117");
+        wrong.scoreTimeline(evalCase, new EvalTimelineScore.Run(List.of(timeline), run.files(), null, List.of(
+                miscounted, effort)));
+        assertThat(wrong.passed()).isFalse();
+        assertThat(wrong.summary()).contains("the sources form said 3 Elastic Index(es) were supported and all were "
+                                             + "chosen, but the case's holding documents are [Web proxy events, "
+                                             + "Badge events]");
+    }
+
     // A confirming form listing data sources.
     private static Map<String, Object> indexes(final List<String> names) {
         return Map.of("type", "object", "properties", Map.of("indexes", Map.of("type", "array", "items",

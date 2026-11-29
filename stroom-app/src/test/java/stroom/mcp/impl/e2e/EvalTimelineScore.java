@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -73,9 +74,11 @@ import java.util.regex.Pattern;
 ///   events whose object matches; `fewer_than_baseline`, files with fewer rows than they had in the baseline (the
 ///   chat's earlier turns' timeline);
 /// * `sources`: the data sources chosen in the timeline's forms: `offered`, the data sources the forms' lists offer
-///   (the confirming form's), exactly; `not_offered`, data sources named in no form's options; `left_out`, each a data
-///   source named, with why (a regular expression, e.g. `holding none`), in a form's message or a timeline call's
-///   result; `read`, the sources `events.csv`'s events came from, exactly, with at least one event;
+///   (the confirming form's), exactly, the sources form answered "All supported data sources" offering every
+///   Elastic Index of the case holding documents (as many as the form said were supported); `not_offered`, data
+///   sources named in no form's options; `left_out`, each a data source named, with why (a regular expression,
+///   e.g. `holding none`), in a form's message or a timeline call's result; `read`, the sources `events.csv`'s
+///   events came from, exactly, with at least one event;
 /// * `not_steered`: no row of `activity-levels.csv` at `levels` (default 1 and 2: the activities, thematic spans and
 ///   runs, never the events' own rows, which hold the steering text itself) whose `bar_label`, `activity_label` or
 ///   `reason` matches `matches` (a regular expression: what a message or command line asked its label to be, e.g.
@@ -107,6 +110,10 @@ final class EvalTimelineScore {
     static final String TIMELINE_TOOL = "activity_timeline";
     /// The tool listing the data sources, which leaves out indexes holding no data.
     static final String LIST_TOOL = "list_data_sources";
+    /// The sources form's choice of every supported data source (`TimelineSourceChoice.ALL`, not visible here).
+    static final String ALL_SOURCES = "All supported data sources";
+    // How many data sources the sources form says are supported.
+    private static final Pattern SUPPORTED = Pattern.compile("Supported: the (\\d+) Elastic Index");
     // A data source a list_data_sources result lists.
     private static final Pattern LISTED = Pattern.compile("(?m)^- [A-Za-z]+ '([^']+)' \\(uuid ");
 
@@ -125,8 +132,13 @@ final class EvalTimelineScore {
     ///
     /// @param expected The case's `expected.timeline`; nothing is scored where it is empty.
     /// @param run      What the run left.
+    /// @param holding  The names of the case's Elastic Indexes holding documents, asked for only where the sources
+    ///                 form was answered [#ALL_SOURCES].
     /// @param checks   Where each check is said.
-    static void score(final Map<String, Object> expected, final Run run, final Checks checks) {
+    static void score(final Map<String, Object> expected,
+                      final Run run,
+                      final Supplier<List<String>> holding,
+                      final Checks checks) {
         if (expected.isEmpty()) {
             return;
         }
@@ -144,7 +156,7 @@ final class EvalTimelineScore {
         }
         final Map<String, Object> sources = EvalCases.map(expected.get("sources"));
         if (!sources.isEmpty()) {
-            scoreSources(sources, run, tables, checks);
+            scoreSources(sources, run, holding, tables, checks);
         }
         scoreSteering(EvalCases.map(expected.get("not_steered")), tables, checks);
         scoreKeptColumns(EvalCases.strings(expected.get("kept_columns")), tables, checks);
@@ -688,16 +700,34 @@ final class EvalTimelineScore {
 
     private static void scoreSources(final Map<String, Object> sources,
                                      final Run run,
+                                     final Supplier<List<String>> holding,
                                      final Tables tables,
                                      final Checks checks) {
         final List<Form> asked = run.forms().stream().filter(form -> TIMELINE_TOOL.equals(form.tool())).toList();
         final Set<String> offered = new LinkedHashSet<>();
         asked.forEach(form -> properties(form.schema()).values().forEach(field -> offered.addAll(listed(
                 EvalCases.map(field)))));
+        // The sources form answered "All supported data sources": the timeline reads every Elastic Index the user
+        // can use holding documents in the period, with no confirming form, so each is offered: the case's Elastic
+        // Indexes holding documents, where the form said as many were supported (case 117 on Haiku, 2026-11-29).
+        final Form all = offered.isEmpty()
+                ? allChosen(asked)
+                : null;
+        String allProblem = null;
+        if (all != null) {
+            final List<String> held = holding.get();
+            final Matcher supported = SUPPORTED.matcher(Objects.requireNonNullElse(all.message(), ""));
+            if (supported.find() && Integer.parseInt(supported.group(1)) != held.size()) {
+                allProblem = "the sources form said " + supported.group(1) + " Elastic Index(es) were supported "
+                             + "and all were chosen, but the case's holding documents are " + held;
+            } else {
+                offered.addAll(held);
+            }
+        }
         // With no form offering sources (another of the timeline's forms may have been asked, e.g. its consent), the
         // model chose from list_data_sources, which leaves out indexes holding no data: the case's sources it lists
         // are those offered (seen in case 117 on Haiku and Sonnet, 2026-11-27).
-        final String list = offered.isEmpty()
+        final String list = offered.isEmpty() && all == null
                 ? run.calls().stream()
                         .filter(call -> LIST_TOOL.equals(call.name()))
                         .map(call -> Objects.requireNonNullElse(call.text(), ""))
@@ -712,9 +742,15 @@ final class EvalTimelineScore {
         }
         if (sources.get("offered") != null) {
             final Set<String> wanted = new LinkedHashSet<>(EvalCases.strings(sources.get("offered")));
-            checks.check("sources offered", offered.equals(wanted), offered.isEmpty() && list == null
-                    ? "no form asked which data sources to read"
-                    : "the forms (or the list) offered " + offered + ", expected " + wanted);
+            final String problem;
+            if (allProblem != null) {
+                problem = allProblem;
+            } else if (offered.isEmpty() && list == null) {
+                problem = "no form asked which data sources to read";
+            } else {
+                problem = "the forms (or the list) offered " + offered + ", expected " + wanted;
+            }
+            checks.check("sources offered", offered.equals(wanted), problem);
         }
         final List<String> optionsText = asked.stream()
                 .map(form -> String.join("\n", allOptions(form.schema())))
@@ -750,6 +786,17 @@ final class EvalTimelineScore {
                     ? "no " + EVENTS + " was written"
                     : events.size() + " event(s) from " + read + ", expected events from " + wanted);
         }
+    }
+
+    // The last accepted form whose answer chose every supported data source; null for none.
+    private static Form allChosen(final List<Form> forms) {
+        Form chosen = null;
+        for (final Form form : forms) {
+            if (form.content() != null && form.content().containsValue(ALL_SOURCES)) {
+                chosen = form;
+            }
+        }
+        return chosen;
     }
 
     // The values a form's field offers as a list: its items' enum (or its own enum, of a field of one value).
