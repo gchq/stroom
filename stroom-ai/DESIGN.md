@@ -1755,6 +1755,10 @@ is the user's choice.
   first question ran its tools in UTC "as the user's time zone isn't known here"), and the node keeps the last one
   for the chat in memory. A run carried on after a form or approval uses the zone kept for the chat; after a node
   restart with no new question it doesn't know it, so Local times are in UTC and the result says so.
+  Since (decided by the user 2026-11-29: kept with the chat, not the server's zone) the zone is saved with the chat
+  (`ai_chat.browser_zone`, V07_14_00_007) and held in memory on the node, so a run carried on after a restart (from
+  a form or approval answer, which send no zone) still uses it; only a chat whose browser never sent one, or an MCP
+  client, falls back to UTC with a note.
 * **Chat 197 chart notes (decided by the user 2026-11-29)**:
   * The axis never shows 24:00 (midnight is 00:00, the pointer label giving the next day's date); across midnights
     each midnight tick has its date under it, zoomed too.
