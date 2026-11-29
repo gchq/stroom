@@ -599,10 +599,10 @@ public class AskStroomAiPresenter
 
         // An answer's charts: zoomed by a drag, reset, shown larger in a dialog, and their tooltips (handlers on the
         // conversation, not the charts, which are drawn again as answers are).
-        // A chart's events open as a link to them in an answer does.
+        // A chart's events open in a dialog over the chat (onChartLinkClick), its other links as an answer's do.
         for (final HandlerRegistration registration : new AiGanttInteraction(chart ->
-                ganttPopupPresenterProvider.get().show(chart, this::onLinkClick, this::onChartEvents), ganttTooltip,
-                this::onLinkClick, this::onChartEvents)
+                ganttPopupPresenterProvider.get().show(chart, this::onChartLinkClick, this::onChartEvents),
+                ganttTooltip, this::onChartLinkClick, this::onChartEvents)
                 .bind(getView().getMarkdownContainer())) {
             registerHandler(registration);
         }
@@ -1038,8 +1038,34 @@ public class AskStroomAiPresenter
     // The events a chart's bar is made of, in a dialog of their own, read from this chat's workspace.
     private void onChartEvents(final AiGanttInteraction.EventsOf of) {
         if (currentChat != null) {
-            spanEventsPresenterProvider.get().show(currentChat.getId(), of, this::onLinkClick);
+            spanEventsPresenterProvider.get().show(currentChat.getId(), of, this::onChartLinkClick);
         }
+    }
+
+    /// Opens a link from a chart (its tooltips, or a bar's events dialog): an event opens in a dialog over the
+    /// chat, so a pinned tooltip or the events dialog stays as it was (decided by the user 2026-11-29: with the
+    /// chat docked as a tab, opening the event's tab hid the chat and closed its tooltip); anything else as
+    /// [#onLinkClick] opens it.
+    private void onChartLinkClick(final String href) {
+        final ChatLinks.StreamTarget stream = ChatLinks.openStreamTarget(href);
+        if (stream != null) {
+            showStream(stream, DisplayMode.DIALOG);
+        } else {
+            onLinkClick(href);
+        }
+    }
+
+    // A stream from a chat link, at the event if there is one.
+    private void showStream(final ChatLinks.StreamTarget stream, final DisplayMode displayMode) {
+        ShowDataEvent.fire(this,
+                SourceLocation.builder(stream.streamId())
+                        .withPartIndex(0L)
+                        .withRecordIndex(stream.recordNo() == null
+                                ? 0L
+                                : stream.recordNo() - 1)
+                        .build(),
+                DataViewType.PREVIEW,
+                displayMode);
     }
 
     /// Opens a link from the chat without leaving Stroom: a link to a Stroom document opens it here, an
@@ -1057,17 +1083,8 @@ public class AskStroomAiPresenter
                 }
             }, this);
         } else if (ChatLinks.openStreamTarget(href) != null) {
-            final ChatLinks.StreamTarget stream = ChatLinks.openStreamTarget(href);
             // In a Stroom tab, at the event if there is one.
-            ShowDataEvent.fire(this,
-                    SourceLocation.builder(stream.streamId())
-                            .withPartIndex(0L)
-                            .withRecordIndex(stream.recordNo() == null
-                                    ? 0L
-                                    : stream.recordNo() - 1)
-                            .build(),
-                    DataViewType.PREVIEW,
-                    DisplayMode.STROOM_TAB);
+            showStream(ChatLinks.openStreamTarget(href), DisplayMode.STROOM_TAB);
         } else if (ChatLinks.isExternal(href)) {
             Window.open(href.trim(), "_blank", "noopener,noreferrer");
         } else if (href != null && href.startsWith("#") && href.length() > 1) {
