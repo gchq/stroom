@@ -1739,6 +1739,11 @@ is the user's choice.
   simulated user sees the agent's replies before a form (case 126). A span's `start_detail`/`end_detail` name the
   event its start/end ref names (an activity span ends at the event after its own, e.g. a lock), else its own
   first/last event's (found by the headless checks).
+  Gantt bars shown as Other (labels past the top 8) are never merged: each keeps its own time, so a lane's day
+  isn't one grey bar; bars of one real label still merge (decided by the user 2026-11-29: middle-cut labels tell
+  more applications apart, so more fall into Other, and merged they hid the lane's structure). compare_activity's
+  given linked ids on their own baseline: kept. A lock pair span stays undrawn; the span before it ends with the
+  lock's label.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
