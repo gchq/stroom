@@ -431,6 +431,67 @@ class TestGanttCharts {
     }
 
     @Test
+    void aLongChartWithLevelsLeavesOutItsDeepestLevelWholeBeforeAShallowerOne() {
+        // A 10-day chat's levels (the headless round of 2026-11-30): 173 themes, 44 tasks and 971 activities, 930
+        // of them bars a few seconds long and 41 markers. The tasks were all left out while 41 activity markers
+        // stayed, and the note said only the shortest bars had gone.
+        final List<Row> rows = new ArrayList<>();
+        for (int theme = 0; theme < 173; theme++) {
+            rows.add(new Row(hour(theme), hour(theme) + 3_000_000L, "Theme", "day", null, null, 1,
+                    "a" + theme, null));
+        }
+        for (int task = 0; task < 44; task++) {
+            // The nth task n minutes long, the first 17 the shortest.
+            rows.add(new Row(hour(task), hour(task) + (task + 1) * 60_000L, "Task " + task, "day", null, null, 2,
+                    "m" + task, "a" + task));
+        }
+        for (int activity = 0; activity < 971; activity++) {
+            final int task = activity % 44;
+            final long at = hour(task) + (activity / 44) * 1_000L;
+            rows.add(new Row(at, activity < 41
+                    ? null
+                    : at + 5_000L, "Activity " + activity, "day", null, null, 3, "s" + activity, "m" + task));
+        }
+
+        final Chart chart = GanttCharts.write(rows, new Options("Levels", UTC, true, 8, 0, 0));
+
+        final MermaidGantt gantt = MermaidGanttParser.parse(chart.mermaid());
+        final List<Task> tasks = gantt.getSections().stream().flatMap(section -> section.tasks().stream()).toList();
+        assertThat(tasks).hasSize(GanttCharts.MAX_BARS);
+        assertThat(gantt.maxLevel()).isEqualTo(2);
+        assertThat(tasks).filteredOn(task -> task.level() == 1).hasSize(173);
+        // The longest 27 tasks kept: every one left out was shorter.
+        assertThat(tasks).filteredOn(task -> task.level() == 2).hasSize(27)
+                .extracting(Task::name)
+                .allSatisfy(name -> assertThat(Integer.parseInt(name.substring("Task ".length())))
+                        .isGreaterThanOrEqualTo(17));
+        assertThat(chart.folded()).containsExactly(
+                "Left out the activities level (930 bar(s) and 41 marker(s)) to keep the chart within 200 bars.",
+                "Left out 17 bar(s) of the tasks level (the shortest, each 17 min or shorter) to keep the chart "
+                + "within 200 bars.");
+    }
+
+    @Test
+    void aChartWithLevelsLeavesOutItsDeepestLevelsMarkersBeforeItsBars() {
+        final List<Row> rows = new ArrayList<>();
+        rows.add(new Row(hour(0), hour(5), "Theme", "day", null, null, 1, "a1", null));
+        for (int activity = 0; activity < 205; activity++) {
+            final long at = hour(0) + activity * 60_000L;
+            // The first ten markers, the rest bars of 30 seconds.
+            rows.add(new Row(at, activity < 10
+                    ? null
+                    : at + 30_000L, "Activity " + activity, "day", null, null, 2, "s" + activity, "a1"));
+        }
+
+        final Chart chart = GanttCharts.write(rows, new Options("Levels", UTC, true, 8, 0, 0));
+
+        assertThat(chart.bars() + chart.markers()).isEqualTo(GanttCharts.MAX_BARS);
+        assertThat(chart.markers()).isEqualTo(4);
+        assertThat(chart.folded()).containsExactly("Left out 6 marker(s) of the activities level (the latest) to "
+                                                   + "keep the chart within 200 bars.");
+    }
+
+    @Test
     void theSameRowsInAnotherOrderGiveTheSameChart() {
         final List<Row> rows = new ArrayList<>(List.of(
                 row("2026-11-23T09:00:00Z", "2026-11-23T09:30:00Z", "Chrome", "b"),

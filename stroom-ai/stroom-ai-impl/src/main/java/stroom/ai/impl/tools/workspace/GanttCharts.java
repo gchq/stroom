@@ -25,13 +25,16 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /// Writes rows of times as a Mermaid `gantt` block of the subset [MermaidGanttParser] reads (what the chat draws),
@@ -42,8 +45,9 @@ import java.util.stream.Collectors;
 /// in a lane merged, bars under a minimum length left out, the top labels kept and the rest shown as "Other", and
 /// at most [#MAX_BARS] bars and markers. Rows with a level of detail (a table's `level`, `id` and `parent` columns)
 /// are written with a `%% level` comment each, for the chat to draw a level at a time: they keep their own labels
-/// and ids (never merged, nor shown as "Other"), and the deepest are left out first; the levels written have none
-/// missing between them (a table's levels 1 and 3 are written 1 and 2). What more a row says of itself
+/// and ids (never merged, nor shown as "Other"), and the deepest level is left out first, its markers and bars
+/// alike, before any of a shallower one; the levels written have none missing between them (a table's levels 1 and
+/// 3 are written 1 and 2). What more a row says of itself
 /// (what it is or how it was made, how many events it holds, what its start and end events were of) is written
 /// after it as a `%% about` comment, cut to fit, for the chat to show when its bar is pointed at; a bar merged from
 /// several has none. The events in Stroom a row starts and ends at (a marker's own), where it names them, are
@@ -458,39 +462,104 @@ final class GanttCharts {
         return result;
     }
 
-    // At most MAX_BARS: the shortest bars left out first, then the latest markers.
+    // At most MAX_BARS. A chart with levels loses its deepest level first, bars and markers alike (its markers, of
+    // no length, and then its shortest bars), and a shallower level only once the deeper are gone, so it is never
+    // left with markers of a level whose parents were all left out (a 10-day chat lost all its tasks while 41
+    // activity markers stayed: the headless round of 2026-11-30); each level left out is said, by the name the
+    // chat's Detail drop-down gave it. A chart without levels loses its shortest bars first, then its latest markers.
     private static void capped(final Map<String, List<Item>> bySection, final List<String> folded) {
         final List<Item> all = bySection.values().stream().flatMap(List::stream).toList();
         int over = all.size() - MAX_BARS;
         if (over <= 0) {
             return;
         }
-        final List<Item> bars = all.stream()
-                .filter(item -> !item.isMarker())
-                .sorted(Comparator.comparingInt((Item item) -> -item.level())
-                        .thenComparingLong(item -> item.end() - item.start())
-                        .thenComparingLong(Item::start))
-                .toList();
-        final List<Item> leftOut = new ArrayList<>(bars.subList(0, Math.min(over, bars.size())));
-        if (!leftOut.isEmpty()) {
-            final long longest = leftOut.getLast().end() - leftOut.getLast().start();
-            folded.add("Left out the " + leftOut.size() + " shortest bar(s) (each " + human(longest / 1_000)
-                       + " or shorter) to keep to " + MAX_BARS + ".");
-            over -= leftOut.size();
+        final Map<Integer, Integer> numbers = levelNumbers(bySection);
+        final int deepest = numbers.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        final List<Integer> deepestFirst = numbers.keySet().stream().sorted(Comparator.reverseOrder()).toList();
+        final Set<Item> leftOut = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (final int level : deepestFirst) {
+            if (over <= 0) {
+                break;
+            }
+            final List<Item> ofLevel = all.stream()
+                    .filter(item -> item.level() == level)
+                    .sorted(Comparator.comparingLong((Item item) -> item.end() - item.start())
+                            .thenComparing(Comparator.comparingLong(Item::start).reversed()))
+                    .toList();
+            final List<Item> out = ofLevel.subList(0, Math.min(over, ofLevel.size()));
+            final String name = levelName(numbers.get(level), deepest);
+            if (out.size() == ofLevel.size()) {
+                folded.add("Left out the " + name + " level (" + counted(out) + ") to keep the chart within "
+                           + MAX_BARS + " bars.");
+            } else {
+                final Item longest = out.getLast();
+                folded.add("Left out " + counted(out) + " of the " + name + " level (" + (longest.isMarker()
+                        ? "the latest"
+                        : "the shortest, each " + human((longest.end() - longest.start()) / 1_000) + " or shorter")
+                           + ") to keep the chart within " + MAX_BARS + " bars.");
+            }
+            leftOut.addAll(out);
+            over -= out.size();
         }
         if (over > 0) {
+            capWithoutLevels(all, over, leftOut, folded);
+        }
+        bySection.values().forEach(items -> items.removeIf(leftOut::contains));
+        bySection.values().removeIf(List::isEmpty);
+    }
+
+    // The items of no level over the most: the shortest bars, then the latest markers, added to those left out.
+    private static void capWithoutLevels(final List<Item> all,
+                                         final int over,
+                                         final Set<Item> leftOut,
+                                         final List<String> folded) {
+        final List<Item> bars = all.stream()
+                .filter(item -> item.level() == 0 && !item.isMarker())
+                .sorted(Comparator.comparingLong((Item item) -> item.end() - item.start())
+                        .thenComparingLong(Item::start))
+                .toList();
+        final List<Item> shortest = bars.subList(0, Math.min(over, bars.size()));
+        if (!shortest.isEmpty()) {
+            final long longest = shortest.getLast().end() - shortest.getLast().start();
+            folded.add("Left out the " + shortest.size() + " shortest bar(s) (each " + human(longest / 1_000)
+                       + " or shorter) to keep to " + MAX_BARS + ".");
+            leftOut.addAll(shortest);
+        }
+        final int stillOver = over - shortest.size();
+        if (stillOver > 0) {
             final List<Item> markers = all.stream()
-                    .filter(Item::isMarker)
-                    .sorted(Comparator.comparingInt((Item item) -> -item.level())
-                            .thenComparing(Comparator.comparingLong(Item::start).reversed()))
-                    .limit(over)
+                    .filter(item -> item.level() == 0 && item.isMarker())
+                    .sorted(Comparator.comparingLong(Item::start).reversed())
+                    .limit(stillOver)
                     .toList();
             folded.add("Left out the " + markers.size() + " latest marker(s) to keep to " + MAX_BARS + ".");
             leftOut.addAll(markers);
         }
-        bySection.values().forEach(items -> items.removeIf(item -> leftOut.stream()
-                .anyMatch(out -> out == item)));
-        bySection.values().removeIf(List::isEmpty);
+    }
+
+    // How many bars and markers the items are, e.g. "930 bar(s) and 41 marker(s)", "17 bar(s)".
+    private static String counted(final List<Item> items) {
+        final long markers = items.stream().filter(Item::isMarker).count();
+        final long bars = items.size() - markers;
+        if (markers == 0) {
+            return bars + " bar(s)";
+        } else if (bars == 0) {
+            return markers + " marker(s)";
+        }
+        return bars + " bar(s) and " + markers + " marker(s)";
+    }
+
+    // A level as the chat's Detail drop-down names it (AiGanttChart.levelName, in lower case): the broadest themes,
+    // the deepest activities, the second of three or more tasks, else "level <n>".
+    private static String levelName(final int number, final int deepest) {
+        if (number <= 1) {
+            return "themes";
+        } else if (number >= deepest) {
+            return "activities";
+        } else if (number == 2) {
+            return "tasks";
+        }
+        return "level " + number;
     }
 
     private static String text(final Map<String, List<Item>> bySection, final Options options) {
