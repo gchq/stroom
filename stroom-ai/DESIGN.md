@@ -1777,6 +1777,28 @@ is the user's choice.
     family. The toolbar's selects, buttons and help button share one height (22 px), the help button square.
   * Not yet: the dashboard mapping lays activities out by day even where lanes are combined; a combined activity
     bar crossing midnight shows as two adjacent bars.
+* **Levels renamed (decided by the user 2026-11-29: "Themes sounds broader than Activities, but is more detailed")**:
+  from the broadest, the timeline's levels are **Themes** (was Activities, level 1), **Activities** (was Themes: the
+  thematic spans and runs, level 2) and **Actions** (was Full detail, the finest spans). Older text in this document
+  uses the old names; read them through this mapping. Old argument values stay accepted.
+  * `view`: `activities` -> `levels`, `detail` -> `actions`, `both` unchanged. `lanes`: `activity` -> `theme` (lane
+    title "Theme"). propose_timeline_dashboard `table`: `activities` -> `levels`.
+  * Files: `activities.csv` -> `themes.csv`, `activity-levels.csv` -> `levels.csv`, `activity-items.csv` ->
+    `theme-items.csv`, `themes-cache.json` -> `merged-cache.json` (the old cache read where the new is absent; a
+    run deletes old-named tables from its folder). `spans.csv` and its `span` column stay (joins and skills use
+    `groupBy span`; `actions.csv` already names the events-as-actions table).
+  * Columns: `activity`/`activity_label` -> `theme`/`theme_label` (themes, levels, spans, sessions, events tables);
+    events.csv membership `span, merged, theme, periods`. levels.csv kinds: level 1 `activity` -> `theme`, level 2
+    `theme` -> `merged`. No column is called `activity` in this release, so an old skill's `groupBy activity` can't
+    silently change meaning; check_skill's `old_timeline_name` flags old view/lanes/table values, file names,
+    `activity_label` and `activity` as a timeline column, fixed by the new name.
+  * Result keys: `characterisation.activities` -> `themes`, `sessions_in_no_activity` -> `sessions_in_no_theme`,
+    `in_an_activity` -> `in_a_theme`, `left_to_code.theme_questions` -> `activity_questions`,
+    `levels.thematic_spans_and_runs` -> `levels.activities`, `files.activities` -> `files.themes`.
+  * Dashboards: new Data Connections end "(levels)" and colour and lane by `theme_label`; one with older columns is
+    left for its dashboards and a new one written beside it; the button refuses an older table.
+  * Unchanged: side-call prompts and their answer keys (internal; rewording would change cache keys), internal Java
+    names (ActivityCharacterisation, ThematicSpans, Kind.ACTIVITY), the server instructions.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
