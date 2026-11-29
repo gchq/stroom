@@ -189,6 +189,17 @@ class TestActivityTimelineTool {
     }
 
     @Test
+    void withNoViewGivenBothViewsAreDrawn() {
+        // Chat 198's call gave no view and drew the spans alone, with no effort form and no level drop-down.
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}")))
+                .isEqualTo(TimelineRun.View.BOTH);
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \" \"}")))
+                .isEqualTo(TimelineRun.View.BOTH);
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"spans\"}")))
+                .isEqualTo(TimelineRun.View.SPANS);
+    }
+
+    @Test
     void aUsersSessionsActionsAndFlagsComeFromEachSourceReadForThatUserAlone() {
         final Map<String, Object> result = json(mcp(), arguments(Map.of()));
 
@@ -944,6 +955,8 @@ class TestActivityTimelineTool {
                 Map.of("index", "Proxy", "user", "user", "host", "client_host", "object", "url", "roles", Map.of(
                         "actions", List.of(Map.of("kind", "web access", "where", List.of(Map.of(
                                 "field", "url", "condition", "IS_NOT_NULL")))))))));
+        // The spans view these tests were written for, where they give none (the tool's default is both).
+        arguments.put("view", "spans");
         arguments.putAll(more);
         return arguments;
     }

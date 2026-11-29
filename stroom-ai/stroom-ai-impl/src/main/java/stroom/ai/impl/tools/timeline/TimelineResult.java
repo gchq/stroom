@@ -121,6 +121,7 @@ final class TimelineResult {
         time.put("from", TimelineTables.iso(run.period().fromMs()));
         time.put("to", TimelineTables.iso(run.period().toMs()));
         NullSafe.consume(run.period().note(), note -> time.put("note", note));
+        time.put("around", TimelineWindow.around(run.period(), run.zone().zone(), System.currentTimeMillis()));
         map.put("time", time);
         map.put("idle_cap_minutes", run.capMs() / 60_000);
         map.put("sources_chosen", run.chosen());
@@ -698,19 +699,23 @@ final class TimelineResult {
     // broadest, the themes), else of the themes.
     // Lanes combined (asked for in chat 197, 2026-11-29: "a continuous timeline with a single lane") draw them in one
     // lane, with no day sections.
+    // Lanes by day are a row a week past a week (decided by the user 2026-11-29: chat 199's 30 days were 23 rows).
     private static Map<String, Object> activitiesChart(final TimelineRun run, final Files files) {
         final boolean oneLane = isCombined(run.lanes());
+        final String byTime = TimelineWindow.byWeek(run.period())
+                ? "week"
+                : "day";
         return chart((files.levelRows() > 0
                 ? files.levels()
                 : files.activities()).toString(), "bar_label", oneLane
                 ? GanttChartTool.ONE_LANE
                 : isByTheme(run.lanes())
                         ? "theme_label"
-                        : "day", TimelineCompleteness.title(run.entity() + (oneLane
+                        : byTime, TimelineCompleteness.title(run.entity() + (oneLane
                 ? ": themes"
                 : ": themes by " + (isByTheme(run.lanes())
                         ? TimelineLanes.THEME
-                        : "day")), TimelineCompleteness.reasons(run)));
+                        : byTime)), TimelineCompleteness.reasons(run)));
     }
 
     // True for lanes by theme (as an older Stroom named it, by activity, too).
@@ -747,7 +752,9 @@ final class TimelineResult {
                 ? 1
                 : isByTheme(run.lanes())
                         ? files.activityNames()
-                        : files.activityLanes();
+                        : TimelineWindow.byWeek(run.period())
+                                ? files.activityWeeks()
+                                : files.activityLanes();
     }
 
     private static int spanLanes(final TimelineRun run, final Files files) {
@@ -1155,7 +1162,9 @@ final class TimelineResult {
             sb.append("\n").append(run.learned().offer()).append('\n');
         }
         sb.append("\n").append(run.zone().stated(run.period().fromMs(), run.period().toMs()))
-                .append(" The tables' times are UTC.\n\n")
+                .append(" The tables' times are UTC. ")
+                .append(TimelineWindow.around(run.period(), run.zone().zone(), System.currentTimeMillis()))
+                .append("\n\n")
                 .append(ActivityTimelineTool.DERIVED).append(' ').append(ActivityTimelineTool.CAVEAT);
         if (readyChart != null) {
             sb.append("\n\nThe chart of ").append(ready.get("path")).append(":\n").append(readyChart);

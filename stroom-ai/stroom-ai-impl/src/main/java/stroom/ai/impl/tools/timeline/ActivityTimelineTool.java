@@ -672,7 +672,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                           + DEFAULT_DAYS + " days to the person's latest events "
                                                           + "where those hold none). A date "
                                                           + "alone is a whole day in timeZone: timeFrom "
-                                                          + "2026-11-09 and timeTo 2026-11-13 are those five days.")
+                                                          + "2026-11-09 and timeTo 2026-11-13 are those five days; "
+                                                          + "past 30 days the user is asked, past 90 refused.")
                         .addStringProperty(TIME_TO_ARG, "The period's end (default " + DEFAULT_TO + "); a date "
                                                         + "alone is included.")
                         .addStringProperty(IDLE_CAP_ARG, "How long with no event on a host ends an interval, "
@@ -682,7 +683,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       + "on, did or discussed, then the tasks in them, e.g. "
                                                       + "runs of messages and commands, and their activities; turns "
                                                       + "characterise on), spans (the finest spans, the "
-                                                      + "activities), or both (default spans).")
+                                                      + "activities), or both (default both).")
                         .addStringProperty(LANES_ARG, "Optional: the lanes: combined (one lane, both views); "
                                                       + "levels by day (default) or theme; spans by host "
                                                       + "(default), source, account, a pair (host+account), an "
@@ -778,7 +779,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final String entity = who.label();
         final ToolTimeZone zone = timeZone(request, context);
         final long now = System.currentTimeMillis();
-        final Period callPeriod = period(request, zone, now);
+        // At most 30 days unless the user agrees to more in the form, never more than 90 (TimelineWindow).
+        final Period callPeriod = window(request, context, period(request, zone, now), zone.zone());
+        if (callPeriod == null) {
+            return ToolResult.text(TimelineWindow.CANCELLED);
+        }
         final ToolCall tableRequest = attached.withPeriod(request, TIME_FROM_ARG, TIME_TO_ARG);
         final Period tablePeriod = tableRequest == request
                 ? callPeriod
@@ -796,6 +801,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final SkillInUse skill = skillInUse(request, context);
         final Plan plan = plan(request, context, who, new Periods(callPeriod, tablePeriod), deadline, skill,
                 attached);
+        // An attached table's period, where it is the one read, is held to the same limits.
+        final Period planned = plan.period() == callPeriod
+                ? callPeriod
+                : window(request, context, plan.period(), zone.zone());
+        if (planned == null) {
+            return ToolResult.text(TimelineWindow.CANCELLED);
+        }
         // Lanes by an Events XML value: said first to mean reading each event's XML, and read only once the user
         // agrees (a form in the chat, runAnyway where none can be shown).
         final List<String> laneNotes = new ArrayList<>();
@@ -826,13 +838,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 keptFields)), characterisePolicies);
         // The person's other accounts where a source is read by logon id: found by aggregates, read with theirs.
         final TimelineAccounts accounts = new TimelineAccounts(keyStreams(plan.filters()));
-        Scan scan = scan(request, context, who, withKept, skill, accounts, plan, plan.period(), deadline, config,
+        Scan scan = scan(request, context, who, withKept, skill, accounts, plan, planned, deadline, config,
                 workspace, zone, entity);
         // No period given and none of the person's events in the default's: the week to their latest instead.
         final boolean periodDefaulted = stringArg(request, TIME_FROM_ARG) == null
-                                        && stringArg(request, TIME_TO_ARG) == null && plan.period() == callPeriod;
+                                        && stringArg(request, TIME_TO_ARG) == null && planned == callPeriod;
         final LatestWeek latestWeek = scan.overview() == null && periodDefaulted && scan.read().events().isEmpty()
-                ? latestWeek(context, scan.accountsFound().sources(), plan.period(), zone, deadline, plan.filters(),
+                ? latestWeek(context, scan.accountsFound().sources(), planned, zone, deadline, plan.filters(),
                 entity)
                 : null;
         if (latestWeek != null && latestWeek.period() != null) {
@@ -3747,7 +3759,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static View view(final ToolCall request) {
         final Object given = argsMap(request).get(VIEW_ARG);
         if (given == null || String.valueOf(given).isBlank()) {
-            return View.SPANS;
+            // Both by default, so the effort form asks and the chart has the Themes/Tasks/Activities drop-down
+            // (chat 198's call gave no view and drew spans only).
+            return View.BOTH;
         }
         final View view = View.named(String.valueOf(given));
         if (view == null) {
@@ -3798,6 +3812,30 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                          + "or an Events XML path below Event.");
         }
         return out;
+    }
+
+    // The period to build: as given where it is short enough, else as the user chose in the form (null where they
+    // cancelled); refused past what may be built ([TimelineWindow#check]).
+    private static Period window(final ToolCall request,
+                                 final ToolCallContext context,
+                                 final Period period,
+                                 final ZoneId zone) {
+        if (!TimelineWindow.check(period, zone, () -> context.session().isChat()
+                                                       && context.userQuestions().canAsk())) {
+            return period;
+        }
+        final String question = TimelineWindow.question(period);
+        final Map<String, Object> field = Map.of("type", "string", "title", "Build it?", "enum",
+                TimelineWindow.options(period, zone), "default", TimelineWindow.BUILD);
+        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+                TimelineWindow.FORM), question, Map.of("type", "object", "properties", Map.of(TimelineWindow.FORM,
+                field), "required", List.of(TimelineWindow.FORM)));
+        McpElicitations.unlessSentInstead(answer, question, NAME, "");
+        if (answer.action() != ElicitResult.Action.ACCEPT) {
+            return null;
+        }
+        return TimelineWindow.chosen(String.valueOf(NullSafe.map(answer.content()).get(TimelineWindow.FORM)),
+                period, zone).orElse(null);
     }
 
     // What lanes by an Events XML value mean, as the user is asked it.

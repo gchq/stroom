@@ -127,6 +127,10 @@ for that user alone as the streaming join reads a side, and worked out in code.
   event's host), e.g. `"period_start on_site by Site, Zone"` keeps each site and zone a period of its own; without
   it, its kind's default key (on_site `Location/Site|Location/Building`, an unknown kind the host).
 - A period whose events pass the cap gives a day-by-day overview instead, to pick days from.
+- A period covers at most 30 days unless the user agrees to more in the tool's form (refused past 30 where no form
+  can be shown), and never more than 90. The levels chart has a row a day up to 7 days, past that a row a week. The
+  result names the previous and next periods of the same length (the next never past now): the user's "previous
+  period" or "next period".
 - Spans: a focus session runs from a focus to the next focus, an idle start, or the idle cap (30 minutes by
   default, `idleCap`). A pair (`Process/Execute` to `Process/Terminate` by ProcessId, a lock to its unlock, a skill's
   Event chains, a source's `pairs`, or two types inferred from the user's own events: alternating for 90% of keys,
@@ -138,7 +142,8 @@ for that user alone as the streaming join reads a side, and worked out in code.
 - Four tiers: themes (what the user was working on), the tasks in them (thematic groups and runs), the activities
   (the finest spans, each with a start and end) and the events (one per Events XML document). Three views (`view`):
   `spans` (spans.csv, lanes by host or source), `levels` (levels.csv, every level, a lane a day or a theme; turns
-  `characterise` on), `both`. themes.csv has a row per theme per day (`theme`, `theme_label`); events.csv gives each
+  `characterise` on), `both` (the default). themes.csv has a row per theme per day (`theme`, `theme_label`, `week`
+  its week's Monday); events.csv gives each
   event's finest spans (`span`), its task (`task`) and its `theme`. The
   result gives gantt_chart's arguments for each and says when one is too dense for one chart. With `characterise`:
   themes, spans tied by the documents, pages and terms they share (Leiden clusters), and loose items classified by

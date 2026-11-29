@@ -2074,6 +2074,99 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void pastAWeekTheLevelsChartHasARowAWeekNamedByItsMonday() {
+        // Chat 199: 30 days drew no chart, a row a day past the most rows a chart has (decided by the user
+        // 2026-11-29: a row a day up to 7 days, past that a row a week).
+        week();
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "both", "timeFrom", "2026-11-01",
+                "timeTo", "2026-11-10", "timeZone", "UTC")));
+
+        final Map<String, Object> view = (Map<String, Object>) result.get("view");
+        assertThat((List<Map<String, Object>>) view.get("gantt_charts")).first().satisfies(chart ->
+                assertThat(chart).containsEntry("path", FOLDER + "levels.csv").containsEntry("lane", "week")
+                        .containsEntry("title", "pat: themes by week"));
+        assertThat(view).doesNotContainKey("too_dense");
+        final String levels = files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE).orElseThrow();
+        assertThat(csv(levels)).as(levels).isNotEmpty().allSatisfy(row -> assertThat(row)
+                .containsEntry("week", "Week of 2026-11-09").containsEntry("day", "2026-11-10"));
+        assertThat(files.content(FOLDER + ActivityTimelineTool.THEMES_FILE).orElseThrow().lines().findFirst()
+                .orElseThrow()).endsWith(",week");
+
+        // A week or less: a row a day.
+        final Map<String, Object> days = json(mcp(), arguments(Map.of("view", "both", "timeFrom", "2026-11-04",
+                "timeTo", "2026-11-10", "timeZone", "UTC")));
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) days.get("view")).get("gantt_charts"))
+                .first().satisfies(chart -> assertThat(chart).containsEntry("lane", "day")
+                        .containsEntry("title", "pat: themes by day"));
+    }
+
+    @Test
+    void theResultNamesThePreviousAndNextPeriodsOfTheSameLength() {
+        week();
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeFrom", "2026-11-04", "timeTo",
+                "2026-11-10", "timeZone", "UTC")));
+
+        assertThat((Map<String, Object>) result.get("time")).containsEntry("around", "Previous period: timeFrom "
+                + "2026-10-28, timeTo 2026-11-03; next period: timeFrom 2026-11-11, timeTo 2026-11-17 (the same "
+                + "length; for \"previous period\" or \"next period\").");
+        final String chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("timeFrom", "2026-11-04", "timeTo", "2026-11-10", "timeZone", "UTC")), false)),
+                chat(new Questions(Map.of()), ModelSideCalls.NONE)).text();
+        assertThat(chat).contains("Previous period: timeFrom 2026-10-28, timeTo 2026-11-03; next period");
+    }
+
+    @Test
+    void aPeriodPast30DaysIsBuiltAsTheUserChoosesInTheForm() {
+        week();
+        final Map<String, Object> arguments = arguments(Map.of("timeFrom", "2026-10-01", "timeTo", "2026-11-10",
+                "timeZone", "UTC"));
+        final String call = JsonUtil.writeValueAsString(arguments, false);
+
+        final Questions build = new Questions(Map.of(TimelineWindow.FORM, TimelineWindow.BUILD));
+        final String built = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call),
+                chat(build, ModelSideCalls.NONE)).text();
+        assertThat(build.intros).first().isEqualTo("This covers 41 days; build it?");
+        assertThat((List<String>) ((Map<String, Object>) ((Map<String, Object>) build.forms.getFirst()
+                .get("properties")).get(TimelineWindow.FORM)).get("enum"))
+                .containsExactly("Build it", "30 days ending Tue 10 Nov 2026", "Cancel");
+        assertThat(built).startsWith("Activity timeline of pat, 2026-10-01 00:00 to 2026-11-11 00:00:");
+
+        final String shorter = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
+                Map.of(TimelineWindow.FORM, "30 days ending Tue 10 Nov 2026")), ModelSideCalls.NONE)).text();
+        assertThat(shorter).startsWith("Activity timeline of pat, 2026-10-12 00:00 to 2026-11-11 00:00:");
+
+        final String cancelled = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
+                Map.of(TimelineWindow.FORM, TimelineWindow.CANCEL)), ModelSideCalls.NONE)).text();
+        assertThat(cancelled).isEqualTo(TimelineWindow.CANCELLED);
+        final String declined = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
+                Map.of(), TimelineWindow.FORM), ModelSideCalls.NONE)).text();
+        assertThat(declined).isEqualTo(TimelineWindow.CANCELLED);
+    }
+
+    @Test
+    void aPeriodPast30DaysIsRefusedWhereNoFormCanBeShownAndPast90Always() {
+        week();
+
+        final String overMcp = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("timeFrom", "2026-10-01", "timeTo", "2026-11-10", "timeZone", "UTC")), false)),
+                mcp()).text();
+        assertThat(overMcp).isEqualTo("Error: The period covers 41 days; past 30 the user is asked in a chat's "
+                                      + "form, and none can be shown here. The most recent 30: timeFrom 2026-10-12, "
+                                      + "timeTo 2026-11-10.");
+        Mockito.verifyNoInteractions(elasticEsql);
+
+        final Questions questions = new Questions(Map.of(TimelineWindow.FORM, TimelineWindow.BUILD));
+        final String tooLong = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("timeFrom", "2026-07-01", "timeTo", "2026-11-10", "timeZone", "UTC")), false)),
+                chat(questions, ModelSideCalls.NONE)).text();
+        assertThat(tooLong).isEqualTo("Error: The period covers 133 days; a timeline covers at most 90 at a time. "
+                                      + "The most recent 90: timeFrom 2026-08-13, timeTo 2026-11-10.");
+        assertThat(questions.forms).isEmpty();
+    }
+
+    @Test
     void theOldViewAndLanesNamesGiveWhatTheNewOnesDo() {
         // Renamed by the user 2026-11-29 (the tiers are themes, tasks, activities and events): a skill or chat still
         // naming the old values gets the same timeline, and no value changed what it names (activities is still the
@@ -2505,7 +2598,8 @@ class TestActivityTimelineAnySource {
                     .build();
         });
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeFrom", "2026-09-01T00:00:00Z")));
+        // Within the 30 days built without asking.
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeFrom", "2026-10-12T00:00:00Z")));
 
         assertThat(result).containsEntry("overview", true).containsEntry("active_days", 2L);
         assertThat((String) result.get("why")).startsWith("2000000 events in the period, more than the");
@@ -3111,6 +3205,8 @@ class TestActivityTimelineAnySource {
         arguments.put("timeTo", "2026-11-10T18:00:00Z");
         arguments.put("sources", List.of(Map.of("index", "Events", "host", "HostName")));
         arguments.put("userField", "UserId");
+        // The spans view these tests were written for, where they give none (the tool's default is both).
+        arguments.put("view", "spans");
         arguments.putAll(more);
         return arguments;
     }

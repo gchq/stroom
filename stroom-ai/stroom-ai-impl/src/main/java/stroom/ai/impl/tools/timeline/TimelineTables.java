@@ -97,7 +97,7 @@ final class TimelineTables {
     static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "theme", "theme_label", "day",
             "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
             "reason", "start_detail", "end_detail", "kind", "description", "active_minutes", "start_ref", "end_ref",
-            DURING);
+            "week", DURING);
     /// The most ids a level's row lists of what it was made from; the rest are counted.
     static final int MADE_OF_LISTED = 50;
     /// The membership columns of `events.csv`: each event's finest spans (`span`: its activities), its task (`task`:
@@ -113,7 +113,7 @@ final class TimelineTables {
     /// The columns of `themes.csv`.
     static final List<String> ACTIVITY_COLUMNS = List.of("theme", "theme_label", "day", "start", "end",
             "active_minutes", "spans", "actions", "lanes", "evidence", "start_event", "end_event", "bar_label",
-            "start_ref", "end_ref");
+            "start_ref", "end_ref", "week");
     // The columns of spans.csv counted for how dense a view is: its lane and its source.
     private static final int SPAN_LANE = SPAN_COLUMNS.indexOf("lane");
     private static final int SPAN_SOURCE = SPAN_COLUMNS.indexOf("source");
@@ -344,7 +344,7 @@ final class TimelineTables {
                     String.join("; ", row.evidence()), NullSafe.string(row.startEvent()),
                     NullSafe.string(row.endEvent()), row.barLabel(), ref(row.startRef()), row.marker()
                             ? ""
-                            : ref(row.endRef())));
+                            : ref(row.endRef()), TimelineWindow.week(row.start(), run.zone().zone())));
         }
         final WorkspacePath activitiesPath = path(folder, ActivityTimelineTool.THEMES_FILE);
         writes.add(() -> ToolTables.write(workspace, activitiesPath, ACTIVITY_COLUMNS, activityRows, sourceDoc));
@@ -408,7 +408,8 @@ final class TimelineTables {
                 activitiesPath, itemsPath, periodsPath, levelsPath, levelRows.size(), spanRows.size(),
                 activityRows.size(),
                 distinct(spanRows, SPAN_LANE), distinct(activityRows, 2), distinct(activityRows, 1),
-                distinct(spanRows, SPAN_SOURCE), findingsPath);
+                distinct(spanRows, SPAN_SOURCE), distinct(activityRows, ACTIVITY_COLUMNS.indexOf("week")),
+                findingsPath);
     }
 
     // What a level's row was made of, `;`-separated: at most MADE_OF_LISTED ids, the rest counted.
@@ -662,7 +663,7 @@ final class TimelineTables {
                             ? ""
                             : minutes(row.activeMs()), ref(row.startRef()), row.marker()
                             ? ""
-                            : ref(row.endRef())));
+                            : ref(row.endRef()), TimelineWindow.week(row.start(), zone)));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             final String activity = NullSafe.string(unit.activity());
@@ -690,7 +691,8 @@ final class TimelineTables {
                             ? ""
                             : minutes(Interval.covered(unit.spans().stream().map(spansById::get)
                                     .filter(Objects::nonNull).toList(), unit.start(), unit.end())),
-                    ref(unitRef(unit, run, spansById, true)), ref(unitRef(unit, run, spansById, false))));
+                    ref(unitRef(unit, run, spansById, true)), ref(unitRef(unit, run, spansById, false)),
+                    TimelineWindow.week(unit.start(), zone)));
         }
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
@@ -709,7 +711,8 @@ final class TimelineTables {
                     NullSafe.string(span.endEvent()), madeOf(span.eventIds().stream().map(id -> run.byId().get(id))
                             .filter(Objects::nonNull).map(Event::ref).toList()), "",
                     spanEdge(run, byRef, span, true), spanEdge(run, byRef, span, false), kindWords(span.kind()),
-                    described(null, span.how()), "", ref(span.startRef()), ref(span.endRef())));
+                    described(null, span.how()), "", ref(span.startRef()), ref(span.endRef()),
+                    TimelineWindow.week(span.start(), zone)));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             if (!ThematicSpans.Unit.RUN.equals(unit.kind())) {
@@ -730,7 +733,7 @@ final class TimelineTables {
                         "event of the run", "1", event.ref(),
                         NullSafe.string(event.kind()), "", "", "", run.eventLabels().label(event), "", "event",
                         described(null, "event of the run"), "",
-                        ref(event.streamRef()), ""));
+                        ref(event.streamRef()), "", TimelineWindow.week(event.time(), zone)));
             }
         }
         final Characterised characterised = run.characterised();
@@ -1245,6 +1248,7 @@ final class TimelineTables {
     /// @param activityLanes  The themes' days.
     /// @param activityNames  The themes.
     /// @param sourceLanes    The detail spans' sources.
+    /// @param activityWeeks  The themes' weeks (the levels chart's rows past a week, [TimelineWindow#byWeek]).
     /// @param findings       The targeted silences' findings ([TimelineSilences]), the columns alone where there are
     ///                       none.
     record Files(WorkspacePath sessions,
@@ -1265,6 +1269,7 @@ final class TimelineTables {
                  int activityLanes,
                  int activityNames,
                  int sourceLanes,
+                 int activityWeeks,
                  WorkspacePath findings) {
 
     }
