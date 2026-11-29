@@ -158,6 +158,23 @@ class TestTimelineRedraw {
     }
 
     @Test
+    void everyRowOfARedrawHasItsParentInIt() {
+        // The invariants audit (2026-11-30): a theme's rows were kept by their theme, so a span of it under a task
+        // of another theme was left without its parent in the file.
+        levels(List.of(
+                level("a1", "1", "", "a1", "Build", "Build"),
+                level("a2", "1", "", "a2", "Tests", "Tests"),
+                level("m1", "2", "a1", "a1", "Build", "View build agent (4 events)"),
+                level("s1", "3", "m1", "a2", "Tests", "Run tests")));
+
+        final TimelineRedraw.Restricted restricted = TimelineRedraw.restrict(workspace, FOLDER,
+                new TimelineRedraw.Asked(List.of("Tests"), List.of()));
+
+        assertThat(files.content(restricted.levels().path()).orElseThrow().lines().skip(1)
+                .map(line -> line.substring(0, line.indexOf(','))).toList()).containsExactly("a1", "a2", "m1", "s1");
+    }
+
+    @Test
     void anExactMatchIsTakenBeforeOneIgnoringCaseAndARunWithNoLevelsIsRefused() {
         assertThatThrownBy(() -> TimelineRedraw.restrict(workspace, FOLDER, new TimelineRedraw.Asked(
                 List.of("a1"), List.of())))

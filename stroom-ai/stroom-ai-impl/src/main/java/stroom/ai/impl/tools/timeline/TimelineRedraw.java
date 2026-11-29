@@ -33,6 +33,8 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -188,9 +190,25 @@ final class TimelineRedraw {
             }
         }
         final Set<String> themeSet = Set.copyOf(themeIds);
+        final Set<String> keptIds = new HashSet<>();
+        for (final List<String> row : levels.rows()) {
+            if (themeSet.contains(cell(row, themeAt)) || underTasks.contains(cell(row, idAt))
+                || pieces.contains(cell(row, idAt))) {
+                keptIds.add(cell(row, idAt));
+            }
+        }
+        // Every row's parent too, and its parent's, so no row of the file names a parent it hasn't (found in the
+        // invariants audit of 2026-11-30: a span of a theme under a task of another was left without its parent).
+        final Map<String, String> parents = new HashMap<>();
+        levels.rows().forEach(row -> parents.putIfAbsent(cell(row, idAt), cell(row, parentAt)));
+        for (final String id : List.copyOf(keptIds)) {
+            String parent = parents.get(id);
+            while (NullSafe.isNonBlankString(parent) && parents.containsKey(parent) && keptIds.add(parent)) {
+                parent = parents.get(parent);
+            }
+        }
         final List<List<String>> levelRows = levels.rows().stream()
-                .filter(row -> themeSet.contains(cell(row, themeAt)) || underTasks.contains(cell(row, idAt))
-                               || pieces.contains(cell(row, idAt)))
+                .filter(row -> keptIds.contains(cell(row, idAt)))
                 .toList();
 
         final String key = key(themeIds, taskIds);
