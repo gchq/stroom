@@ -134,7 +134,7 @@ class TestE2eRunSkill extends AbstractInsiderE2eTest {
                 1. Build the timeline:
                    ```json
                    {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": \
-                "2026-09-15T00:00:00Z", "timeTo": "2026-09-17T00:00:00Z", "timeZone": "UTC", "view": "actions", \
+                "2026-09-15T00:00:00Z", "timeTo": "2026-09-17T00:00:00Z", "timeZone": "UTC", "view": "spans", \
                 "sources": ["{index}"]}}
                    ```
                 2. Write its first event as a finding:

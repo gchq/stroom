@@ -10,7 +10,7 @@ capabilities: [timeline, elasticsearch, levels, characterise]
 # of theirs to join. Scored on levels.csv and events.csv: a level-2 thematic span made in code by the
 # category, holding exactly the visits' requests, the visits (a span each) its children; and the
 # follow-up, which events make it up (asked in the request: the harness's follow_up is said only in a question's
-# run over MCP, which has no side calls), answered from events.csv's membership columns (merged): exactly them.
+# run over MCP, which has no side calls), answered from events.csv's membership columns (task): exactly them.
 # The traps: three sites read as three things done, the document work taken into the theme, the other person's
 # visits, and listing the afternoon's events by time rather than by membership. Skipped without an Elasticsearch
 # node.
@@ -57,7 +57,7 @@ reference:
     - tool: table
       arguments:
         path: /outputs/timelines/lchen/events.csv
-        where: [{column: merged, op: '=', value: '<result:\|\s*(m\d+)\s*\|>'}]
+        where: [{column: task, op: '=', value: '<result:\|\s*(m\d+)\s*\|>'}]
         select: [time, object, StreamId, EventId]
   side_answers:
     # Only the document work's chain is asked: the sites' visits are one theme in code, by their category.

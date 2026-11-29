@@ -2238,7 +2238,7 @@ class TestEvalScore {
                 pr3,on_site,"HQ, L2",2026-11-16T17:12:00Z,2026-11-17T07:52:00Z,start not seen,seen
                 """;
         final String events = """
-                time,role,kind,span,merged,theme,periods,StreamId,EventId
+                time,role,kind,span,task,theme,periods,StreamId,EventId
                 2026-11-16T08:22:00Z,period_start,on_site,,,,pr1,1,1
                 2026-11-16T09:00:00Z,action,web.get,s1,,a1,pr1,1,2
                 2026-11-16T17:12:00Z,period_end,on_site,,,,pr1 pr3,1,3
@@ -2283,7 +2283,7 @@ class TestEvalScore {
                 s3,3,t1,web.get · rentals.example.org,by: activity
                 """;
         final String events = """
-                time,object,StreamId,EventId,span,merged,theme
+                time,object,StreamId,EventId,span,task,theme
                 2026-11-18T09:00:00Z,\\\\fs01\\budget.xlsx,1,1,s1,m1,a1
                 2026-11-18T13:00:00Z,https://www.homes.example.com.au/1,1,2,s2,t1,a2
                 2026-11-18T13:01:00Z,https://www.homes.example.com.au/2,1,3,s2,t1,a2
@@ -2343,7 +2343,7 @@ class TestEvalScore {
                 m2,2,a1_2,a1,budget,code: sharing budget
                 """;
         final String events = """
-                time,object,StreamId,EventId,span,merged,theme
+                time,object,StreamId,EventId,span,task,theme
                 2026-11-18T23:50:00Z,budget.xlsx,1,1,s1,m1,a1
                 2026-11-19T00:10:00Z,budget.xlsx,1,2,s2,m2,a1
                 """;
@@ -2376,7 +2376,7 @@ class TestEvalScore {
                 1:4,3,r1-2,a2,Certificate,Certificate renewed,event of the run
                 """;
         final String events = """
-                time,StreamId,EventId,span,merged,theme
+                time,StreamId,EventId,span,task,theme
                 2026-11-19T10:00:00Z,1,1,s1,r1-1,a1
                 2026-11-19T10:02:00Z,1,2,s1,r1-1,a1
                 2026-11-19T10:04:00Z,1,3,s1,r1-2,a2
@@ -2451,7 +2451,7 @@ class TestEvalScore {
                 1:4,3,r1-2,a1,Chat,Certificate renewed,event of the run
                 """;
         final String events = """
-                time,StreamId,EventId,span,merged,theme
+                time,StreamId,EventId,span,task,theme
                 2026-11-19T10:00:00Z,1,1,s1,r1-1,a1
                 2026-11-19T10:02:00Z,1,2,s1,r1-1,a1
                 2026-11-19T10:04:00Z,1,3,s1,r1-2,a1

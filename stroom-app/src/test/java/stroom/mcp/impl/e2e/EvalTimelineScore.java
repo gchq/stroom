@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 /// * `no_activity_on`: days (`2026-11-18`) with no event in a span or activity, only periods (e.g. badged in but
 ///   never logged on);
 /// * `theme`: a row of `levels.csv` at `level` (default 2) whose member events (`events.csv` rows naming it
-///   in `merged`, or in `theme` for level 1) are the person's events whose object or title `matches`, all of them
+///   in `task`, or in `theme` for level 1) are the person's events whose object or title `matches`, all of them
 ///   (with `exactly: true`, none other), with at least `children_at_least` rows naming it as their `parent`, each a
 ///   level finer and its members among those events; with `how`, a regular expression its `how` matches (e.g.
 ///   `^code: sharing category`, merged in code by a category);
@@ -59,7 +59,7 @@ import java.util.regex.Pattern;
 ///   member events (by `EventId`), as a follow-up asking which events make it up is answered from the membership
 ///   columns;
 /// * `runs`: runs of point events each a level-2 row of `levels.csv` (a run's id starts `r`) whose member
-///   events (`events.csv` `merged`) are `events` many, and whose events' texts (the run's level-3 rows' labels)
+///   events (`events.csv` `task`) are `events` many, and whose events' texts (the run's level-3 rows' labels)
 ///   all match `matches`; with `runs_total`, how many runs there are in all; `runs_described_with_evidence: true`
 ///   when each run matched was described by the model (`how` from `model`) citing only events of its own (the `e<n>`
 ///   ids of its `how`, the n-th event of the run code made, which a split shares among its parts);
@@ -212,9 +212,9 @@ final class EvalTimelineScore {
             } else {
                 for (final Map<String, String> event : events) {
                     if (String.valueOf(event.get("role")).startsWith("period_")
-                        && (!blank(event.get("span")) || !blank(event.get("merged"))
+                        && (!blank(event.get("span")) || !blank(event.get("task"))
                             || !blank(event.get("theme")) || blank(event.get("periods")))) {
-                        wrong.add(ref(event) + " (span '" + event.get("span") + "', merged '" + event.get("merged")
+                        wrong.add(ref(event) + " (span '" + event.get("span") + "', task '" + event.get("task")
                                   + "', theme '" + event.get("theme") + "', periods '" + event.get("periods")
                                   + "')");
                     }
@@ -388,14 +388,14 @@ final class EvalTimelineScore {
         return best;
     }
 
-    // A level's row's member events: the events naming it in their merged column (level 2), activity (level 1) or
+    // A level's row's member events: the events naming it in their task column (level 2), theme (level 1) or
     // span (level 3), by StreamId:EventId.
     private static Set<String> members(final String id, final int level, final List<Map<String, String>> events) {
         final Set<String> out = new LinkedHashSet<>();
         for (final Map<String, String> event : events) {
             final boolean in = switch (level) {
                 case 1 -> id.equals(event.get("theme"));
-                case 2 -> id.equals(event.get("merged"));
+                case 2 -> id.equals(event.get("task"));
                 default -> List.of(Objects.requireNonNullElse(event.get("span"), "").split(" ")).contains(id);
             };
             if (in) {
@@ -577,7 +577,7 @@ final class EvalTimelineScore {
         final List<Map<String, String>> whole = new ArrayList<>();
         for (final Map<String, String> part : runs) {
             if (part.get("id").equals(code) || part.get("id").startsWith(code + "-")) {
-                events.stream().filter(event -> part.get("id").equals(event.get("merged"))).forEach(whole::add);
+                events.stream().filter(event -> part.get("id").equals(event.get("task"))).forEach(whole::add);
             }
         }
         whole.sort(Comparator.comparing((Map<String, String> event) -> event.get("time")).thenComparing(
