@@ -1869,6 +1869,8 @@ is the user's choice.
   * The table tool's result shows UTC instant cells (ISO 8601 ending Z, min/max of them too) in the call's zone,
     saying so once; files keep them as written.
   * The guide: a timeline's period is the one asked for; compared with all time it isn't partial.
+* **Bar titles at the lane labels' size (decided by the user 2026-11-29)**: 12px (was 9px), in bars 16px tall (was 12)
+  and rows 22px (was 18), a title's characters taken as 7px wide for fitting it.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
