@@ -35,7 +35,8 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /// The heading of a column of the grid of a bar's events ([AiSpanEventsPresenter]), as a dashboard table's: its name
-/// with its sort, the button of its list of values, and its text filter below (Stroom's own [FilterCell]); without
+/// with its sort and the button of its list of values on one line (the name cut short where narrow, whole in its
+/// tooltip), and its text filter below while the filter row is shown (Stroom's own [FilterCell]); without
 /// the dashboard's tooltip of a column's expression, which these columns don't have. Its column is the grid's as it
 /// is now, so it is drawn again with its sort and name without making the grid's columns again.
 final class AiSpanEventsHeader extends Header<Column> {
@@ -76,7 +77,9 @@ final class AiSpanEventsHeader extends Header<Column> {
         @Override
         public void render(final Context context, final Column column, final SafeHtmlBuilder sb) {
             final HtmlBuilder hb = new HtmlBuilder(sb);
-            hb.div(div -> ColumnHeaderHtmlUtil.writeHeader(column, div), Attribute.className("column-top"));
+            // Its name cut short with an ellipsis where the column is narrow, so whole in its tooltip.
+            hb.div(div -> ColumnHeaderHtmlUtil.writeHeader(column, div), Attribute.className("column-top"),
+                    Attribute.title(column.getName()));
             hb.div(div -> {
                 String className = "svgIcon column-valueFilterIcon";
                 if (column.getColumnValueSelection() != null && column.getColumnValueSelection().isEnabled()) {

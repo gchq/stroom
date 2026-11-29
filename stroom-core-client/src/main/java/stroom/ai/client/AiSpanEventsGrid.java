@@ -34,8 +34,9 @@ import java.util.List;
 /// What the grid of a bar's events ([AiSpanEventsPresenter]) shows and asks for (asked for by the user 2026-11-29:
 /// a paged, sortable, filterable grid, as a dashboard table): a column an event's field ([AiSpanEventColumn]), each
 /// as a dashboard table's column (Stroom's own [Column], its sort, its text filter and its ticked values), one
-/// sorted at a time; the request of a page of them, the note of how many there are, and each event's link. Plain
-/// Java, so it can be tested; the browser's side is the presenter's.
+/// sorted at a time, the row of their text filters hidden until the filter button shows it; the request of a page
+/// of them, the note of how many there are, and each event's link. Plain Java, so it can be tested; the browser's
+/// side is the presenter's.
 final class AiSpanEventsGrid {
 
     /// The events a page shows.
@@ -44,10 +45,15 @@ final class AiSpanEventsGrid {
     static final String LINK_CLASS = "ai-span-events-link";
     /// The heading of the column of the events' links.
     static final String OPEN_HEADING = "Open";
+    /// The filter button's tooltip while the filter row is hidden, as a dashboard table's.
+    static final String SHOW_FILTERS = "Show Column Filters";
+    /// The filter button's tooltip while the filter row is shown, as a dashboard table's.
+    static final String HIDE_FILTERS = "Hide Column Filters";
 
     private static final String UTC = "UTC";
 
     private final List<Column> columns = new ArrayList<>();
+    private boolean showFilters;
 
     /// Makes the grid's columns, none sorted (time order) or filtered, the times' heading in UTC until a page says
     /// its zone.
@@ -58,6 +64,27 @@ final class AiSpanEventsGrid {
                     .name(heading(column, UTC))
                     .build());
         }
+    }
+
+    /// Shows the row of the columns' text filters, or hides it, as a dashboard table's filter button does: hidden,
+    /// the filters typed in it still apply.
+    ///
+    /// @return True if the row is now shown.
+    boolean toggleFilters() {
+        showFilters = !showFilters;
+        return showFilters;
+    }
+
+    /// @return True if the row of the columns' text filters is shown (hidden until the filter button shows it).
+    boolean showFilters() {
+        return showFilters;
+    }
+
+    /// @return The filter button's tooltip: what a click on it does.
+    String filtersTitle() {
+        return showFilters
+                ? HIDE_FILTERS
+                : SHOW_FILTERS;
     }
 
     /// @return The columns, in the grid's order.

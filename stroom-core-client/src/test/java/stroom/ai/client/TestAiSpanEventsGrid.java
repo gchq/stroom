@@ -55,6 +55,28 @@ class TestAiSpanEventsGrid {
     }
 
     @Test
+    void theFilterRowIsHiddenUntilTheButtonShowsItAndItsFiltersApplyWhileHidden() {
+        final AiSpanEventsGrid grid = new AiSpanEventsGrid();
+        assertThat(grid.showFilters()).isFalse();
+        assertThat(grid.filtersTitle()).isEqualTo("Show Column Filters");
+
+        assertThat(grid.toggleFilters()).isTrue();
+        assertThat(grid.showFilters()).isTrue();
+        assertThat(grid.filtersTitle()).isEqualTo("Hide Column Filters");
+        grid.filter(AiSpanEventColumn.HOST, ColumnFilter.builder().filter("ws").enabled(true).build());
+
+        // Hidden again, as a dashboard table's: the filter typed in still applies.
+        assertThat(grid.toggleFilters()).isFalse();
+        assertThat(grid.filtersTitle()).isEqualTo("Show Column Filters");
+        assertThat(grid.request(7, OF, 0, 100).getFilters()).singleElement().satisfies(filter -> {
+            assertThat(filter.getColumn()).isEqualTo(AiSpanEventColumn.HOST);
+            assertThat(filter.getContains()).isEqualTo("ws");
+        });
+        // A new bar's grid starts hidden.
+        assertThat(new AiSpanEventsGrid().showFilters()).isFalse();
+    }
+
+    @Test
     void oneColumnIsSortedAtATimeEitherWayOrNoneForTimeOrder() {
         final AiSpanEventsGrid grid = new AiSpanEventsGrid();
         assertThat(grid.request(7, OF, 0, 100).getSortColumn()).isNull();

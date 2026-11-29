@@ -2989,8 +2989,8 @@ a.ai-stroom-link::after {
 }
 
 /* The events a chart's bar is made of, in their own dialog (AiSpanEventsPresenter): the note of how many there
-   are, then Stroom's paged grid of them filling the rest, each heading with its text filter below its name, as a
-   dashboard table's. */
+   are, then Stroom's paged grid of them filling the rest, as a dashboard table: each heading on one line, its text
+   filter below it while the toolbar's filter button shows the filter row. */
 .ai-span-events {
     box-sizing: border-box;
     display: flex;
@@ -3014,13 +3014,44 @@ a.ai-stroom-link::after {
 
 .ai-span-events-grid input {
     width: 100%;
+    display: none;
+}
+
+.ai-span-events-grid.showValueFilters input {
     display: inline-block;
 }
 
 .ai-span-events-grid .dataGridHeader {
     min-height: 16px;
     vertical-align: top;
+}
+
+.ai-span-events-grid.showValueFilters .dataGridHeader {
     padding: var(--row__padding--vertical) var(--row__padding--horizontal) var(--row__padding--vertical)  var(--row__padding--horizontal);
+}
+
+/* A heading's name, sort and list of values' button on one line, as a dashboard table's (TablePresenter th span);
+   the name cut short with an ellipsis where the column is narrow, the button kept. */
+.ai-span-events-grid th span {
+    display: flex;
+    min-width: 0;
+}
+
+.ai-span-events-grid .column-top {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ai-span-events-grid .column-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.ai-span-events-grid .column-valueFilter {
+    flex: 1 0 auto;
 }
 
 .ai-span-events-link {

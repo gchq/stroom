@@ -39,6 +39,7 @@ import stroom.svg.shared.SvgImage;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.PageResponse;
 import stroom.util.shared.ResultPage;
+import stroom.widget.button.client.InlineSvgToggleButton;
 import stroom.widget.menu.client.presenter.HideMenuEvent;
 import stroom.widget.menu.client.presenter.IconMenuItem;
 import stroom.widget.menu.client.presenter.Item;
@@ -74,10 +75,10 @@ import java.util.function.Supplier;
 /// The events a bar of a chat's chart is made of, in a dialog of their own (asked for by the user 2026-11-29, chat
 /// 197: a bar's count of events in its pinned tooltip opens it): Stroom's own paged grid of them (a page of
 /// [AiSpanEventsGrid#PAGE_SIZE]), each column sorted from its heading's menu and filtered as a dashboard table's
-/// are (the text its values contain, typed below its name, and the values ticked in its list of values, Stroom's
-/// own [ColumnValuesFilterPresenter]), paged, sorted and filtered by the server; a note of how many there are and
-/// how many pass the filters; their times in the chart's zone. Each event opens in Stroom as the chart's markers do,
-/// the dialog kept open.
+/// are (the text its values contain, typed below its name once the toolbar's filter button shows the filter row,
+/// and the values ticked in its list of values, Stroom's own [ColumnValuesFilterPresenter]), paged, sorted and
+/// filtered by the server; a note of how many there are and how many pass the filters; their times in the chart's
+/// zone. Each event opens in Stroom as the chart's markers do, the dialog kept open.
 public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
     private static final int INITIAL_WIDTH = 1100;
@@ -90,6 +91,7 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     private final PagerView pagerView;
     private final ColumnValuesFilterPresenter valuesFilterPresenter;
     private final MyDataGrid<AiSpanEvent> dataGrid;
+    private final InlineSvgToggleButton filterButton = new InlineSvgToggleButton();
     private final Headings headings = new Headings();
     private AiSpanEventsGrid grid = new AiSpanEventsGrid();
     private RestDataProvider<AiSpanEvent, ResultPage<AiSpanEvent>> dataProvider;
@@ -114,18 +116,31 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         this.pagerView = pagerView;
         this.valuesFilterPresenter = valuesFilterPresenter;
         dataGrid = new MyDataGrid<>(this, AiSpanEventsGrid.PAGE_SIZE);
-        // Its text filters always shown, as a dashboard table's are once shown.
-        dataGrid.addStyleName("showValueFilters ai-span-events-grid");
+        dataGrid.addStyleName("ai-span-events-grid");
         dataGrid.setHeadingListener(headings);
         dataGrid.setAllowHeaderSelection(true);
         dataGrid.setAllowMove(false);
         addColumns();
+        // The dashboard table's button showing or hiding the row of its columns' text filters, in the toolbar above
+        // the grid (asked for by the user 2026-11-29: shown by default they crowded the headings).
+        filterButton.setSvg(SvgImage.FILTER);
+        pagerView.addButton(filterButton);
+        showFilters();
         pagerView.setDataWidget(dataGrid);
         view.setDataView(pagerView);
         view.setOnLink(this::onOpen);
     }
 
-    /// Shows a bar's events, the first page in time order, none filtered.
+    @Override
+    protected void onBind() {
+        super.onBind();
+        registerHandler(filterButton.addClickHandler(event -> {
+            grid.toggleFilters();
+            showFilters();
+        }));
+    }
+
+    /// Shows a bar's events, the first page in time order, none filtered, the filter row hidden.
     ///
     /// @param chatId The chat the chart is in.
     /// @param of     The bar: its chart's table, id, name, count of events and the chart's zone.
@@ -135,6 +150,7 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         this.of = of;
         this.onLink = onLink;
         grid = new AiSpanEventsGrid();
+        showFilters();
         dataGrid.redrawHeaders();
         getView().setNote("");
         if (dataProvider == null) {
@@ -189,6 +205,18 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     private static ResultPage<AiSpanEvent> page(final AiSpanEvents events) {
         return new ResultPage<>(events.getEvents(), new PageResponse((long) events.getOffset(),
                 events.getEvents().size(), (long) events.getFiltered(), true));
+    }
+
+    // The filter row shown or hidden as the grid holds it, with the button's state and tooltip; hidden, its filters
+    // still apply, as a dashboard table's do.
+    private void showFilters() {
+        filterButton.setState(grid.showFilters());
+        filterButton.setTitle(grid.filtersTitle());
+        if (grid.showFilters()) {
+            dataGrid.addStyleName("showValueFilters");
+        } else {
+            dataGrid.removeStyleName("showValueFilters");
+        }
     }
 
     // The first page again, as sorted and filtered now.
