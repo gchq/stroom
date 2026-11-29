@@ -2929,6 +2929,13 @@ a.ai-stroom-link::after {
     background-color: color-mix(in srgb, var(--dialog__background-color) 85%, transparent);
 }
 
+/* A pinned one is opaque even where Stroom's transparency setting makes popups see-through (the headless checks of
+   2026-11-29: 80% with blur, less opaque than the hover tooltip). */
+.simplePopup-popup:has(.ai-gantt-tooltip:not(.ai-gantt-tooltip--hover)) .simplePopup-background-behind {
+    background-color: var(--dialog__background-color);
+    backdrop-filter: none;
+}
+
 /* The pinned tooltip's button copying its name, beside it. */
 .ai-gantt-tooltip-copy {
     flex: none;
@@ -3177,6 +3184,8 @@ a.ai-stroom-link::after {
 /* Styled as the buttons beside them are: their height, border, radius, font and colours. */
 .ai-gantt-select {
     box-sizing: border-box;
+    /* No browser default margin, so it lines up with the buttons (the headless checks: 1.9px higher). */
+    margin: 0;
     height: var(--ai-gantt-control-height, 22px);
     color: var(--control__text-color--disabled);
     background-color: transparent;

@@ -113,7 +113,7 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
         final Element target = event.getNativeEvent().getEventTarget().cast();
         final Element copy = target == null
                 ? null
-                : ElementUtil.findParent(target, element -> element.hasClassName(AiGanttTooltips.COPY_CLASS), 4);
+                : ElementUtil.findParent(target, element -> hasClass(element, AiGanttTooltips.COPY_CLASS), 4);
         if (copy != null) {
             event.preventDefault();
             if (ClipboardUtil.copy(copy.getAttribute(AiGanttTooltips.COPY_TEXT_ATTRIBUTE))) {
@@ -177,12 +177,19 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
                 .fire();
     }
 
+    // Whether an element has a class, read from its class attribute: hasClassName reads className, an
+    // SVGAnimatedString on an SVG element, and throws there (the headless checks of 2026-11-29: no hover tooltip and
+    // no copy from a click on the copy icon). A whole class, not a part of one ("ai-gantt" isn't "ai-gantt-task").
+    static boolean hasClass(final Element element, final String className) {
+        return (" " + element.getAttribute("class") + " ").contains(" " + className + " ");
+    }
+
     // Where a tooltip goes: one of a chart's bar or marker out of the way of its row (AiGanttTooltips#placement),
     // above or below it; one of anything else (a legend item, the help button) below it.
     private static PopupPosition position(final Element anchor) {
         final Rect bounds = boundsOf(anchor);
         final Element chart = ElementUtil.findParent(anchor, element ->
-                element.hasClassName(AiMermaidCharts.CHART_CLASS), 12);
+                hasClass(element, AiMermaidCharts.CHART_CLASS), 12);
         if (chart == null || (!anchor.hasAttribute(AiGanttChart.TASK_ATTRIBUTE)
                               && !anchor.hasAttribute(AiGanttChart.EDGE_ATTRIBUTE))) {
             return new PopupPosition(bounds.grow(GAP), PopupLocation.BELOW);
