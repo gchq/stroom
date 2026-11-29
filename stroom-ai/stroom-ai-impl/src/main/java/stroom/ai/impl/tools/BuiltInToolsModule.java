@@ -69,6 +69,7 @@ import stroom.ai.impl.tools.skills.ProposeSkillTool;
 import stroom.ai.impl.tools.skills.RunSkillTool;
 import stroom.ai.impl.tools.streams.StreamMetaTool;
 import stroom.ai.impl.tools.streams.XsltLookupsTool;
+import stroom.ai.impl.tools.time.ChatBrowserZones;
 import stroom.ai.impl.tools.time.GetCurrentDateTimeTool;
 import stroom.ai.impl.tools.time.GetCurrentDateTool;
 import stroom.ai.impl.tools.time.GetCurrentTimeTool;
@@ -170,6 +171,10 @@ public class BuiltInToolsModule extends AbstractModule {
                 .addBinding(ElasticIndexTemplatesTool.class);
 
         bind(RetentionFacts.class).to(StroomRetentionFacts.class);
+        // Bound here, not made just in time: Stroom's app injector is a child of a bootstrap injector, and Guice
+        // makes a just-in-time class in the bootstrap injector where it can, which has no chat database, so its
+        // optional AiDao was left out and no chat's zone was saved (chats 198 and 199).
+        bind(ChatBrowserZones.class);
 
         // The guides and conventions bundled for agents, bound by the module that bundles them (stroom-mcp-impl).
         OptionalBinder.newOptionalBinder(binder(), AgentKnowledge.class);

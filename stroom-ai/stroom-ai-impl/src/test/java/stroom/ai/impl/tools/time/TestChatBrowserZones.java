@@ -17,11 +17,21 @@
 package stroom.ai.impl.tools.time;
 
 import stroom.ai.impl.AiDao;
+import stroom.ai.impl.tools.BuiltInToolsModule;
+
+import com.google.inject.AbstractModule;
+import com.google.inject.Binding;
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import com.google.inject.Key;
+import com.google.inject.spi.Element;
+import com.google.inject.spi.Elements;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -126,5 +136,29 @@ class TestChatBrowserZones {
 
         assertThat(inMemory.get(1)).isEqualTo("Australia/Sydney");
         assertThat(inMemory.get(2)).isNull();
+    }
+
+    @Test
+    void madeInAChildInjectorAsStroomIsTheZoneIsSavedWithTheChat() {
+        // Stroom's app injector is a child of a bootstrap injector that has no chat database. A class Guice makes
+        // just in time is made in the bootstrap injector if it can be, and an optional dependency the bootstrap
+        // injector lacks is then left out: the zone was held in memory but never saved (chats 198 and 199).
+        final List<Element> zoneBindings = Elements.getElements(new BuiltInToolsModule()).stream()
+                .filter(element -> element instanceof final Binding<?> binding
+                                   && binding.getKey().equals(Key.get(ChatBrowserZones.class)))
+                .toList();
+        final Injector bootstrap = Guice.createInjector();
+        final Injector app = bootstrap.createChildInjector(Elements.getModule(zoneBindings), new AbstractModule() {
+            @Override
+            protected void configure() {
+                bind(AiDao.class).toInstance(aiDao);
+            }
+        });
+
+        final ChatBrowserZones fromApp = app.getInstance(ChatBrowserZones.class);
+        fromApp.record(1, "Australia/Sydney");
+
+        Mockito.verify(aiDao).setBrowserZone(1, "Australia/Sydney");
+        assertThat(app.getInstance(ChatBrowserZones.class)).isSameAs(fromApp);
     }
 }
