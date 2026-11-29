@@ -229,7 +229,9 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         assertThat(timeline.error()).as(timeline.text()).isFalse();
         assertThat(timeline.text()).contains("Times are in Australia/Canberra (+1")
                 .contains("), the user's Stroom time zone preference.");
-        assertThat(timeline.charts().get(onlyChart(timeline))).contains("Australia/Canberra");
+        // The chart's title gives its range of time and the zone's offset (decided by the user 2026-11-29).
+        assertThat(timeline.charts().get(onlyChart(timeline)))
+                .containsPattern("\\(GMT \\+1[01]:00(?: / \\+1[01]:00)?\\)");
     }
 
     @Test
@@ -315,7 +317,11 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         final String block = chart.charts().get(id);
         final MermaidGantt gantt = MermaidGanttParser.parse(block);
         assertThat(gantt.taskCount()).isPositive();
-        assertThat(block).contains("title What jsmith was working on (times in UTC)", "section Q3 finance proposal");
+        // Its range of time and zone (decided by the user 2026-11-29), e.g. "(2026-11-16 00:00 \u2013 2026-11-23 00:00
+        // (UTC))".
+        assertThat(block).containsPattern("title What jsmith was working on \\(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} "
+                                          + "\u2013 \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} \\(UTC\\)\\)")
+                .contains("section Q3 finance proposal");
         assertThat(chart.text()).doesNotContain("```mermaid", "section Q3 finance proposal");
 
         // The answer, as stored, holds the marker; the chart is drawn from the stored result.
