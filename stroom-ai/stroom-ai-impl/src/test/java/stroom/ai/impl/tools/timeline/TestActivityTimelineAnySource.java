@@ -1243,6 +1243,11 @@ class TestActivityTimelineAnySource {
                 .extracting(row -> row.get("bar_label"))
                 .allSatisfy(label -> assertThat(label).contains("View example.com").doesNotContain("https://"));
         assertThat(merged).allSatisfy(row -> assertThat(row.get("how")).startsWith("code: sharing "));
+        // What was done in each row of every level, as its events' labels lead with it, for the chart's "By action"
+        // colours (decided by the user 2026-11-29).
+        assertThat(merged).extracting(row -> row.get(TimelineTables.ACTION)).containsOnly("View");
+        assertThat(levels).extracting(row -> row.get(TimelineTables.ACTION)).contains("View", "Send", "Execute")
+                .doesNotContainNull().allSatisfy(action -> assertThat(action).isNotBlank());
         // Each finer row names its parent; each merged span's events are the events naming it, by count.
         final List<Map<String, String>> events = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)
                 .orElseThrow());

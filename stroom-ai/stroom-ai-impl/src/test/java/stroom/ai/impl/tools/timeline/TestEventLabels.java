@@ -199,6 +199,31 @@ class TestEventLabels {
     }
 
     @Test
+    void aSpansLeadActionIsItsCommonestIgnoringCaseATieGoingToTheFirstSeen() {
+        // Decided by the user 2026-11-29: the chart's "By action" colours, the word the span's label leads with.
+        final Event download = event("d1", "download", "chrome.exe", "Finance portal", null, null);
+        final Event view = event("v1", "view", "chrome.exe", "Finance portal", null, null);
+        final Event viewAgain = event("v2", "VIEW", "chrome.exe", "Finance portal", null, null);
+        final Event downloadAgain = event("d2", "download", "chrome.exe", "Finance portal", null, null);
+        final Event focus = new Event(0L, 0, "f1", Role.FOCUS, null, "ws-01", null, "Q3 Proposal.docx - Word", null,
+                null, null, null, null);
+        events.put("f1", focus);
+        final EventLabels labels = labels(List.of());
+
+        // Two of each: the action seen first; "View" and "VIEW" one, the first spelling kept.
+        assertThat(labels.leadAction(List.of(download, view, viewAgain, downloadAgain))).isEqualTo("Download");
+        assertThat(labels.leadAction(List.of(view, download, viewAgain))).isEqualTo("View");
+        assertThat(labels.leadAction(List.of(viewAgain, view, download))).isEqualTo("VIEW");
+        // As the span's label leads with it.
+        assertThat(labels.span(List.of(view, download, viewAgain))).startsWith("View/Download ");
+        // A focus counts only where nothing else was done.
+        assertThat(labels.leadAction(List.of(focus, focus, download))).isEqualTo("Download");
+        assertThat(labels.leadAction(List.of(focus))).isEqualTo("Focus");
+        assertThat(labels.leadAction(List.of())).isNull();
+        assertThat(labels.leadAction(null)).isNull();
+    }
+
+    @Test
     void aSpanWithNothingToDescribeIsNamedForItsTier() {
         // The four tiers (decided by the user 2026-11-29: themes, tasks, activities and events): a span of the
         // finest level, an activity, with nothing to describe is labelled as one.
@@ -436,11 +461,14 @@ class TestEventLabels {
         final Built built = new Built(List.of(span), new Timeline(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of()), List.of(), List.of());
 
-        final Built labelled = labels(List.of(policy)).labelled(built, byId);
+        final EventLabels labels = labels(List.of(policy));
+        final Built labelled = labels.labelled(built, byId);
 
         assertThat(labelled.spans()).extracting(Span::shownLabel)
                 .containsExactly("Visit invoices.corp.example (3 events)");
         assertThat(labelled.spans()).extracting(Span::label).containsExactly("invoices.corp.example");
+        // The action the chart colours by is the transformed one the label shows.
+        assertThat(labels.leadAction(List.copyOf(byId.values()))).isEqualTo("Visit");
     }
 
     private EventLabels labels(final List<CharacterisePolicy> policies) {

@@ -83,6 +83,9 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     /// one theme (its pieces, a bar a day or between long gaps, each labelled by its own children) are kept as one
     /// label, or shown as Other together, and share a colour (decided by the user 2026-11-29).
     static final String SERIES_COLUMN = "theme_label";
+    /// The column of what was done in a row of a level (as a timeline's levels table has it, e.g. `View`), which the
+    /// chat can colour it by (decided by the user 2026-11-29).
+    static final String ACTION_COLUMN = "action";
     /// The column of how many minutes of a row's time were active (e.g. a timeline's activity, from its first span
     /// to its last), shown with its length when its bar is pointed at.
     static final String ACTIVE_COLUMN = "active_minutes";
@@ -243,7 +246,8 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         // A table with levels of detail (its level, id and parent columns, as a timeline's activity levels have) is
         // drawn a level at a time in the chat.
         final int[] levels = {named(LEVEL_COLUMN, columns), named(ID_COLUMN, columns), named(PARENT_COLUMN,
-                columns), named(KIND_COLUMN, columns), named(SERIES_COLUMN, columns)};
+                columns), named(KIND_COLUMN, columns), named(SERIES_COLUMN, columns),
+                named(ACTION_COLUMN, columns)};
         final AboutColumns about = AboutColumns.in(columns);
         final RefColumns refs = RefColumns.in(columns);
 
@@ -324,7 +328,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         return rows.stream()
                 .map(row -> new Row(row.start(), row.end(), row.label(), ONE_LANE_NAME, row.startEvent(),
                         row.endEvent(), row.level(), row.id(), row.parent(), row.open(), row.about(), row.kind(),
-                        row.startRef(), row.endRef(), row.series()))
+                        row.startRef(), row.endRef(), row.series(), row.action()))
                 .toList();
     }
 
@@ -381,14 +385,16 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                     : cell(row, levels[3])).withRefs(refs.startOf(row), refs.endOf(row)).withSeries(levels[0] < 0
                     || levels[4] < 0
                     ? null
-                    : cell(row, levels[4])));
+                    : cell(row, levels[4])).withAction(levels[0] < 0 || levels[5] < 0
+                    ? null
+                    : cell(row, levels[5])));
         }
         for (final int i : open) {
             final Row row = rows.get(i);
             // Still open: no event ends it.
             rows.set(i, new Row(row.start(), Math.max(row.start(), latest), row.label(), row.lane(), row.startEvent(),
                     null, row.level(), row.id(), row.parent(), true, row.about(), row.kind(), row.startRef(), null,
-                    row.series()));
+                    row.series(), row.action()));
         }
         if (!open.isEmpty()) {
             folded.add("Drew " + open.size() + " row(s) with no end in " + columns.get(end) + " to the end of the "

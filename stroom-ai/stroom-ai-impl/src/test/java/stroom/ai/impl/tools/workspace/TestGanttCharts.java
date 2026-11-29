@@ -176,6 +176,10 @@ class TestGanttCharts {
                         ? body
                         : body.substring(0, note))
                         .doesNotContain(":", ";", "#", "%", "\"", "'", "`", "<", ">", "{", "}");
+            } else if (body.startsWith("%% name ")) {
+                // A cut name's whole text: a comment, which may hold `:` and `,`, but no other syntax.
+                assertThat(body.substring("%% name ".length()))
+                        .doesNotContain(";", "#", "%", "\"", "'", "`", "<", ">", "{", "}");
             } else if (!body.startsWith("axisFormat") && !body.startsWith("dateFormat") && !body.equals("gantt")) {
                 // A task: its name has no syntax, its data only the times.
                 final String name = body.substring(0, body.indexOf(" :"));

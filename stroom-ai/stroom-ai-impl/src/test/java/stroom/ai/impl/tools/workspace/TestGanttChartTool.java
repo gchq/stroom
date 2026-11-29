@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -339,6 +340,68 @@ class TestGanttChartTool {
                         org.assertj.core.groups.Tuple.tuple("Run tests", "Browse and build +3"),
                         org.assertj.core.groups.Tuple.tuple("Edit notes", null));
         assertThat(spans).doesNotContain("%% series");
+    }
+
+    @Test
+    void aLevelsTablesActionIsEachRowsActionAndATableWithoutLevelsHasNone() {
+        // Decided by the user 2026-11-29: the chat's "By action" colours, from the timeline's levels table; the spans
+        // table's own action column (a pair's types) isn't a level's, so it is drawn as before.
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), """
+                id,level,parent,start,end,bar_label,lane,action
+                a1,1,,2026-11-23T09:00:00Z,2026-11-23T10:00:00Z,Browse,ws-01,View
+                m1,2,a1,2026-11-23T09:00:00Z,2026-11-23T09:30:00Z,Fetch,ws-01,Download
+                e1,3,m1,2026-11-23T09:05:00Z,2026-11-23T09:05:00Z,Get report,ws-01,Download
+                s1,3,m1,2026-11-23T09:10:00Z,2026-11-23T09:20:00Z,Idle,ws-01,
+                """, null);
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/spans.csv"), """
+                span,start,end,label,lane,action
+                s1,2026-11-23T09:00:00Z,2026-11-23T10:00:00Z,Edit notes,ws-01,Open-File/Close-File
+                """, null);
+
+        final String levels = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"UTC\"}"));
+        final String spans = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":"
+                                         + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":"
+                                         + "\"UTC\"}"));
+
+        assertThat(MermaidGanttParser.parse(levels).getSections()).flatExtracting(MermaidGantt.Section::tasks)
+                .extracting(MermaidGantt.Task::name, MermaidGantt.Task::action)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("Browse", "View"),
+                        org.assertj.core.groups.Tuple.tuple("Fetch", "Download"),
+                        org.assertj.core.groups.Tuple.tuple("Get report", "Download"),
+                        org.assertj.core.groups.Tuple.tuple("Idle", null));
+        assertThat(spans).doesNotContain("%% action");
+    }
+
+    @Test
+    void aBarsWholeNameIsWrittenOnlyWhereItsNameWasCutAndCutFromTheMiddleToTheLongest() {
+        // Decided by the user 2026-11-29: the chat's pinned tooltip and its copy button show a bar's whole name,
+        // at most 100 characters, cut from the middle past that.
+        final String cut = "Execute/Terminate C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE";
+        final String long1 = "View " + "a".repeat(100) + " end";
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), "id,level,parent,start,end,"
+                                                                                          + "bar_label,lane\n"
+                + "a1,1,,2026-11-23T09:00:00Z,2026-11-23T10:00:00Z,\"" + cut + "\",ws-01\n"
+                + "a2,1,,2026-11-23T11:00:00Z,2026-11-23T12:00:00Z,Short name,ws-01\n"
+                + "a3,1,,2026-11-23T13:00:00Z,2026-11-23T14:00:00Z," + long1 + ",ws-01\n", null);
+
+        final String levels = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"UTC\"}"));
+
+        final List<MermaidGantt.Task> tasks = MermaidGanttParser.parse(levels).getSections().stream()
+                .flatMap(section -> section.tasks().stream()).toList();
+        assertThat(tasks).extracting(MermaidGantt.Task::name).allSatisfy(name ->
+                assertThat(name).hasSizeLessThanOrEqualTo(GanttCharts.MAX_LABEL_CHARS));
+        // Its colon kept, which a task's name can't hold.
+        assertThat(tasks.get(0).fullName()).isEqualTo(cut);
+        assertThat(tasks.get(1).fullName()).isNull();
+        assertThat(tasks.get(1).wholeName()).isEqualTo("Short name");
+        assertThat(tasks.get(2).fullName()).hasSize(MermaidGanttParser.MAX_NAME_CHARS).startsWith("View aaa")
+                .endsWith("aa end").contains("…");
+        // Written for the two cut only.
+        assertThat(levels.split("%% name ", -1)).hasSize(3);
     }
 
     @Test

@@ -175,17 +175,11 @@ final class EventLabels {
         if (its.isEmpty()) {
             return null;
         }
-        final Map<String, Count> actions = new LinkedHashMap<>();
         final Map<String, Count> things = new LinkedHashMap<>();
-        // A focus is where the user's attention was, not something done: it leads only a span of nothing else.
-        final boolean onlyFocus = its.stream().allMatch(event -> event.role() == TimelineSessions.Role.FOCUS);
         for (final Event event : its) {
-            if (onlyFocus || event.role() != TimelineSessions.Role.FOCUS) {
-                NullSafe.consume(action(event), action -> count(actions, action));
-            }
             NullSafe.consume(thing(event), thing -> count(things, thing));
         }
-        final List<String> ranked = ranked(actions);
+        final List<String> ranked = rankedActions(its);
         final String lead = ranked.isEmpty()
                 ? null
                 : String.join("/", ranked.subList(0, Math.min(SPAN_ACTIONS, ranked.size())))
@@ -222,14 +216,7 @@ final class EventLabels {
         } else if (NullSafe.isBlankString(shared)) {
             return span(its, null);
         }
-        final Map<String, Count> actions = new LinkedHashMap<>();
-        final boolean onlyFocus = its.stream().allMatch(event -> event.role() == TimelineSessions.Role.FOCUS);
-        for (final Event event : its) {
-            if (onlyFocus || event.role() != TimelineSessions.Role.FOCUS) {
-                NullSafe.consume(action(event), action -> count(actions, action));
-            }
-        }
-        final List<String> ranked = ranked(actions);
+        final List<String> ranked = rankedActions(its);
         final String lead = ranked.isEmpty()
                 ? null
                 : String.join("/", ranked.subList(0, Math.min(SPAN_ACTIONS, ranked.size())))
@@ -242,6 +229,17 @@ final class EventLabels {
                 ? 0
                 : 1);
         return join(lead, cutMiddle(flat(shared), Math.max(10, room))) + count;
+    }
+
+    /// @param events Some events: a span's, a task's or a theme's.
+    /// @return Their commonest action, the one a span's label leads with ([#span(List)]: counted ignoring case, the
+    /// first spelling kept; a tie goes to the action seen first in the events' order; a focus counted only where
+    /// every event is one), for the chat's chart to colour by (decided by the user 2026-11-29); null for none.
+    String leadAction(final List<Event> events) {
+        final List<String> ranked = rankedActions(NullSafe.list(events).stream().filter(Objects::nonNull).toList());
+        return ranked.isEmpty()
+                ? null
+                : ranked.getFirst();
     }
 
     /// @param built The spans worked out.
@@ -272,6 +270,19 @@ final class EventLabels {
         return NullSafe.string(label) + " (" + events + (events == 1
                 ? " event)"
                 : " events)");
+    }
+
+    // Some events' actions, the most first, then in the order first seen. A focus is where the user's attention was,
+    // not something done: it leads only events of nothing else.
+    private List<String> rankedActions(final List<Event> its) {
+        final Map<String, Count> actions = new LinkedHashMap<>();
+        final boolean onlyFocus = its.stream().allMatch(event -> event.role() == TimelineSessions.Role.FOCUS);
+        for (final Event event : its) {
+            if (onlyFocus || event.role() != TimelineSessions.Role.FOCUS) {
+                NullSafe.consume(action(event), action -> count(actions, action));
+            }
+        }
+        return ranked(actions);
     }
 
     private SourceFields sourceOf(final Event event) {
