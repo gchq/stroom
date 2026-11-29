@@ -28,6 +28,7 @@ import stroom.ai.impl.TabSnapshots;
 import stroom.ai.impl.tools.FormAnswers;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.SessionLimits;
+import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
@@ -163,6 +164,7 @@ class TestActivityTimelineAnySource {
     // The account and host each event added holds.
     private String eventUser = "pat";
     private String eventHost = "ws-09";
+    private int callIds;
 
     @BeforeEach
     void setUp() {
@@ -2520,13 +2522,12 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> first = arguments(Map.of("timeFrom", "2026-11-01T00:00:00Z", "timeTo",
                 "2026-11-01T18:00:00Z"));
         first.remove("sources");
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(first, false)), chat);
+        tool.execute(nextCall(first), chat);
         assertThat(sourceForms(questions)).isEqualTo(1);
         final Map<String, Object> second = arguments(Map.of());
         second.remove("sources");
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                second, false)), chat).text();
+        final String text = tool.execute(nextCall(second), chat).text();
 
         assertThat(sourceForms(questions)).isEqualTo(1);
         assertThat(text).contains("Sources: as the user chose earlier in this chat (all supported data sources)")
@@ -2540,16 +2541,32 @@ class TestActivityTimelineAnySource {
         final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
         final Map<String, Object> asking = arguments(Map.of());
         asking.remove("sources");
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(asking, false)), chat);
+        tool.execute(nextCall(asking), chat);
 
-        final String named = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of()), false)), chat).text();
-        final String again = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                asking, false)), chat).text();
+        final String named = tool.execute(nextCall(arguments(Map.of())), chat).text();
+        final String again = tool.execute(nextCall(asking), chat).text();
 
         assertThat(named).contains("Sources: the call's.");
         assertThat(again).contains("Sources: as the user chose earlier in this chat (all supported data sources)");
         assertThat(sourceForms(questions)).isEqualTo(1);
+    }
+
+    @Test
+    void theCallThatAskedMadeAgainOnceItsFormsAreAnsweredSaysTheUserChoseThemNotEarlier() {
+        // A chat makes the call again after each of its forms is answered (case 117: its effort form after the
+        // sources forms), giving it its own answers: its result says how they were chosen as before.
+        week();
+        final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.ALL));
+        final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
+        final Map<String, Object> asking = arguments(Map.of());
+        asking.remove("sources");
+        final ToolCall call = nextCall(asking);
+        tool.execute(call, chat);
+
+        final String again = tool.execute(call, chat).text();
+
+        assertThat(again).contains("Sources: all supported data sources, as the user chose");
+        assertThat(sourceForms(questions)).isEqualTo(2);
     }
 
     @Test
@@ -2559,15 +2576,15 @@ class TestActivityTimelineAnySource {
         final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
         final Map<String, Object> asking = arguments(Map.of());
         asking.remove("sources");
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(asking, false)), chat);
+        tool.execute(nextCall(asking), chat);
 
         final Map<String, Object> upper = new LinkedHashMap<>(asking);
         upper.put("entity", "PAT");
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(upper, false)), chat);
+        tool.execute(nextCall(upper), chat);
         assertThat(sourceForms(questions)).isEqualTo(1);
         final Map<String, Object> other = new LinkedHashMap<>(asking);
         other.put("entity", "bob");
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(other, false)), chat);
+        tool.execute(nextCall(other), chat);
 
         assertThat(sourceForms(questions)).isEqualTo(2);
     }
@@ -2581,11 +2598,10 @@ class TestActivityTimelineAnySource {
         final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
         final Map<String, Object> asking = arguments(Map.of());
         asking.remove("sources");
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(asking, false)), chat);
+        tool.execute(nextCall(asking), chat);
         assertThat(questions.forms).hasSize(2);
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                asking, false)), chat).text();
+        final String text = tool.execute(nextCall(asking), chat).text();
 
         assertThat(questions.forms).hasSize(2);
         assertThat(text).contains("Sources: as the user chose earlier in this chat (the data sources matching their "
@@ -3610,6 +3626,12 @@ class TestActivityTimelineAnySource {
                 .userQuestions(UserQuestions.NONE)
                 .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
                 .build();
+    }
+
+    // A call of the tool with an id of its own, as each of a chat's calls has.
+    private ToolCall nextCall(final Map<String, Object> arguments) {
+        return new ToolCall("call-" + ++callIds, ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments,
+                false));
     }
 
     // How many forms asked which sources.

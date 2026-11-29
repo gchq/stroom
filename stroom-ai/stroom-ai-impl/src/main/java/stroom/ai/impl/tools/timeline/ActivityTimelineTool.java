@@ -4310,8 +4310,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     // The sources asked in the chat's form, once per person in a chat (chat 202, 2026-11-30: asked again for the
-    // same user's second call with a period): the user's earlier answer for them reused where it still gives
-    // sources, else asked, the answer kept. Where no form can ask, chosen as before, nothing reused or kept.
+    // same user's second call with a period): the user's answer for them in an earlier call reused where it still
+    // gives sources, else asked, the answer kept (this call, made again once each of its forms is answered, is given
+    // its own answers by the chat). Where no form can ask, chosen as before, nothing reused or kept.
     private TimelineSourceChoice.Chosen askedOnce(final ToolCall request,
                                                   final ToolCallContext context,
                                                   final Who who,
@@ -4324,7 +4325,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final SessionWorkspace workspace = canAsk
                 ? context.workspace().orElse(null)
                 : null;
-        final TimelineSourceChoice.Answer earlier = TimelineSourceAnswers.find(workspace, who.label());
+        final TimelineSourceChoice.Answer earlier = TimelineSourceAnswers.find(workspace, who.label(), request.id());
         final TimelineSourceChoice.Chosen reused = earlier == null
                 ? null
                 : sourceChoice.reuse(earlier, context, from, to, attached);
@@ -4333,7 +4334,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final TimelineSourceChoice.Chosen chosen = sourceChoice.choose(request, context, NAME, from, to, attached,
                 tableFrom, tableTo);
-        TimelineSourceAnswers.keep(workspace, who.label(), chosen.answer());
+        TimelineSourceAnswers.keep(workspace, who.label(), chosen.answer(), request.id());
         return chosen;
     }
 

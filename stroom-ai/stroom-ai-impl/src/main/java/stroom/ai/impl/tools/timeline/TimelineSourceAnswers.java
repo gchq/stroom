@@ -29,7 +29,9 @@ import java.util.Map;
 
 /// The user's answers to the timeline's sources form, kept in the chat's workspace by whose timeline it was (the
 /// person or entity, in any case), so a later call for them naming no sources isn't asked again (chat 202,
-/// 2026-11-30). A new chat has its own workspace, so asks afresh; the file survives a node restart.
+/// 2026-11-30). The call that asked isn't given it: made again after each of its forms is answered, it is given
+/// its own answers by the chat, and says how they were chosen as before. A new chat has its own workspace, so asks
+/// afresh; the file survives a node restart.
 final class TimelineSourceAnswers {
 
     /// The file the chat's answers are kept in.
@@ -38,6 +40,7 @@ final class TimelineSourceAnswers {
     private static final String KIND = "kind";
     private static final String INDEXES = "indexes";
     private static final String SAID = "said";
+    private static final String CALL = "call";
 
     private TimelineSourceAnswers() {
         // Static only.
@@ -45,13 +48,14 @@ final class TimelineSourceAnswers {
 
     /// @param workspace The chat's workspace, or null.
     /// @param who       Whose timeline: the person id or entity.
-    /// @return The user's answer for them earlier in the chat; null for none (or one that can't be read).
-    static TimelineSourceChoice.Answer find(final SessionWorkspace workspace, final String who) {
+    /// @param callId    The call's id: an answer it gave itself, before it was made again, isn't found.
+    /// @return The user's answer for them in an earlier call of the chat; null for none (or one that can't be read).
+    static TimelineSourceChoice.Answer find(final SessionWorkspace workspace, final String who, final String callId) {
         if (NullSafe.isBlankString(who)) {
             return null;
         }
         final Object entry = read(workspace).get(key(who));
-        if (!(entry instanceof final Map<?, ?> map)) {
+        if (!(entry instanceof final Map<?, ?> map) || (callId != null && callId.equals(map.get(CALL)))) {
             return null;
         }
         try {
@@ -72,7 +76,11 @@ final class TimelineSourceAnswers {
     /// @param workspace The chat's workspace, or null (nothing kept).
     /// @param who       Whose timeline: the person id or entity.
     /// @param answer    The user's answer, or null (nothing kept).
-    static void keep(final SessionWorkspace workspace, final String who, final TimelineSourceChoice.Answer answer) {
+    /// @param callId    The id of the call that asked, or null.
+    static void keep(final SessionWorkspace workspace,
+                     final String who,
+                     final TimelineSourceChoice.Answer answer,
+                     final String callId) {
         if (workspace == null || answer == null || NullSafe.isBlankString(who)) {
             return;
         }
@@ -81,6 +89,7 @@ final class TimelineSourceAnswers {
         entry.put(KIND, answer.kind().name());
         entry.put(INDEXES, answer.indexes());
         entry.put(SAID, answer.said());
+        NullSafe.consume(callId, id -> entry.put(CALL, id));
         all.put(key(who), entry);
         try {
             workspace.write(WorkspacePath.parse(FILE), JsonUtil.writeValueAsString(all, true), null);

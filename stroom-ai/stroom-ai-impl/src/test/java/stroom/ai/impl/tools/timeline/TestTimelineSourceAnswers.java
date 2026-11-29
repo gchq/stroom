@@ -44,29 +44,39 @@ class TestTimelineSourceAnswers {
     void anAnswerKeptIsFoundForTheSamePersonInAnyCaseAndNotForAnother() {
         final SessionWorkspace workspace = workspace(new FakeTabWorkspace(tempDir));
 
-        TimelineSourceAnswers.keep(workspace, "QQuigley", EVENTS);
+        TimelineSourceAnswers.keep(workspace, "QQuigley", EVENTS, "call-1");
 
-        assertThat(TimelineSourceAnswers.find(workspace, " qquigley ")).isEqualTo(EVENTS);
-        assertThat(TimelineSourceAnswers.find(workspace, "bob")).isNull();
+        assertThat(TimelineSourceAnswers.find(workspace, " qquigley ", "call-2")).isEqualTo(EVENTS);
+        assertThat(TimelineSourceAnswers.find(workspace, "bob", "call-2")).isNull();
+    }
+
+    @Test
+    void theCallThatGaveTheAnswerIsntGivenItWhenMadeAgain() {
+        final SessionWorkspace workspace = workspace(new FakeTabWorkspace(tempDir));
+
+        TimelineSourceAnswers.keep(workspace, "pat", ALL, "call-1");
+
+        assertThat(TimelineSourceAnswers.find(workspace, "pat", "call-1")).isNull();
+        assertThat(TimelineSourceAnswers.find(workspace, "pat", "call-2")).isEqualTo(ALL);
     }
 
     @Test
     void aLaterAnswerForThePersonReplacesTheirEarlierOneAndLeavesOthersAlone() {
         final SessionWorkspace workspace = workspace(new FakeTabWorkspace(tempDir));
-        TimelineSourceAnswers.keep(workspace, "pat", ALL);
-        TimelineSourceAnswers.keep(workspace, "bob", ALL);
+        TimelineSourceAnswers.keep(workspace, "pat", ALL, "call-1");
+        TimelineSourceAnswers.keep(workspace, "bob", ALL, "call-1");
 
-        TimelineSourceAnswers.keep(workspace, "pat", EVENTS);
+        TimelineSourceAnswers.keep(workspace, "pat", EVENTS, "call-1");
 
-        assertThat(TimelineSourceAnswers.find(workspace, "pat")).isEqualTo(EVENTS);
-        assertThat(TimelineSourceAnswers.find(workspace, "bob")).isEqualTo(ALL);
+        assertThat(TimelineSourceAnswers.find(workspace, "pat", "call-2")).isEqualTo(EVENTS);
+        assertThat(TimelineSourceAnswers.find(workspace, "bob", "call-2")).isEqualTo(ALL);
     }
 
     @Test
     void anotherChatsWorkspaceHoldsNoneOfThem() {
-        TimelineSourceAnswers.keep(workspace(new FakeTabWorkspace(tempDir)), "pat", ALL);
+        TimelineSourceAnswers.keep(workspace(new FakeTabWorkspace(tempDir)), "pat", ALL, "call-1");
 
-        assertThat(TimelineSourceAnswers.find(workspace(new FakeTabWorkspace(tempDir)), "pat")).isNull();
+        assertThat(TimelineSourceAnswers.find(workspace(new FakeTabWorkspace(tempDir)), "pat", "call-2")).isNull();
     }
 
     @Test
@@ -74,13 +84,13 @@ class TestTimelineSourceAnswers {
         final FakeTabWorkspace files = new FakeTabWorkspace(tempDir);
         final SessionWorkspace workspace = workspace(files);
 
-        TimelineSourceAnswers.keep(null, "pat", ALL);
-        TimelineSourceAnswers.keep(workspace, "pat", null);
-        TimelineSourceAnswers.keep(workspace, " ", ALL);
+        TimelineSourceAnswers.keep(null, "pat", ALL, "call-1");
+        TimelineSourceAnswers.keep(workspace, "pat", null, "call-1");
+        TimelineSourceAnswers.keep(workspace, " ", ALL, "call-1");
 
         assertThat(files.paths()).isEmpty();
-        assertThat(TimelineSourceAnswers.find(null, "pat")).isNull();
-        assertThat(TimelineSourceAnswers.find(workspace, null)).isNull();
+        assertThat(TimelineSourceAnswers.find(null, "pat", "call-2")).isNull();
+        assertThat(TimelineSourceAnswers.find(workspace, null, "call-2")).isNull();
     }
 
     @Test
@@ -90,12 +100,12 @@ class TestTimelineSourceAnswers {
         workspace.write(WorkspacePath.parse(TimelineSourceAnswers.FILE), "{\"pat\": {\"kind\": \"SOME\"}, "
                                                                           + "\"bob\": \"all\"}", null);
 
-        assertThat(TimelineSourceAnswers.find(workspace, "pat")).isNull();
-        assertThat(TimelineSourceAnswers.find(workspace, "bob")).isNull();
+        assertThat(TimelineSourceAnswers.find(workspace, "pat", "call-2")).isNull();
+        assertThat(TimelineSourceAnswers.find(workspace, "bob", "call-2")).isNull();
 
         workspace.write(WorkspacePath.parse(TimelineSourceAnswers.FILE), "not json", null);
 
-        assertThat(TimelineSourceAnswers.find(workspace, "pat")).isNull();
+        assertThat(TimelineSourceAnswers.find(workspace, "pat", "call-2")).isNull();
     }
 
     // A chat's workspace reading back what is written to it.
