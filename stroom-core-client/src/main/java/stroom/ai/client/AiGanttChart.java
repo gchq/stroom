@@ -52,8 +52,8 @@ import java.util.Set;
 /// Lanes: tasks are packed into as few rows as don't overlap, a parent always above its children and each family
 /// (a task and the tasks under it in its lane) in rows of its own, side by side with other families where they
 /// don't overlap in time. A chart whose lanes are all days (sections named `YYYY-MM-DD`, as gantt_chart's "by day"
-/// charts are) is drawn on the time of day, 00:00 to 24:00, shared by every lane, each task at its time of day in
-/// its day's lane (and in the next day's where it runs past midnight); its zoom is on the time of day too.
+/// charts are) is drawn on the time of day, midnight to midnight, shared by every lane, each task at its time of
+/// day in its day's lane (and in the next day's where it runs past midnight); its zoom is on the time of day too.
 ///
 /// Axis: the times closest to the plot, the dates in a second row below them (each date once, at its first tick or
 /// at midnight; a first day too short for its date at its first tick has it ending at the next midnight); the step
@@ -642,9 +642,9 @@ final class AiGanttChart {
     /// @param scale    Where times are drawn.
     /// @param dayLanes True where the lanes are days and the times are times of day.
     /// @return The axis's labels: a time at each tick in the first row, in a format chosen from the ticks' step
-    /// (seconds under a minute, hours and minutes under a day, else the day and month; a time of day, to 24:00,
-    /// where lanes are days); and, but where lanes are days, the dates in the second row, each once: at the first
-    /// tick and at each midnight, or the years where the ticks are days apart. A first day with no room for its
+    /// (seconds under a minute, hours and minutes under a day, else the day and month; a time of day where lanes
+    /// are days; a midnight always 00:00, never 24:00); and, but where lanes are days, the dates in the second row,
+    /// each once: at the first tick and at each midnight, or the years where the ticks are days apart. A first day with no room for its
     /// date at its first tick (the next date would be written over it), or with no tick of its own (a span from the
     /// evening before the first midnight), has its date ending just before the next midnight's.
     static List<AxisLabel> axisLabels(final Scale scale, final boolean dayLanes) {
@@ -658,9 +658,8 @@ final class AiGanttChart {
                         ? "%H:%M"
                         : "%d %b";
         for (final long tick : ticks) {
-            labels.add(new AxisLabel(scale.position(tick), dayLanes && tick >= DAY
-                    ? "24:00"
-                    : format(tick, timeFormat), 1, false));
+            // A day's end reads 00:00 (the next day's start), never 24:00.
+            labels.add(new AxisLabel(scale.position(tick), format(tick, timeFormat), 1, false));
         }
         if (dayLanes) {
             return labels;
@@ -1438,7 +1437,7 @@ final class AiGanttChart {
     /// How a chart is drawn.
     ///
     /// @param level     The level of detail of a chart with levels.
-    /// @param view      The span to draw, or null for the whole period (00:00 to 24:00 where lanes are days).
+    /// @param view      The span to draw, or null for the whole period (midnight to midnight where lanes are days).
     /// @param width     The width to draw it at.
     /// @param highlight The series picked out, or null for none.
     /// @param links     True to show every child-to-parent connector.

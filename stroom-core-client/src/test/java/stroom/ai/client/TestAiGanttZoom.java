@@ -295,6 +295,32 @@ class TestAiGanttZoom {
     }
 
     @Test
+    void theAxisShowsTimesWithinADayAndTheDateAtEachMidnightItCrossesNever24() {
+        // Chat 197 (2026-11-29): adaptive to the span shown, zoomed or not.
+        // Within a day: times only on the ticks (the date once, below).
+        final List<AiGanttChart.AxisLabel> day = AiGanttChart.axisLabels(new Scale(NINE, NINE + 8 * HOUR, 162,
+                700), false);
+        assertThat(texts(day, 1)).allMatch(text -> text.matches("\\d\\d:\\d\\d"));
+        assertThat(texts(day, 2)).containsExactly("Mon 23 Nov 2026");
+        // Zoomed within a day, to minutes: still times.
+        assertThat(texts(AiGanttChart.axisLabels(new Scale(NINE, NINE + 20 * MINUTE, 162, 700), false), 1))
+                .startsWith("09:00", "09:05");
+        // Two days: 00:00 at the midnight, its date beneath it; never 24:00.
+        final long two = NINE - 9 * HOUR;
+        final List<AiGanttChart.AxisLabel> days = AiGanttChart.axisLabels(new Scale(two, two + 2 * DAY, 162, 700),
+                false);
+        assertThat(texts(days, 1)).contains("00:00").doesNotContain("24:00");
+        assertThat(texts(days, 2)).containsExactly("Mon 23 Nov 2026", "Tue 24 Nov 2026", "Wed 25 Nov 2026");
+        final double midnight = days.stream().filter(label -> label.row() == 1 && "00:00".equals(label.text()))
+                .skip(1).findFirst().orElseThrow().x();
+        assertThat(days.stream().filter(label -> label.row() == 2).toList().get(1).x()).isEqualTo(midnight);
+        // A week: the date in place of 00:00 at each midnight.
+        final List<AiGanttChart.AxisLabel> week = AiGanttChart.axisLabels(new Scale(two, two + 7 * DAY, 162, 700),
+                false);
+        assertThat(texts(week, 1)).startsWith("23 Nov", "24 Nov").doesNotContain("00:00", "24:00");
+    }
+
+    @Test
     void ticksForASpanOfDaysShowTheDayAndTheYearOnce() {
         final List<AiGanttChart.AxisLabel> labels = AiGanttChart.axisLabels(new Scale(NINE, NINE + 5 * DAY, 162,
                 700), false);
@@ -312,10 +338,11 @@ class TestAiGanttZoom {
     }
 
     @Test
-    void dayLanesHaveTheTimeOfDayFromMidnightTo24AndNoDates() {
+    void dayLanesHaveTheTimeOfDayFromMidnightToMidnightAndNoDates() {
+        // Chat 197 (2026-11-29): the day's end read 24:00, an impossible time.
         final List<AiGanttChart.AxisLabel> labels = AiGanttChart.axisLabels(new Scale(0, DAY, 162, 700), true);
 
-        assertThat(texts(labels, 1)).containsExactly("00:00", "06:00", "12:00", "18:00", "24:00");
+        assertThat(texts(labels, 1)).containsExactly("00:00", "06:00", "12:00", "18:00", "00:00");
         assertThat(texts(labels, 2)).isEmpty();
         // Zoomed to a morning: finer, still times of day.
         assertThat(texts(AiGanttChart.axisLabels(new Scale(4 * HOUR, 7 * HOUR, 162, 700), true), 1))
@@ -333,8 +360,9 @@ class TestAiGanttZoom {
         final long day = MermaidGantt.wallClock(2026, 10, 26, 0, 0, 0, 0);
         assertThat(AiGanttZoom.pointerText(new Scale(0, DAY, 100, 500), 400, true, day))
                 .isEqualTo("Mon 26 Oct 2026 18:00");
+        // The lane's end: the next day's midnight, never 24:00.
         assertThat(AiGanttZoom.pointerText(new Scale(0, DAY, 100, 500), 500, true, day))
-                .isEqualTo("Mon 26 Oct 2026 24:00");
+                .isEqualTo("Tue 27 Oct 2026 00:00");
         // Its label right of the pointer, or left of it near the plot's right.
         assertThat(AiGanttZoom.labelLeft(200, 100, 100, 500)).isEqualTo(208);
         assertThat(AiGanttZoom.labelLeft(450, 100, 100, 500)).isEqualTo(342);
@@ -348,7 +376,7 @@ class TestAiGanttZoom {
         assertThat(AiGanttZoom.bandTexts(scale, 300, 200, false)).containsExactly("23 Nov 10:00", "23 Nov 11:00");
         // Lanes by day: times of day.
         assertThat(AiGanttZoom.bandTexts(new Scale(0, DAY, 100, 500), 100, 500, true))
-                .containsExactly("00:00", "24:00");
+                .containsExactly("00:00", "00:00");
         assertThat(AiGanttZoom.bandTexts(new Scale(0, 2 * HOUR, 100, 500), 100, 150, true))
                 .containsExactly("00:00:00", "00:15:00");
     }

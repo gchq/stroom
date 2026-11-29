@@ -656,8 +656,8 @@ class TestAiGanttChart {
         final String monday = group(svg, key(gantt, "a1_2"));
         assertThat(monday).contains(" x=\"162\" ");
         assertThat(barWidth(monday)).isGreaterThan(0.29 * 538);
-        // The axis the time of day only: no dates, to 24:00.
-        assertThat(svg).contains(">00:00</text>", ">24:00</text>").doesNotContain("ai-gantt-date");
+        // The axis the time of day only: no dates, midnight to midnight, never 24:00.
+        assertThat(svg).contains(">00:00</text>").doesNotContain(">24:00</text>", "ai-gantt-date");
         assertThat(AiGanttChart.dayStart("2026-10-25 Sun")).isEqualTo(MermaidGantt.wallClock(2026, 10, 25, 0, 0, 0,
                 0));
         assertThat(AiGanttChart.dayStart("host-1")).isEqualTo(-1);

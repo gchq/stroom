@@ -35,7 +35,6 @@ final class AiGanttZoom {
     static final long MIN_SPAN = 1_000L;
 
     private static final long HOUR = 3_600_000L;
-    private static final long DAY = MermaidGantt.MILLIS_PER_DAY;
     private static final String DATE_FORMAT = "%a %d %b %Y";
     // The room between the pointer and its label.
     private static final double LABEL_GAP = 8;
@@ -95,12 +94,13 @@ final class AiGanttZoom {
     /// @param dayLanes True where the lanes are days.
     /// @param laneDay  The first time of the day of the lane pointed at, where lanes are days.
     /// @return The time under the pointer, for its label: the day and the time (with seconds where the span drawn
-    /// is two hours or less); where lanes are days, the lane's day and the time of day.
+    /// is two hours or less); where lanes are days, the lane's day and the time of day (the lane's end the next
+    /// day's 00:00).
     static String pointerText(final Scale scale, final double x, final boolean dayLanes, final long laneDay) {
         final long time = timeAt(scale, x);
         return AiGanttChart.format(dayLanes
-                ? laneDay
-                : time, DATE_FORMAT) + " " + clock(scale, time, dayLanes);
+                ? laneDay + time
+                : time, DATE_FORMAT) + " " + clock(scale, time);
     }
 
     /// @param scale    Where times are drawn now.
@@ -153,19 +153,14 @@ final class AiGanttZoom {
     // A band's edge: the time of day where lanes are days, else the day and time.
     private static String edgeText(final Scale scale, final long time, final boolean dayLanes) {
         return dayLanes
-                ? clock(scale, time, true)
-                : AiGanttChart.format(time, "%d %b") + " " + clock(scale, time, false);
+                ? clock(scale, time)
+                : AiGanttChart.format(time, "%d %b") + " " + clock(scale, time);
     }
 
-    // A time's clock: hours and minutes, and seconds where the span drawn is two hours or less; a time of day at the
-    // day's end is 24:00.
-    private static String clock(final Scale scale, final long time, final boolean dayLanes) {
+    // A time's clock: hours and minutes, and seconds where the span drawn is two hours or less; the day's end is the
+    // next day's 00:00, never 24:00.
+    private static String clock(final Scale scale, final long time) {
         final boolean seconds = scale.to() - scale.from() <= 2 * HOUR;
-        if (dayLanes && time >= DAY) {
-            return seconds
-                    ? "24:00:00"
-                    : "24:00";
-        }
         return AiGanttChart.format(time, seconds
                 ? "%H:%M:%S"
                 : "%H:%M");
