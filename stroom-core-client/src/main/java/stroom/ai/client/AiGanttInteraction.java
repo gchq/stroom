@@ -534,12 +534,15 @@ final class AiGanttInteraction {
         pinnedTooltipChart = chart;
         final SafeHtml html = AiGanttTooltips.pinned(task, gantt, AiGanttChart.seriesClass(task, gantt,
                 schemeOf(chart)));
-        // Closed by a press outside it and the chart: the task let go too. Its count of events lists them; its other
-        // links open as the chat opens links.
+        // Closed by a press outside it and the chart: the task let go too. Its count of events lists them, the
+        // tooltip closed and the task let go first, so it isn't left open behind the dialog (asked for by the user
+        // 2026-11-29, in the chat and the maximised chart alike); its other links open as the chat opens links.
         final String table = gantt.getTable();
         tooltip.showPinned(html, taskElement, chart, href -> {
             final ChatLinks.SpanEventsTarget events = ChatLinks.spanEventsTarget(href);
             if (events != null && table != null) {
+                hidePinnedTooltip();
+                unpin(chart);
                 onEvents.accept(new EventsOf(table, events.id(), task.name(), events.events()));
             } else {
                 onOpen.accept(href);
