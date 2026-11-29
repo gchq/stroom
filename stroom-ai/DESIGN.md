@@ -1882,6 +1882,17 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Client audit fixes (2026-11-30)**: the detail drop-down names each level by the tier of its bars' kinds: theme,
+  period and minor part are Themes; task and run are Tasks; focus session, pair, activity period, key span and a
+  run's events are Activities; a level of other or mixed kinds is named by its place, and if two levels would share a
+  name every level is named by its place (chat 202's capped chart offered Activities for its tasks). A child's theme
+  piece is found by its series (else name), not its label, so per-piece labels don't lose a child's family row. A
+  span's kind may hold ASCII letters and digits, spaces, `-`, and letters from U+00C0 on (not the punctuation, symbol
+  and space blocks); the browser and the server use one rule (`MermaidGanttParser.isKindCharacter`), since GWT's
+  `Character` tests know only ASCII. GWT-unsafe code in the AI client and shared sources is caught by
+  `TestGwtSafeSources` (getFirst/getLast/reversed, formatted/String.format, java.time, java.util.regex, a switch
+  expression as an argument, `Character.isLetter*` in shared code, and a record with an extra constructor but no
+  canonical one of its own, which GWT 2.13 fails on with "body is null"); exempt a line with `// gwt-safe: <reason>`.
 * **Period-role overrides and dashboard builds (decided by the user 2026-11-30)**: a call's `typeRoles` (or a skill's
   Event chains) still win for a type, but where one replaces a period start or end that the schema, the catalogue or
   an AGENTS `## Event types` line gives (another role, ignore, or a period of another kind), the result says so in one
