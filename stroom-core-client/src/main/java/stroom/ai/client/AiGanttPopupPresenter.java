@@ -37,7 +37,7 @@ import java.util.function.IntConsumer;
 /// A chart from the chat shown larger, in a dialog of its own (Stroom's popup, as the chat's other dialogs are):
 /// drawn at the dialog's width, again as the dialog is resized, starting at the span the chat's chart shows, and
 /// zoomed and reset as it is in the chat ([AiGanttInteraction]). Closing it leaves the chat's chart as it was. An
-/// event opened from it is opened by the chat's link handling, the dialog closed so it is seen.
+/// event opened from it is opened by the chat's link handling, the dialog kept open.
 public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
 
     private static final int INITIAL_WIDTH = 1200;
@@ -109,9 +109,10 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
         onEvents.accept(of);
     }
 
-    // An event opened from the chart: the dialog closed, so the data it opens in is seen.
+    // An event opened from the chart (a bar's end, or a link in a pinned tooltip), the dialog kept open and the task
+    // kept pinned with its tooltip (decided by the user 2026-11-29: closing the dialog closed the pinned tooltip
+    // with it); it is not modal, so the data it opens in can be used beside it.
     private void onOpen(final String href) {
-        HidePopupEvent.builder(this).fire();
         onLink.accept(href);
     }
 

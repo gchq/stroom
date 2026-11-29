@@ -19,7 +19,6 @@ package stroom.ai.client;
 import stroom.ai.client.AiSpanEventsPresenter.AiSpanEventsView;
 import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.GetAiSpanEventsRequest;
-import stroom.widget.popup.client.event.HidePopupEvent;
 import stroom.widget.popup.client.event.ShowPopupEvent;
 import stroom.widget.popup.client.presenter.PopupSize;
 import stroom.widget.popup.client.presenter.PopupType;
@@ -35,7 +34,7 @@ import java.util.function.Consumer;
 /// The events a bar of a chat's chart is made of, in a dialog of their own (asked for by the user 2026-11-29, chat
 /// 197: a bar's count of events in its pinned tooltip opens it): a scrolled table of them in time order
 /// ([AiSpanEventsTable]), read from the chat's workspace by the server, each opening in Stroom as the chart's
-/// markers do (the dialog closed, so the data it opens in is seen).
+/// markers do, the dialog kept open.
 public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
     private static final int INITIAL_WIDTH = 1100;
@@ -83,9 +82,9 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
                + AiGanttTooltips.eventCount(Math.max(events.getTotal(), events.getEvents().size()));
     }
 
-    // An event opened from the table: the dialog closed, so the data it opens in is seen.
+    // An event opened from the table, the dialog kept open (decided by the user 2026-11-29: it closed, so each event
+    // meant opening the dialog again from its bar); it is not modal, so the data it opens in can be used beside it.
     private void onOpen(final String href) {
-        HidePopupEvent.builder(this).fire();
         onLink.accept(href);
     }
 
