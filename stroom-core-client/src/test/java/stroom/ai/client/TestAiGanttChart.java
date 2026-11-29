@@ -732,6 +732,65 @@ class TestAiGanttChart {
     }
 
     @Test
+    void lanesOfWeeksAreDrawnOnTheTimeOfTheWeekEachBarInItsWeeksLane() {
+        // Chat 199 (2026-11-29): 30 days were a lane a day, too many for one chart; past a week the levels chart has
+        // a lane a week, from its Monday.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section Week of 2026-10-05
+                    Mail :w1, 2026-10-07 12:00:00, 2026-10-07 18:00:00
+                    section Week of 2026-10-12
+                    Build :w2, 2026-10-12 00:00:00, 2026-10-12 12:00:00
+                """);
+
+        final String svg = AiGanttChart.svg(gantt, settings(0, null, false, null, AiGanttChart.BY_RELATION));
+
+        assertThat(AiGanttChart.isWeekLanes(gantt)).isTrue();
+        assertThat(AiGanttChart.isDayLanes(gantt)).isFalse();
+        final long origin = AiGanttChart.WEEK_ORIGIN;
+        final long week = 7 * MermaidGantt.MILLIS_PER_DAY;
+        assertThat(svg).contains("data-week-lanes=\"true\"", "data-day-lanes=\"false\"",
+                "data-from=\"" + origin + "\"", "data-to=\"" + (origin + week) + "\"",
+                "data-day=\"" + (MermaidGantt.wallClock(2026, 10, 5, 0, 0, 0, 0) - origin) + "\"");
+        // Wednesday noon is two and a half days into the week, from the plot's left (162).
+        final String mail = group(svg, AiGanttChart.taskKey(0, gantt.getSections().get(0),
+                gantt.getSections().get(0).tasks().getFirst()));
+        final Matcher x = Pattern.compile("<rect class=\"ai-gantt-bar [^>]* x=\"([0-9.]+)\"").matcher(mail);
+        assertThat(x.find()).isTrue();
+        final Matcher right = Pattern.compile(AiGanttChart.PLOT_RIGHT_ATTRIBUTE + "=\"([0-9.]+)\"").matcher(svg);
+        assertThat(right.find()).isTrue();
+        final double plotRight = Double.parseDouble(right.group(1));
+        assertThat(Double.parseDouble(x.group(1))).isCloseTo(162 + (plotRight - 162) * 2.5 / 7,
+                org.assertj.core.data.Offset.offset(1.0));
+        // The next week's Monday from the plot's left.
+        final String build = group(svg, AiGanttChart.taskKey(1, gantt.getSections().get(1),
+                gantt.getSections().get(1).tasks().getFirst()));
+        assertThat(build).contains(" x=\"162\" ");
+        // Labelled by the Monday; the axis by the weekdays, never a date of 1970.
+        assertThat(svg).contains(">Week of Mon 5 Oct</text>", ">Week of Mon 12 Oct</text>", ">Wed</text>")
+                .doesNotContain("1970", "Jan");
+        assertThat(AiGanttChart.weekStart("Week of 2026-10-05")).isEqualTo(MermaidGantt.wallClock(2026, 10, 5, 0,
+                0, 0, 0));
+        assertThat(AiGanttChart.weekStart("Week of 5 Oct")).isEqualTo(-1);
+        assertThat(AiGanttChart.weekStart("2026-10-05")).isEqualTo(-1);
+        assertThat(AiGanttChart.weekStart(null)).isEqualTo(-1);
+    }
+
+    @Test
+    void aDaysOrAWeeksLaneIsLabelledByItsDateAsPeopleWriteIt() {
+        assertThat(AiGanttChart.laneTitle("2026-10-28")).isEqualTo("Wed 28 Oct");
+        assertThat(AiGanttChart.laneTitle("2026-10-28 Wed")).isEqualTo("Wed 28 Oct");
+        assertThat(AiGanttChart.laneTitle("2026-11-02")).isEqualTo("Mon 2 Nov");
+        assertThat(AiGanttChart.laneTitle("Week of 2026-10-05")).isEqualTo("Week of Mon 5 Oct");
+        assertThat(AiGanttChart.laneTitle("ws-qquigley")).isEqualTo("ws-qquigley");
+        assertThat(AiGanttChart.laneTitle("Week of next")).isEqualTo("Week of next");
+        final String svg = AiGanttChart.svg(c197("c197-pieces.mmd"), settings(1, null, false, null,
+                AiGanttChart.BY_RELATION));
+        assertThat(svg).contains(">Mon 26 Oct</text>").doesNotContain(">2026-10-26</text>");
+    }
+
+    @Test
     void aSpanPastMidnightIsDrawnInEachDaysLaneItsEndsWhereTheyAre() {
         final MermaidGantt gantt = c197("c197-pieces.mmd");
 

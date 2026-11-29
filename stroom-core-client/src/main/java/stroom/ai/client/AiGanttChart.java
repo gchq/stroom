@@ -55,11 +55,14 @@ import java.util.Set;
 /// don't overlap in time. A chart whose lanes are all days (sections named `YYYY-MM-DD`, as gantt_chart's "by day"
 /// charts are) is drawn on the time of day, midnight to midnight, shared by every lane, each task at its time of
 /// day in its day's lane (and in the next day's where it runs past midnight); its zoom is on the time of day too.
+/// One whose lanes are all weeks (`Week of YYYY-MM-DD`, each from its Monday, as activity_timeline's levels chart
+/// has past a week) is drawn so on the time of the week, Monday to Monday. A day's lane is labelled by its date as
+/// people write it ("Wed 28 Oct"), a week's by its Monday's ("Week of Mon 5 Oct").
 ///
 /// Axis: the times closest to the plot, the dates in a second row below them (each date once, at its first tick or
 /// at midnight; a first day too short for its date at its first tick has it ending at the next midnight); the step
 /// and format of the ticks chosen from the span drawn (seconds, minutes, hours or days), so they are redone on every
-/// zoom; a chart of day lanes shows the time of day only.
+/// zoom; a chart of day lanes shows the time of day only; one of week lanes the weekdays in place of the dates.
 ///
 /// Interaction without drawing again ([AiGanttInteraction]): every child-to-parent connector is drawn, hidden until
 /// the links are shown or its task is in focus; the task in focus, the links shown and the series picked out are
@@ -96,8 +99,17 @@ final class AiGanttChart {
     static final String HEIGHT_ATTRIBUTE = "data-height";
     /// The attribute on the SVG, `true` where its lanes are days drawn on the time of day.
     static final String DAY_LANES_ATTRIBUTE = "data-day-lanes";
-    /// The attribute on a lane giving its day's first time (where lanes are days).
+    /// The attribute on the SVG, `true` where its lanes are weeks drawn on the time of the week, Monday first.
+    static final String WEEK_LANES_ATTRIBUTE = "data-week-lanes";
+    /// The attribute on a lane giving what its times are drawn less (where lanes are days or weeks): a day's lane
+    /// its day's first time; a week's its Monday's less [#WEEK_ORIGIN]. Added to a time drawn, it gives the time.
     static final String DAY_ATTRIBUTE = "data-day";
+    /// What starts the name of a section that is a week, `Week of YYYY-MM-DD` (its Monday), as activity_timeline's
+    /// levels chart names its rows past a week.
+    static final String WEEK_PREFIX = "Week of ";
+    /// Where a week's lane starts on the time drawn: a Monday's midnight (1970-01-05), so each day of the week drawn
+    /// is named as it is.
+    static final long WEEK_ORIGIN = 4 * MermaidGantt.MILLIS_PER_DAY;
     /// The attribute on a lane giving its top.
     static final String LANE_TOP_ATTRIBUTE = "data-top";
     /// The attribute on a lane giving its bottom.
@@ -227,6 +239,7 @@ final class AiGanttChart {
     private static final long MINUTE = 60 * SECOND;
     private static final long HOUR = 60 * MINUTE;
     private static final long DAY = MermaidGantt.MILLIS_PER_DAY;
+    private static final long WEEK = 7 * DAY;
     // The steps the axis's ticks may be apart, the least first.
     private static final long[] STEPS = {
             SECOND, 5 * SECOND, 15 * SECOND, 30 * SECOND,
@@ -236,6 +249,8 @@ final class AiGanttChart {
     private static final String[] MONTHS = {
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     private static final String[] WEEKDAYS = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    // A day's or a week's lane's date, e.g. "Wed 28 Oct".
+    private static final String LANE_DATE_FORMAT = "%a %e %b";
     // Mermaid's axis format when a chart gives none.
     private static final String DEFAULT_AXIS_FORMAT = "%Y-%m-%d";
     private static final String GREY = "ai-gantt-other";
@@ -335,10 +350,13 @@ final class AiGanttChart {
         final int plotRight = drawnWidth - PLOT_RIGHT_MARGIN;
         final Colours colours = Colours.of(gantt, settings.scheme());
         final boolean dayLanes = isDayLanes(drawn);
+        final boolean weekLanes = !dayLanes && isWeekLanes(drawn);
         final long[] range = settings.view() == null
                 ? (dayLanes
                 ? new long[]{0, DAY}
-                : range(drawn))
+                : weekLanes
+                        ? new long[]{WEEK_ORIGIN, WEEK_ORIGIN + WEEK}
+                        : range(drawn))
                 : settings.view();
         final Scale scale = new Scale(range[0], range[1], PLOT_LEFT, plotRight);
         final StringBuilder body = new StringBuilder();
@@ -363,14 +381,25 @@ final class AiGanttChart {
         final List<Section> sections = drawn.getSections();
         for (int laneIndex = 0; laneIndex < sections.size(); laneIndex++) {
             final Section section = sections.get(laneIndex);
-            final long day = dayLanes
+            final long laneStart = dayLanes
                     ? dayStart(section.name())
-                    : 0;
-            final List<Piece> pieces = visible(pieces(drawn, laneIndex, dayLanes, day), scale.from(), scale.to());
+                    : weekLanes
+                            ? weekStart(section.name())
+                            : 0;
+            final long length = dayLanes
+                    ? DAY
+                    : weekLanes
+                            ? WEEK
+                            : 0;
+            final long shift = weekLanes
+                    ? laneStart - WEEK_ORIGIN
+                    : laneStart;
+            final List<Piece> pieces = visible(pieces(drawn, laneIndex, length, laneStart, shift), scale.from(),
+                    scale.to());
             final List<List<Piece>> rows = packed(pieces, scale, colours::rootOf);
             final int laneHeight = Math.max(1, rows.size()) * ROW_HEIGHT + 2 * LANE_PADDING;
-            appendLane(lanes, new Lane(section, laneIndex, y, laneHeight, dayLanes, day), rows, drawing,
-                    drawnWidth);
+            appendLane(lanes, new Lane(section, laneIndex, y, laneHeight, dayLanes || weekLanes, shift), rows,
+                    drawing, drawnWidth);
             y += laneHeight;
         }
         appendLinks(lanes, boxes, focus);
@@ -380,7 +409,7 @@ final class AiGanttChart {
             y += ROW_HEIGHT + 2 * LANE_PADDING;
         }
         final int lanesBottom = y;
-        appendAxis(body, scale, dayLanes, plotTop, lanesBottom);
+        appendAxis(body, scale, dayLanes, weekLanes, plotTop, lanesBottom);
         body.append(lanes);
         // Over the lanes, hidden until a span is dragged or the pointer is over the plot; never in its way.
         body.append("<rect class=\"").append(BAND_CLASS).append("\" x=\"").append(PLOT_LEFT).append("\" y=\"")
@@ -412,7 +441,8 @@ final class AiGanttChart {
                + scale.from() + "\" " + TO_ATTRIBUTE + "=\"" + scale.to() + "\" " + PLOT_LEFT_ATTRIBUTE + "=\""
                + PLOT_LEFT + "\" " + PLOT_RIGHT_ATTRIBUTE + "=\"" + plotRight + "\" " + PLOT_TOP_ATTRIBUTE + "=\""
                + plotTop + "\" " + PLOT_BOTTOM_ATTRIBUTE + "=\"" + axisBottom + "\" " + LANES_BOTTOM_ATTRIBUTE
-               + "=\"" + lanesBottom + "\" " + DAY_LANES_ATTRIBUTE + "=\"" + dayLanes + "\" " + WIDTH_ATTRIBUTE
+               + "=\"" + lanesBottom + "\" " + DAY_LANES_ATTRIBUTE + "=\"" + dayLanes + "\" " + WEEK_LANES_ATTRIBUTE
+               + "=\"" + weekLanes + "\" " + WIDTH_ATTRIBUTE
                + "=\"" + drawnWidth + "\" " + HEIGHT_ATTRIBUTE + "=\"" + height + "\">" + body + "</svg>";
     }
 
@@ -600,6 +630,47 @@ final class AiGanttChart {
         return MermaidGantt.wallClock(year, month, day, 0, 0, 0, 0);
     }
 
+    /// @param name A section's name.
+    /// @return The first time of the week it names (`Week of YYYY-MM-DD`, its Monday, as [#dayStart] reads the
+    /// date); -1 if it names none.
+    static long weekStart(final String name) {
+        if (name == null || !name.startsWith(WEEK_PREFIX)) {
+            return -1;
+        }
+        final String date = name.substring(WEEK_PREFIX.length());
+        return date.length() == 10
+                ? dayStart(date)
+                : -1;
+    }
+
+    /// @param gantt A chart, as drawn.
+    /// @return True if its lanes are weeks: it has a section, and every one names a week ([#weekStart]).
+    static boolean isWeekLanes(final MermaidGantt gantt) {
+        if (gantt.getSections().isEmpty()) {
+            return false;
+        }
+        for (final Section section : gantt.getSections()) {
+            if (weekStart(section.name()) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @param name A section's name.
+    /// @return What its lane is labelled: a day's date as people write it (`2026-10-28` as "Wed 28 Oct"), a week's
+    /// as its Monday's ("Week of Mon 5 Oct"); any other name as it is.
+    static String laneTitle(final String name) {
+        final long week = weekStart(name);
+        if (week >= 0) {
+            return WEEK_PREFIX + format(week, LANE_DATE_FORMAT);
+        }
+        final long day = dayStart(name);
+        return day >= 0
+                ? format(day, LANE_DATE_FORMAT)
+                : name;
+    }
+
     /// @param gantt A chart, as drawn.
     /// @return True if its lanes are days: it has a section, and every one names a day ([#dayStart]).
     static boolean isDayLanes(final MermaidGantt gantt) {
@@ -655,15 +726,30 @@ final class AiGanttChart {
     /// with no room for its date at its first tick (the next date would be written over it), or with no tick of its
     /// own (a span from the evening before the first midnight), has its date ending just before the next midnight's.
     static List<AxisLabel> axisLabels(final Scale scale, final boolean dayLanes) {
+        return axisLabels(scale, dayLanes, false);
+    }
+
+    /// @param scale     Where times are drawn.
+    /// @param dayLanes  True where the lanes are days and the times are times of day.
+    /// @param weekLanes True where the lanes are weeks and the times are times of the week ([#WEEK_ORIGIN]).
+    /// @return The axis's labels, as [#axisLabels(Scale, boolean)] gives them; where lanes are weeks, each day
+    /// named by its weekday in place of its date (every lane is a different week, all from a Monday), and no
+    /// years.
+    static List<AxisLabel> axisLabels(final Scale scale, final boolean dayLanes, final boolean weekLanes) {
         final int maxTicks = maxTicks(scale);
         final long step = step(scale.from(), scale.to(), maxTicks);
         final List<Long> ticks = ticks(scale.from(), scale.to(), maxTicks);
         final List<AxisLabel> labels = new ArrayList<>();
+        final String dateFormat = weekLanes
+                ? "%a"
+                : "%a %d %b %Y";
         final String timeFormat = step < MINUTE
                 ? "%H:%M:%S"
                 : step < DAY || dayLanes
                         ? "%H:%M"
-                        : "%d %b";
+                        : weekLanes
+                                ? "%a"
+                                : "%d %b";
         for (final long tick : ticks) {
             // A day's end reads 00:00 (the next day's start), never 24:00.
             labels.add(new AxisLabel(scale.position(tick), format(tick, timeFormat), 1, false));
@@ -675,7 +761,7 @@ final class AiGanttChart {
         if (step < DAY) {
             for (final long tick : ticks) {
                 if (Math.floorMod(tick, DAY) == 0) {
-                    dates.add(new AxisLabel(scale.position(tick), format(tick, "%a %d %b %Y"), 2, false));
+                    dates.add(new AxisLabel(scale.position(tick), format(tick, dateFormat), 2, false));
                 }
             }
             final long first = ticks.isEmpty()
@@ -684,15 +770,15 @@ final class AiGanttChart {
             final double firstX = scale.position(first);
             final boolean firstIsMidnight = !dates.isEmpty() && dates.get(0).x() == firstX;
             if (!firstIsMidnight && (dates.isEmpty() || dates.get(0).x() - firstX >= DATE_LABEL_WIDTH)) {
-                dates.add(0, new AxisLabel(firstX, format(first, "%a %d %b %Y"), 2, false));
+                dates.add(0, new AxisLabel(firstX, format(first, dateFormat), 2, false));
             } else if (!dates.isEmpty()
                        && Math.floorDiv(scale.from(), DAY) < Math.floorDiv(firstMidnight(ticks), DAY)) {
                 // A first day with no room for its date at its first tick (or no tick at all, e.g. a span from the
                 // evening): its date ends just before the next midnight's, over the lane labels' column if need be.
-                dates.add(0, new AxisLabel(dates.get(0).x() - DATE_GAP, format(scale.from(), "%a %d %b %Y"), 2,
+                dates.add(0, new AxisLabel(dates.get(0).x() - DATE_GAP, format(scale.from(), dateFormat), 2,
                         true));
             }
-        } else {
+        } else if (!weekLanes) {
             String year = null;
             for (final long tick : ticks) {
                 final String own = format(tick, "%Y");
@@ -969,16 +1055,17 @@ final class AiGanttChart {
         });
     }
 
-    // The pieces a lane draws: its section's tasks, from their starts to their ends; or, where lanes are days,
-    // every task with time in its day, at its time of day, cut to the day (a task that runs past midnight is in the
-    // next day's lane too, continued there).
+    // The pieces a lane draws: its section's tasks, from their starts to their ends; or, where lanes are days (or
+    // weeks, `length` long, from `day`), every task with time in its day, drawn less `shift` (at its time of day, or
+    // of the week), cut to the day (a task that runs past midnight is in the next day's lane too, continued there).
     private static List<Piece> pieces(final MermaidGantt drawn,
                                       final int laneIndex,
-                                      final boolean dayLanes,
-                                      final long day) {
+                                      final long length,
+                                      final long day,
+                                      final long shift) {
         final List<Piece> pieces = new ArrayList<>();
         final List<Section> sections = drawn.getSections();
-        if (!dayLanes) {
+        if (length <= 0) {
             final Section section = sections.get(laneIndex);
             for (final Task task : section.tasks()) {
                 pieces.add(new Piece(task, taskKey(laneIndex, section, task), task.start(), task.end(), true, true,
@@ -986,7 +1073,7 @@ final class AiGanttChart {
             }
             return pieces;
         }
-        final long dayEnd = day + DAY;
+        final long dayEnd = day + length;
         for (int index = 0; index < sections.size(); index++) {
             final Section section = sections.get(index);
             for (final Task task : section.tasks()) {
@@ -995,8 +1082,8 @@ final class AiGanttChart {
                         : task.start() < dayEnd && task.end() > day;
                 final boolean own = index == laneIndex;
                 if (inDay && (own || task.start() < day)) {
-                    pieces.add(new Piece(task, taskKey(index, section, task), Math.max(task.start(), day) - day,
-                            Math.min(task.end(), dayEnd) - day, task.start() >= day, task.end() <= dayEnd,
+                    pieces.add(new Piece(task, taskKey(index, section, task), Math.max(task.start(), day) - shift,
+                            Math.min(task.end(), dayEnd) - shift, task.start() >= day, task.end() <= dayEnd,
                             task.start() < day));
                 }
             }
@@ -1039,10 +1126,11 @@ final class AiGanttChart {
                 .append("\"/>");
         sb.append("<text class=\"ai-gantt-lane-label\" x=\"").append(PADDING + 6).append("\" y=\"")
                 .append(top + height / 2 + 4).append('"');
-        final String label = laneLabel(section.name(), LANE_LABEL_CHARS);
-        if (!label.equals(section.name())) {
+        final String title = laneTitle(section.name());
+        final String label = laneLabel(title, LANE_LABEL_CHARS);
+        if (!label.equals(title)) {
             // Cut short: its whole name kept for Stroom's own tooltip, as a legend item's.
-            sb.append(' ').append(FULL_TEXT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(section.name()))
+            sb.append(' ').append(FULL_TEXT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(title))
                     .append('"');
         }
         sb.append('>').append(AiChatOverview.escape(label)).append("</text>");
@@ -1220,10 +1308,11 @@ final class AiGanttChart {
     private static void appendAxis(final StringBuilder sb,
                                    final Scale scale,
                                    final boolean dayLanes,
+                                   final boolean weekLanes,
                                    final int top,
                                    final int bottom) {
         sb.append("<g class=\"ai-gantt-axis\">");
-        for (final AxisLabel label : axisLabels(scale, dayLanes)) {
+        for (final AxisLabel label : axisLabels(scale, dayLanes, weekLanes)) {
             final String x = number(label.x());
             if (label.row() == 1) {
                 sb.append("<line class=\"ai-gantt-grid\" x1=\"").append(x).append("\" y1=\"").append(top)
@@ -1546,7 +1635,8 @@ final class AiGanttChart {
     // --------------------------------------------------------------------------------
 
 
-    // A lane as drawn: its section, its index, its top and its height, and its day where lanes are days.
+    // A lane as drawn: its section, its index, its top and its height, and what its times are drawn less where
+    // lanes are days or weeks ([#DAY_ATTRIBUTE]).
     private record Lane(Section section, int index, int top, int height, boolean dayLane, long day) {
 
     }

@@ -1004,8 +1004,10 @@ final class AiGanttInteraction {
             hidePointer();
             return;
         }
-        final boolean dayLanes = "true".equals(svg.getAttribute(AiGanttChart.DAY_LANES_ATTRIBUTE));
-        final String text = AiGanttZoom.pointerText(scaleOf(svg), x, dayLanes, dayLanes
+        // Where lanes are days or weeks, the time drawn plus the lane's: the whole date and time.
+        final boolean clockLanes = "true".equals(svg.getAttribute(AiGanttChart.DAY_LANES_ATTRIBUTE))
+                                   || "true".equals(svg.getAttribute(AiGanttChart.WEEK_LANES_ATTRIBUTE));
+        final String text = AiGanttZoom.pointerText(scaleOf(svg), x, clockLanes, clockLanes
                 ? laneDay(svg, y)
                 : 0);
         if (pointerSvg != null && pointerSvg != svg) {
@@ -1053,7 +1055,8 @@ final class AiGanttInteraction {
         pointerSvg = null;
     }
 
-    // The day of the lane at a height of a chart whose lanes are days, or 0 if none is there.
+    // What the times of the lane at a height of a chart whose lanes are days or weeks are drawn less
+    // (AiGanttChart.DAY_ATTRIBUTE), or 0 if none is there.
     private static long laneDay(final Element svg, final double y) {
         final NodeList<Element> lanes = charts(svg, "." + AiGanttChart.LANE_CLASS);
         for (int i = 0; i < lanes.getLength(); i++) {
@@ -1139,7 +1142,8 @@ final class AiGanttInteraction {
         // The times at its edges, updated as it is dragged: outside it where there is room in the plot, else
         // inside; never over the lane labels.
         final String[] texts = AiGanttZoom.bandTexts(scale, startX, x,
-                "true".equals(svg.getAttribute(AiGanttChart.DAY_LANES_ATTRIBUTE)));
+                "true".equals(svg.getAttribute(AiGanttChart.DAY_LANES_ATTRIBUTE)),
+                "true".equals(svg.getAttribute(AiGanttChart.WEEK_LANES_ATTRIBUTE)));
         showExtent(ElementUtil.findChild(svg, AiGanttChart.BAND_FROM_CLASS), texts[0],
                 AiGanttZoom.extent(left, texts[0].length() * LABEL_CHAR_WIDTH, true, scale.left(), scale.right()),
                 visibility);

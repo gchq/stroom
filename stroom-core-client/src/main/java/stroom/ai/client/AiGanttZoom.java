@@ -91,8 +91,9 @@ final class AiGanttZoom {
 
     /// @param scale    Where times are drawn (times of day where lanes are days).
     /// @param x        Where the pointer is across the plot, in the chart's pixels.
-    /// @param dayLanes True where the lanes are days.
-    /// @param laneDay  The first time of the day of the lane pointed at, where lanes are days.
+    /// @param dayLanes True where the lanes are days (or weeks).
+    /// @param laneDay  What the times of the lane pointed at are drawn less, where lanes are days (its day's first
+    ///                 time) or weeks ([AiGanttChart#DAY_ATTRIBUTE]).
     /// @return The time under the pointer, for its label: the day and the time (with seconds where the span drawn
     /// is two hours or less); where lanes are days, the lane's day and the time of day (the lane's end the next
     /// day's 00:00).
@@ -110,9 +111,24 @@ final class AiGanttZoom {
     /// @return The times at the left and right edges of the band dragged, as they are shown at its edges: the day
     /// and the time; where lanes are days, the time of day.
     static String[] bandTexts(final Scale scale, final double startX, final double endX, final boolean dayLanes) {
+        return bandTexts(scale, startX, endX, dayLanes, false);
+    }
+
+    /// @param scale     Where times are drawn now.
+    /// @param startX    Where a drag started, in the chart's pixels.
+    /// @param endX      Where the pointer is now.
+    /// @param dayLanes  True where the lanes are days.
+    /// @param weekLanes True where the lanes are weeks.
+    /// @return As [#bandTexts(Scale, double, double, boolean)] gives them; where lanes are weeks, the weekday and
+    /// the time (each lane is another week).
+    static String[] bandTexts(final Scale scale,
+                              final double startX,
+                              final double endX,
+                              final boolean dayLanes,
+                              final boolean weekLanes) {
         final long from = timeAt(scale, Math.min(startX, endX));
         final long to = timeAt(scale, Math.max(startX, endX));
-        return new String[]{edgeText(scale, from, dayLanes), edgeText(scale, to, dayLanes)};
+        return new String[]{edgeText(scale, from, dayLanes, weekLanes), edgeText(scale, to, dayLanes, weekLanes)};
     }
 
     /// @param x     Where the pointer is, in the chart's pixels.
@@ -150,11 +166,18 @@ final class AiGanttZoom {
                 : new Extent(edge - EXTENT_GAP, true);
     }
 
-    // A band's edge: the time of day where lanes are days, else the day and time.
-    private static String edgeText(final Scale scale, final long time, final boolean dayLanes) {
-        return dayLanes
-                ? clock(scale, time)
-                : AiGanttChart.format(time, "%d %b") + " " + clock(scale, time);
+    // A band's edge: the time of day where lanes are days, the weekday and time where they are weeks, else the day
+    // and time.
+    private static String edgeText(final Scale scale,
+                                   final long time,
+                                   final boolean dayLanes,
+                                   final boolean weekLanes) {
+        if (dayLanes) {
+            return clock(scale, time);
+        }
+        return AiGanttChart.format(time, weekLanes
+                ? "%a"
+                : "%d %b") + " " + clock(scale, time);
     }
 
     // A time's clock: hours and minutes, and seconds where the span drawn is two hours or less; the day's end is the

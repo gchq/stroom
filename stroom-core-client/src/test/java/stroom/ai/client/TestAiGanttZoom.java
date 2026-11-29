@@ -382,6 +382,33 @@ class TestAiGanttZoom {
     }
 
     @Test
+    void whereLanesAreWeeksThePointerGivesTheWholeDateAndTheBandTheWeekday() {
+        // A lane of the week from Monday 5 October 2026, drawn from the week's origin (a Monday's midnight).
+        final long origin = AiGanttChart.WEEK_ORIGIN;
+        final long monday = MermaidGantt.wallClock(2026, 10, 5, 0, 0, 0, 0);
+        final Scale week = new Scale(origin, origin + 7 * DAY, 100, 800);
+
+        // 350 of 700: halfway, Thursday noon.
+        assertThat(AiGanttZoom.pointerText(week, 450, true, monday - origin)).isEqualTo("Thu 08 Oct 2026 12:00");
+        assertThat(AiGanttZoom.bandTexts(week, 100, 450, false, true)).containsExactly("Mon 00:00", "Thu 12:00");
+    }
+
+    @Test
+    void whereLanesAreWeeksTheAxisNamesTheWeekdaysAndNoYear() {
+        final long origin = AiGanttChart.WEEK_ORIGIN;
+
+        final List<AiGanttChart.AxisLabel> whole = AiGanttChart.axisLabels(new Scale(origin, origin + 7 * DAY, 162,
+                700), false, true);
+        assertThat(whole).extracting(AiGanttChart.AxisLabel::text).contains("Mon", "Tue", "Sun")
+                .noneMatch(text -> text.contains("1970") || text.contains("Jan"));
+        // Zoomed into a day and a half: times, with each midnight's weekday below them.
+        final List<AiGanttChart.AxisLabel> zoomed = AiGanttChart.axisLabels(new Scale(origin + DAY + 12 * HOUR,
+                origin + 3 * DAY, 162, 700), false, true);
+        assertThat(texts(zoomed, 2)).contains("Wed").noneMatch(text -> text.contains("1970"));
+        assertThat(texts(zoomed, 1)).allMatch(text -> text.matches("\\d\\d:\\d\\d"));
+    }
+
+    @Test
     void aWiderChartHasMoreTicksAndALongerPlot() {
         final MermaidGantt gantt = MermaidGanttParser.parse(BLOCK);
         assertThat(AiGanttChart.maxTicks(new Scale(0, 1, 162, 700))).isEqualTo(AiGanttChart.MAX_TICKS);
