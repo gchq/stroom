@@ -254,6 +254,55 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
                 .doesNotContain("can you send last quarter's numbers?");
     }
 
+    /// Chat 200 (2026-11-29): "make that software development" was drawn with gantt_chart over themes.csv,
+    /// losing the timeline chart's levels, week rows, colours and events' links. themes redraws the last run's
+    /// chart for them from its saved tables: with the index gone, nothing could be read again, and the client's
+    /// model isn't asked.
+    @Test
+    void aThemeOfTheLastRunIsRedrawnFromItsSavedTablesWithNoNewScanOrModelCall() {
+        final McpTestClient sampling = clients.sampling(admin, true, TestE2eActivityTimeline::standIn);
+        final Map<String, Object> built = sampling.json("activity_timeline", timeline(Map.of(
+                "characterise", true, "effort", "thorough")));
+        final List<Map<String, Object>> themes = (List<Map<String, Object>>) ((Map<String, Object>) built
+                .get("characterisation")).get("themes");
+        // Every theme of that label (the stand-in names each with the proposal's artifacts so), with its own
+        // figures, those its rows of themes.csv give.
+        final List<Map<String, Object>> proposals = themes.stream()
+                .filter(theme -> "Q3 finance proposal".equals(theme.get("label")))
+                .toList();
+        assertThat(proposals).isNotEmpty().allSatisfy(theme -> assertThat(theme).containsKeys("active_minutes",
+                "spans", "events", "first", "last"));
+        final List<String> ids = proposals.stream().map(theme -> String.valueOf(theme.get("id"))).sorted().toList();
+        final int asked = sampling.samplingRequests().size();
+        node.deleteIndices(indexName);
+
+        final Map<String, Object> redrawn = sampling.json("activity_timeline", timeline(Map.of(
+                "themes", List.of("q3 finance proposal"))));
+        dump("activity_timeline, redrawn for one theme", redrawn);
+
+        assertThat(sampling.samplingRequests()).hasSize(asked);
+        assertThat(redrawn).containsEntry("new_scan", false).containsEntry("model_calls", 0);
+        final String levels = (String) ((Map<String, Object>) redrawn.get("files")).get("levels");
+        assertThat(levels).startsWith(FOLDER + "levels-only-").endsWith(".csv");
+        final List<Map<String, Object>> charts = (List<Map<String, Object>>) redrawn.get("gantt_charts");
+        assertThat(charts.getFirst()).containsEntry("path", levels).containsEntry("label", "bar_label");
+        final List<String> lines = read(sampling, levels).lines().toList();
+        final List<String> header = List.of(lines.getFirst().split(","));
+        assertThat(header).contains("level", "parent", "theme", "start_ref", "end_ref");
+        final int themeAt = header.indexOf("theme");
+        final List<String> rows = lines.subList(1, lines.size());
+        // A row's theme column is the fourth, before any quoted cell, so a split reads it.
+        assertThat(rows).isNotEmpty().allSatisfy(line -> assertThat(ids).contains(line.split(",", -1)[themeAt]));
+        assertThat(rows).anySatisfy(line -> assertThat(line.split(",", -1)[header.indexOf("level")])
+                .isEqualTo("1"));
+        assertThat((List<Map<String, Object>>) redrawn.get("themes"))
+                .extracting(theme -> String.valueOf(theme.get("id")))
+                .containsExactlyInAnyOrderElementsOf(ids);
+        assertThat((List<Map<String, Object>>) redrawn.get("themes")).allSatisfy(theme -> assertThat(theme
+                .get("active_minutes")).isEqualTo(proposals.stream().filter(proposal -> proposal.get("id")
+                .equals(theme.get("id"))).findFirst().orElseThrow().get("active_minutes")));
+    }
+
     // ------------------------------------------------------------------------------------------------
 
     // The stand-in for the client's model classifying the index's event types as a model would.
