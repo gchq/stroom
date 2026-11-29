@@ -226,6 +226,24 @@ class TestGanttCharts {
     }
 
     @Test
+    void barsShownAsOtherAreNeverMergedEachKeepingItsOwnTime() {
+        // The headless checks of 2026-11-29: labels past the top ones, side by side as Other, merged into one bar
+        // hiding where each was (e.g. "Other 09:28-16:47" over a lane's day).
+        final Chart chart = GanttCharts.write(List.of(
+                row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "Chrome", "h"),
+                row("2026-11-23T10:01:00Z", "2026-11-23T10:10:00Z", "Word", "h"),
+                row("2026-11-23T10:11:00Z", "2026-11-23T10:20:00Z", "Excel", "h")),
+                new Options(null, UTC, true, 1, 60, 300));
+
+        assertThat(chart.mermaid()).contains("""
+                    Chrome :2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    Other :2026-11-23 10:01:00, 2026-11-23 10:10:00
+                    Other :2026-11-23 10:11:00, 2026-11-23 10:20:00
+                """);
+        assertThat(chart.folded()).noneMatch(said -> said.startsWith("Merged"));
+    }
+
+    @Test
     void aLongLabelIsCutFromTheMiddleKeepingItsCountOfEventsWhole() {
         // The headless checks of 2026-11-29: cut at its end, a span's label lost its count and the end telling it
         // apart ("CONNECT/GET jobs.seek-like.example (4 e…").

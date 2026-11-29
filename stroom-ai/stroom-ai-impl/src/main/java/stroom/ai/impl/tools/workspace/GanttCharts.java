@@ -405,8 +405,10 @@ final class GanttCharts {
                 }
                 kept.add(item);
                 lastMarker = item;
-            } else if (lastBar >= 0 && kept.get(lastBar).label().equals(item.label())
+            } else if (lastBar >= 0 && kept.get(lastBar).label().equals(item.label()) && !OTHER.equals(item.label())
                        && item.start() - kept.get(lastBar).end() <= gap) {
+                // (Bars shown as Other are of different labels: each keeps its own time, so a lane's day isn't one
+                // grey bar; the headless checks of 2026-11-29.)
                 final Item before = kept.get(lastBar);
                 // What either said of itself is no longer true of the two together.
                 kept.set(lastBar, (item.end() > before.end()
