@@ -30,17 +30,25 @@ import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
+import stroom.ai.shared.AiSpanEvent;
+import stroom.ai.shared.AiSpanEventColumn;
+import stroom.ai.shared.AiSpanEventFilter;
+import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.AiToolAccess;
 import stroom.ai.shared.AiUserActionResult;
 import stroom.ai.shared.AnswerAiElicitationRequest;
 import stroom.ai.shared.AskStroomAiConfig;
 import stroom.ai.shared.AskStroomAiRequest;
+import stroom.ai.shared.GetAiSpanEventValuesRequest;
+import stroom.ai.shared.GetAiSpanEventsRequest;
 import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGanttParser;
 import stroom.config.global.impl.UserPreferencesServiceImpl;
 import stroom.dashboard.impl.DashboardService;
 import stroom.dashboard.impl.DashboardStore;
 import stroom.dashboard.impl.script.ScriptStore;
+import stroom.dashboard.shared.ColumnValue;
+import stroom.dashboard.shared.ColumnValues;
 import stroom.dashboard.shared.ComponentConfig;
 import stroom.dashboard.shared.DashboardConfig;
 import stroom.dashboard.shared.DashboardDoc;
@@ -63,6 +71,7 @@ import stroom.explorer.api.ExplorerService;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.explorer.shared.PermissionInheritance;
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.query.api.ColumnValueSelection;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.OffsetRange;
 import stroom.query.api.Param;
@@ -92,6 +101,7 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.DocPath;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.PageRequest;
 import stroom.util.shared.PropertyPath;
 import stroom.util.shared.UserRef;
 import stroom.visualisation.shared.VisualisationDoc;
@@ -109,14 +119,19 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// activity_timeline end to end in Ask Stroom AI's chat, on the generated week of one user's activity in a real
 /// Elasticsearch, with only the chat model replaced by a scripted model server ([FakeModelServer]): the timelines
@@ -170,6 +185,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     private ConfigMapperSpy configMapperSpy;
     @Inject
     private UserPreferencesServiceImpl userPreferencesService;
+    @Inject
+    private AskStroomAiResourceImpl askStroomAiResource;
 
     private FakeModelServer model;
     private UserRef user;
@@ -232,6 +249,97 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         // The chart's title gives its range of time and the zone's offset (decided by the user 2026-11-29).
         assertThat(timeline.charts().get(onlyChart(timeline)))
                 .containsPattern("\\(GMT \\+1[01]:00(?: / \\+1[01]:00)?\\)");
+    }
+
+    @Test
+    void aBarsEventsArePagedSortedAndFilteredInTheChartsZoneForTheChatsOwnerOnly() {
+        // Chat 197 follow-up (2026-11-29): a bar's events in a paged, sortable, filterable grid, their times as the
+        // chart's, through the resource the chat's client calls.
+        final DocRef modelRef = asUser(user, this::fakeModel);
+        final Map<String, Object> arguments = timeline();
+        arguments.remove("timeZone");
+        model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
+                .callTool("activate_timelines", "{}")
+                .callTool("activity_timeline", JsonUtil.writeValueAsString(arguments, false))
+                .answer("Here is what jsmith was working on.");
+        final UserPreferences before = asUser(user, () -> userPreferencesService.fetch());
+        asUser(user, () -> {
+            userPreferencesService.update(before.copy().timeZone(UserTimeZone.fromId("Australia/Canberra")).build());
+        });
+        try {
+            final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
+            asUser(user, () -> askStroomAIService.askStroomAi(new AskStroomAiRequest(chat,
+                    AskStroomAiConfig.builder().modelRef(modelRef).build(), null,
+                    "What was jsmith working on last week?", AiAgentMode.AGENT)));
+            final ToolResultRecord timeline = result(asUser(user, () -> answered(chat)), "activity_timeline");
+            assertThat(timeline.error()).as(timeline.text()).isFalse();
+            final MermaidGantt gantt = MermaidGanttParser.parse(timeline.charts().get(onlyChart(timeline)));
+            assertThat(gantt.getTable()).isNotNull();
+            final Matcher zoneMatch = Pattern.compile("\\((UTC|GMT [^()]+)\\)\\)$").matcher(gantt.getTitle());
+            assertThat(zoneMatch.find()).as(gantt.getTitle()).isTrue();
+            final String zone = zoneMatch.group(1);
+            final MermaidGantt.Task bar = gantt.getSections().stream()
+                    .flatMap(section -> section.tasks().stream())
+                    .filter(task -> task.id() != null && task.about() != null && task.about().events() > 6)
+                    .findFirst().orElseThrow();
+            final int events = bar.about().events();
+
+            // A page, last first, in the chart's zone (the user's, as it fits the chart's offsets).
+            final AiSpanEvents first = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
+                    bar, zone, 0, AiSpanEventColumn.TIME, true, List.of())));
+            assertThat(first.getTotal()).isEqualTo(events);
+            assertThat(first.getFiltered()).isEqualTo(events);
+            assertThat(first.getEvents()).hasSize(5);
+            assertThat(first.getZone()).isEqualTo(zone);
+            assertThat(first.getZoneNote()).isNull();
+            final List<String> times = first.getEvents().stream().map(AiSpanEvent::getTime).toList();
+            assertThat(times).allMatch(time -> time.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"))
+                    .isSortedAccordingTo(Comparator.reverseOrder());
+            final AiSpanEvents second = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
+                    bar, zone, 5, AiSpanEventColumn.TIME, true, List.of())));
+            assertThat(second.getOffset()).isEqualTo(5);
+            assertThat(second.getEvents().getFirst().getTime()).isLessThanOrEqualTo(times.getLast());
+
+            // A column's values, with their counts; a value ticked alone leaves its events.
+            final ColumnValues labels = asUser(user, () -> askStroomAiResource.getSpanEventValues(
+                    new GetAiSpanEventValuesRequest(request(chat, gantt, bar, zone, 0, null, false, List.of()),
+                            AiSpanEventColumn.EVENT, null, null)));
+            assertThat(labels.getValues()).isNotEmpty();
+            assertThat(labels.getValues().stream().mapToLong(ColumnValue::getCount).sum()).isEqualTo(events);
+            final ColumnValue value = labels.getValues().getFirst();
+            final AiSpanEvents ticked = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
+                    bar, zone, 0, null, false, List.of(new AiSpanEventFilter(AiSpanEventColumn.EVENT, null,
+                            ColumnValueSelection.builder().values(Set.of(value.getValue())).invert(false)
+                                    .build())))));
+            assertThat(ticked.getFiltered()).isEqualTo((int) (long) value.getCount());
+            assertThat(ticked.getTotal()).isEqualTo(events);
+
+            // Another user's request for the chat's events is refused, as is one for its values.
+            final UserRef other = user("not-the-owner", Set.of());
+            assertThatThrownBy(() -> asUser(other, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
+                    bar, zone, 0, null, false, List.of()))))
+                    .hasStackTraceContaining("does not belong to the current user");
+            assertThatThrownBy(() -> asUser(other, () -> askStroomAiResource.getSpanEventValues(
+                    new GetAiSpanEventValuesRequest(request(chat, gantt, bar, zone, 0, null, false, List.of()),
+                            AiSpanEventColumn.HOST, null, null))))
+                    .hasStackTraceContaining("does not belong to the current user");
+        } finally {
+            asUser(user, () -> {
+                userPreferencesService.update(before);
+            });
+        }
+    }
+
+    private static GetAiSpanEventsRequest request(final AiChat chat,
+                                                  final MermaidGantt gantt,
+                                                  final MermaidGantt.Task bar,
+                                                  final String zone,
+                                                  final int offset,
+                                                  final AiSpanEventColumn sort,
+                                                  final boolean descending,
+                                                  final List<AiSpanEventFilter> filters) {
+        return new GetAiSpanEventsRequest(chat.getId(), gantt.getTable(), bar.id(), zone,
+                new PageRequest(offset, 5), sort, descending, filters);
     }
 
     @Test
