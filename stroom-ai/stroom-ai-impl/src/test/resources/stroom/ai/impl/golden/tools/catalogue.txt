@@ -229,7 +229,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "array"
     },
     "lanes" : {
-      "description" : "Optional: the lanes: activities by day (default) or activity; detail by host (default), source, account, combined (one lane), a pair (host+account), an indexed field (read in the one scan) or an Events XML path below Event (each event's XML read, the user asked first). The result names the recommended lanes and lane_candidates count each choice's values and events covered (keepFields adds fields); where by host is one lane the chat's form asks. Offer the recommendation, the user decides.",
+      "description" : "Optional: the lanes: combined (one lane, both views); activities by day (default) or activity; detail by host (default), source, account, a pair (host+account), an indexed field (read in the one scan) or an Events XML path below Event (each event's XML read, the user asked first). The result names the recommended lanes and lane_candidates count each choice's values and events covered (keepFields adds fields); where by host is one lane the chat's form asks. Offer the recommendation, the user decides.",
       "type" : "string"
     },
     "logonForms" : {
@@ -1881,7 +1881,7 @@ Draws a table of times as a timeline in the chat: gives a [chart:<id>] line to p
       "type" : "string"
     },
     "lane" : {
-      "description" : "The column of each row's lane (e.g. the host); default a lane per day.",
+      "description" : "The column of each row's lane (e.g. the host); default a lane per day; none for one lane.",
       "type" : "string"
     },
     "mergeSeconds" : {
