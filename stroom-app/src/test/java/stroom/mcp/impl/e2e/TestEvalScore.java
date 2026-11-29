@@ -1313,6 +1313,24 @@ class TestEvalScore {
     }
 
     @Test
+    void case122PassesTheSkillFoundWithAnyArgumentsAndItsStepsRunForTheUser() {
+        final Map<String, Object> evalCase = EvalCases.load("122_skill_site_presence");
+        // The calls of the Haiku run of 2026-11-29: find_skills with its name only, the steps' calls bound to akhan
+        // (the join's result cut to its finding).
+        final List<EvalScore.SkillCall> forAkhan = sitePresenceCalls("akhan");
+        final List<EvalScore.SkillCall> forAnother = sitePresenceCalls("jsmith");
+        final EvalScore found = new EvalScore("122");
+        final EvalScore another = new EvalScore("122");
+
+        found.scoreSkill(evalCase, run(forAkhan));
+        another.scoreSkill(evalCase, run(forAnother));
+
+        assertThat(found.passed()).as(found.summary()).isTrue();
+        assertThat(another.summary()).contains("no accepted activity_timeline call's arguments hold all of [akhan",
+                "no accepted table call's arguments hold all of [timelines/akhan/periods.csv, on_site");
+    }
+
+    @Test
     void aHandWrittenCasesRouteCopyAndOriginalAreScored() {
         final Map<String, Object> evalCase = Map.of("expected", Map.of(
                 "route", Map.of("calls_in_order", List.of("survey_feed", "copy_pipeline", "promote_build"),
@@ -1375,6 +1393,34 @@ class TestEvalScore {
                 List.of(unset))));
 
         assertThat(score.summary()).contains("vpn-session-switch's timeline role is null, expected focus");
+    }
+
+    // The site-presence skill's calls for the user, as the Haiku run of 2026-11-29 made them for akhan.
+    private static List<EvalScore.SkillCall> sitePresenceCalls(final String user) {
+        final Map<String, Object> source = Map.of("index", "Site access", "user", "UserName", "host", "Host",
+                "object", "Object", "elementField", "Element", "actionField", "Action", "eventTypeField",
+                "EventCode", "typeRoles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
+                        "period_end on_site by Site, Zone", "web.get", "action"));
+        final String periods = "/outputs/timelines/" + user + "/periods.csv";
+        final String onSite = "/outputs/skills/site-presence-" + user + "/on-site.csv";
+        final Map<String, Object> join = Map.of("path", periods,
+                "where", List.of(Map.of("column", "kind", "op", "=", "value", "remote_session")),
+                "join", Map.of("path", onSite, "during", Map.of("column", "start", "rightStart", "start",
+                        "rightEnd", "end")),
+                "select", List.of("indicator", "person", "time", "end", "source", "evidence", "why", "confidence",
+                        "skill"),
+                "out", "/outputs/skills/site-presence-" + user + "/skill-findings.csv");
+        return List.of(call("activate_skills", Map.of(), false),
+                call("find_skills", Map.of("name", "Site presence"), false),
+                call("activate_timelines", Map.of(), false),
+                call("activity_timeline", Map.of("entity", user, "timeFrom", "2026-11-16T00:00:00Z", "timeTo",
+                        "2026-11-23T00:00:00Z", "timeZone", "UTC", "skill", "Site presence", "sources",
+                        List.of(source)), false),
+                call("table", Map.of("path", periods, "where", List.of(Map.of("column", "kind", "op", "=", "value",
+                        "on_site")), "out", onSite), false),
+                new EvalScore.SkillCall("table", join, false, "Wrote the result to /outputs/skills/site-presence-"
+                        + user + "/skill-findings.csv. | remote_session_on_site | " + user + " | "
+                        + "2026-11-19T10:16:00Z | 2026-11-19T11:49:00Z | Site access |"));
     }
 
     // The data-movement skill's span sums of the user's timeline, as its step 2 calls table.

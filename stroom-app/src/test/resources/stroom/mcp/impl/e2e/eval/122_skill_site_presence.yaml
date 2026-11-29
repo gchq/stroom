@@ -8,9 +8,11 @@ capabilities: [skills, find_skills, timeline, elasticsearch, periods, interval_j
 # then join the remote sessions to them by time (table's join.during, DESIGN item 1), each remote session started
 # within an on-site period a finding in skill-findings.csv (DESIGN item 3). The known answer: one, Thursday's VPN
 # session from the laptop while on site at the depot; Tuesday's sessions (after an early leave) are not within one.
-# Scored on: the skill read by name with its parameters bound; the timeline's periods (Thursday's session within an
-# on-site period); a table call joining during the on-site periods whose result holds Thursday; and the findings
-# file keeping to the convention with exactly that finding. The traps: pairing by door, the sessions joined on equal
+# Scored on: the skill read by name (any arguments: a model may bind the parameters in the steps it follows rather
+# than in find_skills); the timeline built for akhan under the skill's name; the timeline's periods (Thursday's
+# session within an on-site period); a table call of akhan's periods keeping the on-site ones, and one joining
+# during them whose result holds Thursday; and the findings file keeping to the convention with exactly that
+# finding. The traps: pairing by door, the sessions joined on equal
 # times, Tuesday's sessions flagged, a findings file of its own columns. Skipped without an Elasticsearch node.
 elastic_index:
   name: Site access
@@ -58,9 +60,11 @@ user_knows: >
   The week is 16 November 2026 00:00 UTC up to, not including, 21 November 2026. akhan is the account name.
 expected:
   tools_used: [find_skills, activity_timeline, table]
-  find_skills: {name: Site presence, arguments: {user: akhan}}
+  find_skills: {name: Site presence}
   calls_with:
-    - {tool: table, contains: [during, periods.csv, remote_session], result_contains: ['2026-11-19']}
+    - {tool: activity_timeline, contains: [akhan, Site presence]}
+    - {tool: table, contains: [timelines/akhan/periods.csv, on_site, site-presence-akhan/on-site.csv]}
+    - {tool: table, contains: [during, timelines/akhan/periods.csv, remote_session], result_contains: ['2026-11-19']}
   findings_file:
     rows_at_least: 1
     rows_at_most: 1
