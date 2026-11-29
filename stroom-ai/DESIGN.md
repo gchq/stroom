@@ -1882,6 +1882,15 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Period-role overrides and dashboard builds (decided by the user 2026-11-30)**: a call's `typeRoles` (or a skill's
+  Event chains) still win for a type, but where one replaces a period start or end that the schema, the catalogue or
+  an AGENTS `## Event types` line gives (another role, ignore, or a period of another kind), the result says so in one
+  line (`period_roles_replaced`), naming the types, which ends they were and the kind of period not made, and that
+  leaving them out of typeRoles keeps the periods; other overrides stay silent (eval case 113). Each build of a
+  timeline gets its own Data Connection and Visualisation: an earlier build's in the folder is left for the
+  dashboards built on it, and a name it holds is numbered for the new one (`… (spans 2)`); the same build's button,
+  clicked or offered again, rewrites its own documents (known by their description and table). This replaces the
+  rule that a re-run replaced the earlier run's Data Connection.
 * **Tasks within their theme's piece (decided by the user 2026-11-30, chat 202)**: code groups a task's spans by what
   they share before any theme is found, so one task could hold spans of several themes; it was placed in the theme
   most of its spans were in, under that theme's piece covering its start, else the last piece before it (23 of chat
