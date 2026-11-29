@@ -46,16 +46,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/// The browser's side of zooming the chat's charts ([AiMermaidCharts], [AiGanttChart]): a drag across a chart's
-/// plot or axis zooms it to the span dragged (a band shown while dragging, the times at its edges; Escape cancels),
-/// a click on a lane's label (or Enter on it) shows only that lane, its rows spread over the chart's height and the
-/// lane named in its notes (a click on it again shows every lane), as a zoom of its lanes (asked for by the user
-/// 2026-11-29); a double-click on the plot or its "Reset zoom" button shows the whole period and every lane again,
-/// and its "Maximise" button is passed on to be shown in a dialog. Pointing at the plot (not at a bar) shows the time under the pointer by a
-/// faint guide line; its "?" button shows how to use it, in the same tooltip (a click again, Escape or a press
+/// The browser's side of zooming the chat's charts ([AiMermaidCharts], [AiGanttChart]): a drag across a chart's plot or
+/// axis zooms it to the span dragged (a band shown while dragging, the times at its edges; Escape cancels), a click on
+/// a lane's label (or Enter on it) shows only that lane, its rows spread over the chart's height and the lane named in
+/// its notes (a click on it again shows every lane), as a zoom of its lanes (asked for by the user 2026-11-29); a
+/// double-click on the plot or its "Reset zoom" button shows the whole period and every lane again, and its "Maximise"
+/// button is passed on to be shown in a dialog. Pointing at the plot (not at a bar) shows the time under the pointer by
+/// a faint guide line; its "?" button shows how to use it, in the same tooltip (a click again, Escape or a press
 /// elsewhere hides it). A click on a bar, a marker or a legend item (or Enter or Space on a legend item) picks its
-/// series out: its bars highlighted, the others dimmed; a click on it again, or on the chart's background, clears
-/// it. A click isn't a drag: a drag too short to zoom is a click. The maths are [AiGanttZoom]'s.
+/// series out: its bars highlighted, the others dimmed; a click on it again, or on the chart's background, clears it. A
+/// click isn't a drag: a drag too short to zoom is a click. The maths are [AiGanttZoom]'s.
 ///
 /// Pointing at a task, one of a bar's ends, or a legend item or lane label cut short shows Stroom's own tooltip of
 /// it ([AiGanttTooltips]; a legend item focused by the keyboard shows its too). In a chart with levels, pointing at

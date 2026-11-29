@@ -662,7 +662,7 @@ class TestAiGanttChart {
         // Without an id, nothing to pin it by: it still opens its event.
         assertThat(AiGanttChart.pins(tasks.get(2), gantt)).isFalse();
         final String svg = AiGanttChart.svg(gantt, new AiGanttChart.Settings(2, null, AiGanttChart.WIDTH, null,
-                false, null, AiGanttChart.BY_RELATION));
+                false, null, AiGanttChart.BY_RELATION, null));
         assertThat(svg).doesNotContain("recordNo=4")
                 .contains(AiGanttChart.EVENT_LINK_ATTRIBUTE + "=\"?action=open-stream&amp;id=11&amp;recordNo=5\"")
                 .contains(AiGanttChart.EVENT_LINK_ATTRIBUTE + "=\"?action=open-stream&amp;id=10&amp;recordNo=1\"");
@@ -885,7 +885,7 @@ class TestAiGanttChart {
         final String focused = AiGanttChart.svg(gantt, settings(3, null, false, "a1_2", AiGanttChart.BY_RELATION));
         final String linked = AiGanttChart.svg(gantt, settings(3, null, true, null, AiGanttChart.BY_RELATION));
         final String picked = AiGanttChart.svg(gantt, new AiGanttChart.Settings(3, null, 1000, "ai-gantt-c1", false,
-                null, AiGanttChart.BY_RELATION));
+                null, AiGanttChart.BY_RELATION, null));
 
         // The same elements, in the same places: only their classes differ.
         assertThat(withoutClasses(focused)).isEqualTo(withoutClasses(plain));
@@ -979,7 +979,7 @@ class TestAiGanttChart {
                                                   final boolean links,
                                                   final String focus,
                                                   final String scheme) {
-        return new AiGanttChart.Settings(level, view, 1000, null, links, focus, scheme);
+        return new AiGanttChart.Settings(level, view, 1000, null, links, focus, scheme, null);
     }
 
     private static MermaidGantt c197(final String resource) {

@@ -335,7 +335,7 @@ final class AiGanttChart {
                       final String highlight,
                       final boolean links,
                       final String focus) {
-        return svg(gantt, new Settings(gantt.maxLevel(), view, width, highlight, links, focus, BY_RELATION));
+        return svg(gantt, new Settings(gantt.maxLevel(), view, width, highlight, links, focus, BY_RELATION, null));
     }
 
     /// @param gantt    A chart of the subset, every level of it.
@@ -1699,22 +1699,8 @@ final class AiGanttChart {
                     String scheme,
                     String lane) {
 
-        /// @param level     The level of detail of a chart with levels.
-        /// @param view      The span to draw, or null for the whole period.
-        /// @param width     The width to draw it at.
-        /// @param highlight The series picked out, or null for none.
-        /// @param links     True to show every child-to-parent connector.
-        /// @param focus     The id of the task in focus, or null for none.
-        /// @param scheme    The colour scheme of a chart with levels.
-        Settings(final int level,
-                 final long[] view,
-                 final int width,
-                 final String highlight,
-                 final boolean links,
-                 final String focus,
-                 final String scheme) {
-            this(level, view, width, highlight, links, focus, scheme, null);
-        }
+        // No other constructor: GWT's compiler fails on a record whose extra constructor calls its canonical one
+        // ("body is null").
     }
 
 

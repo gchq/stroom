@@ -21,7 +21,9 @@ import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGantt.Task;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /// The maths of zooming a chart drawn by [AiGanttChart]: where a drag across it falls in time, which tasks a span
 /// shows and how much of each, the span written on the chart's element so it can be drawn again, and the times shown
@@ -258,12 +260,42 @@ final class AiGanttZoom {
     /// What a chart is zoomed to: a span of its time, and a lane shown alone (its label clicked, asked for by the
     /// user 2026-11-29, as a zoom of the lanes); its "Reset zoom" button is shown while either is, and resets both.
     ///
-    /// @param view The span shown ([#dragRange]), or null for the whole period.
-    /// @param lane The name of the section shown alone, or null for every lane.
-    record Zoom(long[] view, String lane) {
+    /// A class, not a record: GWT's compiler fails on this record's implicit accessors ("body is null").
+    static final class Zoom {
 
         /// Not zoomed: the whole period, every lane.
         static final Zoom NONE = new Zoom(null, null);
+
+        private final long[] view;
+        private final String lane;
+
+        /// @param view The span shown ([#dragRange]), or null for the whole period.
+        /// @param lane The name of the section shown alone, or null for every lane.
+        Zoom(final long[] view, final String lane) {
+            this.view = view;
+            this.lane = lane;
+        }
+
+        /// @return The span shown, or null for the whole period.
+        long[] view() {
+            return view;
+        }
+
+        /// @return The name of the section shown alone, or null for every lane.
+        String lane() {
+            return lane;
+        }
+
+        @Override
+        public boolean equals(final Object o) {
+            return this == o || (o instanceof final Zoom other && Arrays.equals(view, other.view)
+                                 && Objects.equals(lane, other.lane));
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(view) + Objects.hashCode(lane);
+        }
 
         /// @return True if it shows less than the whole chart: a span, or one lane.
         boolean isZoomed() {
