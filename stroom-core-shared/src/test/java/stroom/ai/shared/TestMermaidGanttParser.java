@@ -390,6 +390,68 @@ class TestMermaidGanttParser {
         assertThatThrownBy(() -> MermaidGanttParser.parse(text)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void aTasksActionAndWholeNameAreReadFromTheirCommentsAndABlockWithoutThemHasNone() {
+        // Decided by the user 2026-11-29: a span's action, which the chat can colour it by, and its whole name where
+        // the name on its line was cut.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Execute/Termin…16\\OUTLOOK.EXE :a1, 2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% level 1 | | theme
+                    %% series Mail
+                    %% action Execute
+                    %% name Execute/Terminate C:\\Program Files\\Office16\\OUTLOOK.EXE
+                    %% about Labelled in code | 4 |  |
+                    View report :s1, 2026-11-23 09:00:00, 2026-11-23 09:10:00
+                    %% level 3 | a1
+                    %% action view
+                    Old :a2, 2026-11-24 11:00:00, 2026-11-24 12:00:00
+                    %% level 1 |
+                """);
+
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::action)
+                .containsExactly("Execute", "view", null);
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::fullName)
+                .containsExactly("Execute/Terminate C:\\Program Files\\Office16\\OUTLOOK.EXE", null, null);
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::wholeName)
+                .containsExactly("Execute/Terminate C:\\Program Files\\Office16\\OUTLOOK.EXE", "View report",
+                        "Old");
+        assertThat(gantt.getSections().getFirst().tasks().getFirst().about().events()).isEqualTo(4);
+    }
+
+    /// An action belongs to the task just before it, once, after its series and before its name and about; a whole
+    /// name once, after its action and before its about, of no syntax and at most the longest allowed.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "gantt\n%% action View",
+            "gantt\nt :2026-11-23, 1d\n%% action",
+            "gantt\nt :2026-11-23, 1d\n%% action a\n%% action b",
+            "gantt\nt :2026-11-23, 1d\n%% action a\n%% series b",
+            "gantt\nt :2026-11-23, 1d\n%% action a\n%% level 1 |",
+            "gantt\nt :2026-11-23, 1d\n%% about x | 1 |  |\n%% action a",
+            "gantt\nt :2026-11-23, 1d\n%% action a;b",
+            "gantt\n%% name t",
+            "gantt\nt :2026-11-23, 1d\n%% name",
+            "gantt\nt :2026-11-23, 1d\n%% name a\n%% name b",
+            "gantt\nt :2026-11-23, 1d\n%% name a\n%% action b",
+            "gantt\nt :2026-11-23, 1d\n%% about x | 1 |  |\n%% name a",
+            "gantt\nt :2026-11-23, 1d\n%% name a#b"})
+    void anActionOrNameOutOfPlaceOrMalformedIsOutsideTheSubset(final String text) {
+        assertThatThrownBy(() -> MermaidGanttParser.parse(text)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aWholeNamePastTheLongestIsOutsideTheSubset() {
+        final String name = "n".repeat(MermaidGanttParser.MAX_NAME_CHARS);
+
+        assertThat(MermaidGanttParser.parse("gantt\nt :2026-11-23, 1d\n%% name " + name).getSections()
+                .getFirst().tasks().getFirst().fullName()).isEqualTo(name);
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\nt :2026-11-23, 1d\n%% name " + name + "n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("longer than " + MermaidGanttParser.MAX_NAME_CHARS);
+    }
+
     /// A level belongs to the task just before it, once, a number from 1 with an id or nothing after it.
     @ParameterizedTest
     @ValueSource(strings = {

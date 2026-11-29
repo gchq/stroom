@@ -318,9 +318,13 @@ public final class MermaidGantt {
     /// @param endRef     The event it ends at in Stroom, or null; none for a marker.
     /// @param series     The series it is part of (`%% series`, e.g. the theme a day's piece of it is of), which it
     ///                   is coloured by in place of its name, so the pieces of one theme share a colour; or null.
+    /// @param action     What was done in it (`%% action`, e.g. `View`): a marker's event's action, a span's
+    ///                   events' commonest, for the chat to colour it by; or null.
+    /// @param fullName   Its whole name where [#name] was cut short to fit (`%% name`), for the chat's pinned
+    ///                   tooltip and its copy button; or null where its name is whole.
     public record Task(String name, String id, List<String> tags, long start, long end, String startEvent,
                        String endEvent, int level, String parent, About about, String kind, Ref startRef,
-                       Ref endRef, String series) {
+                       Ref endRef, String series, String action, String fullName) {
 
         /// The tag that makes a task a marker.
         public static final String MILESTONE = "milestone";
@@ -339,6 +343,8 @@ public final class MermaidGantt {
         /// @param startRef   The event it starts at in Stroom, or null.
         /// @param endRef     The event it ends at in Stroom, or null.
         /// @param series     The series it is part of, or null (empty is held as null).
+        /// @param action     What was done in it, or null (empty is held as null).
+        /// @param fullName   Its whole name where its name was cut, or null (empty is held as null).
         public Task {
             tags = Collections.unmodifiableList(new ArrayList<>(tags));
             startEvent = startEvent == null || startEvent.isEmpty()
@@ -359,9 +365,15 @@ public final class MermaidGantt {
             series = series == null || series.isEmpty()
                     ? null
                     : series;
+            action = action == null || action.isEmpty()
+                    ? null
+                    : action;
+            fullName = fullName == null || fullName.isEmpty()
+                    ? null
+                    : fullName;
         }
 
-        /// A task of no series.
+        /// A task of no series and no action.
         ///
         /// @param name       What it is called.
         /// @param id         Its id, or null.
@@ -389,7 +401,8 @@ public final class MermaidGantt {
                     final String kind,
                     final Ref startRef,
                     final Ref endRef) {
-            this(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef, endRef, null);
+            this(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef, endRef, null,
+                    null, null);
         }
 
         /// A task with no events in Stroom to open.
@@ -484,7 +497,7 @@ public final class MermaidGantt {
         /// @return It with those events.
         public Task withEvents(final String otherStartEvent, final String otherEndEvent) {
             return new Task(name, id, tags, start, end, otherStartEvent, otherEndEvent, level, parent, about, kind,
-                    startRef, endRef, series);
+                    startRef, endRef, series, action, fullName);
         }
 
         /// @param otherLevel  Its level of detail, from 1.
@@ -492,21 +505,21 @@ public final class MermaidGantt {
         /// @return It at that level.
         public Task withLevel(final int otherLevel, final String otherParent) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, otherLevel, otherParent, about, kind,
-                    startRef, endRef, series);
+                    startRef, endRef, series, action, fullName);
         }
 
         /// @param otherKind What kind of span it is, or null.
         /// @return It of that kind.
         public Task withKind(final String otherKind) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, otherKind,
-                    startRef, endRef, series);
+                    startRef, endRef, series, action, fullName);
         }
 
         /// @param otherAbout What more is known of it, or null.
         /// @return It with that.
         public Task withAbout(final About otherAbout) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, otherAbout, kind,
-                    startRef, endRef, series);
+                    startRef, endRef, series, action, fullName);
         }
 
         /// @param otherStartRef The event it starts at in Stroom, or null.
@@ -514,14 +527,35 @@ public final class MermaidGantt {
         /// @return It with those events to open.
         public Task withRefs(final Ref otherStartRef, final Ref otherEndRef) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind,
-                    otherStartRef, otherEndRef, series);
+                    otherStartRef, otherEndRef, series, action, fullName);
         }
 
         /// @param otherSeries The series it is part of, or null.
         /// @return It in that series.
         public Task withSeries(final String otherSeries) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
-                    endRef, otherSeries);
+                    endRef, otherSeries, action, fullName);
+        }
+
+        /// @param otherAction What was done in it, or null.
+        /// @return It with that action.
+        public Task withAction(final String otherAction) {
+            return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
+                    endRef, series, otherAction, fullName);
+        }
+
+        /// @param otherFullName Its whole name where its name was cut, or null.
+        /// @return It with that whole name.
+        public Task withFullName(final String otherFullName) {
+            return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
+                    endRef, series, action, otherFullName);
+        }
+
+        /// @return Its whole name: [#fullName] where its name was cut, else [#name].
+        public String wholeName() {
+            return fullName == null
+                    ? name
+                    : fullName;
         }
 
         /// @param start True for the event it starts at (a marker's own), false for the one it ends at.

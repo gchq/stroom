@@ -53,6 +53,12 @@ import java.util.List;
 ///   it is part of (e.g. the theme a day's piece of it is of), which the chat colours it by in place of its name,
 ///   so the pieces of one theme share a colour while each keeps its own name. A comment too; a task without one is
 ///   coloured by its name.
+/// * `%% action <word>`, after a task (and its events, refs, level and series), at most once, before its name and
+///   about: what was done in it (e.g. `View`; a span's events' commonest action), which the chat can colour it by.
+///   A comment too; a block without any is not offered that colouring.
+/// * `%% name <full name>`, after a task (and its events, refs, level, series and action), at most once, before its
+///   about, at most [#MAX_NAME_CHARS] characters after `name`: the task's whole name where the name on its line was
+///   cut short to fit, for the chat's pinned tooltip and its copy button. A comment too.
 /// * `%% about <text> | <events> | <start detail> | <end detail> [| <active seconds> [| <events during>]]`, after
 ///   a task (and its events and level), at most once, at most [#MAX_ABOUT_CHARS] characters after `about`: what
 ///   more is known of it, for the chat to show when it is pointed at: what it is or how it was made, how many events
@@ -77,6 +83,8 @@ public final class MermaidGanttParser {
     public static final int MAX_SECTIONS = 200;
     /// The longest a task's `%% about` comment may be, after `about`.
     public static final int MAX_ABOUT_CHARS = 300;
+    /// The longest a task's `%% name` comment may be, after `name`.
+    public static final int MAX_NAME_CHARS = 100;
     /// The date format of a block that doesn't give one, as Mermaid's.
     public static final String DEFAULT_DATE_FORMAT = "YYYY-MM-DD";
     /// The tags a task may have.
@@ -103,6 +111,8 @@ public final class MermaidGanttParser {
     private static final String REFS = "refs";
     private static final String TABLE = "table";
     private static final String SERIES = "series";
+    private static final String ACTION = "action";
+    private static final String NAME = "name";
     // The parts of an about comment: its text, events, start detail and end detail.
     private static final int ABOUT_PARTS = 4;
     // Between a task's start event and its end event.
@@ -232,6 +242,21 @@ public final class MermaidGanttParser {
             builder.series(series);
             return;
         }
+        if (!comment.isEmpty() && isSpace(comment.charAt(0)) && isDirective(trimmed, ACTION)) {
+            final String action = trimmed.substring(ACTION.length()).trim();
+            checkCharacters(action, "");
+            builder.action(action);
+            return;
+        }
+        if (!comment.isEmpty() && isSpace(comment.charAt(0)) && isDirective(trimmed, NAME)) {
+            final String name = trimmed.substring(NAME.length()).trim();
+            if (name.length() > MAX_NAME_CHARS) {
+                throw new IllegalArgumentException("a name comment longer than " + MAX_NAME_CHARS + " characters");
+            }
+            checkCharacters(name, "");
+            builder.fullName(name);
+            return;
+        }
         if (!comment.isEmpty() && isSpace(comment.charAt(0)) && isDirective(trimmed, TABLE)) {
             final String path = trimmed.substring(TABLE.length()).trim();
             checkCharacters(path, "");
@@ -240,7 +265,8 @@ public final class MermaidGanttParser {
         }
         if (comment.isEmpty() || !isSpace(comment.charAt(0)) || !isDirective(trimmed, EVENTS)) {
             throw new IllegalArgumentException("a comment is outside the subset, but '%% events', '%% refs', "
-                                               + "'%% level', '%% series', '%% about' and '%% table'");
+                                               + "'%% level', '%% series', '%% action', '%% name', '%% about' "
+                                               + "and '%% table'");
         }
         final String names = trimmed.substring(EVENTS.length());
         checkCharacters(names, "");
@@ -613,6 +639,10 @@ public final class MermaidGanttParser {
         private boolean refsMayFollow;
         // True while the last task read has no series yet (before its about).
         private boolean seriesMayFollow;
+        // True while the last task read has no action yet (before its name and about).
+        private boolean actionMayFollow;
+        // True while the last task read has no whole name yet (before its about).
+        private boolean nameMayFollow;
 
         private void title(final String text) {
             eventsMayFollow = false;
@@ -620,6 +650,8 @@ public final class MermaidGanttParser {
             aboutMayFollow = false;
             refsMayFollow = false;
             seriesMayFollow = false;
+            actionMayFollow = false;
+            nameMayFollow = false;
             if (title != null) {
                 throw new IllegalArgumentException("a second title");
             }
@@ -632,6 +664,8 @@ public final class MermaidGanttParser {
             aboutMayFollow = false;
             refsMayFollow = false;
             seriesMayFollow = false;
+            actionMayFollow = false;
+            nameMayFollow = false;
             if (dateFormat != null) {
                 throw new IllegalArgumentException("a second date format");
             } else if (anyTask) {
@@ -646,6 +680,8 @@ public final class MermaidGanttParser {
             aboutMayFollow = false;
             refsMayFollow = false;
             seriesMayFollow = false;
+            actionMayFollow = false;
+            nameMayFollow = false;
             if (axisFormat != null) {
                 throw new IllegalArgumentException("a second axis format");
             }
@@ -658,6 +694,8 @@ public final class MermaidGanttParser {
             aboutMayFollow = false;
             refsMayFollow = false;
             seriesMayFollow = false;
+            actionMayFollow = false;
+            nameMayFollow = false;
             endSection();
             if (sections.size() >= MAX_SECTIONS) {
                 throw new IllegalArgumentException("more than " + MAX_SECTIONS + " sections");
@@ -712,6 +750,8 @@ public final class MermaidGanttParser {
             aboutMayFollow = true;
             refsMayFollow = true;
             seriesMayFollow = true;
+            actionMayFollow = true;
+            nameMayFollow = true;
             tasks.add(new Task(name, id, tags, start, end));
         }
 
@@ -748,6 +788,41 @@ public final class MermaidGanttParser {
             tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withSeries(series));
         }
 
+        // What was done in a task: after it (and its events, refs, level and series), once, before its name and
+        // about.
+        private void action(final String action) {
+            if (!actionMayFollow) {
+                throw new IllegalArgumentException("an action must follow a task (and its events, refs, level and "
+                                                   + "series), once, before its name and about");
+            } else if (action.isEmpty()) {
+                throw new IllegalArgumentException("an action needs a word");
+            }
+            actionMayFollow = false;
+            seriesMayFollow = false;
+            eventsMayFollow = false;
+            levelMayFollow = false;
+            refsMayFollow = false;
+            tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withAction(action));
+        }
+
+        // A task's whole name, where its line's was cut: after it (and its events, refs, level, series and action),
+        // once, before its about.
+        private void fullName(final String name) {
+            if (!nameMayFollow) {
+                throw new IllegalArgumentException("a name must follow a task (and its events, refs, level, series "
+                                                   + "and action), once, before its about");
+            } else if (name.isEmpty()) {
+                throw new IllegalArgumentException("a name comment needs a name");
+            }
+            nameMayFollow = false;
+            actionMayFollow = false;
+            seriesMayFollow = false;
+            eventsMayFollow = false;
+            levelMayFollow = false;
+            refsMayFollow = false;
+            tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withFullName(name));
+        }
+
         private void about(final MermaidGantt.About about) {
             if (!aboutMayFollow) {
                 throw new IllegalArgumentException("an about comment must follow a task (and its events and level), "
@@ -758,6 +833,8 @@ public final class MermaidGanttParser {
             levelMayFollow = false;
             refsMayFollow = false;
             seriesMayFollow = false;
+            actionMayFollow = false;
+            nameMayFollow = false;
             tasks.set(tasks.size() - 1, tasks.get(tasks.size() - 1).withAbout(about));
         }
 
@@ -789,6 +866,8 @@ public final class MermaidGanttParser {
             aboutMayFollow = false;
             refsMayFollow = false;
             seriesMayFollow = false;
+            actionMayFollow = false;
+            nameMayFollow = false;
             if (table != null) {
                 throw new IllegalArgumentException("a second table");
             } else if (anyTask) {

@@ -62,6 +62,27 @@ class TestMermaidGanttWriter {
     }
 
     @Test
+    void aTasksActionAndWholeNameAreReadAndWrittenBackTheSame() {
+        // Decided by the user 2026-11-29: what was done in a span (the chat's "By action" colours) and its whole
+        // name where the name on its line was cut, after its series and before its about.
+        final String block = """
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Execute/Termin…16 OUTLOOK.EXE :a1, 2026-11-23 10:00:00, 2026-11-23 11:00:00
+                    %% level 1 | | theme
+                    %% series Mail
+                    %% action Execute
+                    %% name Execute/Terminate Program Files Office16 OUTLOOK.EXE
+                    %% about Labelled in code | 4 |  |
+                    View report :milestone, s1, 2026-11-23 10:10:00, 0d
+                    %% level 3 | a1
+                    %% action View
+                """;
+
+        assertThat(MermaidGanttWriter.write(MermaidGanttParser.parse(block))).isEqualTo(block);
+    }
+
+    @Test
     void aPeriodsEventsDuringItAreReadAndWrittenBackTheSame() {
         // Decided by the user 2026-11-29: a period's bar counts the events during it, after its active seconds
         // (empty where not known).
