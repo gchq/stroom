@@ -858,10 +858,10 @@ class TestAiGanttChart {
         final MermaidGantt flat = MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n");
         assertThat(AiGanttChart.seriesClass(flat.getSections().getFirst().tasks().getFirst(), flat,
                 AiGanttChart.BY_KIND)).isEqualTo("ai-gantt-c1");
-        // Decided by the user 2026-11-29: themes, activities and actions, from the broadest.
+        // Decided by the user 2026-11-29: themes, tasks, activities (and events, the markers), from the broadest.
         assertThat(AiGanttChart.levelName(1, 3)).isEqualTo("Themes");
-        assertThat(AiGanttChart.levelName(2, 3)).isEqualTo("Activities");
-        assertThat(AiGanttChart.levelName(3, 3)).isEqualTo("Actions");
+        assertThat(AiGanttChart.levelName(2, 3)).isEqualTo("Tasks");
+        assertThat(AiGanttChart.levelName(3, 3)).isEqualTo("Activities");
         assertThat(AiGanttChart.levelName(3, 4)).isEqualTo("Level 3");
     }
 

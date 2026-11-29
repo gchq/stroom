@@ -91,7 +91,7 @@ class TestAiMermaidCharts {
         assertThat(broadest).contains("data-gantt-level=\"1\"")
                 .contains("<span>Detail</span><select class=\"ai-gantt-select " + AiMermaidCharts.DETAIL_CLASS
                           + "\" aria-label=\"Detail\"><option value=\"1\" selected>Themes</option>"
-                          + "<option value=\"2\">Activities</option><option value=\"3\">Actions</option></select>")
+                          + "<option value=\"2\">Tasks</option><option value=\"3\">Activities</option></select>")
                 .doesNotContain("ai-gantt-less", "ai-gantt-more", "Less detail", "More detail");
         // The colour scheme's, by relation first.
         assertThat(broadest).contains("<span>Colours</span><select class=\"ai-gantt-select "
@@ -106,7 +106,7 @@ class TestAiMermaidCharts {
         final String finest = AiMermaidCharts.chart(text, gantt, null, AiGanttChart.WIDTH, true, 7,
                 AiGanttChart.BY_KIND);
         assertThat(plot(finest)).contains("data-task-id=\"m1\"", "data-task-id=\"s3\"");
-        assertThat(finest).contains("data-gantt-level=\"3\"", "<option value=\"3\" selected>Actions</option>",
+        assertThat(finest).contains("data-gantt-level=\"3\"", "<option value=\"3\" selected>Activities</option>",
                 AiMermaidCharts.COLOUR_ATTRIBUTE + "=\"kind\"", "<option value=\"kind\" selected>By kind</option>");
 
         // A toggle for every link, off at first; the help button last, its text no longer inline.
@@ -117,9 +117,9 @@ class TestAiMermaidCharts {
         assertThat(tools.substring(tools.lastIndexOf("<button"))).contains(AiMermaidCharts.HELP_CLASS,
                 "aria-label=\"How to use this chart\"", "aria-expanded=\"false\"");
 
-        // Two levels: Themes and Actions.
+        // Two levels: Themes and Activities.
         assertThat(AiMermaidCharts.detailSelect(2, 2)).contains(">Themes</option>",
-                "<option value=\"2\" selected>Actions</option>").doesNotContain("Activities");
+                "<option value=\"2\" selected>Activities</option>").doesNotContain("Tasks");
         assertThat(AiMermaidCharts.chart("gantt\n    t :2026-11-23, 1d\n"))
                 .doesNotContain(AiMermaidCharts.DETAIL_CLASS, AiMermaidCharts.COLOUR_CLASS, "data-gantt-level",
                         AiMermaidCharts.LINKS_CLASS)
@@ -133,7 +133,10 @@ class TestAiMermaidCharts {
         assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::value)
                 .anySatisfy(value -> assertThat(value).contains("times at the band's edges"))
                 .anySatisfy(value -> assertThat(value).contains("time under the pointer"))
-                .anySatisfy(value -> assertThat(value).contains("Themes, Activities or Actions"))
+                .anySatisfy(value -> assertThat(value).contains("Themes, Tasks (thematic groups and runs) or "
+                                                                + "Activities (the finest spans, each with a start "
+                                                                + "and end)",
+                        "A marker is one event in Stroom, as is each row of a bar's events"))
                 .anySatisfy(value -> assertThat(value).contains("By relation", "By kind"))
                 .anySatisfy(value -> assertThat(value).contains("Show links"))
                 .anySatisfy(value -> assertThat(value).contains("open its event"));

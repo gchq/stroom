@@ -64,7 +64,7 @@ class TestAiSpanEventsTable {
         assertThat(none).contains("No events of s9 are in it.").doesNotContain("<table");
         assertThat(AiSpanEventsTable.note(new AiSpanEvents(List.of(), 0, null))).isEqualTo("No events.");
         assertThat(AiSpanEventsPresenter.caption(new AiGanttInteraction.EventsOf("/t.csv", "s1", "View mail", 3),
-                new AiSpanEvents(List.of(LINKED), 3, null))).isEqualTo("View mail: 3 events");
+                new AiSpanEvents(List.of(LINKED), 3, null))).isEqualTo("Events of View mail: 3 events");
     }
 
     @Test

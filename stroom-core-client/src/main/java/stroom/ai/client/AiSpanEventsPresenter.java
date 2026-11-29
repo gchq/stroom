@@ -76,9 +76,11 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
     /// @param of     The bar.
     /// @param events Its events.
-    /// @return The dialog's caption: the bar's name and its count, e.g. "View mail.pst: 11 events".
+    /// @return The dialog's caption: the bar's events by name, with their count, e.g.
+    /// "Events of View mail.pst: 11 events" (the events tier, one per event in Stroom).
     static String caption(final AiGanttInteraction.EventsOf of, final AiSpanEvents events) {
-        return of.name() + ": " + AiGanttTooltips.eventCount(Math.max(events.getTotal(), events.getEvents().size()));
+        return "Events of " + of.name() + ": "
+               + AiGanttTooltips.eventCount(Math.max(events.getTotal(), events.getEvents().size()));
     }
 
     // An event opened from the table: the dialog closed, so the data it opens in is seen.

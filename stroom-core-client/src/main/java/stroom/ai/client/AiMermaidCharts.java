@@ -29,7 +29,7 @@ import stroom.svg.shared.SvgImage;
 /// A chart's element keeps the block's text (escaped, in [#SOURCE_ATTRIBUTE]) so it can be drawn again, zoomed or
 /// at another width ([AiGanttInteraction]), and has buttons to reset the zoom (shown only when zoomed) and to show
 /// it in a larger dialog. A chart whose tasks have levels of detail (`%% level`) is drawn a level at a time, from
-/// level 1 (the broadest), with a "Detail" drop-down of its levels ("Themes", "Activities", "Actions"), a
+/// level 1 (the broadest), with a "Detail" drop-down of its levels ("Themes", "Tasks", "Activities"), a
 /// "Colours" drop-down ("By relation", each span as its level-1 theme, or "By kind") and a "Show links" toggle
 /// (every child-to-parent connector of the level shown, off at first); one with none has none of them and is drawn
 /// whole, as before (asked for by the user, 2026-11-28, the drop-downs in place of Less and More detail buttons).

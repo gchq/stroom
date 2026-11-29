@@ -194,7 +194,9 @@ final class AiGanttTooltips {
                                         + "its events (click it again, or press Escape, to let go)."));
             lines.add(new Line("Events", "Click a bar's end to open its event, where it has one; a marker's is a "
                                          + "link in its tooltip once clicked."));
-            lines.add(new Line("Detail", "Themes, Activities or Actions: the spans at that level."));
+            lines.add(new Line("Detail", "Themes, Tasks (thematic groups and runs) or Activities (the finest "
+                                         + "spans, each with a start and end): the spans at that level. A marker "
+                                         + "is one event in Stroom, as is each row of a bar's events."));
             lines.add(new Line("Colours", "By relation colours each span as the theme it is part of; By kind "
                                           + "colours it by what kind of span it is."));
             lines.add(new Line("Links", "Show links joins each span to the one it is part of."));

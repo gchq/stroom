@@ -252,15 +252,16 @@ final class AiGanttChart {
 
     /// @param level  A level of detail.
     /// @param levels The chart's deepest level.
-    /// @return What the detail drop-down calls it: "Themes" for the broadest, "Actions" for the deepest,
-    /// "Activities" for the second of three or more, else "Level n" (decided by the user 2026-11-29).
+    /// @return What the detail drop-down calls it: "Themes" for the broadest, "Activities" for the deepest,
+    /// "Tasks" for the second of three or more, else "Level n" (decided by the user 2026-11-29: the tiers are
+    /// themes, tasks, activities and events, the events the markers and a bar's list of events).
     static String levelName(final int level, final int levels) {
         if (level <= FIRST_LEVEL) {
             return "Themes";
         } else if (level >= levels) {
-            return "Actions";
-        } else if (level == 2) {
             return "Activities";
+        } else if (level == 2) {
+            return "Tasks";
         }
         return "Level " + level;
     }
