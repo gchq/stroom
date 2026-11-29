@@ -510,6 +510,47 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void typeRolesReplacingTheSchemasPeriodRolesRunAsGivenAndTheResultSaysSoInOneLine() {
+        // Eval case 113 (2026-11-30): the call gave the schema's Connect and Disconnect open and close, so no remote
+        // session periods were made, and nothing said so.
+        week();
+        event("11:00", "Authenticate", "Connect", null, Map.of(), null);
+        event("12:30", "Authenticate", "Disconnect", null, Map.of(), null);
+        event("13:00", "Authenticate", "Logon", null, Map.of(), null);
+        final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Events",
+                "typeRoles", Map.of("Authenticate/Connect", "open", "Authenticate/Disconnect", "close",
+                        "Authenticate/Logon", "active")))));
+        final String said = "Your typeRoles replaced the schema's period roles for Authenticate/Connect and "
+                            + "Authenticate/Disconnect (start and end of remote_session): no remote_session "
+                            + "periods were made. Leave them out of typeRoles to keep the periods.";
+
+        final Map<String, Object> result = json(mcp(), arguments);
+
+        assertThat(result).doesNotContainKey("periods").containsEntry("period_roles_replaced", said);
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments, false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
+        assertThat(text).contains("\n" + said + "\n");
+    }
+
+    @Test
+    void typeRolesReplacingNoPeriodRoleSayNothing() {
+        week();
+        event("11:00", "Authenticate", "Connect", null, Map.of(), null);
+        event("12:30", "Authenticate", "Disconnect", null, Map.of(), null);
+        event("13:00", "Authenticate", "Logon", null, Map.of(), null);
+        // The logon's role replaced, the periods' given as the schema gives them.
+        final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Events",
+                "typeRoles", Map.of("Authenticate/Connect", "period_start remote_session", "Authenticate/Logon",
+                        "action")))));
+
+        final Map<String, Object> result = json(mcp(), arguments);
+
+        assertThat(result).doesNotContainKey("period_roles_replaced");
+        assertThat((Map<String, Object>) result.get("periods")).containsEntry("by_kind",
+                Map.of("remote_session", 1L));
+    }
+
+    @Test
     void aPeriodKeyOfIndexFieldsPairsAFlatIndexsEntersAndLeavesByThemWhateverTheDoor() {
         // Badge events of an index not built from Events, logged separately, at two sites at once: each site's leave
         // by another door than its enter.

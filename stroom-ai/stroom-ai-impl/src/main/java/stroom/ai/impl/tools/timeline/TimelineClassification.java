@@ -98,7 +98,7 @@ final class TimelineClassification {
             byId.put(event.id(), classified);
             out.add(asEvent(withCommand(event, sourceFields, extra), classified));
         }
-        return new Result(out, byId, routes, ignored, roles.origins());
+        return new Result(out, byId, routes, ignored, roles.origins(), roles.replaced());
     }
 
     /// Each automatic source's event codes classified by the Events XML of the few of their events read (decided
@@ -342,11 +342,14 @@ final class TimelineClassification {
     /// @param routes  Each source's events by route.
     /// @param ignored The events left out, as a skill or the call (or a code) says to ignore their type.
     /// @param roleFrom For each source, by its place, the types whose role each origin decided ([TypeRoleLookup]).
+    /// @param periodRolesReplaced The period roles the call's or the skill's roles replaced
+    ///                            ([TypeRoleLookup#replaced]).
     record Result(List<Event> events,
                   Map<String, Classified> byId,
                   Map<Integer, Map<Route, Integer>> routes,
                   int ignored,
-                  Map<Integer, Map<String, Set<String>>> roleFrom) {
+                  Map<Integer, Map<String, Set<String>>> roleFrom,
+                  List<TypeRoleLookup.Replaced> periodRolesReplaced) {
 
     }
 }

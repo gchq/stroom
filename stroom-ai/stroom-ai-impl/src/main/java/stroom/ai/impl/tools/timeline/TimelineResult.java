@@ -46,6 +46,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +54,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /// What `activity_timeline` returns: over MCP JSON (also its structured content), in a chat Markdown, each with the
 /// sources and how each index's user field was found, how the events were classified, the spans by kind, the pairs
@@ -184,6 +186,7 @@ final class TimelineResult {
             sources.add(source);
         }
         map.put("sources", sources);
+        NullSafe.consume(periodRolesReplaced(run), said -> map.put("period_roles_replaced", said));
         if (byLogon(run)) {
             map.put("other_accounts", PersonScope.OTHER_ACCOUNTS_LINKED);
         }
@@ -1047,6 +1050,16 @@ final class TimelineResult {
                   + "and record)";
     }
 
+    /// @param run The run.
+    /// @return The one line saying which period roles the call's or the skill's roles replaced; null if none.
+    static String periodRolesReplaced(final TimelineRun run) {
+        final Set<String> kindsMade = NullSafe.list(run.periods()).stream()
+                .map(TimelinePeriods.Period::kind)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(HashSet::new));
+        return TypeRoleLookup.replacedText(NullSafe.list(run.classification().periodRolesReplaced()), kindsMade);
+    }
+
     /// @param run   The run.
     /// @param files Its tables.
     /// @return The chat's result, as [#markdown(TimelineRun, Files, Map, String)] gives it with no chart drawn.
@@ -1110,6 +1123,7 @@ final class TimelineResult {
                             : "; events classified " + String.join(", ", routes))
                     .append(dedupeText(run, i)).append(fieldsByPipelineText(run, i)).append('\n');
         }
+        NullSafe.consume(periodRolesReplaced(run), said -> sb.append(said).append('\n'));
         if (byLogon(run)) {
             sb.append(PersonScope.OTHER_ACCOUNTS_LINKED).append('\n');
         }

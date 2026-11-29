@@ -26,11 +26,15 @@ import stroom.ai.impl.tools.timeline.TimelineClassification.RoleOverride;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.util.shared.NullSafe;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -63,6 +67,7 @@ final class TypeRoleLookup {
     private final Map<Integer, Map<String, TypeRoleRule>> agents;
     private final Map<String, Decision> decided = new HashMap<>();
     private final Map<Integer, Map<String, Set<String>>> origins = new LinkedHashMap<>();
+    private final Map<String, Replaced> replaced = new LinkedHashMap<>();
 
     /// @param overrides Each source's types given a role by the call or the skill, by its place.
     /// @param catalogue The catalogue's roles of the translation that produced a stream, by the stream's id (as
@@ -131,17 +136,113 @@ final class TypeRoleLookup {
         return Collections.unmodifiableMap(origins);
     }
 
+    /// @return The period roles (a start or end) the schema, the catalogue or an AGENTS doc gave a type that the
+    /// call's or the skill's role for it replaced (decided with the user 2026-11-30: the call runs as given and the
+    /// result says so), once per type and origin, in the order decided.
+    List<Replaced> replaced() {
+        return List.copyOf(replaced.values());
+    }
+
+    /// The one line the result gives for the period roles replaced (decided with the user 2026-11-30), e.g.
+    /// "Your typeRoles replaced the schema's period roles for Authenticate/Connect and Authenticate/Disconnect (start
+    /// and end of remote_session): no remote_session periods were made. Leave them out of typeRoles to keep the
+    /// periods."
+    ///
+    /// @param replaced  The period roles replaced ([#replaced]).
+    /// @param kindsMade The kinds of period the run made.
+    /// @return The line; null if none was replaced.
+    static String replacedText(final List<Replaced> replaced, final Set<String> kindsMade) {
+        if (NullSafe.isEmptyCollection(replaced)) {
+            return null;
+        }
+        final List<String> sentences = new ArrayList<>();
+        for (final String by : List.of(FROM_CALL, FROM_SKILL)) {
+            final Map<String, List<Replaced>> byGroup = new LinkedHashMap<>();
+            replaced.stream()
+                    .filter(one -> by.equals(one.by()))
+                    .forEach(one -> byGroup.computeIfAbsent(one.of() + "\n" + one.kind(), k -> new ArrayList<>())
+                            .add(one));
+            if (byGroup.isEmpty()) {
+                continue;
+            }
+            final Set<String> kinds = new LinkedHashSet<>();
+            final List<String> groups = new ArrayList<>();
+            byGroup.values().forEach(group -> {
+                final Replaced first = group.getFirst();
+                final String kind = Objects.requireNonNullElse(first.kind(), "period");
+                kinds.add(kind);
+                groups.add(originText(first.of()) + " period roles for " + inWords(group.stream()
+                        .map(Replaced::type).distinct().toList()) + " (" + endsText(group) + " of " + kind + ")");
+            });
+            final boolean noneMade = kinds.stream().noneMatch(NullSafe.set(kindsMade)::contains);
+            final String where = FROM_CALL.equals(by)
+                    ? "typeRoles"
+                    : "the skill's Event chains";
+            sentences.add((FROM_CALL.equals(by)
+                    ? "Your typeRoles"
+                    : "The skill's Event chains") + " replaced " + inWords(groups) + ": " + (noneMade
+                    ? "no " + orWords(kinds) + " periods were made"
+                    : "their events made no " + orWords(kinds) + " periods") + ". Leave them out of " + where
+                          + " to keep the periods.");
+        }
+        return sentences.isEmpty()
+                ? null
+                : String.join(" ", sentences);
+    }
+
+    private static String originText(final String of) {
+        return switch (of) {
+            case FROM_CATALOGUE -> "the catalogue's";
+            case FROM_AGENTS -> "the AGENTS doc's";
+            default -> "the schema's";
+        };
+    }
+
+    private static String endsText(final List<Replaced> group) {
+        final boolean start = group.stream().anyMatch(one -> one.role() == Role.PERIOD_START);
+        final boolean end = group.stream().anyMatch(one -> one.role() == Role.PERIOD_END);
+        if (start && end) {
+            return "start and end";
+        }
+        return start
+                ? "start"
+                : "end";
+    }
+
+    private static String inWords(final List<String> items) {
+        return joined(items, " and ");
+    }
+
+    private static String orWords(final Set<String> items) {
+        return joined(List.copyOf(items), " or ");
+    }
+
+    private static String joined(final List<String> items, final String last) {
+        if (items.size() <= 1) {
+            return String.join("", items);
+        }
+        return String.join(", ", items.subList(0, items.size() - 1)) + last + items.getLast();
+    }
+
     private Decision decision(final int source,
                               final Classified c,
                               final Map<String, TimelineRoles.Role> fromCatalogue) {
         for (final Map.Entry<String, RoleOverride> entry : overrides.getOrDefault(source, Map.of()).entrySet()) {
             if (c.isType(entry.getKey())) {
+                noteReplaced(entry.getKey(), entry.getValue(), c, beneath(source, c, fromCatalogue));
                 return entry.getValue().role() == null
                         ? Decision.ignore(entry.getValue().from())
                         : new Decision(entry.getValue().role(), null, entry.getValue().from(), false,
                                 entry.getValue().period());
             }
         }
+        return beneath(source, c, fromCatalogue);
+    }
+
+    // What decides a type's role where the call and the skill give none.
+    private Decision beneath(final int source,
+                             final Classified c,
+                             final Map<String, TimelineRoles.Role> fromCatalogue) {
         if (c.typeId() != null) {
             for (final Map.Entry<String, TimelineRoles.Role> entry : fromCatalogue.entrySet()) {
                 if (entry.getKey().equalsIgnoreCase(c.typeId())) {
@@ -168,6 +269,42 @@ final class TypeRoleLookup {
                 : new Decision(null, null, own, false, null);
     }
 
+    // Notes a period role the schema, the catalogue or an AGENTS doc gave the type that the call's or the skill's
+    // role replaces: another role, ignored, or a period of another kind. A role from an event code is no schema's.
+    private void noteReplaced(final String type,
+                              final RoleOverride given,
+                              final Classified c,
+                              final Decision beneath) {
+        if (beneath.ignored()) {
+            return;
+        }
+        final Role role;
+        final TimelinePeriod period;
+        final String of;
+        if (beneath.role() != null) {
+            role = beneath.role();
+            period = beneath.period();
+            of = beneath.from();
+        } else if (FROM_SCHEMA.equals(beneath.from())) {
+            role = c.role();
+            period = c.period();
+            of = FROM_SCHEMA;
+        } else {
+            return;
+        }
+        if (role == null || !role.isPeriod() || period == null) {
+            return;
+        }
+        final TimelinePeriod givenPeriod = given.period() == null
+                ? period
+                : given.period();
+        if (given.role() == role && Objects.equals(givenPeriod.kind(), period.kind())) {
+            return;
+        }
+        replaced.putIfAbsent(given.from() + "\n" + of + "\n" + type.toLowerCase(Locale.ROOT),
+                new Replaced(type, given.from(), of, role, period.kind()));
+    }
+
     private static Decision of(final TimelineRole role,
                                final String kind,
                                final String from,
@@ -187,6 +324,17 @@ final class TypeRoleLookup {
 
     // --------------------------------------------------------------------------------
 
+
+    /// A period role a type was given that the call's or the skill's role for it replaced.
+    ///
+    /// @param type The type, as the call or the skill names it.
+    /// @param by   Who replaced it: [#FROM_CALL] or [#FROM_SKILL].
+    /// @param of   Whose role it replaced: [#FROM_SCHEMA], [#FROM_CATALOGUE] or [#FROM_AGENTS].
+    /// @param role The role replaced: a period's start or end.
+    /// @param kind The kind of period it started or ended, e.g. `remote_session`, or null if none.
+    record Replaced(String type, String by, String of, Role role, String kind) {
+
+    }
 
     // A type's role: null to keep its own; ignored to leave its events out; a period role's period.
     private record Decision(Role role, String kind, String from, boolean ignored, TimelinePeriod period) {

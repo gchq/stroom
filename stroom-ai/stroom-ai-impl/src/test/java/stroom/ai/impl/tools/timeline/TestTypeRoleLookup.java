@@ -146,6 +146,57 @@ class TestTypeRoleLookup {
         assertThat(connect.period()).isNull();
     }
 
+    @Test
+    void aCallsOrSkillsRoleReplacingAPeriodRoleIsNotedOnceAndAnyOtherRoleIsNot() {
+        final TypeRoleLookup lookup = new TypeRoleLookup(
+                Map.of(0, Map.of("Authenticate/Connect", RoleOverride.of("open", "call"), "Authenticate/Disconnect",
+                        RoleOverride.of("close", "call"), "Authenticate/Logon", RoleOverride.of("action", "call"),
+                        "usb-in", RoleOverride.of("period_start call", "skill"), "join-call",
+                        RoleOverride.of("period_start call by SessionId", "call"), "door-in",
+                        new RoleOverride(null, "call"))),
+                streamId -> Map.of("usb-in", new TimelineRoles.Role("usb-in", TimelineRole.PERIOD_START, "event",
+                        "given", new TimelinePeriod("device_attached", null))),
+                Map.of(0, Map.of("join-call", new TypeRoleRule(TimelineRole.PERIOD_START, "/",
+                                new TimelinePeriod("call", null)), "door-in",
+                        new TypeRoleRule(TimelineRole.PERIOD_START, "/", new TimelinePeriod("on_site", null)))));
+
+        for (int i = 0; i < 3; i++) {
+            lookup.decide(0, "9", element("Authenticate", "Connect", null));
+            lookup.decide(0, "9", element("Authenticate", "Disconnect", null));
+        }
+        // The schema's logon is no period's: replacing it says nothing.
+        lookup.decide(0, "9", element("Authenticate", "Logon", null));
+        // A period of another kind replaces the catalogue's.
+        lookup.decide(0, "9", code("usb-in"));
+        // A period of the same kind, by another key, keeps the AGENTS doc's period.
+        lookup.decide(0, "9", code("join-call"));
+        // Ignored, a period role is replaced too.
+        lookup.decide(0, "9", code("door-in"));
+
+        assertThat(lookup.replaced()).containsExactly(
+                new TypeRoleLookup.Replaced("Authenticate/Connect", TypeRoleLookup.FROM_CALL,
+                        TypeRoleLookup.FROM_SCHEMA, Role.PERIOD_START, TimelinePeriod.REMOTE_SESSION),
+                new TypeRoleLookup.Replaced("Authenticate/Disconnect", TypeRoleLookup.FROM_CALL,
+                        TypeRoleLookup.FROM_SCHEMA, Role.PERIOD_END, TimelinePeriod.REMOTE_SESSION),
+                new TypeRoleLookup.Replaced("usb-in", TypeRoleLookup.FROM_SKILL, TypeRoleLookup.FROM_CATALOGUE,
+                        Role.PERIOD_START, "device_attached"),
+                new TypeRoleLookup.Replaced("door-in", TypeRoleLookup.FROM_CALL, TypeRoleLookup.FROM_AGENTS,
+                        Role.PERIOD_START, "on_site"));
+        assertThat(TypeRoleLookup.replacedText(lookup.replaced(), Set.of("on_site", "call"))).isEqualTo(
+                "Your typeRoles replaced the schema's period roles for Authenticate/Connect and "
+                + "Authenticate/Disconnect (start and end of remote_session) and the AGENTS doc's period roles for "
+                + "door-in (start of on_site): their events made no remote_session or on_site periods. Leave them "
+                + "out of typeRoles to keep the periods. The skill's Event chains replaced the catalogue's period "
+                + "roles for usb-in (start of device_attached): no device_attached periods were made. Leave them "
+                + "out of the skill's Event chains to keep the periods.");
+    }
+
+    @Test
+    void noPeriodRoleReplacedIsNoLine() {
+        assertThat(TypeRoleLookup.replacedText(java.util.List.of(), Set.of())).isNull();
+        assertThat(TypeRoleLookup.replacedText(null, null)).isNull();
+    }
+
     // ------------------------------------------------------------------------------------------------
 
     private static Classified code(final String code) {
