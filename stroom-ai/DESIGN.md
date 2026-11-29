@@ -1779,8 +1779,15 @@ is the user's choice.
     one is opaque; clicking the chart's empty area unpins it. `events.csv` gains `account`.
   * Children are shaded in their parent's colour (`ai-gantt-shade-1..3`), packed under it; pointing outlines the
     family. The toolbar's selects, buttons and help button share one height (22 px), the help button square.
-  * Not yet: the dashboard mapping lays activities out by day even where lanes are combined; a combined activity
-    bar crossing midnight shows as two adjacent bars.
+  * Built (2026-11-30): a theme's level-1 rows (and periods' bands) are cut where the chart's lanes are
+    (`TimelineTables.Cut`): at midnight in day lanes, at Monday 00:00 in week lanes (past 7 days), nowhere in one
+    continuous lane (lanes combined, or by theme), so a bar crossing midnight there is one bar. Dashboards follow the
+    chat's chart (decided by the user 2026-11-29): the levels laned by `day` up to 7 days, by `week` past that
+    (titled `Week (<zone>)`), by `theme_label`, or with no lane column where the lanes are combined; the Data
+    Connection's columns are unchanged and older dashboards are left as they are. A timeline with no tasks (levels
+    1 and 3 in levels.csv) is written by gantt_chart with its levels closed up (1 and 2), so its Detail drop-down
+    reads Themes / Activities and the help says "Themes or Activities". Flaky tests: a timeline test answers a form
+    only while its run waits for it; three timing limits loosened (decided by the user 2026-11-29).
 * **Levels renamed (decided by the user 2026-11-29: "Themes sounds broader than Activities, but is more detailed")**:
   from the broadest, the timeline's levels are **Themes** (was Activities, level 1), **Activities** (was Themes: the
   thematic spans and runs, level 2) and **Actions** (was Full detail, the finest spans). Older text in this document
@@ -1834,7 +1841,6 @@ is the user's choice.
   * The levels chart has a row a day up to 7 days; past that a row a week, `Week of YYYY-MM-DD` (its Monday, the
     user's zone; a `week` column in levels.csv and themes.csv), drawn Monday to Monday with weekdays on the axis.
     Day rows read "Wed 28 Oct", week rows "Week of Mon 5 Oct"; the pointer label gives the whole date and time.
-    Dashboards keep day lanes.
   * Tooltips: a click-pinned tooltip is placed as a hover one is, clear of the task's row (8 px at markers and bar
     ends, 4 px at bars); hover tooltips are 80% opaque through popup classes set from Java (no CSS `:has()`), pinned
     opaque. The events dialog and the maximised chart stay open when an event is opened from them.
