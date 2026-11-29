@@ -42,6 +42,9 @@ final class AiMermaidCharts {
     /// The attribute of a chart's element holding the span it is zoomed to ([AiGanttZoom#toAttribute]); absent when
     /// it shows the whole period.
     static final String VIEW_ATTRIBUTE = "data-gantt-view";
+    /// The attribute of a chart's element holding the name of the section shown alone (its lane's label clicked,
+    /// part of its zoom: [AiGanttZoom.Zoom]); absent when every lane is shown.
+    static final String LANE_ATTRIBUTE = "data-gantt-lane";
     /// The attribute of a chart's element holding the width it is drawn at, when not [AiGanttChart#WIDTH].
     static final String WIDTH_ATTRIBUTE = "data-gantt-width";
     /// The attribute on a chart's element giving the series picked out in it ([AiGanttChart#SERIES_ATTRIBUTE]), if
@@ -180,6 +183,27 @@ final class AiMermaidCharts {
                         final boolean maximisable,
                         final int level,
                         final String scheme) {
+        return zoomedChart(text, gantt, new AiGanttZoom.Zoom(view, null), width, maximisable, level, scheme);
+    }
+
+    /// @param text        The block's text.
+    /// @param gantt       The chart it holds.
+    /// @param zoom        The span to draw (null for the whole period) and the lane shown alone (null for every
+    ///                    lane).
+    /// @param width       The width to draw it at.
+    /// @param maximisable True for a button to show it in a larger dialog (not in the dialog itself).
+    /// @param level       The level of detail to draw a chart with levels at ([AiGanttChart#level]).
+    /// @param scheme      The colour scheme of a chart with levels.
+    /// @return The chart's element, as [#chart(String, MermaidGantt, long[], int, boolean, int, String)] gives it,
+    /// its "Reset zoom" button shown where it is zoomed.
+    static String zoomedChart(final String text,
+                              final MermaidGantt gantt,
+                              final AiGanttZoom.Zoom zoom,
+                              final int width,
+                              final boolean maximisable,
+                              final int level,
+                              final String scheme) {
+        final long[] view = zoom.view();
         final int levels = gantt.maxLevel();
         final boolean byKind = AiGanttChart.BY_KIND.equals(scheme);
         final int drawn = AiGanttChart.level(level, levels);
@@ -188,6 +212,9 @@ final class AiMermaidCharts {
                 .append(attribute(text)).append('"');
         if (view != null) {
             sb.append(' ').append(VIEW_ATTRIBUTE).append("=\"").append(AiGanttZoom.toAttribute(view)).append('"');
+        }
+        if (zoom.lane() != null) {
+            sb.append(' ').append(LANE_ATTRIBUTE).append("=\"").append(attribute(zoom.lane())).append('"');
         }
         if (width != AiGanttChart.WIDTH) {
             sb.append(' ').append(WIDTH_ATTRIBUTE).append("=\"").append(width).append('"');
@@ -209,7 +236,8 @@ final class AiMermaidCharts {
             sb.append(button(LINKS_CLASS, SvgImage.LINK, "Show links", "Link each span to the one it is part of",
                     false, false, false));
         }
-        sb.append(button(RESET_CLASS, SvgImage.UNDO, "Reset zoom", "Show the whole period again", view == null));
+        sb.append(button(RESET_CLASS, SvgImage.UNDO, "Reset zoom", "Show the whole period and every lane again",
+                !zoom.isZoomed()));
         if (maximisable) {
             sb.append(button(MAXIMISE_CLASS, SvgImage.MAXIMISE, "Maximise", "Show the chart in a larger dialog",
                     false));
@@ -223,7 +251,7 @@ final class AiMermaidCharts {
         sb.append("</div><div class=\"").append(PLOT_CLASS).append("\">").append(AiGanttChart.svg(gantt,
                         new AiGanttChart.Settings(drawn, view, width, null, false, null, byKind
                                 ? AiGanttChart.BY_KIND
-                                : AiGanttChart.BY_RELATION)))
+                                : AiGanttChart.BY_RELATION, zoom.lane())))
                 .append("</div></div>");
         return sb.toString();
     }

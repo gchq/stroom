@@ -116,6 +116,10 @@ final class AiGanttChart {
     static final String LANE_BOTTOM_ATTRIBUTE = "data-bottom";
     /// The class of a lane's group.
     static final String LANE_CLASS = "ai-gantt-lane";
+    /// The attribute on a lane's label giving its section's name, for a click (or Enter) to show only that lane.
+    static final String LANE_NAME_ATTRIBUTE = "data-lane";
+    /// The class of a lane's label.
+    static final String LANE_LABEL_CLASS = "ai-gantt-lane-label";
     /// The class of the band shown over the plot while a span is dragged across it.
     static final String BAND_CLASS = "ai-gantt-band";
     /// The class of the time at the band's left edge while a span is dragged.
@@ -207,6 +211,8 @@ final class AiGanttChart {
     private static final int PLOT_RIGHT_MARGIN = PADDING + 8;
     private static final int ROW_HEIGHT = 18;
     private static final int BAR_HEIGHT = 12;
+    // The tallest a bar of a lane shown alone, its rows spread over the chart's height, is drawn.
+    private static final int MAX_BAR_HEIGHT = 30;
     private static final int LANE_PADDING = 4;
     // The axis's rows: the times, then the dates below them.
     private static final int TIME_ROW = 14;
@@ -361,24 +367,30 @@ final class AiGanttChart {
         final Scale scale = new Scale(range[0], range[1], PLOT_LEFT, plotRight);
         final StringBuilder body = new StringBuilder();
         int y = PADDING;
-        if (gantt.getTitle() != null && !gantt.getTitle().isEmpty()) {
-            final TitleParts parts = titleParts(gantt.getTitle());
+        final boolean titled = gantt.getTitle() != null && !gantt.getTitle().isEmpty();
+        final TitleParts parts = titled
+                ? titleParts(gantt.getTitle())
+                : new TitleParts("", null);
+        if (titled) {
             body.append("<text class=\"ai-gantt-title\" x=\"").append(PADDING).append("\" y=\"").append(y + 14)
                     .append("\">").append(AiChatOverview.escape(parts.title())).append("</text>");
             y += TITLE_HEIGHT;
-            if (parts.notes() != null) {
-                // Below it, whole, rather than cut off at its end.
-                body.append("<text class=\"").append(TITLE_NOTE_CLASS).append("\" x=\"").append(PADDING)
-                        .append("\" y=\"").append(y + 6).append("\">").append(AiChatOverview.escape(parts.notes()))
-                        .append("</text>");
-                y += TITLE_NOTE_HEIGHT;
-            }
+        }
+        final String notes = withLane(parts.notes(), drawnLane(drawn, settings.lane()));
+        if (notes != null) {
+            // Below it, whole, rather than cut off at its end.
+            body.append("<text class=\"").append(TITLE_NOTE_CLASS).append("\" x=\"").append(PADDING)
+                    .append("\" y=\"").append(y + 6).append("\">").append(AiChatOverview.escape(notes))
+                    .append("</text>");
+            y += TITLE_NOTE_HEIGHT;
         }
         final int plotTop = y;
         final StringBuilder lanes = new StringBuilder();
         final List<Box> boxes = new ArrayList<>();
-        final Drawing drawing = new Drawing(drawn, levels > 0, colours, scale, highlight, focus, boxes);
         final List<Section> sections = drawn.getSections();
+        final List<List<List<Piece>>> laneRows = new ArrayList<>();
+        final List<Long> shifts = new ArrayList<>();
+        int lanesHeight = 0;
         for (int laneIndex = 0; laneIndex < sections.size(); laneIndex++) {
             final Section section = sections.get(laneIndex);
             final long laneStart = dayLanes
@@ -397,12 +409,30 @@ final class AiGanttChart {
             final List<Piece> pieces = visible(pieces(drawn, laneIndex, length, laneStart, shift), scale.from(),
                     scale.to());
             final List<List<Piece>> rows = packed(pieces, scale, colours::rootOf);
-            final int laneHeight = Math.max(1, rows.size()) * ROW_HEIGHT + 2 * LANE_PADDING;
-            appendLane(lanes, new Lane(section, laneIndex, y, laneHeight, dayLanes || weekLanes, shift), rows,
-                    drawing, drawnWidth);
+            laneRows.add(rows);
+            shifts.add(shift);
+            lanesHeight += naturalHeight(rows);
+        }
+        // A lane shown alone (its label clicked): its rows spread over the height every lane takes, its bars
+        // taller (asked for by the user 2026-11-29); every lane where it isn't drawn at this level.
+        final int alone = laneIndex(sections, settings.lane());
+        final int barHeight = alone < 0
+                ? BAR_HEIGHT
+                : aloneBarHeight(laneRows.get(alone).size(), lanesHeight);
+        final Drawing drawing = new Drawing(drawn, levels > 0, colours, scale, highlight, focus, boxes, barHeight);
+        for (int laneIndex = 0; laneIndex < sections.size(); laneIndex++) {
+            if (alone >= 0 && laneIndex != alone) {
+                continue;
+            }
+            final List<List<Piece>> rows = laneRows.get(laneIndex);
+            final int laneHeight = alone < 0
+                    ? naturalHeight(rows)
+                    : Math.max(naturalHeight(rows), lanesHeight);
+            appendLane(lanes, new Lane(sections.get(laneIndex), laneIndex, y, laneHeight, dayLanes || weekLanes,
+                    shifts.get(laneIndex), alone >= 0), rows, drawing, drawnWidth);
             y += laneHeight;
         }
-        appendLinks(lanes, boxes, focus);
+        appendLinks(lanes, boxes, focus, barHeight);
         if (sections.isEmpty()) {
             lanes.append("<text class=\"ai-gantt-empty\" x=\"").append(PLOT_LEFT).append("\" y=\"")
                     .append(y + 14).append("\">No tasks</text>");
@@ -444,6 +474,57 @@ final class AiGanttChart {
                + "=\"" + lanesBottom + "\" " + DAY_LANES_ATTRIBUTE + "=\"" + dayLanes + "\" " + WEEK_LANES_ATTRIBUTE
                + "=\"" + weekLanes + "\" " + WIDTH_ATTRIBUTE
                + "=\"" + drawnWidth + "\" " + HEIGHT_ATTRIBUTE + "=\"" + height + "\">" + body + "</svg>";
+    }
+
+    /// @param sections A chart's sections, as drawn.
+    /// @param lane     The name of the section shown alone, or null for every lane.
+    /// @return Its index among them, or -1 for every lane: none asked for, or none of that name drawn (e.g. at
+    /// another level of detail).
+    static int laneIndex(final List<Section> sections, final String lane) {
+        if (lane == null) {
+            return -1;
+        }
+        for (int i = 0; i < sections.size(); i++) {
+            if (lane.equals(sections.get(i).name())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// @param rows        The rows of a lane shown alone.
+    /// @param lanesHeight The height every lane takes, drawn together.
+    /// @return How tall its bars are drawn: its rows spread over that height, each bar its row's height less the
+    /// room between rows, at least as tall as drawn with every lane and at most [#MAX_BAR_HEIGHT].
+    static int aloneBarHeight(final int rows, final int lanesHeight) {
+        final double pitch = (double) (lanesHeight - 2 * LANE_PADDING) / Math.max(1, rows);
+        return (int) Math.max(BAR_HEIGHT, Math.min(MAX_BAR_HEIGHT, Math.floor(pitch) - (ROW_HEIGHT - BAR_HEIGHT)));
+    }
+
+    /// @param notes A title's notes, as one line ([#titleParts]), or null for none.
+    /// @param lane  The title of the lane shown alone ([#laneTitle]), or null for every lane.
+    /// @return The notes with the lane after them, e.g. "Incomplete · Lane: ws-qquigley"; null for none.
+    static String withLane(final String notes, final String lane) {
+        if (lane == null) {
+            return notes;
+        }
+        final String laneNote = "Lane: " + lane;
+        return notes == null
+                ? laneNote
+                : notes + NOTE_SEPARATOR + laneNote;
+    }
+
+    // The title of the lane shown alone, where it is drawn; null for every lane.
+    private static String drawnLane(final MermaidGantt drawn, final String lane) {
+        final int index = laneIndex(drawn.getSections(), lane);
+        return index < 0
+                ? null
+                : laneTitle(drawn.getSections().get(index).name());
+    }
+
+    // A lane's height with its rows drawn one under the other.
+    private static int naturalHeight(final List<List<Piece>> rows) {
+        return Math.max(1, rows.size()) * ROW_HEIGHT + 2 * LANE_PADDING;
     }
 
     /// @param name  A bar's title.
@@ -982,16 +1063,24 @@ final class AiGanttChart {
     /// the parent's nearer edge, then along it to under that start where the parent doesn't reach it (a zoom cuts
     /// it off), as an SVG path.
     static String connector(final Box child, final Box parent) {
+        return connector(child, parent, BAR_HEIGHT);
+    }
+
+    /// @param child     Where a child is drawn.
+    /// @param parent    Where its parent is drawn.
+    /// @param barHeight How tall the bars are drawn.
+    /// @return The connector between them, as [#connector(Box, Box)] gives it, for bars of that height.
+    static String connector(final Box child, final Box parent, final int barHeight) {
         final double x = child.marker()
                 ? (child.left() + child.right()) / 2
                 : child.left() + Math.min(3, (child.right() - child.left()) / 2);
         final boolean above = parent.centre() < child.centre();
         final double fromY = child.centre() + (above
-                ? -BAR_HEIGHT / 2.0
-                : BAR_HEIGHT / 2.0);
+                ? -barHeight / 2.0
+                : barHeight / 2.0);
         final double toY = parent.centre() + (above
-                ? BAR_HEIGHT / 2.0
-                : -BAR_HEIGHT / 2.0);
+                ? barHeight / 2.0
+                : -barHeight / 2.0);
         final double toX = Math.max(parent.left(), Math.min(parent.right(), x));
         return "M" + number(x) + "," + number(fromY) + " V" + number(toY) + (toX == x
                 ? ""
@@ -1124,18 +1213,29 @@ final class AiGanttChart {
         sb.append("<rect class=\"ai-gantt-lane-back\" x=\"").append(PADDING).append("\" y=\"").append(top)
                 .append("\" width=\"").append(width - 2 * PADDING).append("\" height=\"").append(height)
                 .append("\"/>");
-        sb.append("<text class=\"ai-gantt-lane-label\" x=\"").append(PADDING + 6).append("\" y=\"")
-                .append(top + height / 2 + 4).append('"');
         final String title = laneTitle(section.name());
         final String label = laneLabel(title, LANE_LABEL_CHARS);
+        // A button for the keyboard too: a click, or Enter, shows only this lane, or every lane again where it is
+        // shown alone.
+        sb.append("<text class=\"").append(LANE_LABEL_CLASS).append("\" x=\"").append(PADDING + 6)
+                .append("\" y=\"").append(top + height / 2 + 4).append("\" ").append(LANE_NAME_ATTRIBUTE)
+                .append("=\"").append(AiChatOverview.escape(section.name())).append("\" tabindex=\"0\" "
+                                                                              + "role=\"button\" aria-label=\"")
+                .append(AiChatOverview.escape(lane.alone()
+                        ? "Show every lane"
+                        : "Show only " + title)).append('"');
         if (!label.equals(title)) {
             // Cut short: its whole name kept for Stroom's own tooltip, as a legend item's.
             sb.append(' ').append(FULL_TEXT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(title))
                     .append('"');
         }
         sb.append('>').append(AiChatOverview.escape(label)).append("</text>");
+        // Its rows spread over its height where it is shown alone.
+        final double pitch = lane.alone()
+                ? (double) (height - 2 * LANE_PADDING) / Math.max(1, rows.size())
+                : ROW_HEIGHT;
         for (int row = 0; row < rows.size(); row++) {
-            final int centre = top + LANE_PADDING + row * ROW_HEIGHT + ROW_HEIGHT / 2;
+            final int centre = (int) Math.round(top + LANE_PADDING + row * pitch + pitch / 2);
             for (final Piece piece : rows.get(row)) {
                 appendTask(sb, piece, lane.index(), drawing, centre);
             }
@@ -1189,18 +1289,19 @@ final class AiGanttChart {
             return;
         }
         final double barWidth = right - left;
-        final int top = centre - BAR_HEIGHT / 2;
+        final int barHeight = drawing.barHeight();
+        final int top = centre - barHeight / 2;
         sb.append("<rect class=\"ai-gantt-bar ").append(classes).append('"').append(seriesAttribute)
                 .append(" x=\"").append(number(left)).append("\" y=\"").append(top).append("\" width=\"")
-                .append(number(barWidth)).append("\" height=\"").append(BAR_HEIGHT).append("\" rx=\"2\"/>");
+                .append(number(barWidth)).append("\" height=\"").append(barHeight).append("\" rx=\"2\"/>");
         final String label = barLabel(task.name(), barWidth);
         if (label != null) {
             // In a box the bar's size, so it never runs past it; the pointer goes through it to the bar.
             sb.append("<svg class=\"ai-gantt-bar-label-box").append(dimmed(series, highlight)).append('"')
                     .append(seriesAttribute).append(" x=\"").append(number(left)).append("\" y=\"").append(top)
                     .append("\" width=\"").append(number(barWidth)).append("\" height=\"")
-                    .append(BAR_HEIGHT).append("\"><text class=\"ai-gantt-bar-label\" x=\"50%\" y=\"")
-                    .append(BAR_HEIGHT - 3).append("\" text-anchor=\"middle\">")
+                    .append(barHeight).append("\"><text class=\"ai-gantt-bar-label\" x=\"50%\" y=\"")
+                    .append((barHeight + 6) / 2).append("\" text-anchor=\"middle\">")
                     .append(AiChatOverview.escape(label)).append("</text></svg>");
         }
         // Its start and end, where the span drawn shows them: a diamond each, its tooltip naming its event and
@@ -1235,7 +1336,10 @@ final class AiGanttChart {
     // Every connector from a child to its parent among the tasks drawn (from where the child starts, to its parent
     // in the same lane where it is there), hidden unless the links are shown (a class on the SVG) or it is of the
     // task in focus; the browser changes which are in focus. Never in the pointer's way.
-    private static void appendLinks(final StringBuilder sb, final List<Box> boxes, final String focus) {
+    private static void appendLinks(final StringBuilder sb,
+                                    final List<Box> boxes,
+                                    final String focus,
+                                    final int barHeight) {
         final StringBuilder paths = new StringBuilder();
         for (final Box child : boxes) {
             final String parentId = child.task().parent();
@@ -1250,7 +1354,7 @@ final class AiGanttChart {
                                 : "").append("\" ").append(LINK_CHILD_ATTRIBUTE).append("=\"")
                         .append(AiChatOverview.escape(nullToEmpty(child.task().id()))).append("\" ")
                         .append(LINK_PARENT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(parentId))
-                        .append("\" d=\"").append(connector(child, parent)).append("\"/>");
+                        .append("\" d=\"").append(connector(child, parent, barHeight)).append("\"/>");
             }
         }
         if (!paths.isEmpty()) {
@@ -1585,14 +1689,32 @@ final class AiGanttChart {
     /// @param links     True to show every child-to-parent connector.
     /// @param focus     The id of the task in focus, or null for none.
     /// @param scheme    The colour scheme of a chart with levels ([#BY_RELATION] or [#BY_KIND]).
+    /// @param lane      The section shown alone (its lane's label clicked), or null for every lane.
     record Settings(int level,
                     long[] view,
                     int width,
                     String highlight,
                     boolean links,
                     String focus,
-                    String scheme) {
+                    String scheme,
+                    String lane) {
 
+        /// @param level     The level of detail of a chart with levels.
+        /// @param view      The span to draw, or null for the whole period.
+        /// @param width     The width to draw it at.
+        /// @param highlight The series picked out, or null for none.
+        /// @param links     True to show every child-to-parent connector.
+        /// @param focus     The id of the task in focus, or null for none.
+        /// @param scheme    The colour scheme of a chart with levels.
+        Settings(final int level,
+                 final long[] view,
+                 final int width,
+                 final String highlight,
+                 final boolean links,
+                 final String focus,
+                 final String scheme) {
+            this(level, view, width, highlight, links, focus, scheme, null);
+        }
     }
 
 
@@ -1663,7 +1785,8 @@ final class AiGanttChart {
 
     // A lane as drawn: its section, its index, its top and its height, and what its times are drawn less where
     // lanes are days or weeks ([#DAY_ATTRIBUTE]).
-    private record Lane(Section section, int index, int top, int height, boolean dayLane, long day) {
+    private record Lane(Section section, int index, int top, int height, boolean dayLane, long day,
+                        boolean alone) {
 
     }
 
@@ -1857,7 +1980,8 @@ final class AiGanttChart {
                            Scale scale,
                            String highlight,
                            String focus,
-                           List<Box> boxes) {
+                           List<Box> boxes,
+                           int barHeight) {
 
     }
 }

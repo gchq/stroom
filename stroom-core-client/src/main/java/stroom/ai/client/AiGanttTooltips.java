@@ -212,6 +212,8 @@ final class AiGanttTooltips {
         final List<Line> lines = new ArrayList<>();
         lines.add(new Line("Zoom", "Drag across the times: the times at the band's edges show as you drag. "
                                    + "Double-click, or Reset zoom, to see the whole period again."));
+        lines.add(new Line("Lanes", "Click a lane's name (or press Enter on it) to show only that lane; click it "
+                                    + "again, or Reset zoom, to see every lane."));
         lines.add(new Line("Time", "Point at the chart away from a bar to see the time under the pointer."));
         if (levels) {
             lines.add(new Line("Spans", "Point at a bar or a marker to see what it holds, with its parent and "
@@ -242,6 +244,21 @@ final class AiGanttTooltips {
     /// @return Its tooltip: its text alone.
     static SafeHtml legend(final String text, final String colour) {
         return html(text, colour, List.of(), null, List.of(), true);
+    }
+
+    /// @param title A lane's whole title ([AiGanttChart#laneTitle]).
+    /// @param alone True if it is shown alone.
+    /// @return Its label's tooltip: its title, and what a click on it does ([#laneHint]).
+    static SafeHtml lane(final String title, final boolean alone) {
+        return html(title, null, List.of(), laneHint(alone), List.of(), true);
+    }
+
+    /// @param alone True if a lane is shown alone.
+    /// @return What a click on its label does: "Click to show only this lane", or to show every lane again.
+    static String laneHint(final boolean alone) {
+        return alone
+                ? "Click to show every lane again"
+                : "Click to show only this lane";
     }
 
     /// @param task  A task drawn.

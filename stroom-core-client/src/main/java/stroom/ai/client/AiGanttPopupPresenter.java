@@ -88,8 +88,9 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
         if (gantt == null) {
             return;
         }
-        // At the chat's chart's level of detail and colour scheme, where it has levels.
-        getView().setChart(AiMermaidCharts.chart(text, gantt, AiGanttInteraction.viewOf(chatChart),
+        // At the chat's chart's level of detail and colour scheme, where it has levels, zoomed as it is (its span and
+        // the lane it shows alone).
+        getView().setChart(AiMermaidCharts.zoomedChart(text, gantt, AiGanttInteraction.zoomOf(chatChart),
                 AiGanttChart.WIDTH, false, AiGanttInteraction.levelOf(chatChart),
                 AiGanttInteraction.schemeOf(chatChart)));
         final String caption = gantt.getTitle() == null || gantt.getTitle().isEmpty()

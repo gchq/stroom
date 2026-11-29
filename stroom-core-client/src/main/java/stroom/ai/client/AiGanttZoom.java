@@ -255,6 +255,40 @@ final class AiGanttZoom {
     // --------------------------------------------------------------------------------
 
 
+    /// What a chart is zoomed to: a span of its time, and a lane shown alone (its label clicked, asked for by the
+    /// user 2026-11-29, as a zoom of the lanes); its "Reset zoom" button is shown while either is, and resets both.
+    ///
+    /// @param view The span shown ([#dragRange]), or null for the whole period.
+    /// @param lane The name of the section shown alone, or null for every lane.
+    record Zoom(long[] view, String lane) {
+
+        /// Not zoomed: the whole period, every lane.
+        static final Zoom NONE = new Zoom(null, null);
+
+        /// @return True if it shows less than the whole chart: a span, or one lane.
+        boolean isZoomed() {
+            return view != null || lane != null;
+        }
+
+        /// @param span A span to show, or null for the whole period.
+        /// @return It zoomed to the span, its lane kept.
+        Zoom withView(final long[] span) {
+            return new Zoom(span, lane);
+        }
+
+        /// @param name The section of a lane's label clicked.
+        /// @return It with only that lane shown, its span kept; every lane where it was shown alone already.
+        Zoom toggledLane(final String name) {
+            return new Zoom(view, name == null || name.equals(lane)
+                    ? null
+                    : name);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
     /// Where the time at a dragged band's edge is written ([#extent]).
     ///
     /// @param x   Its x.

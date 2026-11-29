@@ -2593,9 +2593,22 @@ a.ai-stroom-link::after {
 
 .ai-gantt-title,
 .ai-gantt-title-note,
-.ai-gantt-lane-label,
 .ai-gantt-legend-text {
     cursor: text;
+}
+
+/* A lane's label: a click, or Enter, shows only its lane (or every lane again). */
+.ai-gantt-lane-label {
+    cursor: pointer;
+}
+
+.ai-gantt-lane-label:focus {
+    outline: none;
+}
+
+.ai-gantt-lane-label:hover,
+.ai-gantt-lane-label:focus-visible {
+    text-decoration: underline;
 }
 
 /* The band shown over the plot while a span is dragged; never in the pointer's way. */

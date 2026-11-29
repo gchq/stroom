@@ -61,10 +61,10 @@ class TestAiMermaidCharts {
         assertThat(chart).contains("data-gantt=\"gantt&#10;    title R&amp;D (times in UTC)&#10;    t :2026-11-23, "
                                    + "1d&#10;\"")
                 .doesNotContain("data-gantt-view", "data-gantt-width");
-        // Reset zoom hidden until the chart is zoomed; Maximise in the chat.
+        // Reset zoom hidden until the chart is zoomed (its time, or a lane shown alone); Maximise in the chat.
         assertThat(chart).contains("<button type=\"button\" class=\"ai-gantt-button ai-gantt-reset\" "
-                                   + "title=\"Show the whole period again\" aria-label=\"Show the whole period again\" "
-                                   + "hidden>")
+                                   + "title=\"Show the whole period and every lane again\" "
+                                   + "aria-label=\"Show the whole period and every lane again\" hidden>")
                 .contains("<span>Reset zoom</span>")
                 .contains("class=\"ai-gantt-button ai-gantt-maximise\"")
                 .contains("<span>Maximise</span>");
@@ -129,7 +129,8 @@ class TestAiMermaidCharts {
     @Test
     void theHelpSaysHowToUseTheChartsControls() {
         assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::label)
-                .containsExactly("Zoom", "Time", "Spans", "Events", "Detail", "Colours", "Links", "Legend", "Period");
+                .containsExactly("Zoom", "Lanes", "Time", "Spans", "Events", "Detail", "Colours", "Links", "Legend",
+                        "Period");
         assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::value)
                 .anySatisfy(value -> assertThat(value).contains("times at the band's edges"))
                 .anySatisfy(value -> assertThat(value).contains("time under the pointer"))
@@ -143,7 +144,7 @@ class TestAiMermaidCharts {
                 .anySatisfy(value -> assertThat(value).contains("next or previous period"));
         // Without levels: no drop-downs or links to explain.
         assertThat(AiGanttTooltips.helpLines(false)).extracting(AiGanttTooltips.Line::label)
-                .containsExactly("Zoom", "Time", "Bars", "Events", "Period");
+                .containsExactly("Zoom", "Lanes", "Time", "Bars", "Events", "Period");
         assertThat(AiGanttTooltips.help(false).asString()).contains("How to use this chart")
                 .doesNotContain("ai-gantt-tooltip-swatch");
     }
@@ -160,8 +161,8 @@ class TestAiMermaidCharts {
         assertThat(chart).contains("data-gantt-view=\"" + view[0] + "," + view[1] + "\"")
                 .contains("data-gantt-width=\"1000\"")
                 .contains("viewBox=\"0 0 1000 ")
-                .contains("class=\"ai-gantt-button ai-gantt-reset\" title=\"Show the whole period again\" "
-                          + "aria-label=\"Show the whole period again\">")
+                .contains("class=\"ai-gantt-button ai-gantt-reset\" title=\"Show the whole period and every lane "
+                          + "again\" aria-label=\"Show the whole period and every lane again\">")
                 .doesNotContain("ai-gantt-maximise");
         assertThat(AiMermaidCharts.parse("gantt\n    click t call alert(1)")).isNull();
         assertThat(AiMermaidCharts.parse(null)).isNull();

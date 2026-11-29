@@ -48,8 +48,10 @@ import java.util.function.Consumer;
 
 /// The browser's side of zooming the chat's charts ([AiMermaidCharts], [AiGanttChart]): a drag across a chart's
 /// plot or axis zooms it to the span dragged (a band shown while dragging, the times at its edges; Escape cancels),
-/// a double-click on the plot or its "Reset zoom" button shows the whole period again, and its "Maximise" button is
-/// passed on to be shown in a dialog. Pointing at the plot (not at a bar) shows the time under the pointer by a
+/// a click on a lane's label (or Enter on it) shows only that lane, its rows spread over the chart's height and the
+/// lane named in its notes (a click on it again shows every lane), as a zoom of its lanes (asked for by the user
+/// 2026-11-29); a double-click on the plot or its "Reset zoom" button shows the whole period and every lane again,
+/// and its "Maximise" button is passed on to be shown in a dialog. Pointing at the plot (not at a bar) shows the time under the pointer by a
 /// faint guide line; its "?" button shows how to use it, in the same tooltip (a click again, Escape or a press
 /// elsewhere hides it). A click on a bar, a marker or a legend item (or Enter or Space on a legend item) picks its
 /// series out: its bars highlighted, the others dimmed; a click on it again, or on the chart's background, clears
@@ -179,7 +181,7 @@ final class AiGanttInteraction {
         // The same escaped SVG as the chart was first drawn with, of the text it was drawn from, at its level of
         // detail and colour scheme where it has levels, with the task in focus and the links where they are shown.
         plot.setInnerHTML(AiGanttChart.svg(gantt, new AiGanttChart.Settings(levelOf(chart), view, width,
-                highlightOf(chart), linksOf(chart), focusOf(chart), schemeOf(chart))));
+                highlightOf(chart), linksOf(chart), focusOf(chart), schemeOf(chart), laneOf(chart))));
         if (focusedSeries != null) {
             final Element again = legendItem(chart, focusedSeries);
             if (again != null) {
@@ -193,7 +195,7 @@ final class AiGanttInteraction {
         }
         final Element reset = ElementUtil.findChild(chart, AiMermaidCharts.RESET_CLASS);
         if (reset != null) {
-            if (view == null) {
+            if (!new AiGanttZoom.Zoom(view, laneOf(chart)).isZoomed()) {
                 reset.setAttribute("hidden", "");
             } else {
                 reset.removeAttribute("hidden");
@@ -299,6 +301,21 @@ final class AiGanttInteraction {
     }
 
     /// @param chart A chart's element.
+    /// @return The name of the section it shows alone, or null for every lane.
+    static String laneOf(final Element chart) {
+        final String lane = chart.getAttribute(AiMermaidCharts.LANE_ATTRIBUTE);
+        return lane == null || lane.isEmpty()
+                ? null
+                : lane;
+    }
+
+    /// @param chart A chart's element.
+    /// @return What it is zoomed to: its span and the lane it shows alone.
+    static AiGanttZoom.Zoom zoomOf(final Element chart) {
+        return new AiGanttZoom.Zoom(viewOf(chart), laneOf(chart));
+    }
+
+    /// @param chart A chart's element.
     /// @return The span it shows, or null for the whole period.
     static long[] viewOf(final Element chart) {
         return AiGanttZoom.fromAttribute(chart.getAttribute(AiMermaidCharts.VIEW_ATTRIBUTE));
@@ -348,10 +365,10 @@ final class AiGanttInteraction {
         final Element target = event.getNativeEvent().getEventTarget().cast();
         final Element svg = findSvg(target);
         final Element chart = findChart(svg);
-        if (chart != null && viewOf(chart) != null
+        if (chart != null && zoomOf(chart).isZoomed()
             && isInPlot(svg, svgX(svg, event.getClientX()), svgY(svg, event.getClientY()))) {
             event.preventDefault();
-            redraw(chart, null);
+            zoom(chart, AiGanttZoom.Zoom.NONE);
         }
     }
 
@@ -365,7 +382,7 @@ final class AiGanttInteraction {
         final Element button = ElementUtil.findParent(target, element ->
                 element.getTagName().equalsIgnoreCase("button"), 4);
         if (button == null) {
-            if (!afterZoom && !open(target) && !pin(target) && !closePinned(target)) {
+            if (!afterZoom && !toggleLane(target) && !open(target) && !pin(target) && !closePinned(target)) {
                 pick(target);
             }
             return;
@@ -376,7 +393,7 @@ final class AiGanttInteraction {
             return;
         }
         if (button.hasClassName(AiMermaidCharts.RESET_CLASS)) {
-            redraw(chart, null);
+            zoom(chart, AiGanttZoom.Zoom.NONE);
             // The button is hidden once the whole period is shown, so the focus goes to the chart's next button.
             final Element maximise = ElementUtil.findChild(chart, AiMermaidCharts.MAXIMISE_CLASS);
             if (maximise != null) {
@@ -490,6 +507,55 @@ final class AiGanttInteraction {
         }
         hideTooltip();
         redraw(chart, viewOf(chart));
+    }
+
+    // Shows only the lane of a lane's label clicked (or pressed Enter on), or every lane again where it is shown
+    // alone, the focus kept on its label. True if it did.
+    private boolean toggleLane(final Element target) {
+        final Element label = laneLabel(target);
+        final Element chart = label == null
+                ? null
+                : findChart(findSvg(label));
+        if (chart == null) {
+            return false;
+        }
+        final String name = label.getAttribute(AiGanttChart.LANE_NAME_ATTRIBUTE);
+        hideTooltip();
+        zoom(chart, zoomOf(chart).toggledLane(name));
+        final Element again = laneLabelOf(chart, name);
+        if (again != null) {
+            again.focus();
+        }
+        return true;
+    }
+
+    // Draws a chart again zoomed: to its span, and to its lane shown alone (or every lane).
+    private void zoom(final Element chart, final AiGanttZoom.Zoom zoom) {
+        if (zoom.lane() == null) {
+            chart.removeAttribute(AiMermaidCharts.LANE_ATTRIBUTE);
+        } else {
+            chart.setAttribute(AiMermaidCharts.LANE_ATTRIBUTE, zoom.lane());
+        }
+        redraw(chart, zoom.view());
+    }
+
+    // The label of a lane an event's target is, or is in, or null.
+    private static Element laneLabel(final Element target) {
+        return target == null
+                ? null
+                : ElementUtil.findParent(target, element ->
+                        element.hasAttribute(AiGanttChart.LANE_NAME_ATTRIBUTE), 2);
+    }
+
+    // The label of a chart's lane of a section, as drawn now, or null.
+    private static Element laneLabelOf(final Element chart, final String name) {
+        final NodeList<Element> labels = charts(chart, "[" + AiGanttChart.LANE_NAME_ATTRIBUTE + "]");
+        for (int i = 0; i < labels.getLength(); i++) {
+            if (name.equals(labels.getItem(i).getAttribute(AiGanttChart.LANE_NAME_ATTRIBUTE))) {
+                return labels.getItem(i);
+            }
+        }
+        return null;
     }
 
     // Draws a chart again in place, its pinned task's tooltip by it again where it is still drawn.
@@ -704,7 +770,13 @@ final class AiGanttInteraction {
             return;
         }
         hover(chart, null);
-        // A legend item, or a lane's label, cut short.
+        // A lane's label: its whole name and what a click on it does.
+        final Element lane = laneLabel(target);
+        if (lane != null) {
+            showLaneTooltip(chart, lane);
+            return;
+        }
+        // A legend item cut short.
         final Element legend = ElementUtil.findParent(target, element ->
                 element.hasAttribute(AiGanttChart.FULL_TEXT_ATTRIBUTE), 3);
         if (legend != null) {
@@ -730,7 +802,9 @@ final class AiGanttInteraction {
         }
         final Element target = event.getNativeEvent().getEventTarget().cast();
         final Element chart = findChart(findSvg(target));
-        if (chart != null && target.hasAttribute(AiGanttChart.FULL_TEXT_ATTRIBUTE)) {
+        if (chart != null && target.hasAttribute(AiGanttChart.LANE_NAME_ATTRIBUTE)) {
+            showLaneTooltip(chart, target);
+        } else if (chart != null && target.hasAttribute(AiGanttChart.FULL_TEXT_ATTRIBUTE)) {
             showLegendTooltip(chart, target);
         } else {
             hideTooltip();
@@ -894,6 +968,19 @@ final class AiGanttInteraction {
                 : series), legend);
     }
 
+    // A lane label's tooltip: the lane's whole title (its label may be cut short) and what a click on it does.
+    private void showLaneTooltip(final Element chart, final Element label) {
+        final String name = label.getAttribute(AiGanttChart.LANE_NAME_ATTRIBUTE);
+        final String key = chart.getAttribute(AiMermaidCharts.SOURCE_ATTRIBUTE).hashCode() + "/lane/" + name
+                           + "/" + laneOf(chart);
+        if (key.equals(tooltipFor)) {
+            return;
+        }
+        hideTooltip();
+        tooltipFor = key;
+        tooltip.show(AiGanttTooltips.lane(AiGanttChart.laneTitle(name), name.equals(laneOf(chart))), label);
+    }
+
     // Hides the tooltip of what was pointed at; the help's stays until a click or Escape.
     private void hideHoverTooltip() {
         if (helpButton == null) {
@@ -942,6 +1029,11 @@ final class AiGanttInteraction {
             return;
         }
         final Element target = event.getNativeEvent().getEventTarget().cast();
+        // A lane's label shows only its lane, or every lane again.
+        if (target != null && target.hasAttribute(AiGanttChart.LANE_NAME_ATTRIBUTE) && toggleLane(target)) {
+            event.preventDefault();
+            return;
+        }
         // A legend item is known by its attributes: an SVG element's className isn't a string in the browser.
         if (target != null && target.hasAttribute(AiGanttChart.SERIES_ATTRIBUTE)
             && "button".equals(target.getAttribute("role")) && pick(target)) {
