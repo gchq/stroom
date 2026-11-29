@@ -1823,6 +1823,25 @@ is the user's choice.
   colour and one legend entry, each bar still showing its own piece label (per-piece labels alone had folded 85 of
   100 level-1 bars into Other); a block without it is coloured by name as before. Opening a bar's events from its
   pinned tooltip closes the tooltip and lets the bar go.
+* **Chats 198 and 199 notes (decided by the user 2026-11-29)**:
+  * `view` defaults to `both` (chat 198's call gave none and drew spans only, no effort form, no Detail drop-down).
+  * A timeline covers at most 30 days unless the user agrees in the tool's form ("This covers N days; build it?":
+    build it / the 30 days ending its last day / cancel); with no form to show, past 30 is refused and the most
+    recent 30 offered; past 90 always refused, the most recent 90 offered (`TimelineWindow`). The result names the
+    previous and next periods, the same length, the next never past now (`time.around`), for "previous period" /
+    "next period"; the chart's help says so.
+  * The levels chart has a row a day up to 7 days; past that a row a week, `Week of YYYY-MM-DD` (its Monday, the
+    user's zone; a `week` column in levels.csv and themes.csv), drawn Monday to Monday with weekdays on the axis.
+    Day rows read "Wed 28 Oct", week rows "Week of Mon 5 Oct"; the pointer label gives the whole date and time.
+    Dashboards keep day lanes.
+  * Tooltips: a click-pinned tooltip is placed as a hover one is, clear of the task's row (8 px at markers and bar
+    ends, 4 px at bars); hover tooltips are 80% opaque through popup classes set from Java (no CSS `:has()`), pinned
+    opaque. The events dialog and the maximised chart stay open when an event is opened from them.
+  * The browser zone was never saved on a node: Guice made `ChatBrowserZones` just in time in the bootstrap
+    injector, which has no `AiDao`, so its optional setter was skipped. It is bound in `BuiltInToolsModule` now; a
+    test builds it in a child injector as Stroom does.
+  * The run-description side call asks for parts only where the subject changes, not for the steps of one task
+    (eval case 115: Haiku split export, zip and copy of one file in two).
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
