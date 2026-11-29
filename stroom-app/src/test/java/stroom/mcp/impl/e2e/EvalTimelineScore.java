@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -53,8 +54,10 @@ import java.util.regex.Pattern;
 /// * `theme`: a row of `levels.csv` at `level` (default 2) whose member events (`events.csv` rows naming it
 ///   in `task`, or in `theme` for level 1) are the person's events whose object or title `matches`, all of them
 ///   (with `exactly: true`, none other), with at least `children_at_least` rows naming it as their `parent`, each a
-///   level finer and its members among those events; with `how`, a regular expression its `how` matches (e.g.
-///   `^code: sharing category`, merged in code by a category);
+///   level finer, within its parent's start and end, and its members among those events; with `how`, a regular
+///   expression its `how` matches (e.g. `^code: sharing category`, merged in code by a category); with
+///   `together: true` (and `how`), every row at the level made so holding any of the events, together (a task
+///   cut where its themes are, a part each);
 /// * `members_answer`: true when an accepted `table` call on the timeline's `events.csv` returned exactly the theme's
 ///   member events (by `EventId`), as a follow-up asking which events make it up is answered from the membership
 ///   columns;
@@ -63,7 +66,8 @@ import java.util.regex.Pattern;
 ///   all match `matches`; with `runs_total`, how many runs there are in all; `runs_described_with_evidence: true`
 ///   when each run matched was described by the model (`how` from `model`) citing only events of its own (the `e<n>`
 ///   ids of its `how`, the n-th event of the run code made, which a split shares among its parts);
-///   `runs_under_activity: true` when each run's parent is the activity it is in (not a period, not none);
+///   `runs_under_activity: true` when each run's parent is a piece of the activity it is in holding its start and
+///   end (not a period, not none);
 ///   `runs_parent_rows: true` when each run's parent is also a level-1 row of the table; and `runs_by_code: true`
 ///   when a run is matched, and counted in `runs_total`, by the run code made (`r1`) with the parts the model split
 ///   it into (`r1-1`, `r1-2`) together, each part then checked as a run is;
@@ -318,7 +322,35 @@ final class EvalTimelineScore {
         Unit best = null;
         String bestHow = "";
         String closest = "no row at level " + level;
-        for (final Map<String, String> row : levels) {
+        // Several rows together (e.g. a task cut where its themes are, a part a theme: decided by the user
+        // 2026-11-30, the theme hierarchy over a task kept whole): every row at the level made as `how` says that
+        // holds any of the events.
+        final List<String> together = new ArrayList<>();
+        if (Boolean.TRUE.equals(theme.get("together"))) {
+            final Pattern how = Pattern.compile(String.valueOf(theme.get("how")), Pattern.CASE_INSENSITIVE);
+            final Set<String> members = new LinkedHashSet<>();
+            for (final Map<String, String> row : levels) {
+                final Set<String> its = members(row.get("id"), level, events);
+                if (String.valueOf(level).equals(row.get("level"))
+                    && how.matcher(Objects.requireNonNullElse(row.get("how"), "")).find()
+                    && its.stream().anyMatch(target::contains)) {
+                    together.add(row.get("id"));
+                    members.addAll(its);
+                    bestHow = Objects.requireNonNullElse(row.get("how"), "");
+                }
+            }
+            final Set<String> outside = new LinkedHashSet<>(members);
+            outside.removeAll(target);
+            if (!together.isEmpty() && members.containsAll(target) && (!exactly || outside.isEmpty())) {
+                best = new Unit(String.join(", ", together), level, members);
+            } else {
+                closest = "the rows made so (" + together + ") held " + members.size() + " event(s), "
+                          + outside.size() + " of them other(s)";
+            }
+        }
+        for (final Map<String, String> row : together.isEmpty()
+                ? levels
+                : List.<Map<String, String>>of()) {
             if (!String.valueOf(level).equals(row.get("level"))) {
                 continue;
             }
@@ -351,8 +383,10 @@ final class EvalTimelineScore {
         }
         if (theme.get("children_at_least") instanceof final Number least) {
             final String id = best.id();
-            // At level 1, the children of every piece of the activity.
-            final Set<String> parents = new LinkedHashSet<>(List.of(id));
+            // At level 1, the children of every piece of the activity; together, of every row.
+            final Set<String> parents = new LinkedHashSet<>(together.isEmpty()
+                    ? List.of(id)
+                    : together);
             if (level == 1) {
                 levels.stream()
                         .filter(row -> "1".equals(row.get("level")) && id.equals(row.get("theme")))
@@ -369,7 +403,13 @@ final class EvalTimelineScore {
                     outside.add(child.get("id"));
                 }
                 outside.removeAll(target);
-                if (!String.valueOf(level + 1).equals(child.get("level")) || !outside.isEmpty()) {
+                final Map<String, String> parent = levels.stream()
+                        .filter(row -> row.get("id").equals(child.get("parent")))
+                        .findFirst()
+                        .orElse(null);
+                if (parent == null || !holds(parent, child)) {
+                    wrong.add(child.get("id") + " (outside its parent " + child.get("parent") + ")");
+                } else if (!String.valueOf(level + 1).equals(child.get("level")) || !outside.isEmpty()) {
                     wrong.add(child.get("id") + " (level " + child.get("level") + ", " + outside.size()
                               + " event(s) outside the theme)");
                 }
@@ -486,10 +526,10 @@ final class EvalTimelineScore {
         final boolean evidence = Boolean.TRUE.equals(expected.get("runs_described_with_evidence"));
         final boolean underActivity = Boolean.TRUE.equals(expected.get("runs_under_activity"));
         final boolean parentRows = Boolean.TRUE.equals(expected.get("runs_parent_rows"));
-        final Set<String> activities = new LinkedHashSet<>();
+        final Map<String, Map<String, String>> activities = new LinkedHashMap<>();
         levels.stream()
                 .filter(row -> "1".equals(row.get("level")) && !String.valueOf(row.get("id")).startsWith("pr"))
-                .forEach(row -> activities.add(row.get("id")));
+                .forEach(row -> activities.put(row.get("id"), row));
         final Set<String> used = new LinkedHashSet<>();
         for (final Map<String, Object> run : wanted) {
             final Pattern matches = Pattern.compile(String.valueOf(run.get("matches")), Pattern.CASE_INSENSITIVE);
@@ -527,7 +567,7 @@ final class EvalTimelineScore {
                                  final Map<String, String> found,
                                  final List<Map<String, String>> runs,
                                  final List<Map<String, String>> events,
-                                 final Set<String> activities,
+                                 final Map<String, Map<String, String>> activities,
                                  final boolean evidence,
                                  final boolean underActivity,
                                  final boolean parentRows,
@@ -538,21 +578,30 @@ final class EvalTimelineScore {
         }
         if (underActivity) {
             final String parent = Objects.requireNonNullElse(found.get("parent"), "");
-            // The parent a piece of the activity (`a1`, `a1_2`), split at midnight or by the idle cap.
-            final String activity = Objects.requireNonNullElse(found.get("theme"), "");
-            checks.check("run of " + run.get("matches") + " under an activity", !parent.isEmpty()
-                                                                                && !parent.startsWith("pr")
-                                                                                && (parent.equals(activity)
-                                                                                    || parent.startsWith(
-                                                                                            activity + "_"))
-                                                                                && !NO_ACTIVITY.equals(
-                    found.get("theme_label")),
-                    "run " + found.get("id") + "'s parent is '" + parent + "', not an activity");
+            // The parent a piece of the activity (`a1`, `a1_2`, split at midnight or by the idle cap) holding the
+            // run's start and end (the invariants audit of 2026-11-30: a parent of its id but another day's piece
+            // passed).
+            final Map<String, String> piece = activities.get(parent);
+            checks.check("run of " + run.get("matches") + " under an activity", piece != null
+                                                                                && Objects.equals(piece.get("theme"),
+                    found.get("theme")) && holds(piece, found) && !NO_ACTIVITY.equals(found.get("theme_label")),
+                    "run " + found.get("id") + "'s parent is '" + parent + "', not a piece of its activity holding "
+                    + "its time (" + found.get("start") + " to " + found.get("end") + ")");
         }
         if (parentRows) {
-            checks.check("run of " + run.get("matches") + "'s parent a row", activities.contains(
+            checks.check("run of " + run.get("matches") + "'s parent a row", activities.containsKey(
                     found.get("parent")), "run " + found.get("id") + "'s parent '" + found.get("parent")
-                                          + "' is no level-1 row (" + activities + ")");
+                                          + "' is no level-1 row (" + activities.keySet() + ")");
+        }
+    }
+
+    // True if a row's start and end hold another's (ISO 8601 instants); false where any doesn't read.
+    private static boolean holds(final Map<String, String> parent, final Map<String, String> child) {
+        try {
+            return !Instant.parse(child.get("start")).isBefore(Instant.parse(parent.get("start")))
+                   && !Instant.parse(child.get("end")).isAfter(Instant.parse(parent.get("end")));
+        } catch (final RuntimeException e) {
+            return false;
         }
     }
 

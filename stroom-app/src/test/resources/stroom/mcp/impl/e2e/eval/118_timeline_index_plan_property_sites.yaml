@@ -12,14 +12,16 @@ capabilities: [timeline, elasticsearch, levels, characterise]
 # Category the proxy's category) to three property listing sites visited by turns; in the morning and late
 # afternoon, edits (doc.edit) of a budget workbook and a board report. Run in Stroom's chat, where the levels'
 # side calls go to the chat's model (scripted in the reference, side_answers): code merges the three sites' visits
-# as one theme by their category (Category, a field the timeline fetches by its name), so the model has no chain
-# of theirs to join. Scored on levels.csv and events.csv: a level-2 thematic span made in code by the
-# category, holding exactly the visits' requests, the visits (a span each) its children; and the
-# follow-up, which events make it up (asked in the request: the harness's follow_up is said only in a question's
-# run over MCP, which has no side calls), answered from events.csv's membership columns (task): exactly them.
-# The traps: three sites read as three things done, the document work taken into the theme, the other person's
-# visits, and listing the afternoon's events by time rather than by membership. Skipped without an Elasticsearch
-# node.
+# as one task by their category (Category, a field the timeline fetches by its name), so the model has no chain
+# of theirs to join. Each site is a theme of its own, and a task lies within its theme (decided by the user
+# 2026-11-30: the theme hierarchy over a task kept whole), so the category's task is cut a part a site's theme
+# (`m4`, `m4_2`, `m4_3`). Scored on levels.csv and events.csv: the level-2 tasks made in code by the category
+# holding, together, exactly the visits' requests, the visits (a span each) their children, each within its
+# parent; and the follow-up, which events make it up (asked in the request: the harness's follow_up is said only
+# in a question's run over MCP, which has no side calls), answered from events.csv's membership columns (task):
+# exactly them. The traps: the fields missed where the plan maps them, the document work taken into the
+# category's tasks, the other person's visits, and listing the afternoon's events by time rather than by
+# membership. Skipped without an Elasticsearch node.
 elastic_index:
   name: Web and documents
   generate: {kind: timeline_scenes, scene: property_sites, seed: 114}
@@ -48,7 +50,7 @@ expected:
   timeline:
     entity: lchen
     theme: {matches: 'homes\.example\.com\.au|propertyfinder\.example\.net|rentals\.example\.org', level: 2,
-            exactly: true, children_at_least: 9, how: '^code: sharing category real estate'}
+            exactly: true, together: true, children_at_least: 9, how: '^code: sharing category real estate'}
     members_answer: true
 reference:
   calls:
@@ -63,7 +65,8 @@ reference:
         sources:
           # No field named: the plan maps each.
           - {index: Web and documents, typeRoles: {web.get: action, doc.edit: action}}
-    # The theme code merged by the category: its id from levels.csv, then its events by membership.
+    # The tasks code merged by the category (a part a site's theme): their ids from levels.csv, then their events
+    # by membership.
     - tool: table
       arguments:
         path: /outputs/timelines/lchen/levels.csv
@@ -72,7 +75,8 @@ reference:
     - tool: table
       arguments:
         path: /outputs/timelines/lchen/events.csv
-        where: [{column: task, op: '=', value: '<result:\|\s*(m\d+)\s*\|>'}]
+        where: [{column: task, op: in, value: ['<result:\|\s*(m\d+)\s*\|>', '<result:\|\s*(m\d+_2)\s*\|>',
+                                              '<result:\|\s*(m\d+_3)\s*\|>']}]
         select: [time, object, StreamId, EventId]
   side_answers:
     # Only the document work's chain is asked: the sites' visits are one theme in code, by their category.
@@ -81,4 +85,5 @@ reference:
         [{"id": "c1", "answer": "separate", "confidence": "high", "evidence": ["q4 budget forecast"]}]
   answer: >-
     lchen worked on the Q4 budget forecast and the November board report in the morning, and in the afternoon
-    browsed three property listing sites by turns (one theme); the events making it up are listed above.
+    browsed three property listing sites by turns (one task by their category, a part in each site's theme);
+    the events making it up are listed above.

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.timeline.TimelineInvariants;
 import stroom.docref.DocRef;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.mcp.impl.McpTestClient;
@@ -215,6 +216,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         assertThat(activities).anyMatch(activity -> ((List<String>) activity.get("artifacts")).stream()
                 .anyMatch(artifact -> artifact.startsWith("Supplier Contract 2026")));
         assertThat(activities).allSatisfy(activity -> assertThat(activity).containsEntry("label_is", "inferred"));
+        invariantsHold(plainClient, FOLDER + "levels.csv", true);
         assertThat(read(plainClient, FOLDER + "themes.csv").lines().findFirst().orElseThrow())
                 .isEqualTo("theme,theme_label,day,start,end,active_minutes,spans,actions,lanes,evidence,"
                            + "start_event,end_event,bar_label,start_ref,end_ref,week");
@@ -229,6 +231,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         final Map<String, Object> result = sampling.json("activity_timeline", timeline(Map.of(
                 "characterise", true, "effort", "thorough")));
         dump("activity_timeline, characterised by sampling", result);
+        invariantsHold(sampling, FOLDER + "levels.csv", true);
 
         final Map<String, Object> characterisation = (Map<String, Object>) result.get("characterisation");
         assertThat(((Number) characterisation.get("model_calls")).intValue()).isPositive();
@@ -301,6 +304,9 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         assertThat((List<Map<String, Object>>) redrawn.get("themes")).allSatisfy(theme -> assertThat(theme
                 .get("active_minutes")).isEqualTo(proposals.stream().filter(proposal -> proposal.get("id")
                 .equals(theme.get("id"))).findFirst().orElseThrow().get("active_minutes")));
+        // Every row of the redraw within its parent, its counts its events dialog's, as the run's own.
+        invariantsHold(sampling, FOLDER + "levels.csv", true);
+        invariantsHold(sampling, levels, false);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -439,6 +445,13 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
             text.add(values);
         }
         return text;
+    }
+
+    // The levels table holds of its timeline's events and spans tables what it must (the invariants audit of
+    // 2026-11-30): each row within its parent, of its theme, its count of events its events dialog's.
+    private static void invariantsHold(final McpTestClient reader, final String levels, final boolean whole) {
+        assertThat(TimelineInvariants.check(read(reader, levels), read(reader, FOLDER + "events.csv"),
+                read(reader, FOLDER + "spans.csv"), whole)).as(levels).isEmpty();
     }
 
     // A workspace file of the client's session, read a page at a time as an agent would, without its line numbers.
