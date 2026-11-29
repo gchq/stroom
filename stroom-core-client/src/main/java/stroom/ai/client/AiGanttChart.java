@@ -200,6 +200,13 @@ final class AiGanttChart {
     /// The level of detail a chart with levels is first drawn at: the broadest.
     static final int FIRST_LEVEL = 1;
 
+    // The kinds the timeline tables give each tier's bars (TimelineTables' level rows): a theme's, a period's and
+    // a minor part's marker; a task's and a run's; the finest spans' and a run's events.
+    private static final List<String> THEME_KINDS = List.of("theme", "period", "minor part");
+    private static final List<String> TASK_KINDS = List.of("task", "run");
+    private static final List<String> ACTIVITY_KINDS = List.of("focus session", "pair", "activity period",
+            "key span", "event");
+
     private static final int PADDING = 12;
     private static final int TITLE_HEIGHT = 26;
     // The line of a title's notes below it.
@@ -291,44 +298,66 @@ final class AiGanttChart {
 
     /// @param level  A level of detail.
     /// @param levels The chart's deepest level.
-    /// @param gantt  The chart, its levels named by what their bars are where it says (a theme's kind `theme`, a
-    ///               task's `task`, anything else an activity), or null to name them by their place alone.
-    /// @return The level's name in the detail drop-down: by what its bars are, so a chart left without its
-    /// activities (too many bars) names its second level Tasks, not Activities (the user's chat 202, 2026-11-30);
-    /// else by its place ([#levelName(int, int)]'s rule).
+    /// @param gantt  The chart, its levels named by the tier their bars' kinds are of where it says (see
+    ///               [#tierOf(String)]), or null to name them by their place alone.
+    /// @return The level's name in the detail drop-down: by its bars' tier, so a chart left without its
+    /// activities (too many bars) names its second level Tasks, not Activities (the user's chat 202, 2026-11-30),
+    /// and a second level of runs alone is Tasks too; else by its place ([#levelName(int, int)]'s rule). By place
+    /// for every level where naming by tier would give two levels one name.
     static String levelName(final int level, final int levels, final MermaidGantt gantt) {
-        final String byKind = gantt == null
-                ? null
-                : nameByKind(gantt, level);
-        return byKind != null
-                ? byKind
-                : nameByPlace(level, levels);
+        if (gantt == null) {
+            return nameByPlace(level, levels);
+        }
+        final List<String> names = new ArrayList<>();
+        for (int each = FIRST_LEVEL; each <= levels; each++) {
+            final String byKind = nameByKind(gantt, each);
+            names.add(byKind == null
+                    ? nameByPlace(each, levels)
+                    : byKind);
+        }
+        if (new HashSet<>(names).size() < names.size() || level < FIRST_LEVEL || level > levels) {
+            return nameByPlace(level, levels);
+        }
+        return names.get(level - FIRST_LEVEL);
     }
 
-    // A level named by its bars' kinds: Themes, Tasks, or Activities where none is a theme or task; null where none
-    // of its bars says its kind.
+    /// @param kind A bar's kind, as the timeline tables write it (`%% level`'s third part).
+    /// @return Its tier's name: "Themes" for a level-1 kind (`theme`, `period`, `minor part`), "Tasks" for a
+    /// level-2 kind (`task`, `run`), "Activities" for the finest spans' kinds (`focus session`, `pair`,
+    /// `activity period`, `key span`, and `event`, a run's event); null for any other kind (e.g. one from a user's
+    /// table) or none.
+    static String tierOf(final String kind) {
+        if (kind == null) {
+            return null;
+        }
+        final String trimmed = kind.trim();
+        if (THEME_KINDS.contains(trimmed)) {
+            return "Themes";
+        } else if (TASK_KINDS.contains(trimmed)) {
+            return "Tasks";
+        } else if (ACTIVITY_KINDS.contains(trimmed)) {
+            return "Activities";
+        }
+        return null;
+    }
+
+    // A level named by the one tier its bars' kinds are of ([#tierOf]); null where none says its kind, where any
+    // kind is of no tier known, or where its kinds are of more than one tier.
     private static String nameByKind(final MermaidGantt gantt, final int level) {
-        boolean any = false;
-        boolean themes = false;
-        boolean tasks = false;
+        String name = null;
         for (final Section section : gantt.getSections()) {
             for (final Task task : section.tasks()) {
                 if (task.level() != level || task.kind() == null || task.kind().isBlank()) {
                     continue;
                 }
-                any = true;
-                themes |= "theme".equals(task.kind());
-                tasks |= "task".equals(task.kind());
+                final String tier = tierOf(task.kind());
+                if (tier == null || (name != null && !name.equals(tier))) {
+                    return null;
+                }
+                name = tier;
             }
         }
-        if (!any) {
-            return null;
-        }
-        return themes
-                ? "Themes"
-                : tasks
-                        ? "Tasks"
-                        : "Activities";
+        return name;
     }
 
     // A level named by its place: the broadest Themes, the deepest Activities, a second between them Tasks.
@@ -1226,8 +1255,10 @@ final class AiGanttChart {
                 : task.level();
     }
 
-    // The lane's level-1 piece of a piece's activity (another piece of it: the same name) that overlaps it, for a
-    // piece whose parent isn't in the lane; null if there is none.
+    // The lane's level-1 piece of a piece's activity that overlaps it, for a piece whose parent isn't in the lane;
+    // null if there is none. Another piece of the activity is one of its series (`%% series`, else its name, as
+    // [Colours#seriesOf] colours it by relation): a theme's pieces, each labelled by its own, share the series and
+    // not the name.
     private static Piece pieceOfActivity(final List<Piece> pieces,
                                          final Piece piece,
                                          final java.util.function.Function<Task, Task> rootOf) {
@@ -1237,12 +1268,20 @@ final class AiGanttChart {
         }
         for (final Piece other : pieces) {
             if (other != piece && other.task().level() == FIRST_LEVEL && other.task().parent() == null
-                && other.task().name().equals(root.name()) && other.from() <= piece.to()
+                && (other.task() == root || seriesKey(other.task()).equals(seriesKey(root)))
+                && other.from() <= piece.to()
                 && other.to() >= piece.from()) {
                 return other;
             }
         }
         return null;
+    }
+
+    // The series a level-1 task is one piece of: the one it names, else its name.
+    private static String seriesKey(final Task task) {
+        return task.series() == null
+                ? task.name()
+                : task.series();
     }
 
     private static void sortByStart(final List<Piece> pieces) {

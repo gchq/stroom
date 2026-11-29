@@ -1058,12 +1058,166 @@ class TestAiGanttChart {
         assertThat(AiGanttChart.actions(old)).isEmpty();
     }
 
+    @Test
+    void levelsAreNamedByTheTierOfTheirBarsKindsSoNoTwoShareAName() {
+        // A second level of runs alone read "Activities", as the third did: two "Activities" in the drop-down.
+        final String levels = """
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-10-01
+                    Review mail archive :a1, 2026-10-01 09:00:00, 2026-10-01 12:00:00
+                    %% level 1 | | theme
+                    Commands typed :r1, 2026-10-01 09:10:00, 2026-10-01 10:40:00
+                    %% level 2 | a1 | run
+                    Outlook :s1, 2026-10-01 09:12:00, 2026-10-01 09:40:00
+                    %% level 3 | r1 | focus session
+                """;
+        final MermaidGantt gantt = AiMermaidCharts.parse(levels);
+        assertThat(names(gantt, 3)).containsExactly("Themes", "Tasks", "Activities");
+
+        // The same, its activities left out (too many bars): its runs still Tasks.
+        final MermaidGantt withoutActivities = AiMermaidCharts.parse(levels.substring(0,
+                levels.indexOf("    Outlook")));
+        assertThat(names(withoutActivities, 2)).containsExactly("Themes", "Tasks");
+
+        // A first level of periods and a minor part's marker: Themes, not Activities.
+        final MermaidGantt periods = AiMermaidCharts.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-10-01
+                    Logged on :pr1, 2026-10-01 09:00:00, 2026-10-01 12:00:00
+                    %% level 1 | | period
+                    Note :m1, 2026-10-01 09:30:00, 2026-10-01 09:30:00
+                    %% level 1 | | minor part
+                    Outlook :s1, 2026-10-01 09:12:00, 2026-10-01 09:40:00
+                    %% level 2 | pr1 | pair
+                """);
+        assertThat(names(periods, 2)).containsExactly("Themes", "Activities");
+    }
+
+    @Test
+    void levelsOfKindsMixedUnknownOrNamedTwiceAreNamedByTheirPlace() {
+        // A user's table's kinds: no tier known, so by place.
+        final MermaidGantt unknown = AiMermaidCharts.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-10-01
+                    Shift :a1, 2026-10-01 09:00:00, 2026-10-01 12:00:00
+                    %% level 1 | | shift
+                    Call :s1, 2026-10-01 09:12:00, 2026-10-01 09:40:00
+                    %% level 2 | a1 | phone call
+                """);
+        assertThat(names(unknown, 2)).containsExactly("Themes", "Activities");
+
+        // Kinds of two tiers on one level: that level by place.
+        final MermaidGantt mixed = AiMermaidCharts.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-10-01
+                    Review :a1, 2026-10-01 09:00:00, 2026-10-01 12:00:00
+                    %% level 1 | | theme
+                    Run :r1, 2026-10-01 09:10:00, 2026-10-01 10:40:00
+                    %% level 2 | a1 | run
+                    Outlook :s1, 2026-10-01 09:12:00, 2026-10-01 09:40:00
+                    %% level 2 | a1 | pair
+                    Word :s2, 2026-10-01 09:12:00, 2026-10-01 09:40:00
+                    %% level 3 | r1 | pair
+                """);
+        assertThat(names(mixed, 3)).containsExactly("Themes", "Tasks", "Activities");
+
+        // Two levels of one tier: every level by place, never two of one name.
+        final MermaidGantt twice = AiMermaidCharts.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-10-01
+                    Review :a1, 2026-10-01 09:00:00, 2026-10-01 12:00:00
+                    %% level 1 | | theme
+                    Run :r1, 2026-10-01 09:10:00, 2026-10-01 10:40:00
+                    %% level 2 | a1 | pair
+                    Outlook :s1, 2026-10-01 09:12:00, 2026-10-01 09:40:00
+                    %% level 3 | r1 | pair
+                """);
+        assertThat(names(twice, 3)).containsExactly("Themes", "Tasks", "Activities");
+        assertThat(AiGanttChart.tierOf(null)).isNull();
+        assertThat(AiGanttChart.tierOf(" key span ")).isEqualTo("Activities");
+    }
+
+    @Test
+    void aChildContinuedPastMidnightIsPutUnderItsThemesPieceOfAnotherLabelButOneSeries() {
+        // Per-piece labels (each piece of a theme labelled by its own children): matched by name, a child continued
+        // into the next day's lane lost its theme's piece there, packed below another theme.
+        final Scale scale = new Scale(0, 10 * HOUR, 0, 1000);
+        final Task sunday = new Task("Reading mail.pst", "a1", List.of(), 0, 0).withLevel(1, null)
+                .withSeries("Reviewing mailbox archive");
+        final Task monday = new Task("Sending mail", "a1_2", List.of(), 0, 7 * HOUR).withLevel(1, null)
+                .withSeries("Reviewing mailbox archive");
+        final Task other = new Task("Browsing", "a2", List.of(), HOUR, 3 * HOUR).withLevel(1, null)
+                .withSeries("Browsing");
+        final Task child = new Task("Outlook", "s78", List.of(), 0, 7 * HOUR).withLevel(3, "a1");
+        final List<AiGanttChart.Piece> pieces = List.of(
+                new AiGanttChart.Piece(monday, "m", 0, 7 * HOUR, true, true, false),
+                new AiGanttChart.Piece(other, "o", HOUR, 3 * HOUR, true, true, false),
+                new AiGanttChart.Piece(child, "c", 0, 7 * HOUR, false, true, true));
+
+        final List<List<AiGanttChart.Piece>> rows = AiGanttChart.packed(pieces, scale, task -> task == child
+                ? sunday
+                : null);
+
+        assertThat(rows).extracting(row -> row.getFirst().task().id()).containsExactly("a1_2", "s78", "a2");
+    }
+
+    @Test
+    void aChildPastMidnightOfAThemeInPiecesOfTheirOwnLabelsIsConnectedToItsParent() {
+        final MermaidGantt gantt = AiMermaidCharts.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-10-25 Sun
+                    Reading mail.pst :a1, 2026-10-25 23:00:00, 2026-10-26 00:00:00
+                    %% level 1 | | theme
+                    %% series Reviewing mailbox archive
+                    Outlook :s78, 2026-10-25 23:10:00, 2026-10-26 07:00:00
+                    %% level 3 | a1 | pair
+                    section 2026-10-26 Mon
+                    Sending mail :a1_2, 2026-10-26 00:00:00, 2026-10-26 07:00:00
+                    %% level 1 | | theme
+                    %% series Reviewing mailbox archive
+                    Browsing :a2, 2026-10-26 01:00:00, 2026-10-26 03:00:00
+                    %% level 1 | | theme
+                    %% series Browsing
+                """);
+
+        final String svg = AiGanttChart.svg(gantt, settings(3, null, true, null, AiGanttChart.BY_RELATION));
+
+        assertThat(svg).contains("<path class=\"ai-gantt-link\" data-child=\"s78\" data-parent=\"a1\"");
+        // Monday: the child's piece in its theme's piece's family, above the other theme.
+        final List<String> monday = groups(svg, key(gantt, "s78"));
+        assertThat(monday).hasSize(2);
+        assertThat(top(monday.get(1))).isLessThan(top(group(svg, key(gantt, "a2"))))
+                .isGreaterThan(top(group(svg, key(gantt, "a1_2"))));
+    }
+
     private static AiGanttChart.Settings settings(final int level,
                                                   final long[] view,
                                                   final boolean links,
                                                   final String focus,
                                                   final String scheme) {
         return new AiGanttChart.Settings(level, view, 1000, null, links, focus, scheme, null);
+    }
+
+    // Each level's name in the detail drop-down.
+    private static List<String> names(final MermaidGantt gantt, final int levels) {
+        final List<String> names = new ArrayList<>();
+        for (int level = 1; level <= levels; level++) {
+            names.add(AiGanttChart.levelName(level, levels, gantt));
+        }
+        return names;
+    }
+
+    // Where a task's group is drawn down the chart: its bar's top.
+    private static double top(final String group) {
+        final Matcher matcher = Pattern.compile("<rect[^>]* y=\"([0-9.]+)\"").matcher(group);
+        assertThat(matcher.find()).as(group).isTrue();
+        return Double.parseDouble(matcher.group(1));
     }
 
     private static MermaidGantt c197(final String resource) {
