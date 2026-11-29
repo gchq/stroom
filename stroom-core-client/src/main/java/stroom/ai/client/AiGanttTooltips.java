@@ -65,6 +65,10 @@ final class AiGanttTooltips {
     static final String COPY_TEXT_ATTRIBUTE = "data-copy-text";
     /// The class of a hover tooltip's content (not pinned): see-through, letting the pointer through.
     static final String HOVER_CLASS = "ai-gantt-tooltip--hover";
+    /// The room between a bar and its tooltip, above or below it, in pixels.
+    static final double BAR_GAP = 4;
+    /// The room between a marker (or a bar's end) and its tooltip: more than a bar's, so it is clear of the diamond.
+    static final double MARKER_GAP = 8;
     /// The most children named in a task's "Contains" line; the rest are counted.
     static final int MAX_CHILDREN_NAMED = 3;
     /// The class of the tooltip's content.
@@ -227,6 +231,9 @@ final class AiGanttTooltips {
                                        + "to pick its bars out."));
             lines.add(new Line("Events", "Click a bar's end, or a marker, to open its event, where it has one."));
         }
+        // Decided by the user 2026-11-29: the timeline moved by its own length, by asking.
+        lines.add(new Line("Period", "Ask in the chat for the next or previous period to see as long a time after "
+                                     + "or before this one."));
         return lines;
     }
 
@@ -369,19 +376,26 @@ final class AiGanttTooltips {
                 : TIME_FORMAT);
     }
 
-    /// Where a hover tooltip goes (asked for by the user 2026-11-29: it hid the bars around the one pointed at):
-    /// never over the row of what is pointed at, but above or below it, on the side with more of the chart (and
-    /// the window) free, its left at what is pointed at held inside them.
+    /// Where a tooltip of a bar or a marker goes, hovered or pinned by a click (asked for by the user 2026-11-29: it
+    /// hid the bars around the one pointed at, and a pinned one hid the one clicked): never over the row of what is
+    /// pointed at, but above or below it, clear of it by a gap (a marker's, or a bar's end's, wider: the tooltip
+    /// sat against a marker's diamond), on the side with more of the chart (and the window) free, its left at what
+    /// is pointed at held inside them.
     ///
-    /// @param bar  What is pointed at, on the page.
-    /// @param area The chart, as much of it as is in the window, on the page.
-    /// @return The band to show the tooltip by, and whether above it (else below).
-    static Placement placement(final Box bar, final Box area) {
+    /// @param bar    What is pointed at, on the page.
+    /// @param area   The chart, as much of it as is in the window, on the page.
+    /// @param marker True for a marker or a bar's end, false for a bar.
+    /// @return The band to show the tooltip by (what is pointed at, and the gap above and below it), and whether
+    /// above it (else below).
+    static Placement placement(final Box bar, final Box area, final boolean marker) {
+        final double gap = marker
+                ? MARKER_GAP
+                : BAR_GAP;
         final double roomAbove = bar.top() - area.top();
         final double roomBelow = area.bottom() - bar.bottom();
         final double left = clamp(bar.left(), area.left(), area.right());
         final double right = clamp(bar.right(), left, area.right());
-        return new Placement(new Box(bar.top(), bar.bottom(), left, right), roomAbove > roomBelow);
+        return new Placement(new Box(bar.top() - gap, bar.bottom() + gap, left, right), roomAbove > roomBelow);
     }
 
     private static double clamp(final double value, final double min, final double max) {

@@ -46,6 +46,14 @@ import java.util.function.Consumer;
 /// handling), never following it.
 public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
 
+    /// The class of a hover tooltip's popup: its background 80% opaque, the pointer passing through it.
+    static final String HOVER_POPUP_CLASS = "ai-gantt-tooltip-popup--hover";
+    /// The class of a pinned tooltip's popup: opaque.
+    static final String PINNED_POPUP_CLASS = "ai-gantt-tooltip-popup--pinned";
+    // The class of a marker's diamond, telling a marker's task apart from a bar's.
+    private static final String MARKER_CLASS = "ai-gantt-marker";
+    // The class of Stroom's popup the tooltips are shown in.
+    private static final String POPUP_CLASS = "simplePopup-popup";
     // The room between what is pointed at and its tooltip, in pixels.
     private static final int GAP = 4;
     // What the copy button says once it has copied, and for how long.
@@ -82,9 +90,14 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
         pinnedPresenter.getView().setHTML(html);
         ShowPopupEvent.builder(pinnedPresenter)
                 .popupType(PopupType.POPUP)
-                .popupPosition(new PopupPosition(boundsOf(anchor).grow(GAP), PopupLocation.RIGHT))
+                // Clear of the task clicked, as a hover tooltip is (asked for by the user 2026-11-29: beside it, it hid
+                // the task and those near it).
+                .popupPosition(position(anchor))
                 .addAutoHidePartner(chart)
-                .onShow(event -> focusContent())
+                .onShow(event -> {
+                    markPopup(pinnedPresenter, PINNED_POPUP_CLASS, HOVER_POPUP_CLASS);
+                    focusContent();
+                })
                 .onHide(event -> {
                     pinnedShown = false;
                     final Runnable closed = this.onClosed;
@@ -175,6 +188,17 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
                 .popupType(PopupType.POPUP)
                 .popupPosition(position(anchor))
                 .fire();
+        markPopup(tooltipPresenter, HOVER_POPUP_CLASS, PINNED_POPUP_CLASS);
+    }
+
+    // Gives the popup a tooltip is shown in its class (and takes the other's off, should Stroom reuse it).
+    private static void markPopup(final TooltipPresenter presenter, final String add, final String remove) {
+        final Element popup = ElementUtil.findParent(presenter.getView().asWidget().getElement(), element ->
+                hasClass(element, POPUP_CLASS), 8);
+        if (popup != null) {
+            popup.removeClassName(remove);
+            popup.addClassName(add);
+        }
     }
 
     // Whether an element has a class, read from its class attribute: hasClassName reads className, an
@@ -184,8 +208,8 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
         return (" " + element.getAttribute("class") + " ").contains(" " + className + " ");
     }
 
-    // Where a tooltip goes: one of a chart's bar or marker out of the way of its row (AiGanttTooltips#placement),
-    // above or below it; one of anything else (a legend item, the help button) below it.
+    // Where a tooltip goes: one of a chart's bar or marker, hovered or pinned, out of the way of its row
+    // (AiGanttTooltips#placement), above or below it; one of anything else (a legend item, the help button) below it.
     private static PopupPosition position(final Element anchor) {
         final Rect bounds = boundsOf(anchor);
         final Element chart = ElementUtil.findParent(anchor, element ->
@@ -196,13 +220,16 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
         }
         final Rect chartBounds = boundsOf(chart);
         final double scrollTop = Window.getScrollTop();
+        final boolean marker = anchor.hasAttribute(AiGanttChart.EDGE_ATTRIBUTE)
+                               || ElementUtil.findChild(anchor, element -> hasClass(element, MARKER_CLASS)) != null;
         final AiGanttTooltips.Placement placement = AiGanttTooltips.placement(
                 new AiGanttTooltips.Box(bounds.getTop(), bounds.getBottom(), bounds.getLeft(), bounds.getRight()),
                 new AiGanttTooltips.Box(Math.max(chartBounds.getTop(), scrollTop),
                         Math.min(chartBounds.getBottom(), scrollTop + Window.getClientHeight()),
-                        chartBounds.getLeft(), chartBounds.getRight()));
+                        chartBounds.getLeft(), chartBounds.getRight()), marker);
+        // The band holds the gap above and below; the sides as wide as the gap too.
         final AiGanttTooltips.Box band = placement.band();
-        return new PopupPosition(new Rect(band.top(), band.bottom(), band.left(), band.right()).grow(GAP),
+        return new PopupPosition(new Rect(band.top(), band.bottom(), band.left() - GAP, band.right() + GAP),
                 placement.above()
                         ? PopupLocation.ABOVE
                         : PopupLocation.BELOW);

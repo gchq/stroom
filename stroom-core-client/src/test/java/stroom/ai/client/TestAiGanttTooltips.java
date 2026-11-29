@@ -393,21 +393,53 @@ class TestAiGanttTooltips {
         // Chat 197 (2026-11-29): the tooltip hid the bars around the one pointed at.
         final AiGanttTooltips.Box chart = new AiGanttTooltips.Box(100, 700, 50, 950);
 
-        // Near the top: below it.
+        // Near the top: below it, clear of it by the gap.
         final AiGanttTooltips.Placement top = AiGanttTooltips.placement(new AiGanttTooltips.Box(120, 140, 300, 400),
-                chart);
+                chart, false);
         assertThat(top.above()).isFalse();
-        assertThat(top.band()).isEqualTo(new AiGanttTooltips.Box(120, 140, 300, 400));
+        assertThat(top.band()).isEqualTo(new AiGanttTooltips.Box(116, 144, 300, 400));
         // Near the bottom: above it.
-        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(660, 680, 300, 400), chart).above()).isTrue();
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(660, 680, 300, 400), chart, false).above())
+                .isTrue();
         // Running off the left or right (a zoomed bar): its sides held inside the chart.
-        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, -200, 120), chart).band())
-                .isEqualTo(new AiGanttTooltips.Box(300, 320, 50, 120));
-        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, 900, 1400), chart).band())
-                .isEqualTo(new AiGanttTooltips.Box(300, 320, 900, 950));
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, -200, 120), chart, false).band())
+                .isEqualTo(new AiGanttTooltips.Box(296, 324, 50, 120));
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, 900, 1400), chart, false).band())
+                .isEqualTo(new AiGanttTooltips.Box(296, 324, 900, 950));
         // Wholly right of it: at its right edge.
-        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, 1000, 1100), chart).band())
-                .isEqualTo(new AiGanttTooltips.Box(300, 320, 950, 950));
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(300, 320, 1000, 1100), chart, false).band())
+                .isEqualTo(new AiGanttTooltips.Box(296, 324, 950, 950));
+    }
+
+    @Test
+    void aClickPinnedTooltipIsClearOfTheBarOrMarkerClickedNearEachEdge() {
+        // Asked for by the user 2026-11-29: a pinned tooltip, beside what was clicked, hid it and those near it; and
+        // a tooltip sat 1 to 2 pixels against a marker's diamond. A pinned tooltip is placed as a hover one is.
+        final AiGanttTooltips.Box chart = new AiGanttTooltips.Box(100, 700, 50, 950);
+        final double gap = AiGanttTooltips.MARKER_GAP;
+        assertThat(gap).isGreaterThan(AiGanttTooltips.BAR_GAP);
+
+        // A marker near the top (its diamond 10 pixels high): below it, clear of it by the marker's gap.
+        final AiGanttTooltips.Placement nearTop = AiGanttTooltips.placement(new AiGanttTooltips.Box(105, 115, 495,
+                505), chart, true);
+        assertThat(nearTop.above()).isFalse();
+        assertThat(nearTop.band()).isEqualTo(new AiGanttTooltips.Box(105 - gap, 115 + gap, 495, 505));
+        // Near the bottom: above it.
+        final AiGanttTooltips.Placement nearBottom = AiGanttTooltips.placement(new AiGanttTooltips.Box(685, 695,
+                495, 505), chart, true);
+        assertThat(nearBottom.above()).isTrue();
+        assertThat(nearBottom.band().top()).isEqualTo(685 - gap);
+        // Near the left and right edges: its sides at the marker, held inside the chart.
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(400, 410, 45, 55), chart, true).band())
+                .isEqualTo(new AiGanttTooltips.Box(400 - gap, 410 + gap, 50, 55));
+        assertThat(AiGanttTooltips.placement(new AiGanttTooltips.Box(400, 410, 945, 955), chart, true).band())
+                .isEqualTo(new AiGanttTooltips.Box(400 - gap, 410 + gap, 945, 950));
+        // A bar clicked in the middle row: below it (as much room either side), never over its row.
+        final AiGanttTooltips.Placement middle = AiGanttTooltips.placement(new AiGanttTooltips.Box(394, 406, 200,
+                800), chart, false);
+        assertThat(middle.above()).isFalse();
+        assertThat(middle.band().top()).isLessThan(394);
+        assertThat(middle.band().bottom()).isGreaterThan(406);
     }
 
     private static Task task(final String id) {

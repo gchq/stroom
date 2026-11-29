@@ -2919,21 +2919,24 @@ a.ai-stroom-link::after {
     outline-offset: 1px;
 }
 
-/* A hover tooltip (not pinned) lets the bars behind show through and the pointer pass to them (chat 197,
-   2026-11-29); a pinned one, with links to use, stays opaque. */
-.simplePopup-popup:has(.ai-gantt-tooltip--hover) {
+/* A hover tooltip (not pinned) lets the bars behind show through, its background 80% opaque, and the pointer pass
+   to them (chat 197, 2026-11-29); a pinned one, with links to use, stays opaque, even where Stroom's transparency
+   setting makes popups see-through. Each popup is given its class by AiGanttTooltip as it is shown, not found by
+   :has(), which a browser may not apply (2026-11-29). */
+.simplePopup-popup.ai-gantt-tooltip-popup--hover {
     pointer-events: none;
 }
 
-.simplePopup-popup:has(.ai-gantt-tooltip--hover) .simplePopup-background-behind {
-    background-color: color-mix(in srgb, var(--dialog__background-color) 85%, transparent);
-}
-
-/* A pinned one is opaque even where Stroom's transparency setting makes popups see-through (the headless checks of
-   2026-11-29: 80% with blur, less opaque than the hover tooltip). */
-.simplePopup-popup:has(.ai-gantt-tooltip:not(.ai-gantt-tooltip--hover)) .simplePopup-background-behind {
+.simplePopup-popup.ai-gantt-tooltip-popup--hover .simplePopup-background-behind {
     background-color: var(--dialog__background-color);
     backdrop-filter: none;
+    opacity: 0.8;
+}
+
+.simplePopup-popup.ai-gantt-tooltip-popup--pinned .simplePopup-background-behind {
+    background-color: var(--dialog__background-color);
+    backdrop-filter: none;
+    opacity: 1;
 }
 
 /* The pinned tooltip's button copying its name, beside it. */
