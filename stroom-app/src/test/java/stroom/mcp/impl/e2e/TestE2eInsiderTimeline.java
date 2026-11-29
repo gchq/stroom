@@ -114,6 +114,11 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
             // The reduced form's last day of the leaver's.
             assertThat((String) range.get("last")).startsWith("2026-09-1");
         });
+        // The 7, 30 and 90 days of their activity up to their last event (chat 201), not back from today.
+        assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).extracting(window -> window.get("days"))
+                .containsExactly(7, 30, 90);
+        assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).allSatisfy(window ->
+                assertThat((String) window.get("timeTo")).startsWith("2026-09-1"));
     }
 
     @Test
