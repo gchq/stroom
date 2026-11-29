@@ -1755,6 +1755,28 @@ is the user's choice.
   first question ran its tools in UTC "as the user's time zone isn't known here"), and the node keeps the last one
   for the chat in memory. A run carried on after a form or approval uses the zone kept for the chat; after a node
   restart with no new question it doesn't know it, so Local times are in UTC and the result says so.
+* **Chat 197 chart notes (decided by the user 2026-11-29)**:
+  * The axis never shows 24:00 (midnight is 00:00, the pointer label giving the next day's date); across midnights
+    each midnight tick has its date under it, zoomed too.
+  * `lanes: combined` (one lane) applies to both views: the activities chart is one continuous lane with no day
+    sections (`gantt_chart` `lane: none`, one lane "All", where the table has no column of that name).
+  * Labels: an activity's naming entry lists its themes (`contains`), named in the one naming call for what covers
+    them; without model names, themes read `<actions> <shared> (N events)` (`EventLabels.theme`) and activities list
+    their main children, most events first ("Build agent, Run tests +2", `CodeLabels`); the `about` line says when
+    the model named none. Chat 197's file-path activities came from an unreadable naming answer.
+  * A chart's title ends with its range of time and zone offset, `(YYYY-MM-DD HH:mm – YYYY-MM-DD HH:mm (UTC|GMT
+    ±HH:MM[ / ±HH:MM]))`, shown on the notes line (12 px, 4 px below the title); the block names its table with
+    `%% table <path>`.
+  * Tooltips: "From" and "To" rows, "Duration" with the active time in brackets, "Made of: N events" a link opening
+    a scrollable table of the bar's events (time UTC, event, type, host, account, object, a link to each event;
+    `POST /askStroomAi/v1/getSpanEvents`, the chat's owner only, its workspace's files, first 500), the start/end
+    lines only where no linked event says them, a copy button on a pinned tooltip's label. A hover tooltip sits above
+    or below the hovered row, where more of the chart is free, 85% opaque and letting the pointer through; a pinned
+    one is opaque; clicking the chart's empty area unpins it. `events.csv` gains `account`.
+  * Children are shaded in their parent's colour (`ai-gantt-shade-1..3`), packed under it; pointing outlines the
+    family. The toolbar's selects, buttons and help button share one height (22 px), the help button square.
+  * Not yet: the dashboard mapping lays activities out by day even where lanes are combined; a combined activity
+    bar crossing midnight shows as two adjacent bars.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
