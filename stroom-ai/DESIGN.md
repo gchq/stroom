@@ -1876,6 +1876,13 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Colour by action and whole names (decided by the user 2026-11-29)**: levels.csv has an `action` column: what was
+  done in each row (a run's event's action; any other row's events' commonest, ties to the first seen), the word its
+  label leads with after `## Characterise` transforms. gantt_chart writes it as `%% action <word>` for a table with
+  levels, and the chat's Colours drop-down offers "By action" (legend: the 8 commonest actions, the rest "Other
+  actions"; ignoring case) only for a block that has it. Where a bar's name was cut to 40 characters, gantt_chart
+  writes its whole name as `%% name <name>` (cut from the middle to 100 characters, syntax stripped); a pinned
+  tooltip shows it as its title, wrapped, and its copy button copies it; the hover tooltip keeps the cut name.
 * **Bar titles at the lane labels' size (decided by the user 2026-11-29)**: 12px (was 9px), in bars 16px tall (was 12)
   and rows 22px (was 18), a title's characters taken as 7px wide for fitting it.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`

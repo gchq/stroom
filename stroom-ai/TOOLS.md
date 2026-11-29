@@ -3656,6 +3656,8 @@ opens it in a resizable Stroom dialog drawn at the dialog's width, with the same
 * **Events from the chart** (2026-11-28): `start_ref` and `end_ref` columns (StreamId:EventId), or a row's
   `StreamId` and `EventId`, are written as `%% refs`, so the user can open a bar's end or a marker's event in Stroom
   from the chart; a pinned bar's tooltip lists them as links. Copy as Markdown copies each chart at its drawn level.
+* **A bar's action and whole name** (2026-11-29): `%% action <word>` (a levels table's `action`) and, where its name
+  was cut, `%% name <whole name>` (at most 100 characters), after its series, before its about.
 * **A bar's series** (2026-11-29): `%% series <name>` after a level-1 task's level, before its about (from a levels
   table's `theme_label`): the series the bar is kept and coloured by in place of its label, so a theme's day pieces
   are one label; never on a bar shown as Other.
