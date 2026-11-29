@@ -35,6 +35,8 @@ final class TimelineLaneTitles {
     static final String SOURCE = "Source";
     /// The title of lanes by account.
     static final String ACCOUNT = "Account";
+    /// The title of the activities' one lane.
+    static final String ALL = "All";
     /// The title of the one lane of combined lanes.
     static final String COMBINED = "All (each label names its host, source and account)";
     /// The title of the activities' lanes by activity.
@@ -115,10 +117,14 @@ final class TimelineLaneTitles {
         return String.join(" / ", parts);
     }
 
-    /// @param lanes The lanes asked for (`activity`), or null for by day.
+    /// @param lanes The lanes asked for (`activity` or `combined`), or null for by day.
     /// @param zone  The user's zone, the days', by its id (`UTC`, a region or an offset).
     /// @return The title of the activities' lanes.
     static String activities(final String lanes, final String zone) {
+        final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
+        if (choice != null && choice.combined()) {
+            return ALL;
+        }
         return "activity".equals(lanes)
                 ? ACTIVITY
                 : "Day (" + zone + ")";

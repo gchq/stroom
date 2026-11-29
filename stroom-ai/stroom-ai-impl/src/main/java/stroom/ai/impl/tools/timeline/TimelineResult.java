@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.PairUse;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
 import stroom.ai.impl.tools.timeline.TimelineTables.Files;
+import stroom.ai.impl.tools.workspace.GanttChartTool;
 import stroom.ai.impl.tools.workspace.JoinedValues;
 import stroom.util.shared.NullSafe;
 
@@ -694,15 +695,27 @@ final class TimelineResult {
 
     // The activities' chart: of every level where there are levels (the chat draws them a level at a time, from the
     // broadest), else of the activities.
+    // Lanes combined (asked for in chat 197, 2026-11-29: "a continuous timeline with a single lane") draw them in one
+    // lane, with no day sections.
     private static Map<String, Object> activitiesChart(final TimelineRun run, final Files files) {
+        final boolean oneLane = isCombined(run.lanes());
         return chart((files.levelRows() > 0
                 ? files.levels()
-                : files.activities()).toString(), "bar_label", "activity".equals(run.lanes())
-                ? "activity_label"
-                : "day", TimelineCompleteness.title(run.entity() + ": activities by " + ("activity".equals(
-                run.lanes())
-                ? "activity"
-                : "day"), TimelineCompleteness.reasons(run)));
+                : files.activities()).toString(), "bar_label", oneLane
+                ? GanttChartTool.ONE_LANE
+                : "activity".equals(run.lanes())
+                        ? "activity_label"
+                        : "day", TimelineCompleteness.title(run.entity() + (oneLane
+                ? ": activities"
+                : ": activities by " + ("activity".equals(run.lanes())
+                        ? "activity"
+                        : "day")), TimelineCompleteness.reasons(run)));
+    }
+
+    // True for lanes combined into one.
+    private static boolean isCombined(final String lanes) {
+        final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
+        return choice != null && choice.combined();
     }
 
     // The spans' chart: its lanes the lane column, as chosen (by host unless the call chose otherwise).
@@ -723,9 +736,11 @@ final class TimelineResult {
     }
 
     private static int activityLanes(final TimelineRun run, final Files files) {
-        return "activity".equals(run.lanes())
-                ? files.activityNames()
-                : files.activityLanes();
+        return isCombined(run.lanes())
+                ? 1
+                : "activity".equals(run.lanes())
+                        ? files.activityNames()
+                        : files.activityLanes();
     }
 
     private static int spanLanes(final TimelineRun run, final Files files) {

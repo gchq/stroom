@@ -671,10 +671,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       + "on, did or discussed: runs of messages and commands; "
                                                       + "turns characterise on), detail (the spans), or both "
                                                       + "(default detail).")
-                        .addStringProperty(LANES_ARG, "Optional: the lanes: activities by day (default) or "
-                                                      + "activity; detail by host (default), source, account, "
-                                                      + "combined (one lane), a pair (host+account), an indexed "
-                                                      + "field (read in the one scan) or an Events XML path below "
+                        .addStringProperty(LANES_ARG, "Optional: the lanes: combined (one lane, both views); "
+                                                      + "activities by day (default) or activity; detail by host "
+                                                      + "(default), source, account, a pair (host+account), an "
+                                                      + "indexed field (read in the one scan) or an Events XML path "
+                                                      + "below "
                                                       + "Event (each event's XML read, the user asked first). The "
                                                       + "result names the recommended lanes and lane_candidates "
                                                       + "count each choice's values and events covered (keepFields "
@@ -774,9 +775,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final View view = view(request);
         final TimelineLanes.Choice asked = lanes(request);
         if (view == View.ACTIVITIES && asked != null && !TimelineLanes.DAY.equals(asked.text())
-            && !TimelineLanes.ACTIVITY.equals(asked.text())) {
+            && !TimelineLanes.ACTIVITY.equals(asked.text()) && !asked.combined()) {
             throw new WorkspaceException(LANES_ARG + " " + asked.text() + " is the detail view's: the activities "
-                                         + "view's lanes are day or activity (view both draws each).");
+                                         + "view's lanes are day, activity or combined (view both draws each).");
         }
         final EventsXml eventsXml = eventsXml(request);
         final Instant deadline = Instant.now().plus(timeLimit(context));

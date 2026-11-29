@@ -110,6 +110,28 @@ class TestGanttChartTool {
     }
 
     @Test
+    void laneNoneDrawsEveryRowInOneLaneWithNoDaySections() {
+        // Chat 197 (2026-11-29): "a continuous timeline with a single lane".
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/days.csv"), """
+                Start,End,Application
+                2026-11-23T09:00:00.000Z,2026-11-23T09:30:00.000Z,Chrome
+                2026-11-24T09:00:00.000Z,2026-11-24T09:30:00.000Z,Word
+                """, null);
+
+        final String chart = chart(call("{\"path\":\"/outputs/days.csv\",\"start\":\"Start\",\"end\":\"End\","
+                                        + "\"label\":\"Application\",\"lane\":\"none\",\"timeZone\":\"UTC\"}"));
+
+        assertThat(chart).containsOnlyOnce("    section ").contains("    section All\n")
+                .doesNotContain("section 2026-");
+        assertThat(MermaidGanttParser.parse(chart).getSections()).singleElement()
+                .satisfies(section -> assertThat(section.tasks()).hasSize(2));
+        // Without it, a lane per day.
+        assertThat(chart(call("{\"path\":\"/outputs/days.csv\",\"start\":\"Start\",\"end\":\"End\","
+                              + "\"label\":\"Application\",\"timeZone\":\"UTC\"}")))
+                .contains("section 2026-11-23 Mon", "section 2026-11-24 Tue");
+    }
+
+    @Test
     void aFailedCallHasNoChart() {
         final ToolResult refused = call("{\"path\":\"" + TABLE + "\",\"start\":\"Begin\",\"label\":\"Application\"}");
 

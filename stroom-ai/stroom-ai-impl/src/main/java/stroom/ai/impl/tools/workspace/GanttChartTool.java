@@ -97,6 +97,10 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     static final String END_ARG = "end";
     static final String LABEL_ARG = "label";
     static final String LANE_ARG = "lane";
+    /// The lane argument drawing every row in one lane, where the table has no column of that name.
+    public static final String ONE_LANE = "none";
+    /// The name of that one lane.
+    public static final String ONE_LANE_NAME = "All";
     static final String START_EVENT_ARG = "startEvent";
     static final String END_EVENT_ARG = "endEvent";
     static final String TITLE_ARG = "title";
@@ -171,7 +175,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                         .addStringProperty(LABEL_ARG, "The column naming what each row is (e.g. the "
                                                       + "application).")
                         .addStringProperty(LANE_ARG, "The column of each row's lane (e.g. the host); default a "
-                                                     + "lane per day.")
+                                                     + "lane per day; none for one lane.")
                         .addStringProperty(START_EVENT_ARG, "The column naming the event each row starts at "
                                                             + "(e.g. Logon-User), shown on its start marker.")
                         .addStringProperty(END_EVENT_ARG, "The column naming the event each row ends at.")
@@ -221,7 +225,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         final int start = TableEngine.index(spec.start(), columns);
         final int label = TableEngine.index(spec.label(), columns);
         final int end = column(spec.end(), columns);
-        final int givenLane = column(spec.lane(), columns);
+        // One lane asked for (no column of that name): every row in it, no day sections.
+        final boolean oneLane = ONE_LANE.equalsIgnoreCase(NullSafe.trim(spec.lane()))
+                                && columns.stream().noneMatch(ONE_LANE::equalsIgnoreCase);
+        final int givenLane = oneLane
+                ? -1
+                : column(spec.lane(), columns);
         final int startEvent = column(spec.startEvent(), columns);
         final int endEvent = column(spec.endEvent(), columns);
         // A table with levels of detail (its level, id and parent columns, as a timeline's activity levels have) is
@@ -245,13 +254,16 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         } else {
             lane = givenLane;
         }
-        final List<Row> rows = rows(table.rows(), start, end, label, lane, startEvent, endEvent, levels, about,
-                refs, columns, folded);
+        final List<Row> drawnRows = rows(table.rows(), start, end, label, lane, startEvent, endEvent, levels,
+                about, refs, columns, folded);
+        final List<Row> rows = oneLane
+                ? inOneLane(drawnRows)
+                : drawnRows;
         if (rows.isEmpty()) {
             throw new WorkspaceException("No row of " + path + " has a start time that could be read in "
                                          + columns.get(start) + ", so there is nothing to draw.");
         }
-        final Options options = new Options(spec.title(), zone, lane >= 0,
+        final Options options = new Options(spec.title(), zone, lane >= 0 || oneLane,
                 orDefault(spec.top(), GanttCharts.MAX_TOP),
                 Math.max(0, orDefault(spec.minSeconds(), DEFAULT_MIN_SECONDS)),
                 Math.max(0, orDefault(spec.mergeSeconds(), DEFAULT_MERGE_SECONDS)));
@@ -277,6 +289,15 @@ public class GanttChartTool extends AbstractWorkspaceTool {
             // Every Java has SHA-256.
             throw new IllegalStateException(e);
         }
+    }
+
+    // The rows, each in the one lane.
+    private static List<Row> inOneLane(final List<Row> rows) {
+        return rows.stream()
+                .map(row -> new Row(row.start(), row.end(), row.label(), ONE_LANE_NAME, row.startEvent(),
+                        row.endEvent(), row.level(), row.id(), row.parent(), row.open(), row.about(), row.kind(),
+                        row.startRef(), row.endRef()))
+                .toList();
     }
 
     // The rows with a start time, each row without one, or ending before it starts, counted as left out.

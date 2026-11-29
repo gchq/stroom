@@ -56,6 +56,7 @@ import stroom.ai.impl.tools.streams.StreamProvenance;
 import stroom.ai.impl.tools.streams.StreamProvenance.PipelineFacts;
 import stroom.ai.impl.tools.streams.StreamProvenance.Provenance;
 import stroom.ai.impl.tools.streams.StreamProvenance.StreamSource;
+import stroom.ai.impl.tools.workspace.GanttChartTool;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.docref.DocRef;
@@ -2061,6 +2062,24 @@ class TestActivityTimelineAnySource {
                         .containsEntry("title", "pat: spans by source"));
         assertThat(detail).doesNotContainKey("characterisation");
         assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIVITIES_FILE).orElseThrow().lines()).hasSize(1);
+    }
+
+    @Test
+    void lanesCombinedDrawTheActivitiesInOneContinuousLaneToo() {
+        // Chat 197 (2026-11-29): "a continuous timeline with a single lane" gave lanes combined, which the
+        // activities' chart ignored, drawing it by day still.
+        week();
+
+        final Map<String, Object> json = json(mcp(), arguments(Map.of("view", "both", "lanes", "combined")));
+        final Map<String, Object> view = (Map<String, Object>) json.get("view");
+        assertThat((List<Map<String, Object>>) view.get("gantt_charts")).first().satisfies(chart -> assertThat(chart)
+                .containsEntry("path", FOLDER + "activity-levels.csv")
+                .containsEntry("lane", GanttChartTool.ONE_LANE)
+                .containsEntry("title", "pat: activities"));
+        // The activities view alone takes it too.
+        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("view", "activities", "lanes", "combined")), false)), mcp()).text())
+                .doesNotStartWith("Error:");
     }
 
     @Test
