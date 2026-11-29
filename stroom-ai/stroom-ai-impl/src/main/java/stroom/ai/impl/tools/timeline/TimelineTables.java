@@ -105,6 +105,8 @@ final class TimelineTables {
     // The columns of spans.csv counted for how dense a view is: its lane and its source.
     private static final int SPAN_LANE = SPAN_COLUMNS.indexOf("lane");
     private static final int SPAN_SOURCE = SPAN_COLUMNS.indexOf("source");
+    // What a level's row of an activity the model didn't name was described as.
+    private static final String LABELLED_IN_CODE = "labelled in code";
 
     private TimelineTables() {
         // Static only.
@@ -554,9 +556,11 @@ final class TimelineTables {
         return markers;
     }
 
-    // A span's activity: an item's placement for a span placed as an item (by its item id, never a session's), else
-    // its session's.
-    private static String activityOf(final Characterised characterised, final Span span) {
+    /// @param characterised The characterisation, or null.
+    /// @param span          A span.
+    /// @return Its activity: an item's placement for a span placed as an item (by its item id, never a session's),
+    /// else its session's; empty for none.
+    static String activityOf(final Characterised characterised, final Span span) {
         if (!span.isItem()) {
             return activityOf(characterised, span.id());
         }
@@ -627,7 +631,9 @@ final class TimelineTables {
                                     : "activity", described(reasons.get(row.activity()), row.activity()
                             .startsWith("pr")
                             ? "period"
-                            : "characterisation"), row.marker()
+                            : run.characterised() == null || run.characterised().isNamed(row.activity())
+                                    ? "characterisation"
+                                    : LABELLED_IN_CODE), row.marker()
                             ? ""
                             : minutes(row.activeMs()), ref(row.startRef()), row.marker()
                             ? ""
@@ -919,6 +925,7 @@ final class TimelineTables {
             case "by: activity" -> "Actions in one place, none further apart than the idle cap";
             case "focus" -> "A window in focus";
             case "characterisation" -> "Named by the model from its events";
+            case LABELLED_IN_CODE -> "Labelled in code from what it holds (the model named none)";
             case "period" -> "A period, from its start event to its end";
             case "event of the run" -> "One event of the run";
             default -> text;

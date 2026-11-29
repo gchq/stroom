@@ -993,7 +993,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Themes themes = characterising
                 ? themesPlan(workspace, folder, built, classification, names, capMs, context, characteriseView)
                 : null;
-        final Characterised characterised = characterising
+        final Characterised characterisedAsIs = characterising
                 ? characterise(request, context, workspace, config, built, byId, names, folder, zone, periods,
                 themes.plan(), findingDays(silences, zone.zone()), laneQuestion, characteriseView)
                 : null;
@@ -1005,9 +1005,15 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? lanes
                 : laneQuestion.chosen();
         // The model asked under the characterisation's choice.
-        final ThematicSpans.Levels levels = characterised == null
+        final Map<String, TimelineSpans.Span> spansById = new LinkedHashMap<>();
+        built.spans().forEach(span -> spansById.put(span.id(), span));
+        // The themes and activities the model didn't name labelled by what they hold, as the spans are (chat 197).
+        final ThematicSpans.Levels levels = characterisedAsIs == null
                 ? ThematicSpans.Levels.NONE
-                : themes(context, workspace, themes, characterised, config);
+                : CodeLabels.themes(themes(context, workspace, themes, characterisedAsIs, config),
+                        characterisedAsIs.themeNames(), eventLabels, spansById, byId);
+        final Characterised characterised = CodeLabels.activities(characterisedAsIs, levels, built.spans(), byId,
+                eventLabels);
         // The model's descriptions of the periods, where it was asked; their plain labels otherwise.
         final List<TimelinePeriods.Period> described = characterised == null
                 ? periods

@@ -480,6 +480,36 @@ class TestActivityCharacterisation {
     }
 
     @Test
+    void anActivityIsNamedForTheThemesInItInTheSameNamingCall() {
+        // Chat 197 (2026-11-29): a parent named for its main file over a child "Build agent", no relation seen. Its
+        // entry lists the themes in it (as code placed their members), so the one call names it for what covers them.
+        final Characterised first = characterise(settings(50, 500, List.of()), model(this::answers));
+        final Map.Entry<String, Placement> placed = first.sessions().entrySet().stream()
+                .filter(entry -> entry.getValue().activity() != null && entry.getValue().activity().startsWith("a"))
+                .findFirst().orElseThrow();
+        final Theme inIt = new Theme("m1", "finance xlsx", List.of("EXCEL.EXE: Focus ×3"), 12,
+                List.of(placed.getKey()), null);
+        final Theme inNone = new Theme("m2", "travel", List.of(), 2, List.of("nothing placed"), null);
+        asked.clear();
+
+        characterise(settings(50, 500, List.of()).withNamed(List.of(inIt, inNone)), model(this::answers));
+
+        final ModelSideCalls.Question naming = asked.stream()
+                .filter(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
+                .findFirst().orElseThrow();
+        assertThat(asked).filteredOn(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
+                .hasSize(1);
+        final List<Map<String, Object>> given = JsonUtil.readValue(naming.user(), List.class);
+        assertThat(given).filteredOn(entry -> placed.getValue().activity().equals(entry.get("id")))
+                .singleElement().satisfies(entry -> assertThat(entry).containsEntry("contains",
+                        List.of("theme m1")));
+        assertThat(given).filteredOn(entry -> entry.containsKey("contains")).hasSize(1);
+        assertThat(naming.system()).contains("An activity's contains lists the themes in it");
+        assertThat(ActivityCharacterisation.parents(List.of(inIt, inNone), first.sessions()))
+                .extracting(Theme::parent).containsExactly(placed.getValue().activity(), null);
+    }
+
+    @Test
     void themesGroupedInCodeKeepTheirLabelsWhereTheNamingCallFailsOrIsntMade() {
         final Theme spreadsheets = new Theme("m1", "finance xlsx", List.of(), 12);
         final ModelSideCalls failing = model(question -> question.system().startsWith(

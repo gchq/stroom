@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -179,7 +180,9 @@ final class ActivityCharacterisation {
 
             An entry with a theme is no activity: spans or events grouped in code by what they share (its theme: a \
             document, a domain, a category, a key's value, a repeated text), with what was done in them. Name it the \
-            same way, for what was done, e.g. "Edit finance spreadsheets" for the theme "finance xlsx".""";
+            same way, for what was done, e.g. "Edit finance spreadsheets" for the theme "finance xlsx". An \
+            activity's contains lists the themes in it: name the activity for what covers them, e.g. "Build and \
+            test the ledger service".""";
     /// The most themes grouped in code a naming call names, those with the most events first.
     static final int MAX_THEMES_NAMED = 30;
     /// The prefix of a theme's id in a naming call, apart from the activities' ids.
@@ -330,7 +333,12 @@ final class ActivityCharacterisation {
         // budget of model calls (decided by the user, 2026-11-28), the themes' questions counted with its own.
         final List<String> notes = new ArrayList<>();
         final List<TextQuestion> questions = questions(loose, activities, byActivity, settings.zone());
-        final Spend spend = choose(questions, activities, during(placements, sessions, settings.periods()), settings,
+        // Each theme with the activity it is in (as code placed its members), so the naming call names a parent
+        // for what covers its themes, in the one call.
+        final Map<String, Placement> codePlaced = new LinkedHashMap<>(placements);
+        codePlaced.putAll(itemPlacements);
+        final Settings parented = settings.withNamed(parents(settings.named(), codePlaced));
+        final Spend spend = choose(questions, activities, during(placements, sessions, settings.periods()), parented,
                 sideCalls);
         final Classified classified = classify(questions, activities, settings, spend, sideCalls, notes);
         itemPlacements.putAll(classified.placements());
@@ -341,7 +349,7 @@ final class ActivityCharacterisation {
         final Map<String, Placement> placedSoFar = new LinkedHashMap<>(placements);
         placedSoFar.putAll(classified.placements());
         final Map<String, String> reasons = new LinkedHashMap<>();
-        final List<Theme> themes = settings.named();
+        final List<Theme> themes = parented.named();
         if (spend.naming() && sideCalls.available() && (!activities.isEmpty() || !themes.isEmpty())) {
             progress.report("Characterising: naming " + activityCount(activities.size()) + (themes.isEmpty()
                     ? ""
@@ -383,6 +391,16 @@ final class ActivityCharacterisation {
         // The analyst's corrections, last.
         final Corrected corrected = Corrections.apply(settings.corrections(), named, placements, itemPlacements,
                 notes);
+        // The activities whose names are the model's (named, or found by it with a name) or the analyst's (renamed
+        // by a correction); the rest were labelled from their evidence.
+        final Map<String, String> before = new HashMap<>();
+        named.forEach(activity -> before.put(activity.id(), activity.label()));
+        final Set<String> namedIds = new HashSet<>(labels.keySet());
+        corrected.activities().forEach(activity -> {
+            if (activity.fromModel() || !Objects.equals(before.get(activity.id()), activity.label())) {
+                namedIds.add(activity.id());
+            }
+        });
         final Map<String, Placement> sessionPlacements = new LinkedHashMap<>(corrected.sessions());
         // An item that is a session places the session.
         corrected.items().forEach((id, placement) -> {
@@ -402,7 +420,7 @@ final class ActivityCharacterisation {
                 classified.asked(), classified.calls(), classified.skipped(), Leiden.modularity(ids, links,
                 clusters), notes, new Counts(items.size() - loose.size(), classified.reused(), classified.failed(),
                 classified.failedWhy(), classified.questions(), questions.size()), worded,
-                modelAsked && sideCalls.available(), spend, themeNames);
+                modelAsked && sideCalls.available(), spend, themeNames, namedIds);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -1502,8 +1520,34 @@ final class ActivityCharacterisation {
         return "labels:" + hash(namingJson(activities, during, themes));
     }
 
+    /// @param themes     The themes grouped in code, to be named.
+    /// @param placements Where code placed the sessions and items so far, by their ids.
+    /// @return Each in the activity most of its members were placed in (an activity's id, as the tables' membership
+    /// has it), or in none.
+    static List<Theme> parents(final List<Theme> themes, final Map<String, Placement> placements) {
+        final List<Theme> out = new ArrayList<>();
+        for (final Theme theme : NullSafe.list(themes)) {
+            final Map<String, Integer> votes = new LinkedHashMap<>();
+            for (final String member : theme.members()) {
+                final Placement placement = placements.get(member);
+                final String activity = placement == null
+                        ? null
+                        : placement.activity();
+                if (activity != null && activity.startsWith("a")) {
+                    votes.merge(activity, 1, Integer::sum);
+                }
+            }
+            out.add(theme.in(votes.entrySet().stream()
+                    .max(Map.Entry.comparingByValue())
+                    .map(Map.Entry::getKey)
+                    .orElse(null)));
+        }
+        return out;
+    }
+
     // The activities as a naming call is given them: their profiles, each with the periods it fell in where any
-    // did (none, the profiles as before); then the themes grouped in code it names too.
+    // did (none, the profiles as before) and the themes in it (so it is named for what covers them, in the same
+    // call as they are); then the themes grouped in code it names too.
     private static String namingJson(final List<Activity> activities,
                                      final Map<String, List<String>> during,
                                      final List<Theme> themes) {
@@ -1511,10 +1555,17 @@ final class ActivityCharacterisation {
             return profilesJson(activities);
         }
         final List<Map<String, Object>> profiles = JsonUtil.readValue(profilesJson(activities), List.class);
+        final Map<String, List<String>> contains = new LinkedHashMap<>();
+        themes.forEach(theme -> NullSafe.consume(theme.parent(), parent -> contains.computeIfAbsent(parent,
+                p -> new ArrayList<>()).add(THEME_ID_PREFIX + theme.id())));
         for (final Map<String, Object> profile : profiles) {
             final List<String> periods = during.get(String.valueOf(profile.get("id")));
             if (periods != null) {
                 profile.put("during", periods);
+            }
+            final List<String> its = contains.get(String.valueOf(profile.get("id")));
+            if (its != null) {
+                profile.put("contains", its);
             }
         }
         // The themes after the activities (none, the profiles as before, so earlier runs' names are still found).
@@ -2058,6 +2109,9 @@ final class ActivityCharacterisation {
     ///                   ([Spend#themes()]) are asked under it.
     /// @param themeNames The model's names of the themes grouped in code ([Settings#named()]), by their ids; empty
     ///                   where it named none (they keep their labels from code).
+    /// @param named      The ids of the activities whose names are the model's or the analyst's (the rest
+    ///                   labelled from their evidence, for [CodeLabels] to label from what they hold); null where
+    ///                   that isn't known (every activity's name kept).
     record Characterised(List<Activity> activities,
                          Map<String, Placement> sessions,
                          Map<String, Placement> items,
@@ -2072,10 +2126,14 @@ final class ActivityCharacterisation {
                          PeriodWording.Worded worded,
                          boolean modelAgreed,
                          Spend spend,
-                         Map<String, Named> themeNames) {
+                         Map<String, Named> themeNames,
+                         Set<String> named) {
 
         /// A null `counts` is none, as is a null `worded` or `themeNames`; a null `spend` allowed everything.
         Characterised {
+            named = named == null
+                    ? null
+                    : Set.copyOf(named);
             themeNames = themeNames == null
                     ? Map.of()
                     : Map.copyOf(themeNames);
@@ -2115,7 +2173,57 @@ final class ActivityCharacterisation {
                       final List<String> notes,
                       final Counts counts) {
             this(activities, sessions, items, allItems, cache, asked, calls, skipped, modularity, notes, counts,
-                    null, false, null, null);
+                    null, false, null, null, null);
+        }
+
+        /// With every activity's name kept as it is.
+        ///
+        /// @param activities  The activities, with their totals.
+        /// @param sessions    Where each placed session went.
+        /// @param items       Where each placed item went.
+        /// @param allItems    Every item.
+        /// @param cache       The answers to keep for a re-run.
+        /// @param asked       The items asked about.
+        /// @param calls       The model calls made for them.
+        /// @param skipped     The items left unclassified.
+        /// @param modularity  How clear-cut the graph's clusters are.
+        /// @param notes       What the result says of how it was done.
+        /// @param counts      How the items were placed.
+        /// @param worded      The periods' descriptions by the model.
+        /// @param modelAgreed True if the model was asked.
+        /// @param spend       The thoroughness that ran.
+        /// @param themeNames  The model's names of the themes grouped in code.
+        Characterised(final List<Activity> activities,
+                      final Map<String, Placement> sessions,
+                      final Map<String, Placement> items,
+                      final List<Item> allItems,
+                      final Map<String, Map<String, Object>> cache,
+                      final int asked,
+                      final int calls,
+                      final int skipped,
+                      final double modularity,
+                      final List<String> notes,
+                      final Counts counts,
+                      final PeriodWording.Worded worded,
+                      final boolean modelAgreed,
+                      final Spend spend,
+                      final Map<String, Named> themeNames) {
+            this(activities, sessions, items, allItems, cache, asked, calls, skipped, modularity, notes, counts,
+                    worded, modelAgreed, spend, themeNames, null);
+        }
+
+        /// @param id An activity's id.
+        /// @return True if its name is the model's or the analyst's, or that isn't known; false where it was
+        /// labelled from its evidence.
+        boolean isNamed(final String id) {
+            return named == null || named.contains(id);
+        }
+
+        /// @param relabelled The activities, some labelled again.
+        /// @return It with them.
+        Characterised withActivities(final List<Activity> relabelled) {
+            return new Characterised(relabelled, sessions, items, allItems, cache, asked, calls, skipped, modularity,
+                    notes, counts, worded, modelAgreed, spend, themeNames, named);
         }
 
         /// @param first What the result says of how it was done before its own notes, e.g. which `## Characterise`
@@ -2128,7 +2236,7 @@ final class ActivityCharacterisation {
             final List<String> all = new ArrayList<>(first);
             all.addAll(NullSafe.list(notes));
             return new Characterised(activities, sessions, items, allItems, cache, asked, calls, skipped, modularity,
-                    all, counts, worded, modelAgreed, spend, themeNames);
+                    all, counts, worded, modelAgreed, spend, themeNames, named);
         }
     }
 
@@ -2144,14 +2252,35 @@ final class ActivityCharacterisation {
     /// @param shared What its members share, as its label from code gives it, e.g. `finance xlsx`.
     /// @param what   What was done in it, as the themes' own model calls are given it: its members' labels and
     ///               types, at most [ThematicSpans#MAX_UNITS].
-    /// @param events How many events it holds.
-    record Theme(String id, String shared, List<String> what, int events) {
+    /// @param events  How many events it holds.
+    /// @param members Its members' ids: its spans', or a run's events'.
+    /// @param parent  The activity it is in, as code placed most of its members, or null.
+    record Theme(String id, String shared, List<String> what, int events, List<String> members, String parent) {
 
-        /// Copies the list.
+        /// Copies the lists.
         Theme {
             what = what == null
                     ? List.of()
                     : List.copyOf(what);
+            members = members == null
+                    ? List.of()
+                    : List.copyOf(members);
+        }
+
+        /// With no members known, in no activity.
+        ///
+        /// @param id     Its id.
+        /// @param shared What its members share.
+        /// @param what   What was done in it.
+        /// @param events How many events it holds.
+        Theme(final String id, final String shared, final List<String> what, final int events) {
+            this(id, shared, what, events, List.of(), null);
+        }
+
+        /// @param newParent The activity it is in, or null.
+        /// @return It in that activity.
+        Theme in(final String newParent) {
+            return new Theme(id, shared, what, events, members, newParent);
         }
     }
 

@@ -339,22 +339,38 @@ final class ThematicSpans {
                     ? ""
                     : ": " + span.action())));
             out.add(new ActivityCharacterisation.Theme(unit.id(), unit.label(), firstDistinct(what),
-                    members.stream().mapToInt(span -> span.eventIds().size()).sum()));
+                    members.stream().mapToInt(span -> span.eventIds().size()).sum(), members.stream()
+                    .map(ThematicSpans::placedAs).toList(), null));
         }
         for (final Unit run : plan.coded()) {
-            out.add(new ActivityCharacterisation.Theme(run.id(), run.label(), List.of(), run.eventIds().size()));
+            out.add(new ActivityCharacterisation.Theme(run.id(), run.label(), List.of(), run.eventIds().size(),
+                    run.eventIds(), null));
         }
         for (final Span span : NullSafe.list(spans)) {
             if (span.kind() == Kind.KEY && NullSafe.isNonBlankString(span.label())) {
                 out.add(new ActivityCharacterisation.Theme(span.id(), span.label(), NullSafe.isBlankString(
                         span.action())
                         ? List.of()
-                        : List.of(span.action()), span.eventIds().size()));
+                        : List.of(span.action()), span.eventIds().size(), List.of(placedAs(span)), null));
             }
         }
         // The most events first, else as found.
         out.sort(Comparator.comparingInt(ActivityCharacterisation.Theme::events).reversed());
         return List.copyOf(out.subList(0, Math.min(out.size(), ActivityCharacterisation.MAX_THEMES_NAMED)));
+    }
+
+    /// @param unit A thematic span or run.
+    /// @return True if code made it (grouped by what its members share), so its label is code's unless the model
+    /// named it.
+    static boolean isCoded(final Unit unit) {
+        return NullSafe.string(unit.how()).startsWith(CODE_HOW);
+    }
+
+    // The id a span is placed in an activity by: its item's where it was placed as an item, else its own.
+    private static String placedAs(final Span span) {
+        return span.isItem()
+                ? span.itemId()
+                : span.id();
     }
 
     /// @param built The spans worked out, each labelled as shown ([EventLabels#labelled]).

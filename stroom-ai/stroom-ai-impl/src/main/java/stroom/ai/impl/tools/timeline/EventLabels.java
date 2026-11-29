@@ -210,6 +210,40 @@ final class EventLabels {
                 : label) + count;
     }
 
+    /// @param events A theme's events (a thematic span's or a run's, grouped in code by what they share).
+    /// @param shared What they share, e.g. `example.com` or `ledger redesign`.
+    /// @return Its label: its events' commonest actions (as [#span(List)] leads with them) and what they share,
+    /// with how many events it has, e.g. `View/Edit ledger redesign (50 events)`; as [#span(List, String)] gives
+    /// one where it shares nothing; null for no events.
+    String theme(final List<Event> events, final String shared) {
+        final List<Event> its = NullSafe.list(events).stream().filter(Objects::nonNull).toList();
+        if (its.isEmpty()) {
+            return null;
+        } else if (NullSafe.isBlankString(shared)) {
+            return span(its, null);
+        }
+        final Map<String, Count> actions = new LinkedHashMap<>();
+        final boolean onlyFocus = its.stream().allMatch(event -> event.role() == TimelineSessions.Role.FOCUS);
+        for (final Event event : its) {
+            if (onlyFocus || event.role() != TimelineSessions.Role.FOCUS) {
+                NullSafe.consume(action(event), action -> count(actions, action));
+            }
+        }
+        final List<String> ranked = ranked(actions);
+        final String lead = ranked.isEmpty()
+                ? null
+                : String.join("/", ranked.subList(0, Math.min(SPAN_ACTIONS, ranked.size())))
+                  + (ranked.size() > SPAN_ACTIONS
+                        ? "/…"
+                        : "");
+        final String count = counted("", its.size());
+        final String start = join(lead, null);
+        final int room = TimelineSpans.MAX_LABEL_CHARS - count.length() - start.length() - (start.isEmpty()
+                ? 0
+                : 1);
+        return join(lead, cutMiddle(flat(shared), Math.max(10, room))) + count;
+    }
+
     /// @param built The spans worked out.
     /// @param byId  Every event of the timeline, by id.
     /// @return Them with each span's label as shown made from its events ([#span(List, String)]), but a pair's whose

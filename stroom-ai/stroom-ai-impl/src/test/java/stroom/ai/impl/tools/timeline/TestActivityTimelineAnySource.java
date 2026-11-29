@@ -1233,7 +1233,15 @@ class TestActivityTimelineAnySource {
         final List<Map<String, String>> merged = levels.stream()
                 .filter(row -> "2".equals(row.get("level")))
                 .toList();
-        assertThat(merged).extracting(row -> row.get("bar_label")).contains("example.com", "example.org");
+        // Labelled by what was done and what they share, as a span is (chat 197, 2026-11-29: not the shared value
+        // alone).
+        assertThat(merged).extracting(row -> row.get("bar_label")).contains("View example.com (2 events)",
+                "View example.org (2 events)");
+        // Their activity, which the model didn't name, labelled by them: the most events first.
+        assertThat(levels).filteredOn(row -> "1".equals(row.get("level")) && merged.stream()
+                        .anyMatch(child -> row.get("id").equals(child.get("parent"))))
+                .extracting(row -> row.get("bar_label"))
+                .allSatisfy(label -> assertThat(label).contains("View example.com").doesNotContain("https://"));
         assertThat(merged).allSatisfy(row -> assertThat(row.get("how")).startsWith("code: sharing "));
         // Each finer row names its parent; each merged span's events are the events naming it, by count.
         final List<Map<String, String>> events = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)

@@ -199,6 +199,24 @@ class TestEventLabels {
     }
 
     @Test
+    void aThemeIsLabelledByWhatWasDoneAndWhatItsEventsShare() {
+        // Chat 197 (2026-11-29): a theme code grouped was titled by its shared value alone ("ledger redesign").
+        final Event view = event("t1", "view", "winword.exe", "Ledger redesign.docx - Word", null, null);
+        final Event edit = event("t2", "edit", "winword.exe", "Ledger redesign.docx - Word", null, null);
+        final Event again = event("t3", "view", "winword.exe", "Ledger redesign.docx - Word", null, null);
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.theme(List.of(view, edit, again), "ledger redesign"))
+                .isEqualTo("View/Edit ledger redesign (3 events)");
+        // Nothing shared: as a span is labelled.
+        assertThat(labels.theme(List.of(view), " ")).isEqualTo(labels.span(List.of(view)));
+        assertThat(labels.theme(List.of(), "ledger redesign")).isNull();
+        // A long shared value cut to fit.
+        assertThat(labels.theme(List.of(view), "z".repeat(200)))
+                .hasSizeLessThanOrEqualTo(TimelineSpans.MAX_LABEL_CHARS).startsWith("View z").endsWith("(1 event)");
+    }
+
+    @Test
     void aFocusLeadsASpanOnlyWhereItHasNothingElseDone() {
         final Event focus = new Event(0L, 0, "f1", Role.FOCUS, null, "ws-01", null, "Q3 Proposal.docx - Word", null,
                 null, null, null, null);
