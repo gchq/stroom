@@ -19,6 +19,8 @@ package stroom.ai.shared;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 /// A chart written back out as a Mermaid gantt block, as the tool lays one out, reading back as the same chart: the
 /// chat copies a chart at the level of detail it is drawn at with it.
@@ -56,6 +58,28 @@ class TestMermaidGanttWriter {
     @Test
     void aBlockAsTheToolWritesItIsWrittenBackTheSame() {
         assertThat(MermaidGanttWriter.write(MermaidGanttParser.parse(BLOCK))).isEqualTo(BLOCK);
+    }
+
+    @Test
+    void aPeriodsEventsDuringItAreReadAndWrittenBackTheSame() {
+        // Decided by the user 2026-11-29: a period's bar counts the events during it, after its active seconds
+        // (empty where not known).
+        final String block = """
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    VPN :pr1, 2026-11-23 10:00:00, 2026-11-23 11:00:00
+                    %% about A period | 2 | Connect | Disconnect |  | 193
+                    Both :a1, 2026-11-23 10:00:00, 2026-11-23 11:00:00
+                    %% about | 4 |  |  | 60 | 7
+                """;
+
+        final MermaidGantt gantt = MermaidGanttParser.parse(block);
+
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(task -> task.about().activeSeconds(),
+                task -> task.about().during()).containsExactly(tuple(-1L, 193), tuple(60L, 7));
+        assertThat(MermaidGanttWriter.write(gantt)).isEqualTo(block);
+        assertThatThrownBy(() -> MermaidGanttParser.parse(block.replace("| 193", "| many")))
+                .hasMessageContaining("events during it are a count");
     }
 
     @Test

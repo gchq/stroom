@@ -41,7 +41,9 @@ import stroom.util.shared.NullSafe;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,6 +55,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /// The tables a timeline writes to the chat's workspace under `/outputs/timelines/<entity>/`, every run: the focus
@@ -67,11 +70,15 @@ import java.util.stream.Stream;
 /// `StreamId:EventId`, empty where it has none), for the chat's chart to open them.
 final class TimelineTables {
 
-    /// The columns of `spans.csv`, each row's last two the labels of the events it starts and ends at ([EventLabels]),
-    /// shown when its bar in the chat is pointed at.
+    /// The column of how many events fell during a period's time (decided by the user 2026-11-29: its bar's
+    /// tooltip says so, as a link to them, where its `events` are the two it starts and ends at).
+    static final String DURING = "events_during";
+    /// The columns of `spans.csv`, each row's `start_detail` and `end_detail` the labels of the events it starts and
+    /// ends at ([EventLabels]), shown when its bar in the chat is pointed at; a period's `events_during` how many
+    /// events fell in its time, which its bar's events table lists (its `events` its start and end).
     static final List<String> SPAN_COLUMNS = List.of("span", "start", "end", "label", "action", "lane", "kind",
             "theme", "theme_label", "host", "source", "events", "how", "uncertain", "role", "start_event",
-            "end_event", "account", "start_ref", "end_ref", "start_detail", "end_detail");
+            "end_event", "account", "start_ref", "end_ref", "start_detail", "end_detail", DURING);
     /// The columns of `periods.csv`.
     static final List<String> PERIOD_COLUMNS = List.of("period", "kind", "key", "start", "end", "start_seen",
             "end_seen", "label", "description", "lane", "host", "source", "events", "start_event", "end_event");
@@ -84,11 +91,12 @@ final class TimelineTables {
     /// in the chat is pointed at (a run's event's marker labelled so too);
     /// then its kind (a theme, a period, a task grouped in code (`task`; `merged` in an older Stroom), a run, a focus
     /// session...), what it is in plain words (the model's reason, else how it was made) and the minutes of it that
-    /// were active (a theme's or a task's
-    /// spans' time), for the chat's chart.
+    /// were active (a theme's or a task's spans' time), and, for a period's band, how many events fell in its time
+    /// (`events_during`), for the chat's chart.
     static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "theme", "theme_label", "day",
             "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
-            "reason", "start_detail", "end_detail", "kind", "description", "active_minutes", "start_ref", "end_ref");
+            "reason", "start_detail", "end_detail", "kind", "description", "active_minutes", "start_ref", "end_ref",
+            DURING);
     /// The most ids a level's row lists of what it was made from; the rest are counted.
     static final int MADE_OF_LISTED = 50;
     /// The membership columns of `events.csv`: each event's finest spans (`span`: its activities), its task (`task`:
@@ -308,8 +316,10 @@ final class TimelineTables {
                     NullSafe.string(period.endEvent()), "", ref(periodRef(period, true)), ref(periodRef(period,
                             false)), periodLabel(run, period, true), periodLabel(run, period, false)));
         }
+        final Map<String, List<Long>> duringPeriods = membership.periodEventTimes(run.byId().values());
+        final List<List<String>> spanTable = withDuring(spanRows, 0, -1, -1, duringPeriods);
         final WorkspacePath spansPath = path(folder, ActivityTimelineTool.SPANS_FILE);
-        writes.add(() -> ToolTables.write(workspace, spansPath, SPAN_COLUMNS, spanRows, sourceDoc));
+        writes.add(() -> ToolTables.write(workspace, spansPath, SPAN_COLUMNS, spanTable, sourceDoc));
 
         final List<ActivityRow> rolledUp = new ArrayList<>(characterised == null
                 ? List.of()
@@ -340,7 +350,8 @@ final class TimelineTables {
 
         final List<List<String>> levelRows = characterised == null
                 ? List.of()
-                : levelRows(run, rolledUp, membership, labels);
+                : withDuring(levelRows(run, rolledUp, membership, labels), LEVEL_COLUMNS.indexOf("theme"),
+                        LEVEL_COLUMNS.indexOf("start"), LEVEL_COLUMNS.indexOf("end"), duringPeriods);
         final WorkspacePath levelsPath = path(folder, ActivityTimelineTool.LEVELS_FILE);
         writes.add(() -> ToolTables.write(workspace, levelsPath, LEVEL_COLUMNS, levelRows, sourceDoc));
 
@@ -713,8 +724,122 @@ final class TimelineTables {
                         ref(event.streamRef()), ""));
             }
         }
-        rows.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
-        return rows;
+        final Characterised characterised = run.characterised();
+        final Predicate<String> codeLabelled = theme -> characterised != null && !characterised.isNamed(theme);
+        final List<List<String>> labelled = new ArrayList<>(piecesLabelled(rows, codeLabelled));
+        labelled.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
+        return labelled;
+    }
+
+    /// Labels each piece of a theme drawn in pieces (a bar a day, or between gaps past the idle cap: `a1`, `a1_2`)
+    /// that code labelled by its own children, as its tooltip's Contains lists them (the levels rows naming it as
+    /// their parent, the most events first), within the label budget ([CodeLabels#listed]), rather than by the whole
+    /// theme's (decided by the user 2026-11-29). A theme the model or the analyst named keeps its name on every piece;
+    /// one drawn in a single piece, or a piece with no children, keeps its label.
+    ///
+    /// @param rows         The levels table's rows ([#LEVEL_COLUMNS]).
+    /// @param codeLabelled True for a theme's id whose label code gave it.
+    /// @return The rows, in the same order, with those pieces' bar labels replaced.
+    static List<List<String>> piecesLabelled(final List<List<String>> rows, final Predicate<String> codeLabelled) {
+        final int idAt = LEVEL_COLUMNS.indexOf("id");
+        final int levelAt = LEVEL_COLUMNS.indexOf("level");
+        final int parentAt = LEVEL_COLUMNS.indexOf("parent");
+        final int themeAt = LEVEL_COLUMNS.indexOf("theme");
+        final int labelAt = LEVEL_COLUMNS.indexOf("bar_label");
+        final int eventsAt = LEVEL_COLUMNS.indexOf("events");
+        final String broadest = String.valueOf(ThematicSpans.THEMES);
+        // Each code-labelled theme's pieces, and each piece's children.
+        final Map<String, Integer> piecesOf = new HashMap<>();
+        final Set<String> pieces = new HashSet<>();
+        for (final List<String> row : rows) {
+            final String theme = row.get(themeAt);
+            if (broadest.equals(row.get(levelAt)) && NullSafe.isNonBlankString(theme) && codeLabelled.test(theme)) {
+                piecesOf.merge(theme, 1, Integer::sum);
+                pieces.add(row.get(idAt));
+            }
+        }
+        final Map<String, List<List<String>>> children = new HashMap<>();
+        for (final List<String> row : rows) {
+            if (!broadest.equals(row.get(levelAt)) && pieces.contains(row.get(parentAt))) {
+                children.computeIfAbsent(row.get(parentAt), parent -> new ArrayList<>()).add(row);
+            }
+        }
+        final List<List<String>> out = new ArrayList<>();
+        for (final List<String> row : rows) {
+            final List<List<String>> its = children.get(row.get(idAt));
+            if (!broadest.equals(row.get(levelAt)) || its == null
+                || piecesOf.getOrDefault(row.get(themeAt), 0) < 2) {
+                out.add(row);
+                continue;
+            }
+            final String label = CodeLabels.listed(its.stream()
+                    .sorted(Comparator.comparingInt((List<String> child) -> count(child.get(eventsAt))).reversed())
+                    .map(child -> child.get(labelAt))
+                    .toList());
+            if (label.isEmpty()) {
+                out.add(row);
+            } else {
+                final List<String> relabelled = new ArrayList<>(row);
+                relabelled.set(labelAt, label);
+                out.add(List.copyOf(relabelled));
+            }
+        }
+        return out;
+    }
+
+    /// Adds the [#DURING] column to a table's rows: for a period's row, how many events fell in its time (in a
+    /// piece of it drawn a day at a time, in the piece's), as its bar's events table lists them ([SpanEvents]: the
+    /// events naming it in their periods); empty for any other row.
+    ///
+    /// @param rows    The rows, each without the column.
+    /// @param idAt    The column holding the period's id.
+    /// @param startAt The column of a row's start, or -1 to count all of the period's events.
+    /// @param endAt   The column of a row's end, or -1 likewise.
+    /// @param during  Each period's events' times, by its id ([Membership#periodEventTimes]).
+    /// @return The rows, in the same order, with the column last.
+    static List<List<String>> withDuring(final List<List<String>> rows,
+                                         final int idAt,
+                                         final int startAt,
+                                         final int endAt,
+                                         final Map<String, List<Long>> during) {
+        final List<List<String>> out = new ArrayList<>(rows.size());
+        for (final List<String> row : rows) {
+            final List<Long> times = during.get(row.get(idAt));
+            String count = "";
+            if (times != null) {
+                final Long from = startAt < 0
+                        ? null
+                        : millis(row.get(startAt));
+                final Long to = endAt < 0
+                        ? null
+                        : millis(row.get(endAt));
+                count = String.valueOf(times.stream()
+                        .filter(time -> (from == null || time >= from) && (to == null || time <= to))
+                        .count());
+            }
+            final List<String> withCount = new ArrayList<>(row);
+            withCount.add(count);
+            out.add(List.copyOf(withCount));
+        }
+        return out;
+    }
+
+    // A time as a table holds it, in milliseconds; null for none that reads.
+    private static Long millis(final String time) {
+        try {
+            return Instant.parse(NullSafe.trim(time)).toEpochMilli();
+        } catch (final DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    // A count as a table holds it; 0 for none, or none that reads.
+    private static int count(final String text) {
+        try {
+            return Integer.parseInt(NullSafe.trim(text));
+        } catch (final NumberFormatException e) {
+            return 0;
+        }
     }
 
     // An event in Stroom as a table holds it: `StreamId:EventId`, or empty where it has none (or none that reads).
@@ -1214,13 +1339,31 @@ final class TimelineTables {
             return spanUnits.getOrDefault(span.id(), "");
         }
 
-        // An event's membership columns, as MEMBERSHIP_COLUMNS names them.
-        List<String> of(final Event event) {
-            final List<String> in = periods.stream()
+        // The periods an event fell in (its periods column): those it starts or ends, or in whose time it is.
+        List<String> periodsOf(final Event event) {
+            return periods.stream()
                     .filter(period -> period.eventIds().contains(event.id())
                                       || (period.start() <= event.time() && event.time() <= period.end()))
                     .map(TimelinePeriods.Period::id)
                     .toList();
+        }
+
+        // Each period's events' times, by its id: the events naming it in their periods column.
+        Map<String, List<Long>> periodEventTimes(final Collection<Event> events) {
+            final Map<String, List<Long>> times = new HashMap<>();
+            periods.forEach(period -> times.put(period.id(), new ArrayList<>()));
+            if (periods.isEmpty()) {
+                return times;
+            }
+            for (final Event event : events) {
+                periodsOf(event).forEach(id -> times.get(id).add(event.time()));
+            }
+            return times;
+        }
+
+        // An event's membership columns, as MEMBERSHIP_COLUMNS names them.
+        List<String> of(final Event event) {
+            final List<String> in = periodsOf(event);
             return List.of(String.join(" ", spans.getOrDefault(event.id(), List.of())),
                     merged.getOrDefault(event.id(), ""), activities.getOrDefault(event.id(), ""),
                     String.join(" ", in));

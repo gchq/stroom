@@ -49,11 +49,11 @@ import java.util.List;
 ///   from 1 to [#MAX_LEVEL], the id of the task one level broader it belongs to, which may be empty, and,
 ///   optionally, what kind of span it is (letters, digits, spaces and `-`, e.g. `focus session`), which the chat
 ///   can colour it by. Also a comment, so other apps draw every level at once; the chat draws one level at a time.
-/// * `%% about <text> | <events> | <start detail> | <end detail> [| <active seconds>]`, after a task (and its
-///   events and level), at most once, at most [#MAX_ABOUT_CHARS] characters after `about`: what more is known of
-///   it, for the chat to show when it is pointed at: what it is or how it was made, how many events it holds
-///   (digits), what the events it starts and ends at were of, and, optionally, how many seconds of its time were
-///   active (digits); any may be empty. A comment too.
+/// * `%% about <text> | <events> | <start detail> | <end detail> [| <active seconds> [| <events during>]]`, after
+///   a task (and its events and level), at most once, at most [#MAX_ABOUT_CHARS] characters after `about`: what
+///   more is known of it, for the chat to show when it is pointed at: what it is or how it was made, how many events
+///   it holds (digits), what the events it starts and ends at were of, and, optionally, how many seconds of its time
+///   were active and how many events fell during it (a period's, digits); any may be empty. A comment too.
 ///
 /// Anything else is outside it: other comments and directives (`%%`, so never `%%{init}%%`), `click`, `call` and
 /// callbacks, `after` and `until`, `excludes`, `todayMarker` and Mermaid's other statements, front matter, and
@@ -312,7 +312,8 @@ public final class MermaidGanttParser {
         return true;
     }
 
-    // What more is known of a task, ` <text> | <events> | <start detail> | <end detail>`.
+    // What more is known of a task, ` <text> | <events> | <start detail> | <end detail>`, then its active seconds
+    // and its count of events during it where known (either may be empty).
     private static void about(final String text, final Builder builder) {
         checkCharacters(text, "");
         if (text.length() > MAX_ABOUT_CHARS) {
@@ -326,10 +327,11 @@ public final class MermaidGanttParser {
                 from = i + 1;
             }
         }
-        if (parts.size() != ABOUT_PARTS && parts.size() != ABOUT_PARTS + 1) {
+        if (parts.size() < ABOUT_PARTS || parts.size() > ABOUT_PARTS + 2) {
             throw new IllegalArgumentException("an about comment needs " + (ABOUT_PARTS - 1) + " '"
                                                + EVENTS_SEPARATOR + "' between its text, events, start and end "
-                                               + "(and one more before its active seconds, if given)");
+                                               + "(and one more before its active seconds, and one more before its "
+                                               + "events during it, if given)");
         }
         final String events = parts.get(1);
         if (!events.isEmpty() && (events.length() > 9 || !digits(events, 0, events.length()))) {
@@ -341,11 +343,19 @@ public final class MermaidGanttParser {
         if (!active.isEmpty() && (active.length() > 9 || !digits(active, 0, active.length()))) {
             throw new IllegalArgumentException("an about comment's active seconds are a count");
         }
+        final String during = parts.size() > ABOUT_PARTS + 1
+                ? parts.get(ABOUT_PARTS + 1)
+                : "";
+        if (!during.isEmpty() && (during.length() > 9 || !digits(during, 0, during.length()))) {
+            throw new IllegalArgumentException("an about comment's events during it are a count");
+        }
         builder.about(new MermaidGantt.About(parts.get(0), events.isEmpty()
                 ? -1
                 : Integer.parseInt(events), parts.get(2), parts.get(3), active.isEmpty()
                 ? -1
-                : Long.parseLong(active)));
+                : Long.parseLong(active), during.isEmpty()
+                ? -1
+                : Integer.parseInt(during)));
     }
 
     // Refuses a line with a character Mermaid reads as syntax in text, but those allowed.

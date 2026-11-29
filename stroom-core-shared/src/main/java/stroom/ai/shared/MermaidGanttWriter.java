@@ -148,8 +148,8 @@ public final class MermaidGanttWriter {
                 : ref.text();
     }
 
-    // An about comment's parts, `<text> | <events> | <start> | <end>`, then `| <active seconds>` where known; null
-    // for nothing.
+    // An about comment's parts, `<text> | <events> | <start> | <end>`, then `| <active seconds>` where known, then
+    // `| <events during>` where known (after an empty active part where that isn't); null for nothing.
     private static String about(final About about) {
         if (about == null || about.isEmpty()) {
             return null;
@@ -157,9 +157,13 @@ public final class MermaidGanttWriter {
         final String line = nullToEmpty(about.text()) + " | " + (about.events() < 0
                 ? ""
                 : String.valueOf(about.events())) + " | " + nullToEmpty(about.startDetail()) + " | "
-                            + nullToEmpty(about.endDetail()) + (about.activeSeconds() < 0
+                            + nullToEmpty(about.endDetail()) + (about.activeSeconds() < 0 && about.during() < 0
                 ? ""
-                : " | " + about.activeSeconds());
+                : " | " + (about.activeSeconds() < 0
+                        ? ""
+                        : String.valueOf(about.activeSeconds()))) + (about.during() < 0
+                ? ""
+                : " | " + about.during());
         return line.trim();
     }
 

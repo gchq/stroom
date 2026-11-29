@@ -423,8 +423,9 @@ class TestMermaidGanttParser {
         assertThat(tasks.get(2).about()).isEqualTo(new MermaidGantt.About(null, -1, null, null, 60));
     }
 
-    /// An about comment belongs to the task just before it (after its events and level), once, has its four parts,
-    /// a count of events, only text, and is no longer than the most.
+    /// An about comment belongs to the task just before it (after its events and level), once, has its four parts
+    /// (then at most its active seconds and its events during it, each a count), a count of events, only text, and
+    /// is no longer than the most.
     @ParameterizedTest
     @ValueSource(strings = {
             "gantt\n%% about a | 1 | b | c",
@@ -434,7 +435,8 @@ class TestMermaidGanttParser {
             "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c\n%% level 1 |",
             "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b",
             "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | d",
-            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | 60 | 2",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | 60 | 2 | 3",
+            "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | 60 | some",
             "gantt\nt :2026-11-23, 1d\n%% about a | 1 | b | c | -60",
             "gantt\nt :2026-11-23, 1d\n%% about a | many | b | c",
             "gantt\nt :2026-11-23, 1d\n%% about a | -1 | b | c",

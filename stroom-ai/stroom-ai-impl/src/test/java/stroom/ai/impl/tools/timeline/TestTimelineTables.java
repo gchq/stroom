@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestTimelineTables {
 
@@ -151,6 +152,75 @@ class TestTimelineTables {
         // Anything else as it is.
         assertThat(TimelineTables.described(null, "something new")).isEqualTo("something new");
         assertThat(TimelineTables.described(null, null)).isEmpty();
+    }
+
+    @Test
+    void aThemeDrawnInPiecesHasEachPieceLabelledByItsOwnChildren() {
+        // Decided by the user 2026-11-29: a theme drawn as a bar a day is labelled, each day, by that day's
+        // children (as its tooltip's Contains lists them, the most events first), not the whole theme's.
+        final List<List<String>> rows = List.of(
+                level("a1", "1", "", "a1", "Build agent, Review PR +2", "0"),
+                level("a1_2", "1", "", "a1", "Build agent, Review PR +2", "0"),
+                level("m1", "2", "a1", "a1", "Build agent (10 events)", "10"),
+                level("s3", "3", "a1", "a1", "Edit notes (12 events)", "12"),
+                level("m2", "2", "a1_2", "a1", "Review PR (5 events)", "5"),
+                level("r1", "2", "a1_2", "a1", "Run tests", "7"),
+                level("s9", "3", "m2", "a1", "View PR (5 events)", "5"),
+                // Named by the model: the same on every day.
+                level("a2", "1", "", "a2", "Quarterly report", "0"),
+                level("a2_2", "1", "", "a2", "Quarterly report", "0"),
+                level("m3", "2", "a2_2", "a2", "Edit report (4 events)", "4"),
+                // One piece: labelled by the whole theme's children already.
+                level("a3", "1", "", "a3", "Plan sprint", "0"),
+                level("m4", "2", "a3", "a3", "Edit plan (3 events)", "3"),
+                // A piece with no children keeps its label.
+                level("a4", "1", "", "a4", "Read mail", "0"),
+                level("a4_2", "1", "", "a4", "Read mail", "0"));
+
+        final List<List<String>> labelled = TimelineTables.piecesLabelled(rows, theme -> !"a2".equals(theme));
+
+        assertThat(labelled).extracting(row -> row.getFirst(), row -> barLabel(row)).containsExactly(
+                tuple("a1", "Edit notes, Build agent"), tuple("a1_2", "Run tests, Review PR"),
+                tuple("m1", "Build agent (10 events)"), tuple("s3", "Edit notes (12 events)"),
+                tuple("m2", "Review PR (5 events)"), tuple("r1", "Run tests"), tuple("s9", "View PR (5 events)"),
+                tuple("a2", "Quarterly report"), tuple("a2_2", "Quarterly report"),
+                tuple("m3", "Edit report (4 events)"), tuple("a3", "Plan sprint"),
+                tuple("m4", "Edit plan (3 events)"), tuple("a4", "Read mail"), tuple("a4_2", "Read mail"));
+    }
+
+    @Test
+    void aPeriodsRowCountsTheEventsDuringItAndAPieceThoseInItsTime() {
+        // Decided by the user 2026-11-29: a period's bar counts the events its events table lists (those naming it
+        // in their periods), a piece of it drawn a day at a time those in the piece's time; other rows none.
+        final Map<String, List<Long>> during = Map.of("pr1", List.of(at("09:00"), at("12:00"), at("23:30")));
+        final List<List<String>> spans = List.of(List.of("pr1", "x"), List.of("s1", "y"));
+        final List<List<String>> pieces = List.of(
+                List.of("pr1", "pr1", "2026-11-19T09:00:00Z", "2026-11-19T12:00:00Z"),
+                List.of("pr1_2", "pr1", "2026-11-19T12:00:01Z", "2026-11-19T23:59:59Z"),
+                List.of("a1", "a1", "2026-11-19T09:00:00Z", "2026-11-19T12:00:00Z"));
+
+        assertThat(TimelineTables.withDuring(spans, 0, -1, -1, during)).containsExactly(
+                List.of("pr1", "x", "3"), List.of("s1", "y", ""));
+        assertThat(TimelineTables.withDuring(pieces, 1, 2, 3, during)).extracting(List::getLast)
+                .containsExactly("2", "1", "");
+        assertThat(TimelineTables.withDuring(spans, 0, -1, -1, Map.of())).extracting(List::getLast)
+                .containsExactly("", "");
+    }
+
+    // A row of the levels table with the columns the labelling reads; the rest empty.
+    private static List<String> level(final String id,
+                                      final String level,
+                                      final String parent,
+                                      final String theme,
+                                      final String barLabel,
+                                      final String events) {
+        final Map<String, String> values = Map.of("id", id, "level", level, "parent", parent, "theme", theme,
+                "bar_label", barLabel, "events", events);
+        return TimelineTables.LEVEL_COLUMNS.stream().map(column -> values.getOrDefault(column, "")).toList();
+    }
+
+    private static String barLabel(final List<String> row) {
+        return row.get(TimelineTables.LEVEL_COLUMNS.indexOf("bar_label"));
     }
 
     private static long at(final String time) {

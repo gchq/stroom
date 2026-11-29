@@ -82,6 +82,9 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     /// The column of how many minutes of a row's time were active (e.g. a timeline's activity, from its first span
     /// to its last), shown with its length when its bar is pointed at.
     static final String ACTIVE_COLUMN = "active_minutes";
+    /// The column of how many events fell during a row's time where it is a state from its start event to its end
+    /// (a timeline's period), which its events table lists, beside the two it is made of.
+    static final String DURING_COLUMN = "events_during";
     /// The column saying what the event a row starts at was of (its object or title).
     static final String START_DETAIL_COLUMN = "start_detail";
     /// The column saying what the event a row ends at was of.
@@ -557,12 +560,17 @@ public class GanttChartTool extends AbstractWorkspaceTool {
 
 
     // The table's columns of what more a row says of itself, each -1 where it has none.
-    private record AboutColumns(List<Integer> text, int events, int startDetail, int endDetail, int active) {
+    private record AboutColumns(List<Integer> text,
+                                int events,
+                                int startDetail,
+                                int endDetail,
+                                int active,
+                                int during) {
 
         private static AboutColumns in(final List<String> columns) {
             return new AboutColumns(ABOUT_COLUMNS.stream().map(name -> named(name, columns)).filter(i -> i >= 0)
                     .toList(), named(EVENTS_COLUMN, columns), named(START_DETAIL_COLUMN, columns),
-                    named(END_DETAIL_COLUMN, columns), named(ACTIVE_COLUMN, columns));
+                    named(END_DETAIL_COLUMN, columns), named(ACTIVE_COLUMN, columns), named(DURING_COLUMN, columns));
         }
 
         // What a row says of itself, or null for nothing: the first of its about columns with a value, its count
@@ -571,7 +579,8 @@ public class GanttChartTool extends AbstractWorkspaceTool {
             final String about = text.stream().map(i -> cell(row, i)).filter(NullSafe::isNonBlankString)
                     .findFirst().map(String::strip).orElse(null);
             final MermaidGantt.About known = new MermaidGantt.About(about, count(at(row, events)),
-                    stripped(at(row, startDetail)), stripped(at(row, endDetail)), seconds(at(row, active)));
+                    stripped(at(row, startDetail)), stripped(at(row, endDetail)), seconds(at(row, active)),
+                    count(at(row, during)));
             return known.isEmpty()
                     ? null
                     : known;

@@ -504,7 +504,15 @@ public final class MermaidGantt {
     /// @param endDetail     What the event it ends at was of, or null.
     /// @param activeSeconds How much of its time was active (e.g. a theme's spans' time, from its first to its
     ///                      last), in seconds, or -1 if not known.
-    public record About(String text, int events, String startDetail, String endDetail, long activeSeconds) {
+    /// @param during        How many events fell during it, for a span of a state from its start event to its end
+    ///                      (a period, e.g. a remote session), which holds those two but lists every event in its
+    ///                      time; -1 for none or not known.
+    public record About(String text,
+                        int events,
+                        String startDetail,
+                        String endDetail,
+                        long activeSeconds,
+                        int during) {
 
         /// Holds empty texts as null.
         ///
@@ -513,6 +521,7 @@ public final class MermaidGantt {
         /// @param startDetail   What the event it starts at was of, or null.
         /// @param endDetail     What the event it ends at was of, or null.
         /// @param activeSeconds How much of its time was active, in seconds, or -1 if not known.
+        /// @param during        How many events fell during it, or -1 for none or not known.
         public About {
             text = text == null || text.isEmpty()
                     ? null
@@ -525,6 +534,22 @@ public final class MermaidGantt {
                     : endDetail;
             events = Math.max(-1, events);
             activeSeconds = Math.max(-1, activeSeconds);
+            during = Math.max(-1, during);
+        }
+
+        /// What more is known of a task, no count of events during it.
+        ///
+        /// @param text          What it is, or how it was made, or null.
+        /// @param events        How many events it holds, or -1 if not known.
+        /// @param startDetail   What the event it starts at was of, or null.
+        /// @param endDetail     What the event it ends at was of, or null.
+        /// @param activeSeconds How much of its time was active, in seconds, or -1 if not known.
+        public About(final String text,
+                     final int events,
+                     final String startDetail,
+                     final String endDetail,
+                     final long activeSeconds) {
+            this(text, events, startDetail, endDetail, activeSeconds, -1);
         }
 
         /// What more is known of a task, its active time not known.
@@ -539,7 +564,8 @@ public final class MermaidGantt {
 
         /// @return True if it says nothing.
         public boolean isEmpty() {
-            return text == null && events < 0 && startDetail == null && endDetail == null && activeSeconds < 0;
+            return text == null && events < 0 && startDetail == null && endDetail == null && activeSeconds < 0
+                   && during < 0;
         }
     }
 

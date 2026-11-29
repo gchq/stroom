@@ -540,7 +540,7 @@ final class GanttCharts {
     }
 
     // What more is known of an item, as its `%% about` comment's parts (`<text> | <events> | <start> | <end>`, then
-    // `| <active seconds>` where known; no space at the line's end), or null for nothing.
+    // `| <active seconds>` and `| <events during>` where known; no space at the line's end), or null for nothing.
     private static String about(final MermaidGantt.About about) {
         if (about == null) {
             return null;
@@ -551,9 +551,13 @@ final class GanttCharts {
                 : String.valueOf(about.events());
         final String start = aboutText(about.startDetail(), MAX_ABOUT_DETAIL_CHARS);
         final String end = aboutText(about.endDetail(), MAX_ABOUT_DETAIL_CHARS);
-        final String active = about.activeSeconds() < 0
+        final String active = about.activeSeconds() < 0 && about.during() < 0
                 ? ""
-                : " | " + about.activeSeconds();
+                : " | " + (about.activeSeconds() < 0
+                        ? ""
+                        : String.valueOf(about.activeSeconds())) + (about.during() < 0
+                        ? ""
+                        : " | " + about.during());
         if (text.isEmpty() && events.isEmpty() && start.isEmpty() && end.isEmpty() && active.isEmpty()) {
             return null;
         }

@@ -290,6 +290,28 @@ class TestGanttChartTool {
     }
 
     @Test
+    void aPeriodsEventsDuringItAreWrittenForTheChatToCountAndList() {
+        // Decided by the user 2026-11-29: a period (a VPN connect to its disconnect) is made of its two events, and
+        // its tooltip counts the events during it, as its events table lists them.
+        files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/spans.csv"), """
+                span,start,end,label,lane,events,start_detail,end_detail,events_during
+                pr1,2026-11-23T09:00:00Z,2026-11-23T17:00:00Z,Remote session,ns-gw01,2,Connect,Disconnect,193
+                s1,2026-11-23T09:10:00Z,2026-11-23T09:20:00Z,Edit report,ws-01,4,,,
+                """, null);
+
+        final String result = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":"
+                                          + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"UTC\"}"));
+
+        assertThat(result).contains("%% about | 2 | Connect | Disconnect |  | 193\n");
+        final MermaidGantt gantt = MermaidGanttParser.parse(result);
+        assertThat(gantt.getSections()).flatExtracting(MermaidGantt.Section::tasks)
+                .extracting(task -> task.about().events(), task -> task.about().during())
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(2, 193),
+                        org.assertj.core.groups.Tuple.tuple(4, -1));
+    }
+
+    @Test
     void aLaneOfDatesIsDrawnAsTheDaysOfTheChartsZoneAsItsTimesAre() {
         // Days cut at UTC midnight, drawn in Sydney (11 hours ahead): the 11:00 cut is merged away.
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/activities.csv"), """
