@@ -8,7 +8,7 @@ capabilities: [timeline, elasticsearch, levels, characterise]
 # in Command, a field of its own the timeline finds by its name, with no Text; Thread the shell's session) that
 # list directory users, export them to a CSV, zip it and copy the zip to a share. Run in
 # Stroom's chat, where the characterisation's and the levels' side calls go to the chat's model (scripted in the
-# reference, side_answers). Scored on activity-levels.csv: two message runs split where the topic changes, one
+# reference, side_answers). Scored on levels.csv: two message runs split where the topic changes, one
 # command run, each a level-2 row under an activity that is a level-1 row of its own, each described by the model
 # citing events of its own run. The traps: one run for the whole thread, the commands as one-off events (their
 # command lines not read as their text), an activity of messages alone with no row, the other person's thread.
@@ -28,7 +28,7 @@ user_knows: >
   Characterise with the model.
 expected:
   tools_used: [activity_timeline]
-  # Scored on activity-levels.csv and events.csv (EvalTimelineScore), never on the model's wording: the runs' member
+  # Scored on levels.csv and events.csv (EvalTimelineScore), never on the model's wording: the runs' member
   # events, their texts (the level-3 rows' labels), the events each description cites and each run's parent.
   timeline:
     entity: dmorgan
@@ -52,7 +52,7 @@ reference:
         timeFrom: '2026-11-19T00:00:00.000Z'
         timeTo: '2026-11-20T00:00:00.000Z'
         timeZone: UTC
-        view: activities
+        view: levels
         sources:
           - {index: Messages and processes, user: UserName, host: Host, process: Process, text: Text,
              eventTypeField: EventCode, typeRoles: {chat.message: action, process.start: action}}

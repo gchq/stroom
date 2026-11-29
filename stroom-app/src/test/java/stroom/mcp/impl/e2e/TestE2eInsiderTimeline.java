@@ -136,20 +136,20 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
                 .containsEntry("end", "focus.out").containsEntry("by", "Data[WindowHandle]"));
         final String folder = "/outputs/timelines/" + InsiderDataset.LEAVER + "/";
         final List<Map<String, String>> spans = rows(read(folder + "spans.csv"));
-        final String activities = read(folder + "activities.csv");
+        final String activities = read(folder + "themes.csv");
         // The VPN sessions are periods on a lane of their own: the three of the week (a Friday, two evenings).
         assertThat(spans).filteredOn(row -> "period".equals(row.get("kind")))
                 .hasSize(3).allSatisfy(row -> {
                     assertThat(row.get("lane")).isEqualTo("remote session");
                     assertThat(row.get("host")).startsWith("ns-gw");
                 });
-        // And bands beside the activities.
-        assertThat(rows(activities)).filteredOn(row -> row.get("activity").startsWith("pr"))
-                .isNotEmpty().allSatisfy(row -> assertThat(row.get("activity_label")).isEqualTo("remote session"));
-        // Focus pairs placed in activities and rolled up with them, by their own ids; each says what happened.
+        // And bands beside the themes.
+        assertThat(rows(activities)).filteredOn(row -> row.get("theme").startsWith("pr"))
+                .isNotEmpty().allSatisfy(row -> assertThat(row.get("theme_label")).isEqualTo("remote session"));
+        // Focus pairs placed in themes and rolled up with them, by their own ids; each says what happened.
         final List<Map<String, String>> placedFocus = spans.stream()
                 .filter(row -> "pair".equals(row.get("kind")) && row.get("how").contains("focus.in")
-                               && !row.get("activity").isEmpty())
+                               && !row.get("theme").isEmpty())
                 .toList();
         assertThat(placedFocus).isNotEmpty();
         assertThat(placedFocus).anySatisfy(row -> assertThat(activities).contains(row.get("span")));

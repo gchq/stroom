@@ -245,8 +245,8 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
                 .contains(",Execute/Terminate notepad.exe (2 events),proc-start to proc-end,ws-mlee,pair,")
                 .contains(",Execute/Terminate putty.exe (2 events),proc-start to proc-end,ws-mlee,pair,")
                 .contains(",Network (2 events),Tun-Ascend to Tun-Recede,ws-mlee,pair,");
-        assertThat(read(timelineFolder("mlee") + "activities.csv").lines().findFirst().orElseThrow())
-                .isEqualTo("activity,activity_label,day,start,end,active_minutes,spans,actions,lanes,evidence,"
+        assertThat(read(timelineFolder("mlee") + "themes.csv").lines().findFirst().orElseThrow())
+                .isEqualTo("theme,theme_label,day,start,end,active_minutes,spans,actions,lanes,evidence,"
                            + "start_event,end_event,bar_label,start_ref,end_ref");
     }
 

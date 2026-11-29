@@ -209,14 +209,14 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         assertThat(((Number) characterisation.get("items_not_classified")).intValue()).isPositive();
         assertThat((List<String>) characterisation.get("notes")).anyMatch(note -> note.startsWith(
                 "Strong links only") && note.contains("doesn't offer MCP sampling"));
-        final List<Map<String, Object>> activities = (List<Map<String, Object>>) characterisation.get("activities");
+        final List<Map<String, Object>> activities = (List<Map<String, Object>>) characterisation.get("themes");
         assertThat(activities).anyMatch(activity -> ((List<String>) activity.get("artifacts")).stream()
                 .anyMatch(artifact -> artifact.startsWith("Q3 Finance Proposal")));
         assertThat(activities).anyMatch(activity -> ((List<String>) activity.get("artifacts")).stream()
                 .anyMatch(artifact -> artifact.startsWith("Supplier Contract 2026")));
         assertThat(activities).allSatisfy(activity -> assertThat(activity).containsEntry("label_is", "inferred"));
-        assertThat(read(plainClient, FOLDER + "activities.csv").lines().findFirst().orElseThrow())
-                .isEqualTo("activity,activity_label,day,start,end,active_minutes,spans,actions,lanes,evidence,"
+        assertThat(read(plainClient, FOLDER + "themes.csv").lines().findFirst().orElseThrow())
+                .isEqualTo("theme,theme_label,day,start,end,active_minutes,spans,actions,lanes,evidence,"
                            + "start_event,end_event,bar_label,start_ref,end_ref");
     }
 
@@ -234,11 +234,11 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         assertThat(((Number) characterisation.get("model_calls")).intValue()).isPositive();
         assertThat(characterisation).containsEntry("items_not_classified", 0);
         final Map<String, Object> placed = (Map<String, Object>) characterisation.get("items_placed");
-        assertThat(placed).containsKeys("in_an_activity", "not_work", "unclear");
+        assertThat(placed).containsKeys("in_a_theme", "not_work", "unclear");
         assertThat((List<Map<String, Object>>) characterisation.get("unclear")).isNotEmpty()
                 .allSatisfy(item -> assertThat(String.valueOf(item.get("reason"))).startsWith("low confidence"));
         // The model's names, from the evidence.
-        assertThat((List<Map<String, Object>>) characterisation.get("activities"))
+        assertThat((List<Map<String, Object>>) characterisation.get("themes"))
                 .extracting(activity -> activity.get("label")).contains("Q3 finance proposal");
         // Each request held the items as data, the instructions saying so, and nothing past the excerpt cap.
         final List<CreateMessageRequest> requests = sampling.samplingRequests();

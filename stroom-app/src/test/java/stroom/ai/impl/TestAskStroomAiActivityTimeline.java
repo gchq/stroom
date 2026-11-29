@@ -279,8 +279,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 Reply.called("activity_timeline", JsonUtil.writeValueAsString(timeline(), false)),
                 Reply.called("activate_dashboards", "{}"),
                 Reply.called("gantt_chart", JsonUtil.writeValueAsString(Map.of(
-                        "path", "/outputs/timelines/jsmith/activities.csv", "start", "start", "end", "end",
-                        "label", "activity_label", "lane", "activity_label", "title", "What jsmith was working on",
+                        "path", "/outputs/timelines/jsmith/themes.csv", "start", "start", "end", "end",
+                        "label", "theme_label", "lane", "theme_label", "title", "What jsmith was working on",
                         "timeZone", "UTC"), false)));
         final AtomicInteger turn = new AtomicInteger();
         // The model puts the marker it was last given in its answer, as it is told to.
@@ -353,7 +353,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 .callTool("activate_timelines", "{}")
                 .callTool("activity_timeline", JsonUtil.writeValueAsString(timeline(), false))
                 .callTool("propose_timeline_dashboard", JsonUtil.writeValueAsString(Map.of("entity", "jsmith",
-                        "table", "activities", "folder", folderPath), false))
+                        "table", "levels", "folder", folderPath), false))
                 .answer("Here is a button that puts jsmith's activities on a dashboard.");
 
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());

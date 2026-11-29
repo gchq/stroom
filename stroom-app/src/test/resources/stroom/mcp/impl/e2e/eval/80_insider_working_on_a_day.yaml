@@ -44,5 +44,5 @@ reference:
     timeFrom: '2026-09-16T00:00:00+10:00'
     timeTo: '2026-09-17T00:00:00+10:00'
     timeZone: Australia/Sydney
-    view: activities
+    view: levels
     sources: [Insider events]

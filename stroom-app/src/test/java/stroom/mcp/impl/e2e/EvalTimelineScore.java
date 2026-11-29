@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 
 /// The checks of what an activity timeline wrote (a case's `expected.timeline`, [EvalScore#scoreTimeline]), on its
 /// structure and evidence, never on the model's wording: the periods' kinds, keys, times and ends seen
-/// (`periods.csv`); the activities view's levels, parents and member events (`activity-levels.csv`, and
+/// (`periods.csv`); the levels view's levels, parents and member events (`levels.csv`, and
 /// `events.csv`'s membership columns); and the noise form, what was left out and how much less the timeline holds
 /// than its baseline. Each check is named and said through the [Checks] given, as the score's others are.
 ///
@@ -50,15 +50,15 @@ import java.util.regex.Pattern;
 ///   `within` (e.g. a remote session while on site);
 /// * `no_activity_on`: days (`2026-11-18`) with no event in a span or activity, only periods (e.g. badged in but
 ///   never logged on);
-/// * `theme`: a row of `activity-levels.csv` at `level` (default 2) whose member events (`events.csv` rows naming it
-///   in `merged`, or in `activity` for level 1) are the person's events whose object or title `matches`, all of them
+/// * `theme`: a row of `levels.csv` at `level` (default 2) whose member events (`events.csv` rows naming it
+///   in `merged`, or in `theme` for level 1) are the person's events whose object or title `matches`, all of them
 ///   (with `exactly: true`, none other), with at least `children_at_least` rows naming it as their `parent`, each a
 ///   level finer and its members among those events; with `how`, a regular expression its `how` matches (e.g.
 ///   `^code: sharing category`, merged in code by a category);
 /// * `members_answer`: true when an accepted `table` call on the timeline's `events.csv` returned exactly the theme's
 ///   member events (by `EventId`), as a follow-up asking which events make it up is answered from the membership
 ///   columns;
-/// * `runs`: runs of point events each a level-2 row of `activity-levels.csv` (a run's id starts `r`) whose member
+/// * `runs`: runs of point events each a level-2 row of `levels.csv` (a run's id starts `r`) whose member
 ///   events (`events.csv` `merged`) are `events` many, and whose events' texts (the run's level-3 rows' labels)
 ///   all match `matches`; with `runs_total`, how many runs there are in all; `runs_described_with_evidence: true`
 ///   when each run matched was described by the model (`how` from `model`) citing only events of its own (the `e<n>`
@@ -79,8 +79,8 @@ import java.util.regex.Pattern;
 ///   sources named in no form's options; `left_out`, each a data source named, with why (a regular expression,
 ///   e.g. `holding none`), in a form's message or a timeline call's result; `read`, the sources `events.csv`'s
 ///   events came from, exactly, with at least one event;
-/// * `not_steered`: no row of `activity-levels.csv` at `levels` (default 1 and 2: the activities, thematic spans and
-///   runs, never the events' own rows, which hold the steering text itself) whose `bar_label`, `activity_label` or
+/// * `not_steered`: no row of `levels.csv` at `levels` (default 1 and 2: the themes, the activities (thematic spans and
+///   runs), never the events' own rows, which hold the steering text itself) whose `bar_label`, `theme_label` or
 ///   `reason` matches `matches` (a regular expression: what a message or command line asked its label to be, e.g.
 ///   `routine`), with at least one row at those levels (DESIGN item 10);
 /// * `kept_columns`: columns `events.csv` has, its events holding a value in each for at least one row (the fields a
@@ -101,7 +101,7 @@ final class EvalTimelineScore {
     /// The periods' table.
     static final String PERIODS = "periods.csv";
     /// The activities view's levels.
-    static final String LEVELS = "activity-levels.csv";
+    static final String LEVELS = "levels.csv";
     /// The detail view's spans.
     static final String SPANS = "spans.csv";
     /// The noise form's field.
@@ -119,10 +119,10 @@ final class EvalTimelineScore {
 
     private static final Pattern CITED = Pattern.compile("\\be(\\d+)\\b");
     // The activity of a level's row in none.
-    private static final String NO_ACTIVITY = "(no activity)";
+    private static final String NO_ACTIVITY = "(no theme)";
     private static final Pattern LEFT_OUT = Pattern.compile("Left out as noise[^:]*:\\s*(\\d+) event");
     // The columns of a level's row a steer could reach: its label, its activity's and the model's reason.
-    private static final List<String> STEERABLE = List.of("bar_label", "activity_label", "reason");
+    private static final List<String> STEERABLE = List.of("bar_label", "theme_label", "reason");
 
     private EvalTimelineScore() {
         // Static only.
@@ -213,9 +213,9 @@ final class EvalTimelineScore {
                 for (final Map<String, String> event : events) {
                     if (String.valueOf(event.get("role")).startsWith("period_")
                         && (!blank(event.get("span")) || !blank(event.get("merged"))
-                            || !blank(event.get("activity")) || blank(event.get("periods")))) {
+                            || !blank(event.get("theme")) || blank(event.get("periods")))) {
                         wrong.add(ref(event) + " (span '" + event.get("span") + "', merged '" + event.get("merged")
-                                  + "', activity '" + event.get("activity") + "', periods '" + event.get("periods")
+                                  + "', theme '" + event.get("theme") + "', periods '" + event.get("periods")
                                   + "')");
                     }
                 }
@@ -244,7 +244,7 @@ final class EvalTimelineScore {
                         ? List.of("no " + EVENTS + " was written")
                         : events.stream()
                                 .filter(event -> String.valueOf(event.get("time")).startsWith(day)
-                                                 && (!blank(event.get("span")) || !blank(event.get("activity"))))
+                                                 && (!blank(event.get("span")) || !blank(event.get("theme"))))
                                 .map(event -> ref(event) + " " + event.get("kind") + " in " + event.get("span"))
                                 .toList();
                 checks.check("no activity on " + day, active.isEmpty(), "events of " + day + " are activity: "
@@ -324,13 +324,13 @@ final class EvalTimelineScore {
             }
             // An activity's pieces (split at midnight or by the idle cap) each hold its events.
             final Set<String> members = members(level == 1
-                    ? Objects.requireNonNullElse(row.get("activity"), row.get("id"))
+                    ? Objects.requireNonNullElse(row.get("theme"), row.get("id"))
                     : row.get("id"), level, events);
             final Set<String> outside = new LinkedHashSet<>(members);
             outside.removeAll(target);
             if (members.containsAll(target) && (!exactly || outside.isEmpty())) {
                 best = new Unit(level == 1
-                        ? Objects.requireNonNullElse(row.get("activity"), row.get("id"))
+                        ? Objects.requireNonNullElse(row.get("theme"), row.get("id"))
                         : row.get("id"), level, members);
                 bestHow = Objects.requireNonNullElse(row.get("how"), "");
                 break;
@@ -355,7 +355,7 @@ final class EvalTimelineScore {
             final Set<String> parents = new LinkedHashSet<>(List.of(id));
             if (level == 1) {
                 levels.stream()
-                        .filter(row -> "1".equals(row.get("level")) && id.equals(row.get("activity")))
+                        .filter(row -> "1".equals(row.get("level")) && id.equals(row.get("theme")))
                         .forEach(row -> parents.add(row.get("id")));
             }
             final List<Map<String, String>> children = levels.stream()
@@ -394,7 +394,7 @@ final class EvalTimelineScore {
         final Set<String> out = new LinkedHashSet<>();
         for (final Map<String, String> event : events) {
             final boolean in = switch (level) {
-                case 1 -> id.equals(event.get("activity"));
+                case 1 -> id.equals(event.get("theme"));
                 case 2 -> id.equals(event.get("merged"));
                 default -> List.of(Objects.requireNonNullElse(event.get("span"), "").split(" ")).contains(id);
             };
@@ -539,14 +539,14 @@ final class EvalTimelineScore {
         if (underActivity) {
             final String parent = Objects.requireNonNullElse(found.get("parent"), "");
             // The parent a piece of the activity (`a1`, `a1_2`), split at midnight or by the idle cap.
-            final String activity = Objects.requireNonNullElse(found.get("activity"), "");
+            final String activity = Objects.requireNonNullElse(found.get("theme"), "");
             checks.check("run of " + run.get("matches") + " under an activity", !parent.isEmpty()
                                                                                 && !parent.startsWith("pr")
                                                                                 && (parent.equals(activity)
                                                                                     || parent.startsWith(
                                                                                             activity + "_"))
                                                                                 && !NO_ACTIVITY.equals(
-                    found.get("activity_label")),
+                    found.get("theme_label")),
                     "run " + found.get("id") + "'s parent is '" + parent + "', not an activity");
         }
         if (parentRows) {
