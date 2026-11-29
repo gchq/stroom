@@ -157,6 +157,31 @@ class TestAiMermaidCharts {
     }
 
     @Test
+    void aChartLeftWithoutItsActivitiesNamesItsSecondLevelTasks() {
+        // The user's chat 202 (2026-11-30): too many bars, its activities left out, its tasks kept; named by place,
+        // its second level read "Activities".
+        final String text = """
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-10-01
+                    Review mail archive :a1, 2026-10-01 09:00:00, 2026-10-01 12:00:00
+                    %% level 1 | | theme
+                    Read mail.pst :t1, 2026-10-01 09:10:00, 2026-10-01 10:40:00
+                    %% level 2 | a1 | task
+                """;
+        final MermaidGantt gantt = AiMermaidCharts.parse(text);
+
+        assertThat(AiMermaidCharts.chart(text)).contains("<option value=\"1\" selected>Themes</option>"
+                                                         + "<option value=\"2\">Tasks</option></select>")
+                .doesNotContain(">Activities</option>");
+        assertThat(AiGanttTooltips.helpLines(gantt.maxLevel(), gantt)).filteredOn(line -> "Detail".equals(line.label()))
+                .singleElement().satisfies(line -> assertThat(line.value())
+                        .startsWith("Themes or Tasks (thematic groups and runs): the spans at that level"));
+        // A level whose bars say no kind is named by its place, as before.
+        assertThat(AiGanttChart.levelName(2, 2, null)).isEqualTo("Activities");
+    }
+
+    @Test
     void aChartOfTwoLevelsOffersThemesAndActivitiesAndItsHelpSaysSo() {
         // A timeline with no tasks, as gantt_chart writes it (its levels 1 and 3 written 1 and 2): never seen live.
         final String text = """

@@ -457,7 +457,7 @@ final class AiGanttInteraction {
                 : null;
         tooltip.show(AiGanttTooltips.help(gantt == null
                 ? 0
-                : gantt.maxLevel()), button);
+                : gantt.maxLevel(), gantt), button);
         if (help == null) {
             help = Event.addNativePreviewHandler(preview -> {
                 if (preview.getTypeInt() == Event.ONKEYDOWN

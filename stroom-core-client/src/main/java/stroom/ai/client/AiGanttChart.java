@@ -286,6 +286,53 @@ final class AiGanttChart {
     /// "Tasks" for the second of three or more, else "Level n" (decided by the user 2026-11-29: the tiers are
     /// themes, tasks, activities and events, the events the markers and a bar's list of events).
     static String levelName(final int level, final int levels) {
+        return levelName(level, levels, null);
+    }
+
+    /// @param level  A level of detail.
+    /// @param levels The chart's deepest level.
+    /// @param gantt  The chart, its levels named by what their bars are where it says (a theme's kind `theme`, a
+    ///               task's `task`, anything else an activity), or null to name them by their place alone.
+    /// @return The level's name in the detail drop-down: by what its bars are, so a chart left without its
+    /// activities (too many bars) names its second level Tasks, not Activities (the user's chat 202, 2026-11-30);
+    /// else by its place ([#levelName(int, int)]'s rule).
+    static String levelName(final int level, final int levels, final MermaidGantt gantt) {
+        final String byKind = gantt == null
+                ? null
+                : nameByKind(gantt, level);
+        return byKind != null
+                ? byKind
+                : nameByPlace(level, levels);
+    }
+
+    // A level named by its bars' kinds: Themes, Tasks, or Activities where none is a theme or task; null where none
+    // of its bars says its kind.
+    private static String nameByKind(final MermaidGantt gantt, final int level) {
+        boolean any = false;
+        boolean themes = false;
+        boolean tasks = false;
+        for (final Section section : gantt.getSections()) {
+            for (final Task task : section.tasks()) {
+                if (task.level() != level || task.kind() == null || task.kind().isBlank()) {
+                    continue;
+                }
+                any = true;
+                themes |= "theme".equals(task.kind());
+                tasks |= "task".equals(task.kind());
+            }
+        }
+        if (!any) {
+            return null;
+        }
+        return themes
+                ? "Themes"
+                : tasks
+                        ? "Tasks"
+                        : "Activities";
+    }
+
+    // A level named by its place: the broadest Themes, the deepest Activities, a second between them Tasks.
+    private static String nameByPlace(final int level, final int levels) {
         if (level <= FIRST_LEVEL) {
             return "Themes";
         } else if (level >= levels) {

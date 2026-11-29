@@ -212,13 +212,27 @@ final class AiGanttTooltips {
     ///               (no detail and colour drop-downs, nor Show links).
     /// @return The tooltip of a chart's help button: how to use it.
     static SafeHtml help(final int levels) {
-        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels), null, List.of(), false);
+        return help(levels, null);
+    }
+
+    /// @param levels The chart's deepest level of detail, 0 for a chart without levels.
+    /// @param gantt  The chart, its levels named by what their bars are where it says; null to name them by place.
+    /// @return The help tooltip: what each part of the chart does.
+    static SafeHtml help(final int levels, final MermaidGantt gantt) {
+        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels, gantt), null, List.of(), false);
     }
 
     /// @param levels The chart's deepest level of detail, 0 for a chart without levels.
     /// @return The help tooltip's lines: what each part of the chart does; the detail drop-down's levels as it
     /// names them ([AiGanttChart#levelName]): Themes or Activities in a chart of two.
     static List<Line> helpLines(final int levels) {
+        return helpLines(levels, null);
+    }
+
+    /// @param levels The chart's deepest level of detail, 0 for a chart without levels.
+    /// @param gantt  The chart, its levels named by what their bars are where it says; null to name them by place.
+    /// @return The help tooltip's lines, the detail drop-down's levels as it names them ([AiGanttChart#levelName]).
+    static List<Line> helpLines(final int levels, final MermaidGantt gantt) {
         final List<Line> lines = new ArrayList<>();
         lines.add(new Line("Zoom", "Drag across the times: the times at the band's edges show as you drag. "
                                    + "Double-click, or Reset zoom, to see the whole period again."));
@@ -231,11 +245,8 @@ final class AiGanttTooltips {
                                         + "its events (click it again, or press Escape, to let go)."));
             lines.add(new Line("Events", "Click a bar's end to open its event, where it has one; a marker's is a "
                                          + "link in its tooltip once clicked."));
-            lines.add(new Line("Detail", (levels > 2
-                    ? "Themes, Tasks (thematic groups and runs) or "
-                    : "Themes or ") + "Activities (the finest spans, each with a start and end): the spans at that "
-                                         + "level. A marker is one event in Stroom, as is each row of a bar's "
-                                         + "events."));
+            lines.add(new Line("Detail", detailHelp(levels, gantt) + ": the spans at that level. A marker is one "
+                                         + "event in Stroom, as is each row of a bar's events."));
             lines.add(new Line("Colours", "By relation colours each span as the theme it is part of; By kind "
                                           + "colours it by what kind of span it is; By action (where the chart "
                                           + "says) colours it by what was done: a marker's event's action, a "
@@ -572,6 +583,29 @@ final class AiGanttTooltips {
 
     }
 
+
+
+    // The levels the detail drop-down offers, each said as what it holds, e.g. "Themes, Tasks (thematic groups and
+    // runs) or Activities (the finest spans, each with a start and end)".
+    private static String detailHelp(final int levels, final MermaidGantt gantt) {
+        final List<String> parts = new ArrayList<>();
+        for (int level = AiGanttChart.FIRST_LEVEL; level <= levels; level++) {
+            final String name = AiGanttChart.levelName(level, levels, gantt);
+            // Plain ifs: GWT's compiler can't inline a switch expression as an argument ("cannot be cloned").
+            if ("Tasks".equals(name)) {
+                parts.add("Tasks (thematic groups and runs)");
+            } else if ("Activities".equals(name)) {
+                parts.add("Activities (the finest spans, each with a start and end)");
+            } else {
+                parts.add(name);
+            }
+        }
+        // get(0) and get(size - 1): GWT's List has no getFirst or getLast.
+        if (parts.size() == 1) {
+            return parts.get(0);
+        }
+        return String.join(", ", parts.subList(0, parts.size() - 1)) + " or " + parts.get(parts.size() - 1);
+    }
 
     // --------------------------------------------------------------------------------
 

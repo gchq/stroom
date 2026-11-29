@@ -232,7 +232,7 @@ final class AiMermaidCharts {
         }
         sb.append("><div class=\"ai-gantt-tools\">");
         if (levels > 0) {
-            sb.append(detailSelect(drawn, levels));
+            sb.append(detailSelect(drawn, levels, gantt));
             sb.append(select(COLOUR_CLASS, "Colours", "Colour the spans by", colourOptions(actions), chosen));
             // A toggle, off at first.
             sb.append(button(LINKS_CLASS, SvgImage.LINK, "Show links", "Link each span to the one it is part of",
@@ -269,9 +269,17 @@ final class AiMermaidCharts {
     /// @param levels Its deepest level.
     /// @return The detail drop-down: an option a level ([AiGanttChart#levelName]), the one drawn chosen.
     static String detailSelect(final int drawn, final int levels) {
+        return detailSelect(drawn, levels, null);
+    }
+
+    /// @param drawn  The level a chart is drawn at.
+    /// @param levels Its deepest level.
+    /// @param gantt  The chart, its levels named by what their bars are where it says; null to name them by place.
+    /// @return The detail drop-down: an option a level ([AiGanttChart#levelName]), the one drawn chosen.
+    static String detailSelect(final int drawn, final int levels, final MermaidGantt gantt) {
         final String[][] options = new String[levels][];
         for (int level = AiGanttChart.FIRST_LEVEL; level <= levels; level++) {
-            options[level - 1] = new String[]{String.valueOf(level), AiGanttChart.levelName(level, levels)};
+            options[level - 1] = new String[]{String.valueOf(level), AiGanttChart.levelName(level, levels, gantt)};
         }
         return select(DETAIL_CLASS, "Detail", "Show the spans at a level of detail", options,
                 String.valueOf(drawn));
