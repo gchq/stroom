@@ -131,6 +131,82 @@ class TestSpanEvents {
                 "span,merged,")), "m1").getTotal()).isEqualTo(3);
     }
 
+    @Test
+    void aRunsEventIsFoundByTheIdTheChartGivesIt() throws IOException {
+        // The invariants audit (2026-11-30): a run's event row is `73369:9`, drawn as `t73369_9`, and its pinned
+        // tooltip's "1 event" sent that, which no row had: the dialog was empty.
+        assertThat(read("t73369_9").getEvents()).singleElement()
+                .satisfies(event -> assertThat(event.getLabel()).isEqualTo("Run build"));
+        // An event of a run with no event in Stroom (its id the timeline's own): the run's event at its time.
+        final String header = "id,level,parent,theme,start,end,kind\n";
+        final String withKind = header + LEVELS.lines().skip(1).map(line -> line + ",").reduce("",
+                (all, line) -> all + line + "\n") + "Codes/1/action,3,m2,a1,2026-10-24T01:00:00.000Z,"
+                                + "2026-10-24T01:00:00.000Z,event\n";
+        final String events = EVENTS.replace("s5,,a1,", "s5,m2,a1,");
+        assertThat(SpanEvents.read(new StringReader(withKind), new StringReader(events), "Codes_1_action")
+                .getEvents()).extracting(AiSpanEvent::getLabel).containsExactly("View Ledger");
+    }
+
+    @Test
+    void aSecondRowOfOneIdIsTheOneTheChartNumbersAfterIt() throws IOException {
+        // A themes table's rows are a theme's a day each, all of its id: the chart draws the second `a1_2`.
+        final String themes = """
+                theme,start,end
+                a1,2026-10-23T01:00:00.000Z,2026-10-24T00:00:00.000Z
+                a1,2026-10-24T00:00:00.000Z,2026-10-24T05:00:00.000Z
+                """;
+        assertThat(SpanEvents.read(new StringReader(themes), new StringReader(EVENTS), "a1_2").getEvents())
+                .extracting(AiSpanEvent::getLabel).containsExactly("View Ledger");
+        assertThat(SpanEvents.read(new StringReader(themes), new StringReader(EVENTS), "a1").getTotal())
+                .isEqualTo(3);
+    }
+
+    @Test
+    void anInstantAtACutIsTheLaterPiecesOnly() throws IOException {
+        // The invariants audit (2026-11-30): pieces cut at midnight share the instant; an event at it was listed by
+        // both pieces' dialogs.
+        final String levels = """
+                id,level,parent,theme,start,end,kind
+                a1,1,,a1,2026-10-23T22:00:00.000Z,2026-10-24T00:00:00.000Z,theme
+                a1_2,1,,a1,2026-10-24T00:00:00.000Z,2026-10-24T02:00:00.000Z,theme
+                """;
+        final String events = """
+                time,label,span,task,theme,periods
+                2026-10-23T23:00:00.000Z,Before,s1,,a1,
+                2026-10-24T00:00:00.000Z,At midnight,s1,,a1,
+                2026-10-24T02:00:00.000Z,At the end,s1,,a1,
+                """;
+        assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1").getEvents())
+                .extracting(AiSpanEvent::getLabel).containsExactly("Before");
+        assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1_2").getEvents())
+                .extracting(AiSpanEvent::getLabel).containsExactly("At midnight", "At the end");
+        assertThat(SpanEvents.inPiece(10, 0, 10, true)).isFalse();
+        assertThat(SpanEvents.inPiece(10, 0, 10, false)).isTrue();
+        assertThat(SpanEvents.inPiece(0, 0, 10, true)).isTrue();
+        assertThat(SpanEvents.inPiece(-1, 0, 10, false)).isFalse();
+    }
+
+    @Test
+    void onlyAThemesPieceListsItsThemesEventsInItsTime() throws IOException {
+        // The invariants audit (2026-11-30): a task no event names (another task claimed its events) listed the
+        // theme's events in its time, other tasks' among them; it lists none. A piece of an activity cut at
+        // midnight lists its span's events; a minor part's marker its span's.
+        final String levels = LEVELS + """
+                m9,2,a1,a1,2026-10-23T01:00:00.000Z,2026-10-23T02:00:00.000Z
+                s1_2,3,a1_2,a1,2026-10-24T00:00:00.000Z,2026-10-24T00:10:00.000Z
+                """;
+        assertThat(SpanEvents.read(new StringReader(levels), new StringReader(EVENTS), "m9").getTotal()).isZero();
+        assertThat(SpanEvents.read(new StringReader(levels), new StringReader(EVENTS), "s1_2").getEvents())
+                .extracting(AiSpanEvent::getLabel).containsExactly("View mail", "Edit Ledger");
+        final String marker = """
+                id,level,parent,theme,start,end,kind,made_of
+                a1,1,,a1,2026-10-23T01:00:00.000Z,2026-10-23T23:59:59.000Z,theme,s1
+                a1_m1,1,a1,a1,2026-10-23T01:10:00.000Z,2026-10-23T01:10:00.000Z,minor part,s1
+                """;
+        assertThat(SpanEvents.read(new StringReader(marker), new StringReader(EVENTS), "a1_m1").getTotal())
+                .isEqualTo(2);
+    }
+
     private static AiSpanEvents read(final String id) throws IOException {
         return SpanEvents.read(new StringReader(LEVELS), new StringReader(EVENTS), id);
     }

@@ -76,6 +76,7 @@ import stroom.util.shared.ResultPage;
 import stroom.util.time.StroomDuration;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,6 +87,8 @@ import org.mockito.Mockito;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -165,6 +168,12 @@ class TestActivityTimelineAnySource {
     private String eventUser = "pat";
     private String eventHost = "ws-09";
     private int callIds;
+
+    // Every run's tables hold of each other what they must (the invariants audit, 2026-11-30).
+    @AfterEach
+    void tablesHoldTheirInvariants() {
+        LevelsInvariants.checkAll(files);
+    }
 
     @BeforeEach
     void setUp() {
@@ -698,6 +707,56 @@ class TestActivityTimelineAnySource {
                     parent.get("id")).isAfterOrEqualTo(Instant.parse(row.get("end")));
             assertThat(row.get("theme")).as("the theme of %s", row.get("id")).isEqualTo(parent.get("theme"));
         }
+    }
+
+    @Test
+    void aSpanCrossingMidnightIsCutAtItInDayRowsItsPiecesListingItsEvents() {
+        // Decided by the user 2026-11-30: with a row a day, a span crossing midnight ran past its day's bar; it is
+        // cut at midnight, as its theme is, a piece each day (its events one span in the tables). The invariants
+        // audit (2026-11-30): each piece of the theme counted the whole span's events, which its events dialog
+        // didn't list, and an event at midnight was listed in both pieces.
+        final String finder = "https://finder.example.net/";
+        final String homes = "https://homes.example.com.au/";
+        final String[][] visits = {
+                // The finder site's visits over midnight.
+                {"2026-11-09T23:40", finder + "x"}, {"2026-11-09T23:50", finder + "y"},
+                {"2026-11-10T00:00", finder + "z"}, {"2026-11-10T00:10", finder + "w"},
+                {"2026-11-10T00:20", finder + "v"},
+                // The sites by turns, in the afternoon.
+                {"2026-11-10T13:00", homes + "b"}, {"2026-11-10T13:05", homes + "c"},
+                {"2026-11-10T13:15", finder + "e"}, {"2026-11-10T13:30", finder + "f"},
+                {"2026-11-10T13:45", finder + "g"}, {"2026-11-10T13:55", homes + "d"},
+                {"2026-11-10T14:00", homes + "e"}};
+        for (final String[] visit : visits) {
+            codes.add(new LinkedHashMap<>(Map.of("@timestamp", Instant.parse(visit[0] + ":00Z").toEpochMilli(),
+                    "user", "pat", "code", "web.get", "Url", visit[1], "Category", "Real Estate")));
+        }
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "object", "Url",
+                "eventTypeField", "code", "typeRoles", Map.of("web.get", "action"));
+
+        json(mcpWith(siteThemesModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-09", "timeTo",
+                "2026-11-10T18:00:00Z", "timeZone", "UTC")));
+
+        final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
+                .orElseThrow());
+        assertThat(levels).as("%s", levels).anySatisfy(row -> assertThat(row.get("theme")).isNotEmpty());
+        final List<Map<String, String>> spans = csv(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)
+                .orElseThrow());
+        // Every row within its day; a span's pieces, the second numbered after it.
+        assertThat(levels).as("%s", levels).allSatisfy(row -> assertThat(Instant.parse(row.get("end")))
+                .as("the end of %s", row.get("id"))
+                .isBeforeOrEqualTo(LocalDate.parse(row.get("day")).plusDays(1).atStartOfDay(ZoneOffset.UTC)
+                        .toInstant()));
+        final Map<String, String> crossing = spans.stream()
+                .filter(span -> span.get("start").startsWith("2026-11-09")
+                                && span.get("end").startsWith("2026-11-10"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No span crosses midnight: " + spans));
+        assertThat(levels).filteredOn(row -> "3".equals(row.get("level")))
+                .extracting(row -> row.get("id"), row -> row.get("start"), row -> row.get("end"))
+                .contains(tuple(crossing.get("span"), crossing.get("start"), "2026-11-10T00:00:00Z"),
+                        tuple(crossing.get("span") + "_2", "2026-11-10T00:00:00Z", crossing.get("end")));
     }
 
     // A model placing each session it is asked about in a theme of its site, and naming nothing.

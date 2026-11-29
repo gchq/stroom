@@ -26,8 +26,13 @@ import stroom.ai.impl.tools.timeline.TimelineTables.ActivityRow;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -264,6 +269,72 @@ class TestTimelineTables {
                 .containsExactly("2", "1", "");
         assertThat(TimelineTables.withDuring(spans, 0, -1, -1, Map.of())).extracting(List::getLast)
                 .containsExactly("", "");
+    }
+
+    @Test
+    void piecesSharingACutsInstantGiveItToTheLaterPiece() {
+        // The invariants audit (2026-11-30): a period cut at midnight ends where its next piece starts; an event at
+        // that instant was counted in both (and the earlier test's pieces sidestepped it, a second apart).
+        final Map<String, List<Long>> during = Map.of("pr1", List.of(at("09:00"), at("12:00"), at("23:30")));
+        final List<List<String>> pieces = List.of(
+                List.of("pr1", "pr1", "2026-11-19T09:00:00Z", "2026-11-19T12:00:00Z"),
+                List.of("pr1_2", "pr1", "2026-11-19T12:00:00Z", "2026-11-19T23:30:00Z"));
+
+        assertThat(TimelineTables.withDuring(pieces, 1, 2, 3, during)).extracting(List::getLast)
+                .containsExactly("1", "2");
+
+        // A child starting at the cut is under the later piece; one in neither under the last before it.
+        final List<ActivityRow> rows = List.of(piece("a1", "2026-11-19T22:00:00Z", "2026-11-20T00:00:00Z"),
+                piece("a1", "2026-11-20T00:00:00Z", "2026-11-20T01:00:00Z"),
+                piece("a1", "2026-11-20T05:00:00Z", "2026-11-20T06:00:00Z"));
+        final TimelineTables.Pieces of = TimelineTables.Pieces.of(rows);
+        assertThat(of.covering("a1", Instant.parse("2026-11-20T00:00:00Z").toEpochMilli())).isEqualTo("a1_2");
+        assertThat(of.covering("a1", Instant.parse("2026-11-19T23:59:00Z").toEpochMilli())).isEqualTo("a1");
+        // The end of a piece the next doesn't start at is its own.
+        assertThat(of.covering("a1", Instant.parse("2026-11-20T01:00:00Z").toEpochMilli())).isEqualTo("a1_2");
+        assertThat(of.covering("a1", Instant.parse("2026-11-20T03:00:00Z").toEpochMilli())).isEqualTo("a1_2");
+        assertThat(of.piece("a1_3").start()).isEqualTo(Instant.parse("2026-11-20T05:00:00Z").toEpochMilli());
+        assertThat(of.piece("a9")).isNull();
+    }
+
+    @Test
+    void cutsFollowTheClockAcrossDaylightSavingAndEachWeeksPiecesAreLabelledByItsMonday() {
+        // Australia/Sydney's clocks went back an hour on 2026-04-05 and forward on 2026-10-04: a day's cut is its
+        // midnight there (23 or 25 hours on), a week's its Monday's, and a piece's week column is the week it is
+        // drawn in.
+        final ZoneId sydney = ZoneId.of("Australia/Sydney");
+        for (final String[] day : new String[][]{{"2026-04-04T12:00:00+11:00", "2026-04-05T00:00+11:00",
+                "2026-04-06T00:00+10:00"}, {"2026-10-03T12:00:00+10:00", "2026-10-04T00:00+10:00",
+                "2026-10-05T00:00+11:00"}}) {
+            final long noon = OffsetDateTime.parse(day[0]).toInstant().toEpochMilli();
+            final long midnight = OffsetDateTime.parse(day[1] + ":00").toInstant().toEpochMilli();
+            final long next = OffsetDateTime.parse(day[2] + ":00").toInstant().toEpochMilli();
+            assertThat(TimelineTables.Cut.DAY.next(noon, sydney)).isEqualTo(midnight);
+            assertThat(TimelineTables.Cut.DAY.next(midnight, sydney)).isEqualTo(next);
+            assertThat(next - midnight).isNotEqualTo(24 * 3_600_000L);
+        }
+        // Weeks over both changes: each piece within one week, labelled by its own Monday.
+        for (final String from : List.of("2026-03-30T00:00:00+11:00", "2026-09-28T00:00:00+10:00")) {
+            long at = OffsetDateTime.parse(from).toInstant().toEpochMilli();
+            for (int week = 0; week < 3; week++) {
+                final long to = TimelineTables.Cut.WEEK.next(at, sydney);
+                final ZonedDateTime monday = Instant.ofEpochMilli(to).atZone(sydney);
+                assertThat(monday.getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY);
+                assertThat(monday.toLocalTime()).isEqualTo(LocalTime.MIDNIGHT);
+                assertThat(TimelineWindow.week(at, sydney)).isEqualTo(TimelineWindow.week(to - 1, sydney))
+                        .isNotEqualTo(TimelineWindow.week(to, sydney));
+                at = to;
+            }
+        }
+    }
+
+    // A level-1 row of an activity, from its start to its end.
+    private static ActivityRow piece(final String activity, final String start, final String end) {
+        final long from = Instant.parse(start).toEpochMilli();
+        final long to = Instant.parse(end).toEpochMilli();
+        return new ActivityRow(activity, activity, Instant.ofEpochMilli(from).atZone(ZoneOffset.UTC).toLocalDate(),
+                from, to, to - from, List.of(), Map.of(), List.of(), List.of(), null, null, activity, false, null,
+                null);
     }
 
     // A row of the levels table with the columns the labelling reads; the rest empty.

@@ -53,7 +53,7 @@ import java.util.stream.Collectors;
 /// several has none. The events in Stroom a row starts and ends at (a marker's own), where it names them, are
 /// written as a `%% refs` comment, for the chat to open them from the chart; a bar merged from several starts at the
 /// first's and ends at the last's. Every block written is read back by the parser (a round trip).
-final class GanttCharts {
+public final class GanttCharts {
 
     /// The most labels kept, each with its own colour (the chat's chart has eight); the rest are "Other".
     static final int MAX_TOP = 8;
@@ -293,6 +293,20 @@ final class GanttCharts {
         return Character.isLetter(id.charAt(0))
                 ? id
                 : "t" + id;
+    }
+
+    /// The ids the chart gives a table's rows, as the chat sends them back (e.g. a bar's events, found in the
+    /// invariants audit of 2026-11-30: a run's event `73369:9` is drawn as `t73369_9`, and its events dialog had
+    /// looked for that id in the table): each as [#taskId] writes it, a second row of one numbered after it
+    /// (`_2`), in the rows' order.
+    ///
+    /// @param ids The rows' ids, in the table's order; null or blank for a row without one.
+    /// @return The chart's id of each, in the same order; null for a row without one.
+    public static List<String> chartIds(final List<String> ids) {
+        final Map<String, Integer> seen = new HashMap<>();
+        final List<String> out = new ArrayList<>(ids.size());
+        ids.forEach(id -> out.add(uniqueId(id, seen)));
+        return out;
     }
 
     // An id once in the chart: a second row of one (an activity's next day) numbered after it.

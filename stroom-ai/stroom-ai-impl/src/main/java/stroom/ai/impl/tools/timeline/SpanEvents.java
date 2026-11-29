@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.tools.workspace.GanttCharts;
 import stroom.ai.shared.AiSpanEvent;
 import stroom.ai.shared.AiSpanEvents;
 import stroom.util.shared.NullSafe;
@@ -35,6 +36,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// The events a bar of a timeline's chart is made of, for the chat to list in a table when its count of events is
 /// clicked (asked for by the user 2026-11-29, chat 197): read from the timeline's `events.csv`, beside the chart's
@@ -54,6 +57,11 @@ public final class SpanEvents {
     private static final List<String> THEME_COLUMNS = List.of("theme", "activity");
     // The task's column, and what an older Stroom's tables called it.
     private static final List<String> TASK_COLUMNS = List.of("task", "merged");
+    // A level's kinds of a minor part's marker and a run's event.
+    private static final String MINOR_PART = "minor part";
+    private static final String EVENT_KIND = "event";
+    // A piece's id: the whole's id, `_` and its number.
+    private static final Pattern PIECE = Pattern.compile("(.+)_(\\d+)");
 
     private SpanEvents() {
         // Static only.
@@ -62,7 +70,8 @@ public final class SpanEvents {
     /// @param table  The chart's table (a timeline's `levels.csv`, `spans.csv`, or a copy of either; an older
     ///               Stroom's `activity-levels.csv` too).
     /// @param events Its timeline's `events.csv`.
-    /// @param id     The bar's id.
+    /// @param id     The bar's id, as the chart gives it ([GanttCharts#chartIds]: a run's event `73369:9` drawn as
+    ///               `t73369_9`, a second row of one id numbered `_2`), or as the table holds it.
     /// @return The bar's events, in time order, their times as the events table holds them (ISO 8601, UTC), with
     /// how many there are; none, saying why, where there are none.
     /// @throws IOException if either can't be read.
@@ -73,32 +82,47 @@ public final class SpanEvents {
         if (wanted.isEmpty()) {
             return new AiSpanEvents(List.of(), 0, "No bar was given.");
         }
-        final Map<String, String> row = row(table, wanted);
-        final List<Map<String, String>> direct = new ArrayList<>();
-        final List<Map<String, String>> ofActivity = new ArrayList<>();
-        final String activity = row == null
-                ? ""
-                : themeOf(row);
-        for (final Map<String, String> event : records(events)) {
-            if (isOf(event, wanted)) {
-                direct.add(event);
-            } else if (!activity.isEmpty() && isOf(event, activity)) {
-                ofActivity.add(event);
-            }
-        }
-        // A piece of an activity or period (named by none): its activity's events in its time. An activity's
-        // events in the activity column likewise held to its row's time, where it is drawn in pieces.
-        final List<Map<String, String>> found = new ArrayList<>(direct.isEmpty()
-                ? ofActivity
-                : direct);
-        if (row != null && (direct.isEmpty() || wanted.equals(activity))) {
-            final Long from = millis(row.get("start"));
-            final Long to = millis(row.get("end"));
-            if (from != null && to != null) {
-                found.removeIf(event -> {
-                    final Long time = millis(event.get("time"));
-                    return time != null && (time < from || time > to);
-                });
+        final List<Map<String, String>> rows = records(table);
+        final Map<String, String> row = row(rows, wanted);
+        final String rowId = row == null
+                ? wanted
+                : idOf(row);
+        final List<Map<String, String>> all = records(events);
+        final List<Map<String, String>> found = new ArrayList<>(all.stream()
+                .filter(event -> isOf(event, rowId))
+                .toList());
+        if (row != null) {
+            final String theme = themeOf(row);
+            if (!found.isEmpty()) {
+                // A theme's (or period's) first piece, named by its events: those in its time.
+                if (rowId.equals(theme)) {
+                    found.removeIf(event -> !inPiece(event, row, rows));
+                }
+            } else if (MINOR_PART.equals(cell(row, "kind"))) {
+                // A minor part's marker: its span's events.
+                final List<String> madeOf = Arrays.asList(cell(row, "made_of").split(";\\s*"));
+                all.stream()
+                        .filter(event -> words(event.get("span")).stream().anyMatch(madeOf::contains))
+                        .forEach(found::add);
+            } else if (isPiece(row, theme)) {
+                // A piece of a theme or period (named by none): its theme's events in its time.
+                all.stream()
+                        .filter(event -> isOf(event, theme) && inPiece(event, row, rows))
+                        .forEach(found::add);
+            } else if (EVENT_KIND.equals(cell(row, "kind"))) {
+                // An event of a run with no event in Stroom: the run's event at its time.
+                final String parent = cell(row, "parent");
+                all.stream()
+                        .filter(event -> parent.equals(firstColumn(event, TASK_COLUMNS))
+                                         && cell(event, "time").equals(cell(row, "start")))
+                        .forEach(found::add);
+            } else {
+                // A piece of an activity cut at midnight (`s12_2`): its span's events.
+                final Map<String, String> whole = wholeOf(row, rows);
+                if (whole != null) {
+                    final String wholeId = idOf(whole);
+                    all.stream().filter(event -> isOf(event, wholeId)).forEach(found::add);
+                }
             }
         }
         found.sort(Comparator.comparing(event -> NullSafe.string(event.get("time"))));
@@ -110,17 +134,79 @@ public final class SpanEvents {
                 : null);
     }
 
-    // The chart table's row of the id: by its id column (a level's id, a span's), or null.
-    private static Map<String, String> row(final Reader table, final String id) throws IOException {
-        for (final Map<String, String> row : records(table)) {
-            final String column = ID_COLUMNS.stream().filter(row::containsKey).findFirst().orElse(null);
-            if (column == null) {
-                return null;
-            } else if (id.equals(NullSafe.string(row.get(column)).strip())) {
-                return row;
-            }
+    /// @param time     A time.
+    /// @param from     A piece's start.
+    /// @param to       Its end.
+    /// @param endShared True where the next piece of its theme starts as it ends (cut at midnight, or Monday's).
+    /// @return True if the time is in the piece: from its start up to its end, its end too unless the next piece
+    /// starts there (an instant at a cut is the later piece's, as its day is).
+    static boolean inPiece(final long time, final long from, final long to, final boolean endShared) {
+        return time >= from && (time < to || (time == to && !endShared));
+    }
+
+    // True if an event is in a piece's time ([#inPiece]), a piece of the same theme starting as it ends sharing its
+    // end; an event or piece whose time doesn't read is.
+    private static boolean inPiece(final Map<String, String> event,
+                                   final Map<String, String> piece,
+                                   final List<Map<String, String>> rows) {
+        final Long time = millis(event.get("time"));
+        final Long from = millis(piece.get("start"));
+        final Long to = millis(piece.get("end"));
+        if (time == null || from == null || to == null) {
+            return true;
         }
-        return null;
+        final String theme = themeOf(piece);
+        final boolean shared = rows.stream()
+                .anyMatch(other -> other != piece && theme.equals(themeOf(other))
+                                   && cell(other, "level").equals(cell(piece, "level"))
+                                   && !MINOR_PART.equals(cell(other, "kind"))
+                                   && to.equals(millis(other.get("start"))));
+        return inPiece(time, from, to, shared);
+    }
+
+    // True for a piece of a theme or period: a level-1 row (or one of a table without levels) of a theme.
+    private static boolean isPiece(final Map<String, String> row, final String theme) {
+        final String level = cell(row, "level");
+        return !theme.isEmpty() && (level.isEmpty() || "1".equals(level));
+    }
+
+    // The row a piece of an activity cut at midnight (`s12_2`) is of: the row of its id less its number, at its level
+    // and of its kind; null for none.
+    private static Map<String, String> wholeOf(final Map<String, String> row, final List<Map<String, String>> rows) {
+        final Matcher piece = PIECE.matcher(idOf(row));
+        if (!piece.matches()) {
+            return null;
+        }
+        return rows.stream()
+                .filter(other -> piece.group(1).equals(idOf(other))
+                                 && cell(other, "level").equals(cell(row, "level"))
+                                 && cell(other, "kind").equals(cell(row, "kind")))
+                .findFirst()
+                .orElse(null);
+    }
+
+    // The chart table's row of the id: the row the chart gives that id ([GanttCharts#chartIds]), else the first
+    // whose id column holds it; null for none.
+    private static Map<String, String> row(final List<Map<String, String>> rows, final String id) {
+        final List<String> chartIds = GanttCharts.chartIds(rows.stream().map(SpanEvents::idOf).toList());
+        final int drawn = chartIds.indexOf(id);
+        if (drawn >= 0) {
+            return rows.get(drawn);
+        }
+        return rows.stream().filter(row -> id.equals(idOf(row))).findFirst().orElse(null);
+    }
+
+    // A row's id: its id column's (a level's id, a span's, a theme's), stripped; empty for none.
+    private static String idOf(final Map<String, String> row) {
+        return ID_COLUMNS.stream()
+                .filter(row::containsKey)
+                .findFirst()
+                .map(column -> cell(row, column))
+                .orElse("");
+    }
+
+    private static String cell(final Map<String, String> row, final String column) {
+        return NullSafe.string(row.get(column)).strip();
     }
 
     // A CSV table's rows, each by its header's columns.

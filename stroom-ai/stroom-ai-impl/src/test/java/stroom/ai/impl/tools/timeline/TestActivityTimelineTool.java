@@ -66,6 +66,7 @@ import stroom.util.shared.ResultPage;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -130,6 +131,12 @@ class TestActivityTimelineTool {
     private List<Map<String, Object>> windows;
     private List<Map<String, Object>> proxy;
     private int eventId;
+
+    // Every run's tables hold of each other what they must (the invariants audit, 2026-11-30).
+    @AfterEach
+    void tablesHoldTheirInvariants() {
+        LevelsInvariants.checkAll(files);
+    }
 
     @BeforeEach
     void setUp() {
