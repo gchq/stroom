@@ -490,9 +490,11 @@ class TestMappingSampleCheck {
                 LocalCheck.sampleRecords(m, List.of(sample), null).records(), null, Clock.systemUTC());
 
         assertThat(found.problems()).isEmpty();
-        // Within the check's own time: Saxon reads every text here, some 13 s on its own, longer on a loaded
-        // machine.
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(MappingSampleCheck.CHECK_TIME);
+        // Saxon reads every text here, some 13 s on an idle machine, well within the check's own time. Run with no
+        // deadline, the limit is twice that time, as a loaded machine (the whole build alongside) may take past it;
+        // a check that has turned quadratic still takes far longer.
+        assertThat(Duration.ofNanos(System.nanoTime() - started))
+                .isLessThan(MappingSampleCheck.CHECK_TIME.multipliedBy(2));
     }
 
     @Test

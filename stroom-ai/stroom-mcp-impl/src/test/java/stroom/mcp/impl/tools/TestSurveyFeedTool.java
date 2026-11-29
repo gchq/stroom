@@ -1189,15 +1189,18 @@ class TestSurveyFeedTool {
         newestFirst(12, 11);
         stream(12, "ACME-VPN", 0, sourceLines(30, "Database"), false);
         stream(11, "ACME-VPN", 0, sourceLines(30, "Security"), false);
+        // The first stream's read outlasts the call's time limit. The limit is long enough that the call's work
+        // before that read can't use it up on a loaded machine (seen with 50 ms: no stream read at all), and the read
+        // longer still, so the second stream is never reached.
         Mockito.when(streamReader.readHead(eq(12L), anyInt(), anyInt())).thenAnswer(invocation -> {
-            Thread.sleep(80);
+            Thread.sleep(1_500);
             return new StreamReader.RawHead(sourceLines(30, "Database"), false, 1);
         });
         final SurveyFeedTool finder = withRegistry(registry("source", sourceRows()));
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"Security\"}";
         final ToolCallContext limited = ToolCallContext.builder(session())
                 .userQuestions(UserQuestions.NONE)
-                .timeLimit(Duration.ofMillis(50))
+                .timeLimit(Duration.ofSeconds(1))
                 .build();
 
         final Map<String, Object> stopped = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME, args),

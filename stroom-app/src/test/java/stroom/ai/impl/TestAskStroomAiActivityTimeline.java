@@ -29,6 +29,7 @@ import stroom.ai.shared.AiAgentMode;
 import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiChatRunStatus;
 import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiSpanEvent;
 import stroom.ai.shared.AiSpanEventColumn;
@@ -161,6 +162,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     private OpenAIModelStore modelStore;
     @Inject
     private AiChatRunManager runManager;
+    @Inject
+    private AiChatRunDao runDao;
     @Inject
     private ElasticClusterStore elasticClusterStore;
     @Inject
@@ -935,9 +938,12 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 final ElicitationRecord form = message.getMessageType() == AiMessageType.ELICITATION
                         ? JsonUtil.readValue(message.getMessage(), ElicitationRecord.class)
                         : null;
-                if (form != null && form.status() == ElicitationRecord.Status.PENDING) {
-                    askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(chat, message.getId(),
-                            "ACCEPT", answers(form)));
+                // A form is answered once its run waits for the user, as EvalChat.ask does: the form is stored
+                // before the run stops for it (a parked form's call unwinds first), and a form answered in between
+                // is cancelled as no longer waited for (seen: "The tool that asked is no longer waiting for an
+                // answer" on a loaded machine). Until then it is left for the next look.
+                if (form != null && form.status() == ElicitationRecord.Status.PENDING && waitingForUser(chatId)) {
+                    answer(chat, message.getId(), form);
                 }
             }
             final Optional<AiChatMessage> last = messages.stream()
@@ -958,5 +964,25 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
             }
         }
         throw new AssertionError("The chat wasn't answered in time");
+    }
+
+    // Answers a form the run waits for. One that stops being awaited as it is answered (the run moved on between
+    // the look and the answer) is left, cancelled: the run, not the test, says whether that matters.
+    private void answer(final AiChat chat, final int messageId, final ElicitationRecord form) {
+        try {
+            askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(chat, messageId, "ACCEPT",
+                    answers(form)));
+        } catch (final RuntimeException e) {
+            if (!NullSafe.string(e.getMessage()).contains("no longer waiting")) {
+                throw e;
+            }
+            LOGGER.info("Form {} was no longer waited for as it was answered: {}", messageId, e.getMessage());
+        }
+    }
+
+    private boolean waitingForUser(final int chatId) {
+        return runDao.getActive(chatId)
+                .filter(run -> run.getStatus() == AiChatRunStatus.WAITING_FOR_USER)
+                .isPresent();
     }
 }

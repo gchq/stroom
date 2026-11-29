@@ -760,7 +760,9 @@ class TestCatalogueCheck {
                         .withRegexBudget(Duration.ofSeconds(5)), null);
 
         final Duration took = Duration.ofNanos(System.nanoTime() - started);
-        assertThat(took).isLessThan(Duration.ofSeconds(10));
+        // Some 2 s on an idle machine; the limit is loose (it failed at 10 s with the whole build running
+        // alongside) yet still catches a check that has turned quadratic, which takes minutes here.
+        assertThat(took).isLessThan(Duration.ofSeconds(30));
         assertThat(check.counts()).hasSize(types);
         assertThat(check.counts().values()).allSatisfy(count -> assertThat(count.records()).isEqualTo(20));
         assertThat(check.overlaps()).isEmpty();
