@@ -1744,6 +1744,12 @@ is the user's choice.
   more applications apart, so more fall into Other, and merged they hid the lane's structure). compare_activity's
   given linked ids on their own baseline: kept. A lock pair span stays undrawn; the span before it ends with the
   lock's label.
+* **Third Haiku eval follow-ups (decided by the user 2026-11-29)**: a side call's answer whose JSON the model gave
+  escaped (`{\"answers\": ...}`), or as a JSON string holding it, is read as the JSON it holds (`SideCallAnswers.json`,
+  every side-call reader; case 115, where the runs fell back to code). Eval scoring: the sources form answered "All
+  supported data sources" counts as offering every Elastic Index of the case holding documents, where the form said
+  as many were supported (case 117; the form unchanged). Case 122 is scored like 123: the skill found and its steps
+  run for the user, not find_skills' arguments.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
