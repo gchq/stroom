@@ -339,6 +339,34 @@ class TestAiGanttTooltips {
     }
 
     @Test
+    void aPeriodsTooltipCountsTheEventsDuringItAndLinksToThem() {
+        // Decided by the user 2026-11-29: a period (a VPN connect to its disconnect) is made of its start and end
+        // events, linked as any bar's are, then a row of the events during it, as a link to the table of them all
+        // (it said "Made of: 2 events" while the table listed 193).
+        final MermaidGantt withTable = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    %% table /outputs/timelines/pat/spans.csv
+                    Remote session on ns-gw01 :pr1, 2026-11-23 09:00:00, 2026-11-23 17:00:00
+                    %% refs 7:1 | 7:9
+                    %% about A period | 2 | Connect | Disconnect | | 193
+                """);
+        final Task period = withTable.getSections().getFirst().tasks().getFirst();
+
+        assertThat(period.about().during()).isEqualTo(193);
+        assertThat(AiGanttTooltips.eventsLink(period, withTable)).isEqualTo(new AiGanttTooltips.EventLink(
+                AiGanttTooltips.DURING, "193 events during it", "?action=span-events&id=pr1&count=193"));
+        final String pinned = AiGanttTooltips.pinned(period, withTable, "ai-gantt-c1").asString();
+        assertThat(pinned).contains(">193 events during it</a>").doesNotContain(AiGanttTooltips.MADE_OF);
+        assertThat(pinned.indexOf("Start event")).isLessThan(pinned.indexOf("193 events during it"));
+        assertThat(pinned.indexOf("End event")).isLessThan(pinned.indexOf("193 events during it"));
+        // Hovering: plain, in place of Made of.
+        assertThat(AiGanttTooltips.lines(period, withTable)).contains(new Line(AiGanttTooltips.DURING,
+                "193 events during it")).extracting(Line::label).doesNotContain(AiGanttTooltips.MADE_OF);
+        assertThat(AiGanttTooltips.eventsDuring(1)).isEqualTo("1 event during it");
+    }
+
+    @Test
     void aPinnedTooltipHasAButtonCopyingItsWholeNameAndAHoverOneNone() {
         final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
 

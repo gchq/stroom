@@ -37,9 +37,10 @@ import java.util.function.Consumer;
 /// muted label and a plain value, every text escaped. A task's lines are when it was from and to and its duration
 /// (with how much of that was active, for one holding finer spans whose active time is known), then:
 ///
-/// * for a task with children (an activity, a theme or a run): what it is or how it was made, how many events it
+/// * for a task with children (a task, a theme or a run): what it is or how it was made, how many events it
 ///   is made of, and what it contains (its first few children's names);
-/// * for any other: the events it starts and ends at and what they were of, then what it is and its events.
+/// * for any other: the events it starts and ends at and what they were of, then what it is and its events (a
+///   period's, the events during it).
 ///
 /// A bar's end has its own: its event, when, what it was of, and its bar. An end, or a marker a click doesn't pin
 /// ([AiGanttChart#pins]), whose event is in Stroom (the block's `%% refs`) adds that a click opens it. A bar or a
@@ -54,6 +55,10 @@ final class AiGanttTooltips {
     static final int MAX_LINES = 7;
     /// The label of the line of how many events a task is made of.
     static final String MADE_OF = "Made of";
+    /// The label of the line of how many events fell during a period (a state from its start event to its end),
+    /// in place of [#MADE_OF] (decided by the user 2026-11-29: a period is made of its start and end, linked as any
+    /// bar's are, and its table lists every event in its time).
+    static final String DURING = "Events";
     /// The class of the button copying a pinned tooltip's name.
     static final String COPY_CLASS = "ai-gantt-tooltip-copy";
     /// The attribute holding the text the copy button copies.
@@ -107,18 +112,34 @@ final class AiGanttTooltips {
     /// @param task  A task pinned.
     /// @param gantt The whole chart it is in.
     /// @return The link to a table of the events it is made of ([ChatLinks#spanEventsLink]), labelled
-    /// [#MADE_OF] and named by their count (e.g. `11 events`); null where the chart doesn't say which table it is
-    /// of, or the task has no id or no events.
+    /// [#MADE_OF] and named by their count (e.g. `11 events`); a period's, of the events during it, labelled
+    /// [#DURING] (e.g. `193 events during it`); null where the chart doesn't say which table it is of, or the task
+    /// has no id or no events.
     static EventLink eventsLink(final Task task, final MermaidGantt gantt) {
         final About about = task.about();
-        if (gantt == null || gantt.getTable() == null || task.id() == null || about == null
-            || about.events() <= 0) {
+        if (gantt == null || gantt.getTable() == null || task.id() == null || about == null) {
             return null;
         }
-        final String href = ChatLinks.spanEventsLink(task.id(), about.events());
-        return href == null
-                ? null
-                : new EventLink(MADE_OF, eventCount(about.events()), href);
+        final boolean period = about.during() >= 0;
+        final int count = period
+                ? about.during()
+                : about.events();
+        if (count <= 0) {
+            return null;
+        }
+        final String href = ChatLinks.spanEventsLink(task.id(), count);
+        if (href == null) {
+            return null;
+        }
+        return period
+                ? new EventLink(DURING, eventsDuring(count), href)
+                : new EventLink(MADE_OF, eventCount(count), href);
+    }
+
+    /// @param events How many events fell during a period.
+    /// @return Them counted, e.g. `1 event during it`, `193 events during it`.
+    static String eventsDuring(final int events) {
+        return eventCount(events) + " during it";
     }
 
     /// @param events How many events.
@@ -260,8 +281,12 @@ final class AiGanttTooltips {
         if (about != null && about.text() != null) {
             lines.add(new Line("About", about.text()));
         }
-        if (about != null && about.events() >= 0 && (!pinned || eventsLink(task, gantt) == null)) {
-            lines.add(new Line(MADE_OF, eventCount(about.events())));
+        if (about != null && (!pinned || eventsLink(task, gantt) == null)) {
+            if (about.during() >= 0) {
+                lines.add(new Line(DURING, eventsDuring(about.during())));
+            } else if (about.events() >= 0) {
+                lines.add(new Line(MADE_OF, eventCount(about.events())));
+            }
         }
         if (!children.isEmpty()) {
             lines.add(new Line("Contains", contains(children)));
