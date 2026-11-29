@@ -64,6 +64,22 @@ class TestAiGanttHierarchy {
     }
 
     @Test
+    void aParentsChildrenAreDrawnInShadesOfItsColourInTurn() {
+        // Chat 197 (2026-11-29): a parent and its child showed no relation.
+        assertThat(List.of("a1", "m1", "m2", "s3", "s9")).extracting(id -> AiGanttHierarchy.shadeOf(task(id), GANTT))
+                .containsExactly(0, 1, 2, 1, 0);
+        // Taken in turn past the shades there are.
+        final StringBuilder chart = new StringBuilder("gantt\n    dateFormat YYYY-MM-DD\n    P :p, 2026-11-23, 1d\n"
+                                                      + "    %% level 1 |\n");
+        for (int i = 1; i <= 4; i++) {
+            chart.append("    C").append(i).append(" :c").append(i).append(", 2026-11-23, 1d\n    %% level 2 | p\n");
+        }
+        final MermaidGantt gantt = MermaidGanttParser.parse(chart.toString());
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(task -> AiGanttHierarchy.shadeOf(task, gantt))
+                .containsExactly(0, 1, 2, 3, 1);
+    }
+
+    @Test
     void eachTaskDrawnIsTheFocusItsParentOrChildOrFaded() {
         assertThat(List.of("a1", "m1", "m2", "s3", "s9")).extracting(id -> AiGanttHierarchy.role(task(id), "m1",
                 GANTT)).containsExactly(AiGanttChart.RELATED_CLASS, AiGanttChart.CURRENT_CLASS,

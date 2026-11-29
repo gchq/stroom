@@ -153,6 +153,8 @@ final class AiGanttChart {
     static final String CURRENT_CLASS = "ai-gantt-task--current";
     /// The class of the parent and children of the task in focus.
     static final String RELATED_CLASS = "ai-gantt-task--related";
+    /// The class of a child drawn in a shade of its parent's colour, with its shade (1 to [AiGanttHierarchy#SHADES]).
+    static final String SHADE_CLASS = "ai-gantt-shade-";
     /// The class of the other tasks while one is in focus.
     static final String FADED_CLASS = "ai-gantt-task--faded";
     /// The class of a connector from a child to its parent, hidden unless the links are shown or it is in focus.
@@ -177,11 +179,14 @@ final class AiGanttChart {
     private static final int PADDING = 12;
     private static final int TITLE_HEIGHT = 26;
     // The line of a title's notes below it.
-    private static final int TITLE_NOTE_HEIGHT = 16;
+    private static final int TITLE_NOTE_HEIGHT = 21;
     private static final String NOTE_SEPARATOR = " · ";
     // The note a timeline's title has where it is incomplete, and the first words of the one naming its time zone.
     private static final String INCOMPLETE_NOTE = "incomplete";
     private static final String ZONE_NOTE = "times in ";
+    // A range of time and its zone, as the tools write it at a title's end.
+    private static final String RANGE_NOTE = "\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} \u2013 \\d{4}-\\d{2}-\\d{2} "
+                                             + "\\d{2}:\\d{2} \\((UTC|GMT [+-]\\d{2}:\\d{2}( / [+-]\\d{2}:\\d{2})*)\\)";
     private static final String ELLIPSIS = "…";
     private static final int LANE_LABEL_WIDTH = 150;
     private static final int LANE_LABEL_CHARS = 22;
@@ -344,7 +349,7 @@ final class AiGanttChart {
             if (parts.notes() != null) {
                 // Below it, whole, rather than cut off at its end.
                 body.append("<text class=\"").append(TITLE_NOTE_CLASS).append("\" x=\"").append(PADDING)
-                        .append("\" y=\"").append(y + 2).append("\">").append(AiChatOverview.escape(parts.notes()))
+                        .append("\" y=\"").append(y + 6).append("\">").append(AiChatOverview.escape(parts.notes()))
                         .append("</text>");
                 y += TITLE_NOTE_HEIGHT;
             }
@@ -644,9 +649,9 @@ final class AiGanttChart {
     /// @return The axis's labels: a time at each tick in the first row, in a format chosen from the ticks' step
     /// (seconds under a minute, hours and minutes under a day, else the day and month; a time of day where lanes
     /// are days; a midnight always 00:00, never 24:00); and, but where lanes are days, the dates in the second row,
-    /// each once: at the first tick and at each midnight, or the years where the ticks are days apart. A first day with no room for its
-    /// date at its first tick (the next date would be written over it), or with no tick of its own (a span from the
-    /// evening before the first midnight), has its date ending just before the next midnight's.
+    /// each once: at the first tick and at each midnight, or the years where the ticks are days apart. A first day
+    /// with no room for its date at its first tick (the next date would be written over it), or with no tick of its
+    /// own (a span from the evening before the first midnight), has its date ending just before the next midnight's.
     static List<AxisLabel> axisLabels(final Scale scale, final boolean dayLanes) {
         final int maxTicks = maxTicks(scale);
         final long step = step(scale.from(), scale.to(), maxTicks);
@@ -1067,7 +1072,8 @@ final class AiGanttChart {
                                + (task.tags().contains("active")
                 ? " ai-gantt--open"
                 : "")
-                               + dimmed(series, highlight);
+                               + dimmed(series, highlight)
+                               + shade(task, drawing);
         final String seriesAttribute = " " + SERIES_ATTRIBUTE + "=\"" + series + "\"";
         final String role = AiGanttHierarchy.role(task, drawing.focus(), drawing.gantt());
         // Its group says which task it is, for its tooltip and its place in the hierarchy.
@@ -1320,8 +1326,15 @@ final class AiGanttChart {
         return y + LEGEND_ROW_HEIGHT;
     }
 
+    /// @param note A bracketed note's text.
+    /// @return True if it is the range of time a chart is of and its zone, as the tools write it (2026-11-29), e.g.
+    /// `2026-10-23 00:00 – 2026-10-31 00:00 (UTC)` or `... (GMT +10:00 / +11:00)`.
+    static boolean isRangeNote(final String note) {
+        return note != null && note.matches(RANGE_NOTE);
+    }
+
     // Where the note at the end of a title starts (its opening bracket), or -1 if it doesn't end with one: a
-    // bracketed "incomplete" or "times in ...", or an "(incomplete" cut short with an ellipsis.
+    // bracketed "incomplete", "times in ..." or range of time, or an "(incomplete" cut short with an ellipsis.
     private static int noteStart(final String text) {
         if (text.endsWith(")")) {
             int depth = 0;
@@ -1333,7 +1346,7 @@ final class AiGanttChart {
                     depth--;
                     if (depth == 0) {
                         final String inner = text.substring(i + 1, text.length() - 1);
-                        return inner.equals(INCOMPLETE_NOTE) || inner.startsWith(ZONE_NOTE)
+                        return inner.equals(INCOMPLETE_NOTE) || inner.startsWith(ZONE_NOTE) || isRangeNote(inner)
                                 ? i
                                 : -1;
                     }
@@ -1350,6 +1363,18 @@ final class AiGanttChart {
                     : -1;
         }
         return -1;
+    }
+
+    // A child's shade of its parent's colour, coloured by relation (where it shares its parent's colour); none
+    // otherwise.
+    private static String shade(final Task task, final Drawing drawing) {
+        if (!drawing.levels() || drawing.colours().byKind()) {
+            return "";
+        }
+        final int shade = AiGanttHierarchy.shadeOf(task, drawing.gantt());
+        return shade == 0
+                ? ""
+                : " " + SHADE_CLASS + shade;
     }
 
     // A piece's ends are held to the span drawn, so a zoomed chart cuts it at the plot's edges.
@@ -1645,6 +1670,10 @@ final class AiGanttChart {
 
         List<String> names() {
             return names;
+        }
+
+        boolean byKind() {
+            return byKind;
         }
 
         String classOf(final Task task) {

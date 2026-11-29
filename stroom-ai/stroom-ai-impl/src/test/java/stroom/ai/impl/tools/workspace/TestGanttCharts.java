@@ -110,7 +110,8 @@ class TestGanttCharts {
                 options(null, CANBERRA, false));
 
         assertThat(chart.mermaid())
-                .contains("title Timeline (2026-10-04 01:30 – 2026-10-04 03:30 (GMT +10:00 / +11:00))")
+                .contains("title Timeline (2026-10-04 01:30 – 2026-10-04 03:30 (GMT +10:00 / "
+                          + "+11:00))")
                 .contains("section 2026-10-04 Sun")
                 .contains("Night shift :2026-10-04 01:30:00, 2026-10-04 03:30:00");
         // An offset zone: its offset (chat 197, 2026-11-29: the range and the zone as an offset, in place of "times
@@ -124,21 +125,22 @@ class TestGanttCharts {
 
     @Test
     void aTitleCutShortKeepsItsIncompleteNoteWhole() {
+        final String range = "(2026-11-23 09:00 – 2026-11-23 10:00 (UTC))";
         // As activity_timeline gives it: 41 characters with its note, so the note was cut mid-word ("(incomplet…",
         // the headless chart review, 2026-11-28); the title is cut, its notes kept whole after it.
         final String given = "P10001 spans by host+account" + GanttChartTool.INCOMPLETE_NOTE;
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options(given, UTC, true)).mermaid())
-                .contains("title P10001 spans by host+account (incomplete) (2026-11-23 09:00 – 2026-11-23 10:00 (UTC))\n");
+                .contains("title P10001 spans by host+account (incomplete) " + range + "\n");
         final String longer = "P10001 spans by host+account and application and window";
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options(longer + GanttChartTool.INCOMPLETE_NOTE, UTC, true)).mermaid())
-                .contains("title " + GanttCharts.cleanTitle(longer) + " (incomplete) (2026-11-23 09:00 – 2026-11-23 10:00 (UTC))\n")
+                .contains("title " + GanttCharts.cleanTitle(longer) + " (incomplete) " + range + "\n")
                 .contains("title P10001 spans by host+account and applic\u2026 (incomplete)");
         // A title without the note is cut as any value from the data.
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options("x".repeat(60) + " (incomplete data)", UTC, true)).mermaid())
-                .contains("title " + "x".repeat(GanttCharts.MAX_LABEL_CHARS - 1) + "\u2026 (2026-11-23 09:00 – 2026-11-23 10:00 (UTC))\n");
+                .contains("title " + "x".repeat(GanttCharts.MAX_LABEL_CHARS - 1) + "\u2026 " + range + "\n");
     }
 
     @Test
@@ -172,7 +174,8 @@ class TestGanttCharts {
                 final int note = body.indexOf(" (2026-");
                 assertThat(note < 0
                         ? body
-                        : body.substring(0, note)).doesNotContain(":", ";", "#", "%", "\"", "'", "`", "<", ">", "{", "}");
+                        : body.substring(0, note))
+                        .doesNotContain(":", ";", "#", "%", "\"", "'", "`", "<", ">", "{", "}");
             } else if (!body.startsWith("axisFormat") && !body.startsWith("dateFormat") && !body.equals("gantt")) {
                 // A task: its name has no syntax, its data only the times.
                 final String name = body.substring(0, body.indexOf(" :"));

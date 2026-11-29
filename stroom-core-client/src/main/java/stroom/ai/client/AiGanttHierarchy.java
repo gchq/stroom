@@ -68,6 +68,26 @@ final class AiGanttHierarchy {
         return children;
     }
 
+    /// The shades a parent's children are drawn in, of its colour.
+    static final int SHADES = 3;
+
+    /// @param task  A task.
+    /// @param gantt The chart it is in.
+    /// @return The shade of its parent's colour it is drawn in (asked for by the user 2026-11-29, chat 197: a parent
+    /// and its children showed no relation): 1 to [#SHADES], its place among its parent's children taking them in
+    /// turn, so neighbouring children differ; 0 for a task of no parent (drawn in its own colour).
+    static int shadeOf(final Task task, final MermaidGantt gantt) {
+        final Task parent = parentOf(task, gantt);
+        if (parent == null) {
+            return 0;
+        }
+        final List<Task> siblings = childrenOf(parent, gantt);
+        final int index = siblings.indexOf(task);
+        return index < 0
+                ? 1
+                : index % SHADES + 1;
+    }
+
     /// @param id    A task's id, or null.
     /// @param gantt A chart, as drawn.
     /// @return True if a task of that id is in it.

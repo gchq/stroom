@@ -174,7 +174,8 @@ class TestAiGanttChart {
                 .contains("aria-label=\"Activity of alice (times in UTC)\"")
                 // Its note below it, apart.
                 .contains(">Activity of alice</text>")
-                .contains("class=\"" + AiGanttChart.TITLE_NOTE_CLASS + "\" x=\"12\" y=\"40\">Times in UTC</text>")
+                // A little further below it (chat 197, 2026-11-29).
+                .contains("class=\"" + AiGanttChart.TITLE_NOTE_CLASS + "\" x=\"12\" y=\"44\">Times in UTC</text>")
                 .contains(">host-1</text>", ">host-2</text>")
                 .contains("class=\"ai-gantt-bar ai-gantt-c1\"")
                 .contains("class=\"ai-gantt-marker ai-gantt-c2\"")
@@ -555,7 +556,7 @@ class TestAiGanttChart {
                 .contains(">Incomplete \u00b7 Times in Australia/Sydney</text>")
                 .contains("aria-label=\"P10001 spans by host+account (incomplete) (times in Australia/Sydney)\"");
         // The plot starts below both lines.
-        assertThat(svg).contains(AiGanttChart.PLOT_TOP_ATTRIBUTE + "=\"54\"");
+        assertThat(svg).contains(AiGanttChart.PLOT_TOP_ATTRIBUTE + "=\"59\"");
         assertThat(AiGanttChart.svg(MermaidGanttParser.parse("gantt\n  title Logons\n  a :2026-11-23, 1d")))
                 .contains(AiGanttChart.PLOT_TOP_ATTRIBUTE + "=\"38\"")
                 .doesNotContain(AiGanttChart.TITLE_NOTE_CLASS);
@@ -639,6 +640,21 @@ class TestAiGanttChart {
         }
         assertThat(dates).containsExactly("Tue 15 Sep 2026/end", "Wed 16 Sep 2026/start", "Thu 17 Sep 2026/start",
                 "Fri 18 Sep 2026/start");
+    }
+
+    @Test
+    void aTitlesRangeOfTimeAndZoneIsItsNoteBelowIt() {
+        // Chat 197 (2026-11-29): the range and the zone's offset in place of "times in <zone>".
+        assertThat(AiGanttChart.titleParts("qquigley activities (2026-10-23 00:00 \u2013 2026-10-31 00:00 (UTC))"))
+                .isEqualTo(new AiGanttChart.TitleParts("qquigley activities",
+                        "2026-10-23 00:00 \u2013 2026-10-31 00:00 (UTC)"));
+        assertThat(AiGanttChart.titleParts("P1 spans (incomplete) (2026-10-02 00:00 \u2013 2026-10-08 00:00 (GMT "
+                                           + "+10:00 / +11:00))").notes())
+                .isEqualTo("Incomplete \u00b7 2026-10-02 00:00 \u2013 2026-10-08 00:00 (GMT +10:00 / +11:00)");
+        assertThat(AiGanttChart.isRangeNote("2026-11-02 09:00 \u2013 2026-11-02 17:30 (GMT -05:00)")).isTrue();
+        assertThat(AiGanttChart.isRangeNote("2026-11-02 09:00 to 2026-11-02 17:30 (UTC)")).isFalse();
+        assertThat(AiGanttChart.isRangeNote("Finance")).isFalse();
+        assertThat(AiGanttChart.titleParts("Logons (Finance)").notes()).isNull();
     }
 
     @Test
