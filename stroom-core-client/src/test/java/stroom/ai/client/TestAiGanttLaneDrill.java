@@ -85,8 +85,8 @@ class TestAiGanttLaneDrill {
                 .doesNotContain(">Build<", ">Print<");
         assertThat(all).doesNotContain("Lane: ");
         // Its two rows' bars taller than drawn with every lane.
-        assertThat(barHeights(alone)).hasSize(2).allMatch(height -> height > 12);
-        assertThat(barHeights(all)).allMatch(height -> height == 12);
+        assertThat(barHeights(alone)).hasSize(2).allMatch(height -> height > 16);
+        assertThat(barHeights(all)).allMatch(height -> height == 16);
     }
 
     @Test
@@ -124,7 +124,7 @@ class TestAiGanttLaneDrill {
         // One row over 300 pixels: capped; ten rows over 100: never thinner than with every lane.
         assertThat(AiGanttChart.aloneBarHeight(1, 300)).isEqualTo(30);
         assertThat(AiGanttChart.aloneBarHeight(2, 52)).isEqualTo(16);
-        assertThat(AiGanttChart.aloneBarHeight(10, 100)).isEqualTo(12);
+        assertThat(AiGanttChart.aloneBarHeight(10, 100)).isEqualTo(16);
     }
 
     @Test

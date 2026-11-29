@@ -310,8 +310,8 @@ class TestAiGanttChart {
 
         assertThat(AiGanttChart.barLabel(name, 400)).isEqualTo(name);
         // As many characters as fit, the last an ellipsis.
-        assertThat(AiGanttChart.barLabel(name, 60)).isEqualTo("Reviewin\u2026");
-        assertThat(AiGanttChart.barLabel("Word", 30)).isEqualTo("Word");
+        assertThat(AiGanttChart.barLabel(name, 60)).isEqualTo("Review\u2026");
+        assertThat(AiGanttChart.barLabel("Word", 40)).isEqualTo("Word");
         // Too narrow for a few characters: none.
         assertThat(AiGanttChart.barLabel(name, 20)).isNull();
         assertThat(AiGanttChart.barLabel(name, 0)).isNull();
@@ -326,7 +326,7 @@ class TestAiGanttChart {
         // In a box the width of the bar, so it never runs past it; never in the pointer's way.
         assertThat(barLabels(svg)).containsExactly("Reviewing finance mail archive");
         // Centred in its bar (asked for by the user, 2026-11-26).
-        assertThat(svg).contains("<text class=\"ai-gantt-bar-label\" x=\"50%\" y=\"9\" text-anchor=\"middle\">"
+        assertThat(svg).contains("<text class=\"ai-gantt-bar-label\" x=\"50%\" y=\"12\" text-anchor=\"middle\">"
                                  + "Reviewing finance mail archive</text>");
         // Drawn again at another width (a zoom or a resize), it is cut to the bar's width there.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
@@ -547,16 +547,16 @@ class TestAiGanttChart {
 
         // The parent a row above: from the child's top, 3 pixels in, up to the parent's bottom.
         assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
-                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M103,44 V38");
+                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M103,42 V40");
         // Below it: from the child's bottom down to the parent's top.
         assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
-                new AiGanttChart.Box(parent, 90, 300, 86, false, 0, false))).isEqualTo("M103,56 V80");
+                new AiGanttChart.Box(parent, 90, 300, 86, false, 0, false))).isEqualTo("M103,58 V78");
         // A parent cut off by a zoom before the child's start: along its edge to where it ends.
         assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
-                new AiGanttChart.Box(parent, 20, 60, 32, false, 0, false))).isEqualTo("M103,44 V38 H60");
+                new AiGanttChart.Box(parent, 20, 60, 32, false, 0, false))).isEqualTo("M103,42 V40 H60");
         // A marker's from its centre.
         assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 95, 105, 50, true, 0, false),
-                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M100,44 V38");
+                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M100,42 V40");
     }
 
     @Test

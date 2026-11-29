@@ -3037,7 +3037,8 @@ a.ai-stroom-link::after {
 }
 
 .ai-gantt-bar-label {
-    font-size: 9px;
+    /* The lane labels' size (asked for by the user 2026-11-29). */
+    font-size: 12px;
     fill: #ffffff;
     paint-order: stroke;
     stroke: rgba(0, 0, 0, 0.35);

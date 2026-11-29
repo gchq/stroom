@@ -209,8 +209,9 @@ final class AiGanttChart {
     private static final int LANE_LABEL_CHARS = 22;
     private static final int PLOT_LEFT = PADDING + LANE_LABEL_WIDTH;
     private static final int PLOT_RIGHT_MARGIN = PADDING + 8;
-    private static final int ROW_HEIGHT = 18;
-    private static final int BAR_HEIGHT = 12;
+    // Rows and bars tall enough for bar titles at the lane labels' size, 12px (asked for by the user 2026-11-29).
+    private static final int ROW_HEIGHT = 22;
+    private static final int BAR_HEIGHT = 16;
     // The tallest a bar of a lane shown alone, its rows spread over the chart's height, is drawn.
     private static final int MAX_BAR_HEIGHT = 30;
     private static final int LANE_PADDING = 4;
@@ -231,9 +232,9 @@ final class AiGanttChart {
     private static final int MARKER_RADIUS = 5;
     // A bar's start and end markers, smaller than a milestone's.
     private static final int EDGE_RADIUS = 4;
-    // A bar's title: its characters' width (at its font size, 9px), the room either side of it, and the fewest
-    // characters shown before an ellipsis (fewer aren't legible as a title).
-    private static final double BAR_LABEL_CHAR_WIDTH = 5.5;
+    // A bar's title: its characters' width (at its font size, 12px, as the lane labels'), the room either side of it,
+    // and the fewest characters shown before an ellipsis (fewer aren't legible as a title).
+    private static final double BAR_LABEL_CHAR_WIDTH = 7;
     private static final double BAR_LABEL_PADDING = 3;
     private static final int MIN_BAR_LABEL_CHARS = 3;
     // The least gap between two tasks in a row, in pixels.
@@ -1301,7 +1302,7 @@ final class AiGanttChart {
                     .append(seriesAttribute).append(" x=\"").append(number(left)).append("\" y=\"").append(top)
                     .append("\" width=\"").append(number(barWidth)).append("\" height=\"")
                     .append(barHeight).append("\"><text class=\"ai-gantt-bar-label\" x=\"50%\" y=\"")
-                    .append((barHeight + 6) / 2).append("\" text-anchor=\"middle\">")
+                    .append((barHeight + 8) / 2).append("\" text-anchor=\"middle\">")
                     .append(AiChatOverview.escape(label)).append("</text></svg>");
         }
         // Its start and end, where the span drawn shows them: a diamond each, its tooltip naming its event and
