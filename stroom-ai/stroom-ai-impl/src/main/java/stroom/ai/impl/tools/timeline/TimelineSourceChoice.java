@@ -276,10 +276,12 @@ class TimelineSourceChoice {
         final String choice = String.valueOf(content.get(CHOICE));
         if (first != null && choice.equals(first)) {
             return new Chosen(offered, false, attached.how() + ", as the user chose" + tableNote(attached),
-                    attached.filters(), attached.table());
+                    attached.filters(), attached.table(), new Answer(Answer.Kind.ATTACHED, uuids(offered),
+                    attached.how()));
         }
         if (ALL.equals(choice)) {
-            return new Chosen(supported, true, "all supported data sources, as the user chose" + notes);
+            return new Chosen(supported, true, "all supported data sources, as the user chose" + notes,
+                    SourceFilters.NONE, false, new Answer(Answer.Kind.ALL, List.of(), "all supported data sources"));
         }
         final String words = String.valueOf(Objects.requireNonNullElse(content.get(OTHER), "")).strip();
         return confirm(request, context, toolName, words, supported, notes);
@@ -355,7 +357,58 @@ class TimelineSourceChoice {
             throw new WorkspaceException("The user chose no data source, so no timeline was built.");
         }
         return new Chosen(chosen, false, "the data sources matching the user's words '" + words + "', as they "
-                                         + "confirmed" + notes);
+                                         + "confirmed" + notes, SourceFilters.NONE, false,
+                new Answer(Answer.Kind.CONFIRMED, uuids(chosen), "the data sources matching their words '" + words
+                                                                 + "'"));
+    }
+
+    /// The sources the user chose in a form earlier in the chat, for a later call naming none, so they aren't asked
+    /// again (chat 202, 2026-11-30): all supported, checked again over this call's period; those their words named,
+    /// as they confirmed them; or those of the attachment, while it still gives them. Never asked where no form can
+    /// ask: the caller takes the usual way.
+    ///
+    /// @param earlier  The user's earlier answer.
+    /// @param context  The call's context.
+    /// @param from     The period's start, or null where the call gives no period.
+    /// @param to       The period's end, or null where the call gives no period.
+    /// @param attached The table or dashboard attached to the chat now.
+    /// @return The indexes chosen and how, no answer to keep; null where the answer gives none now (its indexes
+    /// can't be used, or the attachment is gone), for the form to ask afresh.
+    /// @throws WorkspaceException as [#supported] does, where all supported were chosen.
+    Chosen reuse(final Answer earlier,
+                 final ToolCallContext context,
+                 final Instant from,
+                 final Instant to,
+                 final AttachedSources.Attached attached) {
+        final String how = "as the user chose earlier in this chat (" + earlier.said();
+        return switch (earlier.kind()) {
+            case ALL -> {
+                final IndexDataCheck.Checked checked = supported(from, to, context);
+                yield new Chosen(checked.kept(), true, how + ")" + checked.notes());
+            }
+            case CONFIRMED -> {
+                final List<DocRef> still = usable().stream()
+                        .filter(doc -> earlier.indexes().contains(doc.getUuid()))
+                        .toList();
+                yield still.isEmpty()
+                        ? null
+                        : new Chosen(still, false, how + ": " + String.join(", ",
+                                still.stream().map(DocRef::getName).toList()) + ")");
+            }
+            case ATTACHED -> {
+                final List<DocRef> still = attached.sources().stream()
+                        .filter(doc -> earlier.indexes().contains(doc.getUuid()))
+                        .toList();
+                yield still.isEmpty()
+                        ? null
+                        : new Chosen(still, false, how + ")" + tableNote(attached), attached.filters(),
+                                attached.table());
+            }
+        };
+    }
+
+    private static List<String> uuids(final List<DocRef> docs) {
+        return docs.stream().map(DocRef::getUuid).toList();
     }
 
     private String documentation(final DocRef doc) {
@@ -436,12 +489,33 @@ class TimelineSourceChoice {
     /// @param filters    The filter each is read under (an attached table's query on its data source); none for none.
     /// @param readsTable True if the attached table's query is what is read: its time range is then the period,
     ///                   where the call gives none.
-    record Chosen(List<DocRef> indexes, boolean all, String how, SourceFilters filters, boolean readsTable) {
+    /// @param answer     The user's answer in a form, kept for the chat's later calls; null where none was asked.
+    record Chosen(List<DocRef> indexes,
+                  boolean all,
+                  String how,
+                  SourceFilters filters,
+                  boolean readsTable,
+                  Answer answer) {
 
         /// Copies the list; no filters for null.
         Chosen {
             indexes = List.copyOf(indexes);
             filters = Objects.requireNonNullElse(filters, SourceFilters.NONE);
+        }
+
+        /// Not asked in a form.
+        ///
+        /// @param indexes    The indexes.
+        /// @param all        True if they are all supported.
+        /// @param how        How they were chosen, for the result.
+        /// @param filters    The filter each is read under; none for null.
+        /// @param readsTable True if the attached table's query is what is read.
+        Chosen(final List<DocRef> indexes,
+               final boolean all,
+               final String how,
+               final SourceFilters filters,
+               final boolean readsTable) {
+            this(indexes, all, how, filters, readsTable, null);
         }
 
         /// Read under no filter.
@@ -451,6 +525,33 @@ class TimelineSourceChoice {
         /// @param how     How they were chosen, for the result.
         Chosen(final List<DocRef> indexes, final boolean all, final String how) {
             this(indexes, all, how, SourceFilters.NONE, false);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The user's answer to the sources' form, as resolved: kept for the chat ([TimelineSourceAnswers]).
+    ///
+    /// @param kind    Which choice.
+    /// @param indexes The uuids of the indexes chosen (none for all supported, checked again each call).
+    /// @param said    How the result names the choice, e.g. "all supported data sources".
+    record Answer(Kind kind, List<String> indexes, String said) {
+
+        /// Copies the list.
+        Answer {
+            indexes = List.copyOf(NullSafe.list(indexes));
+        }
+
+        /// The choices kept.
+        enum Kind {
+            /// All supported data sources.
+            ALL,
+            /// Those the user's words named, as they confirmed.
+            CONFIRMED,
+            /// The attached table's query or dashboard's sources.
+            ATTACHED
         }
     }
 

@@ -178,8 +178,9 @@ import java.util.function.IntConsumer;
 /// neither, close in time); and the events, one per Events XML document. Three views of them (levels, spans, both),
 /// each a table `gantt_chart` draws as it is.
 ///
-/// - **Sources**: given by the call (or a skill); else asked in a chat's form ([TimelineSourceChoice]); over MCP,
-///   every Elastic Index the user can use. A source with roles is read by them, as before (the override, e.g. for a
+/// - **Sources**: given by the call (or a skill); else asked in a chat's form ([TimelineSourceChoice]), once a chat
+///   per person, the answer reused for their later calls ([TimelineSourceAnswers]); over MCP, every Elastic Index
+///   the user can use. A source with roles is read by them, as before (the override, e.g. for a
 ///   source of window focus); one without has its events classified: from their Events XML, read by StreamId and
 ///   EventId ([TimelineEventXml], [EventXmlClassifier]; for an event code nothing settles, a few of its events'
 ///   XML read first, so the cap reaches every code, the code classified once from them and applied to all its
@@ -1642,7 +1643,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final boolean tableGiven = periods.table() != periods.call();
             final TimelineSourceChoice.Chosen choice;
             if (ask) {
-                choice = sourceChoice.choose(request, context, NAME, from, to, attached, tableGiven
+                choice = askedOnce(request, context, who, from, to, attached, tableGiven
                         ? Instant.ofEpochMilli(periods.table().fromMs())
                         : from, tableGiven
                         ? Instant.ofEpochMilli(periods.table().toMs())
@@ -4306,6 +4307,34 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // ES|QL, each request on a filtered index under its filter; null where ES|QL isn't there.
     private ElasticEsql esql(final SourceFilters filters) {
         return filters.esql(elasticEsqlProvider.get());
+    }
+
+    // The sources asked in the chat's form, once per person in a chat (chat 202, 2026-11-30: asked again for the
+    // same user's second call with a period): the user's earlier answer for them reused where it still gives
+    // sources, else asked, the answer kept. Where no form can ask, chosen as before, nothing reused or kept.
+    private TimelineSourceChoice.Chosen askedOnce(final ToolCall request,
+                                                  final ToolCallContext context,
+                                                  final Who who,
+                                                  final Instant from,
+                                                  final Instant to,
+                                                  final AttachedSources.Attached attached,
+                                                  final Instant tableFrom,
+                                                  final Instant tableTo) {
+        final boolean canAsk = context.session().isChat() && context.userQuestions().canAsk();
+        final SessionWorkspace workspace = canAsk
+                ? context.workspace().orElse(null)
+                : null;
+        final TimelineSourceChoice.Answer earlier = TimelineSourceAnswers.find(workspace, who.label());
+        final TimelineSourceChoice.Chosen reused = earlier == null
+                ? null
+                : sourceChoice.reuse(earlier, context, from, to, attached);
+        if (reused != null) {
+            return reused;
+        }
+        final TimelineSourceChoice.Chosen chosen = sourceChoice.choose(request, context, NAME, from, to, attached,
+                tableFrom, tableTo);
+        TimelineSourceAnswers.keep(workspace, who.label(), chosen.answer());
+        return chosen;
     }
 
     // The default sources an AGENTS doc at the top of the tree names (## Sources, - timeline: ...), each an Elastic

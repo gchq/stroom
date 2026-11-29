@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.query.AttachedSources;
 import stroom.ai.impl.tools.query.DataSourceAccess;
 import stroom.ai.impl.tools.query.IndexDataCheck;
 import stroom.ai.impl.tools.query.IndexDataChecks;
+import stroom.ai.impl.tools.timeline.TimelineSourceChoice.Answer;
 import stroom.ai.impl.tools.timeline.TimelineSourceChoice.Chosen;
 import stroom.ai.impl.tools.timeline.TimelineSourceChoice.Matched;
 import stroom.ai.impl.workspace.WorkspaceException;
@@ -527,6 +528,78 @@ class TestTimelineSourceChoice {
         assertThat(periods.getFirst()).containsExactly(FROM, TO);
         assertThat(periods.subList(1, periods.size())).isNotEmpty()
                 .allSatisfy(period -> assertThat(period).containsOnlyNulls());
+    }
+
+    @Test
+    void eachChoiceInTheFormGivesTheAnswerToKeepAndNoFormNone() {
+        supported();
+        attachDashboard(PROXY);
+
+        final Chosen dashboard = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(new Answers(Map.of(
+                "sources", TimelineSourceChoice.DASHBOARD + " (Web proxy)"))), "t", FROM, TO);
+        final Chosen all = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(new Answers(Map.of(
+                "sources", TimelineSourceChoice.ALL))), "t", FROM, TO);
+        final Chosen words = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(new Answers(Map.of(
+                "sources", TimelineSourceChoice.OWN_WORDS, "other", "windows", "indexes", List.of("Windows events")))),
+                "t", FROM, TO);
+        final Chosen unasked = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(UserQuestions.NONE), "t",
+                FROM, TO);
+
+        assertThat(dashboard.answer()).isEqualTo(new Answer(Answer.Kind.ATTACHED, List.of("proxy-uuid"),
+                "the attached dashboard's sources (Web proxy)"));
+        assertThat(all.answer()).isEqualTo(new Answer(Answer.Kind.ALL, List.of(), "all supported data sources"));
+        assertThat(words.answer()).isEqualTo(new Answer(Answer.Kind.CONFIRMED, List.of("windows-uuid"),
+                "the data sources matching their words 'windows'"));
+        assertThat(unasked.answer()).isNull();
+    }
+
+    @Test
+    void allSupportedChosenEarlierIsCheckedAgainOverThisCallsPeriodAndSaidAsTheUsers() {
+        supported();
+        empty.put(WINDOWS, "none");
+
+        final Chosen chosen = choice.reuse(new Answer(Answer.Kind.ALL, List.of(), "all supported data sources"),
+                chat(UserQuestions.NONE), FROM, TO, AttachedSources.Attached.NONE);
+
+        assertThat(chosen.indexes()).containsExactly(PROXY, ENDPOINT);
+        assertThat(chosen.all()).isTrue();
+        assertThat(chosen.how()).startsWith("as the user chose earlier in this chat (all supported data sources); "
+                                            + "left out, holding no data: ");
+        assertThat(chosen.answer()).isNull();
+        assertThat(periods).hasSize(3).allSatisfy(period -> assertThat(period).containsExactly(FROM, TO));
+    }
+
+    @Test
+    void indexesConfirmedEarlierAreReadWhileUsableAndAskedAfreshWhenNoneIs() {
+        supported();
+        final Answer earlier = new Answer(Answer.Kind.CONFIRMED, List.of("windows-uuid", "gone-uuid"),
+                "the data sources matching their words 'windows'");
+
+        final Chosen chosen = choice.reuse(earlier, chat(UserQuestions.NONE), FROM, TO,
+                AttachedSources.Attached.NONE);
+
+        assertThat(chosen.indexes()).containsExactly(WINDOWS);
+        assertThat(chosen.all()).isFalse();
+        assertThat(chosen.how()).isEqualTo("as the user chose earlier in this chat (the data sources matching their "
+                                           + "words 'windows': Windows events)");
+        assertThat(choice.reuse(new Answer(Answer.Kind.CONFIRMED, List.of("gone-uuid"), "x"),
+                chat(UserQuestions.NONE), FROM, TO, AttachedSources.Attached.NONE)).isNull();
+    }
+
+    @Test
+    void anAttachmentsSourcesChosenEarlierAreReadWhileItGivesThemAndAskedAfreshOnceItDoesnt() {
+        supported();
+        attachDashboard(PROXY);
+        final ToolCallContext context = chat(UserQuestions.NONE);
+        final Answer earlier = new Answer(Answer.Kind.ATTACHED, List.of("proxy-uuid"),
+                "the attached dashboard's sources (Web proxy)");
+
+        final Chosen chosen = choice.reuse(earlier, context, FROM, TO, choice.attached(context));
+
+        assertThat(chosen.indexes()).containsExactly(PROXY);
+        assertThat(chosen.how()).isEqualTo("as the user chose earlier in this chat (the attached dashboard's "
+                                           + "sources (Web proxy))");
+        assertThat(choice.reuse(earlier, context, FROM, TO, AttachedSources.Attached.NONE)).isNull();
     }
 
     // A choice with a table of the source attached to the chat, read under LOGONS.

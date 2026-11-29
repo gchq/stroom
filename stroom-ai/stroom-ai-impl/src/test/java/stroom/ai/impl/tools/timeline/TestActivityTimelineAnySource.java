@@ -2511,6 +2511,88 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void theUsersSourcesAnswerIsReusedForTheSamePersonsLaterCallInTheChatWithNoFormAsked() {
+        // Chat 202: the first call (nothing of qquigley's in its period) asked which sources, the user chose all;
+        // the second, with a period, asked the same form again.
+        week();
+        final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.ALL));
+        final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
+        final Map<String, Object> first = arguments(Map.of("timeFrom", "2026-11-01T00:00:00Z", "timeTo",
+                "2026-11-01T18:00:00Z"));
+        first.remove("sources");
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(first, false)), chat);
+        assertThat(sourceForms(questions)).isEqualTo(1);
+        final Map<String, Object> second = arguments(Map.of());
+        second.remove("sources");
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                second, false)), chat).text();
+
+        assertThat(sourceForms(questions)).isEqualTo(1);
+        assertThat(text).contains("Sources: as the user chose earlier in this chat (all supported data sources)")
+                .contains("- Events: user field UserId");
+    }
+
+    @Test
+    void aCallNamingSourcesReadsThemAndLeavesTheUsersEarlierAnswerForTheNextCallNamingNone() {
+        week();
+        final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.ALL));
+        final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
+        final Map<String, Object> asking = arguments(Map.of());
+        asking.remove("sources");
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(asking, false)), chat);
+
+        final String named = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of()), false)), chat).text();
+        final String again = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                asking, false)), chat).text();
+
+        assertThat(named).contains("Sources: the call's.");
+        assertThat(again).contains("Sources: as the user chose earlier in this chat (all supported data sources)");
+        assertThat(sourceForms(questions)).isEqualTo(1);
+    }
+
+    @Test
+    void anotherPersonsCallIsAskedAfreshAndTheSamePersonInAnotherCaseIsNot() {
+        week();
+        final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.ALL));
+        final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
+        final Map<String, Object> asking = arguments(Map.of());
+        asking.remove("sources");
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(asking, false)), chat);
+
+        final Map<String, Object> upper = new LinkedHashMap<>(asking);
+        upper.put("entity", "PAT");
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(upper, false)), chat);
+        assertThat(sourceForms(questions)).isEqualTo(1);
+        final Map<String, Object> other = new LinkedHashMap<>(asking);
+        other.put("entity", "bob");
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(other, false)), chat);
+
+        assertThat(sourceForms(questions)).isEqualTo(2);
+    }
+
+    @Test
+    void theSourcesTheUsersWordsNamedAreReusedAsConfirmedWithNoFormAsked() {
+        week();
+        code("09:00", "pat", "A-101");
+        final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.OWN_WORDS, "other",
+                "the events index", "indexes", List.of("Events")));
+        final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
+        final Map<String, Object> asking = arguments(Map.of());
+        asking.remove("sources");
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(asking, false)), chat);
+        assertThat(questions.forms).hasSize(2);
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                asking, false)), chat).text();
+
+        assertThat(questions.forms).hasSize(2);
+        assertThat(text).contains("Sources: as the user chose earlier in this chat (the data sources matching their "
+                                  + "words 'the events index': Events).");
+    }
+
+    @Test
     void overMcpWithNoSourcesEverySupportedIndexIsReadThoseWithoutTheUserListedAndLeftOut() {
         week();
         Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.eq(CODES))).thenReturn(Map.of(
@@ -3528,6 +3610,13 @@ class TestActivityTimelineAnySource {
                 .userQuestions(UserQuestions.NONE)
                 .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
                 .build();
+    }
+
+    // How many forms asked which sources.
+    private static long sourceForms(final Questions questions) {
+        return questions.forms.stream()
+                .filter(form -> ((Map<String, Object>) form.get("properties")).containsKey(TimelineSourceChoice.CHOICE))
+                .count();
     }
 
     private ToolCallContext chat(final UserQuestions questions, final ModelSideCalls sideCalls) {
