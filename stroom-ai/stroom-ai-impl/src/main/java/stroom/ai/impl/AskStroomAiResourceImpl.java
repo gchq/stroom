@@ -30,6 +30,7 @@ import stroom.ai.shared.AiMcpPromptText;
 import stroom.ai.shared.AiMemory;
 import stroom.ai.shared.AiMemoryListResponse;
 import stroom.ai.shared.AiSkill;
+import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.AiToolApprovalsResponse;
 import stroom.ai.shared.AiUserActionResult;
 import stroom.ai.shared.AiWriteExtractionRequest;
@@ -51,6 +52,7 @@ import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.FindAiChatHistoryCriteria;
 import stroom.ai.shared.GeneralTableContext;
 import stroom.ai.shared.GetAiMcpPromptRequest;
+import stroom.ai.shared.GetAiSpanEventsRequest;
 import stroom.ai.shared.GetAttachmentDataRequest;
 import stroom.ai.shared.QueryTableContext;
 import stroom.ai.shared.SaveAiMemoryRequest;
@@ -103,12 +105,15 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
     private final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider;
     private final Provider<UserPreferencesService> userPreferencesServiceProvider;
     private final Provider<UserActionService> userActionServiceProvider;
+    private final Provider<AiSpanEventsService> spanEventsServiceProvider;
 
     @Inject
     AskStroomAiResourceImpl(final Provider<AskStroomAIService> askStroomAIServiceProvider,
                             final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider,
                             final Provider<UserPreferencesService> userPreferencesServiceProvider,
-                            final Provider<UserActionService> userActionServiceProvider) {
+                            final Provider<UserActionService> userActionServiceProvider,
+                            final Provider<AiSpanEventsService> spanEventsServiceProvider) {
+        this.spanEventsServiceProvider = spanEventsServiceProvider;
         this.userActionServiceProvider = userActionServiceProvider;
         this.askStroomAIServiceProvider = askStroomAIServiceProvider;
         this.stroomEventLoggingServiceProvider = stroomEventLoggingServiceProvider;
@@ -1107,6 +1112,27 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
                         .build())
                 .withSimpleLoggedResult(() ->
                         askStroomAIServiceProvider.get().getAttachmentData(request))
+                .getResultAndLog();
+    }
+
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
+    @Override
+    public AiSpanEvents getSpanEvents(final GetAiSpanEventsRequest request) {
+        return stroomEventLoggingServiceProvider.get().loggedWorkBuilder()
+                .withTypeId(StroomEventLoggingUtil.buildTypeId(this, "getSpanEvents"))
+                .withDescription("View the events of " + request.getId() + " in " + request.getTable()
+                                 + " in AI chat " + request.getChatId())
+                .withDefaultEventAction(ViewEventAction.builder()
+                        .addObject(OtherObject.builder()
+                                .withType("AiChatWorkspaceFile")
+                                .withId(request.getTable())
+                                .addData(Data.builder()
+                                        .withName("ChatId")
+                                        .withValue(String.valueOf(request.getChatId()))
+                                        .build())
+                                .build())
+                        .build())
+                .withSimpleLoggedResult(() -> spanEventsServiceProvider.get().getSpanEvents(request))
                 .getResultAndLog();
     }
 }

@@ -2690,8 +2690,9 @@ class TestActivityTimelineAnySource {
                 .containsEntry("past_the_cap", 0L).doesNotContainKey("narrow_the_period");
         // Each event its own type, from its own XML: the code's two event types both seen.
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
-                .contains(",action,process execute,ws-09,notepad.exe,,,Execute notepad.exe,9,1,audit,Events XML")
-                .contains(",action,view,ws-09,,,doc1.txt,View doc1.txt,9,2,audit,Events XML");
+                // Each with its account (chat 197, 2026-11-29: for the table of a bar's events).
+                .contains(",action,process execute,ws-09,pat,notepad.exe,,,Execute notepad.exe,9,1,audit,Events XML")
+                .contains(",action,view,ws-09,pat,,,doc1.txt,View doc1.txt,9,2,audit,Events XML");
     }
 
     @Test

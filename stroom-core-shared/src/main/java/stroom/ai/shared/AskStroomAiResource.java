@@ -426,4 +426,12 @@ public interface AskStroomAiResource extends RestResource, DirectRestService {
             operationId = "getAttachmentData")
     AiAttachmentDataPage getAttachmentData(
             @Parameter(description = "request", required = true) GetAttachmentDataRequest request);
+
+    @POST
+    @Path("/getSpanEvents")
+    @Operation(
+            summary = "Get the events a bar of a chat's chart is made of",
+            operationId = "getSpanEvents")
+    AiSpanEvents getSpanEvents(
+            @Parameter(description = "request", required = true) GetAiSpanEventsRequest request);
 }

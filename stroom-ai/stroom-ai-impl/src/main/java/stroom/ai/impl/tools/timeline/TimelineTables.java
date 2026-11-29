@@ -94,7 +94,7 @@ final class TimelineTables {
     /// The columns of `events.csv` of its own, its membership columns last; the fields kept with the events
     /// ([TimelineKeptFields]) follow them.
     static final List<String> EVENT_COLUMNS = Stream.concat(Stream.of("time", "source", "role", "kind", "host",
-            "process", "title", "object", "label", "StreamId", "EventId", "type", "classified_by"),
+            "account", "process", "title", "object", "label", "StreamId", "EventId", "type", "classified_by"),
             MEMBERSHIP_COLUMNS.stream()).toList();
     /// The lane of a level's row in no activity.
     static final String NO_ACTIVITY = "(no activity)";
@@ -189,7 +189,8 @@ final class TimelineTables {
             final Classified c = run.classification().byId().get(event.id());
             final List<String> eventRow = new ArrayList<>(List.of(iso(event.time()), run.sourceName(event.source()),
                     event.role().argName(),
-                    NullSafe.string(event.kind()), NullSafe.string(event.host()), NullSafe.string(event.process()),
+                    NullSafe.string(event.kind()), NullSafe.string(event.host()), run.accountOf(event),
+                    NullSafe.string(event.process()),
                     NullSafe.string(event.title()), NullSafe.string(event.object()), run.eventLabels().label(event),
                     NullSafe.string(event.streamId()), NullSafe.string(event.eventId()), c == null
                             ? ""

@@ -405,6 +405,16 @@ final class TimelineLanes {
                 : joined(new Part(Kind.ACCOUNT, ACCOUNT), events, values, source -> "");
     }
 
+    /// @param event  An event.
+    /// @param values The events' values.
+    /// @return The account it was by, or empty where it names none.
+    static String account(final Event event, final Values values) {
+        if (event == null || values == null) {
+            return "";
+        }
+        return NullSafe.string(values.of(new Part(Kind.ACCOUNT, ACCOUNT), event, source -> ""));
+    }
+
     private static List<Event> events(final Span span, final Map<String, Event> byId) {
         return span.eventIds().stream().map(byId::get).filter(event -> event != null).toList();
     }

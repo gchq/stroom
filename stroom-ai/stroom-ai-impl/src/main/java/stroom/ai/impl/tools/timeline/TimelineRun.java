@@ -137,6 +137,12 @@ record TimelineRun(String entity,
         return TimelineLanes.account(span, byId, laneChoice.values());
     }
 
+    /// @param event An event of the timeline.
+    /// @return The account it was by, as its lanes read it, or empty.
+    String accountOf(final Event event) {
+        return TimelineLanes.account(event, laneChoice.values());
+    }
+
     /// @return The title of the spans' lanes ([TimelineLaneTitles#spans]).
     String spanLaneTitle() {
         return TimelineLaneTitles.spans(lanes, hostLanes);
