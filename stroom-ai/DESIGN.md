@@ -1882,6 +1882,13 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Sources asked once a chat per person (2026-11-30, chat 202 asked twice)**: where the call names no sources, a
+  chat asks which in a form once per person (person id or entity, in any case); the answer is kept in the chat's
+  workspace (`/outputs/timelines/source-answers.json`) and reused for that person's later calls naming none: All
+  supported checked again over each call's period, indexes the user's words named reused as they confirmed them, an
+  attachment's sources while it still gives them; the result says `Sources: as the user chose earlier in this chat
+  (…)`. A call naming sources reads those and leaves the answer alone; the same call made again after its forms gets
+  its own answer back; a new chat asks afresh; unattended and MCP runs are unchanged.
 * **Client audit fixes (2026-11-30)**: the detail drop-down names each level by the tier of its bars' kinds: theme,
   period and minor part are Themes; task and run are Tasks; focus session, pair, activity period, key span and a
   run's events are Activities; a level of other or mixed kinds is named by its place, and if two levels would share a
