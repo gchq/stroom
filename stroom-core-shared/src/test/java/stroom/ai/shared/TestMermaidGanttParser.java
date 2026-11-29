@@ -101,6 +101,26 @@ class TestMermaidGanttParser {
     }
 
     @Test
+    void aChartNamesTheTableItWasDrawnFromOnceBeforeItsTasks() {
+        // Chat 197 (2026-11-29): so the chat can list a bar's events from the events table beside it.
+        final MermaidGantt gantt = MermaidGanttParser.parse("gantt\n    dateFormat YYYY-MM-DD\n"
+                                                            + "    %% table /outputs/timelines/pat/spans.csv\n"
+                                                            + "    t :2026-11-23, 1d\n");
+
+        assertThat(gantt.getTable()).isEqualTo("/outputs/timelines/pat/spans.csv");
+        assertThat(gantt.atLevel(1).getTable()).isEqualTo("/outputs/timelines/pat/spans.csv");
+        assertThat(MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n").getTable()).isNull();
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n    %% table /a.csv\n"))
+                .hasMessageContaining("the table must come before the tasks");
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\n    %% table /a.csv\n    %% table /b.csv\n"))
+                .hasMessageContaining("a second table");
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\n    %% table a.csv\n"))
+                .hasMessageContaining("a workspace path");
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\n    %% table /a;b.csv\n"))
+                .hasMessageContaining("outside the subset");
+    }
+
+    @Test
     void everyDurationUnitIsRead() {
         assertThat(MermaidGanttParser.duration("250ms")).isEqualTo(250);
         assertThat(MermaidGanttParser.duration("1.5s")).isEqualTo(1_500);

@@ -79,9 +79,10 @@ class TestGanttChartTool {
                 .doesNotContain("```", "gantt\n", "section host-1");
         assertThat(chart.getValue()).isEqualTo("""
                         gantt
-                            title alices day (times in Europe/London)
+                            title alices day (2026-11-23 09:00 – 2026-11-23 10:21 (GMT +00:00))
                             dateFormat YYYY-MM-DD HH:mm:ss
                             axisFormat %H:%M
+                            %% table /outputs/sessions.csv
                             section host-1
                             Chrome :2026-11-23 09:00:00, 2026-11-23 09:40:00
                             USB copy :active, 2026-11-23 09:45:00, 2026-11-23 10:21:00
@@ -144,7 +145,7 @@ class TestGanttChartTool {
         final ToolResult drawn = call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"label\":\"Application\"}");
 
         assertThat(chart(drawn))
-                .contains("title Timeline (times in UTC)")
+                .contains("title Timeline (2026-11-23 09:00 – 2026-11-23 12:00 (UTC))")
                 .contains("section 2026-11-23 Mon")
                 // No end column: every row is a marker.
                 .contains("Chrome :milestone, 2026-11-23 09:00:00, 0d");

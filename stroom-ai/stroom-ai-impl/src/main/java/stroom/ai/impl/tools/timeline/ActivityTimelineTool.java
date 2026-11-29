@@ -1072,7 +1072,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Map<String, Object> ready = TimelineResult.readyChart(run, files);
         final GanttChartTool.Drawn chart = ready == null
                 ? null
-                : readyChart(workspace, ready, zone);
+                : readyChart(workspace, ready, zone, period);
         final ToolResult result = ToolResult.text(TimelineResult.markdown(run, files, ready, chart == null
                 ? null
                 : chart.text())).withStructuredContent(structured);
@@ -1267,15 +1267,18 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         };
     }
 
-    // A chart drawn as gantt_chart draws it, or null if it can't be (gantt_chart then says why).
+    // A chart drawn as gantt_chart draws it, or null if it can't be (gantt_chart then says why): its title naming the
+    // timeline's period as the call chose it.
     private static GanttChartTool.Drawn readyChart(final SessionWorkspace workspace,
                                                    final Map<String, Object> args,
-                                                   final ToolTimeZone zone) {
+                                                   final ToolTimeZone zone,
+                                                   final Period period) {
         try {
             return GanttChartTool.draw(workspace, WorkspacePath.parse((String) args.get("path")),
                     new GanttChartTool.Spec((String) args.get("start"), (String) args.get("end"),
                             (String) args.get("label"), (String) args.get("lane"), (String) args.get("startEvent"),
-                            (String) args.get("endEvent"), (String) args.get("title"), null, null, null), zone);
+                            (String) args.get("endEvent"), (String) args.get("title"), null, null, null,
+                            period.fromMs(), period.toMs()), zone);
         } catch (final WorkspaceException e) {
             LOGGER.debug("No ready chart of {}: {}", args.get("path"), e.getMessage());
             return null;

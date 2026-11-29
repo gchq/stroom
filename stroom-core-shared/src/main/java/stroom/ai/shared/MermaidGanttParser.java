@@ -97,6 +97,7 @@ public final class MermaidGanttParser {
     private static final String LEVEL = "level";
     private static final String ABOUT = "about";
     private static final String REFS = "refs";
+    private static final String TABLE = "table";
     // The parts of an about comment: its text, events, start detail and end detail.
     private static final int ABOUT_PARTS = 4;
     // Between a task's start event and its end event.
@@ -220,9 +221,15 @@ public final class MermaidGanttParser {
             refs(trimmed.substring(REFS.length()), builder);
             return;
         }
+        if (!comment.isEmpty() && isSpace(comment.charAt(0)) && isDirective(trimmed, TABLE)) {
+            final String path = trimmed.substring(TABLE.length()).trim();
+            checkCharacters(path, "");
+            builder.table(path);
+            return;
+        }
         if (comment.isEmpty() || !isSpace(comment.charAt(0)) || !isDirective(trimmed, EVENTS)) {
             throw new IllegalArgumentException("a comment is outside the subset, but '%% events', '%% refs', "
-                                               + "'%% level' and '%% about'");
+                                               + "'%% level', '%% about' and '%% table'");
         }
         final String names = trimmed.substring(EVENTS.length());
         checkCharacters(names, "");
@@ -570,6 +577,7 @@ public final class MermaidGanttParser {
         private String title;
         private String dateFormat;
         private String axisFormat;
+        private String table;
         private String sectionName = "";
         private List<Task> tasks = new ArrayList<>();
         private int taskCount;
@@ -730,11 +738,27 @@ public final class MermaidGanttParser {
             tasks = new ArrayList<>();
         }
 
+        // The chart's table, `%% table <path>`: once, before the tasks.
+        private void table(final String path) {
+            eventsMayFollow = false;
+            levelMayFollow = false;
+            aboutMayFollow = false;
+            refsMayFollow = false;
+            if (table != null) {
+                throw new IllegalArgumentException("a second table");
+            } else if (anyTask) {
+                throw new IllegalArgumentException("the table must come before the tasks");
+            } else if (!path.startsWith("/") || path.isEmpty()) {
+                throw new IllegalArgumentException("a table is a workspace path, from /");
+            }
+            table = path;
+        }
+
         private MermaidGantt build() {
             endSection();
             return new MermaidGantt(title, dateFormat == null
                     ? DEFAULT_DATE_FORMAT
-                    : dateFormat, axisFormat, sections);
+                    : dateFormat, axisFormat, sections, table);
         }
     }
 }

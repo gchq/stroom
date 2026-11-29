@@ -393,7 +393,7 @@ class TestActivityTimelineTool {
                 .endsWith(GanttChartTool.CHAT_DRAWS);
         assertThat(block).startsWith("""
                         gantt
-                            title jsmith spans by host (times in UTC)
+                            title jsmith spans by host (2026-11-10 00:00 – 2026-11-10 12:00 (UTC))
                         """)
                 // A span labelled by its events (its commonest actions and thing) and their count, cut from the
                 // middle by the chart, its count kept whole.

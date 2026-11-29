@@ -87,7 +87,7 @@ class TestGanttCharts {
 
         assertThat(chart.mermaid()).isEqualTo("""
                 gantt
-                    title Activity of alice (times in UTC)
+                    title Activity of alice (2026-11-23 09:00 – 2026-11-23 09:40 (UTC))
                     dateFormat YYYY-MM-DD HH:mm:ss
                     axisFormat %H:%M
                     section host-1
@@ -110,14 +110,15 @@ class TestGanttCharts {
                 options(null, CANBERRA, false));
 
         assertThat(chart.mermaid())
-                .contains("title Timeline (times in Australia/Canberra)")
+                .contains("title Timeline (2026-10-04 01:30 – 2026-10-04 03:30 (GMT +10:00 / +11:00))")
                 .contains("section 2026-10-04 Sun")
                 .contains("Night shift :2026-10-04 01:30:00, 2026-10-04 03:30:00");
-        // An offset zone's colon is taken out, as Mermaid reads a colon in text as syntax.
+        // An offset zone: its offset (chat 197, 2026-11-29: the range and the zone as an offset, in place of "times
+        // in <zone>").
         final ToolTimeZone offset = new ToolTimeZone(ZoneId.of("+05:30"), ToolTimeZone.Source.GIVEN, null);
         assertThat(GanttCharts.write(List.of(row("2026-11-23T00:00:00Z", "2026-11-23T01:00:00Z", "a", null)),
                 options(null, offset, false)).mermaid())
-                .contains("title Timeline (times in +0530)")
+                .contains("title Timeline (2026-11-23 05:30 – 2026-11-23 06:30 (GMT +05:30))")
                 .contains("a :2026-11-23 05:30:00, 2026-11-23 06:30:00");
     }
 
@@ -128,16 +129,16 @@ class TestGanttCharts {
         final String given = "P10001 spans by host+account" + GanttChartTool.INCOMPLETE_NOTE;
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options(given, UTC, true)).mermaid())
-                .contains("title P10001 spans by host+account (incomplete) (times in UTC)\n");
+                .contains("title P10001 spans by host+account (incomplete) (2026-11-23 09:00 – 2026-11-23 10:00 (UTC))\n");
         final String longer = "P10001 spans by host+account and application and window";
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options(longer + GanttChartTool.INCOMPLETE_NOTE, UTC, true)).mermaid())
-                .contains("title " + GanttCharts.cleanTitle(longer) + " (incomplete) (times in UTC)\n")
+                .contains("title " + GanttCharts.cleanTitle(longer) + " (incomplete) (2026-11-23 09:00 – 2026-11-23 10:00 (UTC))\n")
                 .contains("title P10001 spans by host+account and applic\u2026 (incomplete)");
         // A title without the note is cut as any value from the data.
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options("x".repeat(60) + " (incomplete data)", UTC, true)).mermaid())
-                .contains("title " + "x".repeat(GanttCharts.MAX_LABEL_CHARS - 1) + "\u2026 (times in UTC)\n");
+                .contains("title " + "x".repeat(GanttCharts.MAX_LABEL_CHARS - 1) + "\u2026 (2026-11-23 09:00 – 2026-11-23 10:00 (UTC))\n");
     }
 
     @Test
@@ -167,7 +168,11 @@ class TestGanttCharts {
         for (final String line : text.split("\n")) {
             final String body = line.strip();
             if (body.startsWith("title ") || body.startsWith("section ")) {
-                assertThat(body).doesNotContain(":", ";", "#", "%", "\"", "'", "`", "<", ">", "{", "}");
+                // The title's own text: the range note after it is the tools' own, its times with colons.
+                final int note = body.indexOf(" (2026-");
+                assertThat(note < 0
+                        ? body
+                        : body.substring(0, note)).doesNotContain(":", ";", "#", "%", "\"", "'", "`", "<", ">", "{", "}");
             } else if (!body.startsWith("axisFormat") && !body.startsWith("dateFormat") && !body.equals("gantt")) {
                 // A task: its name has no syntax, its data only the times.
                 final String name = body.substring(0, body.indexOf(" :"));
@@ -177,7 +182,7 @@ class TestGanttCharts {
         }
         assertThat(text)
                 .doesNotContain("\r", "\u2028", "\u0000")
-                .contains("title Title with and and (times in UTC)")
+                .contains("title Title with and and (2026-11-23 09:00 – 2026-11-23 10:00 (UTC))")
                 .contains("section lane one section two three")
                 .contains("\u00b7 click me :")
                 .contains("section click lane")

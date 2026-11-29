@@ -59,6 +59,21 @@ class TestMermaidGanttWriter {
     }
 
     @Test
+    void theTableAChartWasDrawnFromIsWrittenAfterItsAxisFormat() {
+        final String block = """
+                gantt
+                    title t
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    axisFormat %H:%M
+                    %% table /outputs/timelines/pat/activity-levels.csv
+                    section a
+                    x :2026-11-23 09:00:00, 2026-11-23 10:00:00
+                """;
+
+        assertThat(MermaidGanttWriter.write(MermaidGanttParser.parse(block))).isEqualTo(block);
+    }
+
+    @Test
     void whatIsWrittenReadsBackAsTheSameChart() {
         final MermaidGantt gantt = MermaidGanttParser.parse(BLOCK);
         final MermaidGantt again = MermaidGanttParser.parse(MermaidGanttWriter.write(gantt));

@@ -266,16 +266,37 @@ public class GanttChartTool extends AbstractWorkspaceTool {
         final Options options = new Options(spec.title(), zone, lane >= 0 || oneLane,
                 orDefault(spec.top(), GanttCharts.MAX_TOP),
                 Math.max(0, orDefault(spec.minSeconds(), DEFAULT_MIN_SECONDS)),
-                Math.max(0, orDefault(spec.mergeSeconds(), DEFAULT_MERGE_SECONDS)));
+                Math.max(0, orDefault(spec.mergeSeconds(), DEFAULT_MERGE_SECONDS)), spec.rangeFrom(),
+                spec.rangeTo());
         final Chart chart = GanttCharts.write(rows, options);
         folded.addAll(chart.folded());
-        final String id = chartId(chart.mermaid());
+        final String mermaid = withTable(chart.mermaid(), path);
+        final String id = chartId(mermaid);
         // The rows' own offsets, not today's.
         final long from = rows.stream().mapToLong(Row::start).min().orElseThrow();
         final long to = rows.stream().mapToLong(row -> Objects.requireNonNullElse(row.end(), row.start())).max()
                 .orElseThrow();
         return new Drawn(result(chart, AiChartMarkers.marker(id), folded, path, table.rows().size(),
-                zone.stated(from, to)), id, chart.mermaid());
+                zone.stated(from, to)), id, mermaid);
+    }
+
+    /// @param mermaid A chart's block, as [GanttCharts#write] writes it.
+    /// @param path    The table it was drawn from.
+    /// @return It naming the table (`%% table <path>`, after its axis format), for the chat to list a bar's events
+    /// from the events table beside it (chat 197, 2026-11-29); as it was where the path holds a character the
+    /// block can't.
+    static String withTable(final String mermaid, final WorkspacePath path) {
+        final String text = path.path();
+        final boolean writable = text.chars().noneMatch(c -> c < ' '
+                                                             || MermaidGanttParser.SYNTAX_CHARACTERS.indexOf(c) >= 0);
+        final int axis = mermaid.indexOf("\n    axisFormat ");
+        final int after = axis < 0
+                ? -1
+                : mermaid.indexOf('\n', axis + 1);
+        if (!writable || after < 0) {
+            return mermaid;
+        }
+        return mermaid.substring(0, after + 1) + "    %% table " + text + "\n" + mermaid.substring(after + 1);
     }
 
     /// @param mermaid A chart's Mermaid block.
@@ -482,13 +503,16 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     /// @param start        The column of each row's start time.
     /// @param end          The column of each row's end time, or null for markers.
     /// @param label        The column naming what each row is.
-    /// @param lane         The column of each row's lane, or null for a lane per day.
+    /// @param lane         The column of each row's lane, [#ONE_LANE] for one lane, or null for a lane per day.
     /// @param startEvent   The column naming the event each row starts at, or null.
     /// @param endEvent     The column naming the event each row ends at, or null.
     /// @param title        What the chart shows, or null.
     /// @param top          The most labels kept, or null for the default.
     /// @param minSeconds   Bars shorter than this are left out, or null for the default.
     /// @param mergeSeconds Bars of a label in a lane this close are merged, or null for the default.
+    /// @param rangeFrom    The start of the range of time the chart is of (a timeline's period), named after its
+    ///                     title, in epoch milliseconds; null for its rows' first time.
+    /// @param rangeTo      Its end; null for its rows' last time.
     public record Spec(String start,
                        String end,
                        String label,
@@ -498,8 +522,34 @@ public class GanttChartTool extends AbstractWorkspaceTool {
                        String title,
                        Integer top,
                        Integer minSeconds,
-                       Integer mergeSeconds) {
+                       Integer mergeSeconds,
+                       Long rangeFrom,
+                       Long rangeTo) {
 
+        /// Of its rows' range of time.
+        ///
+        /// @param start        The start column.
+        /// @param end          The end column, or null.
+        /// @param label        The label column.
+        /// @param lane         The lane column, [#ONE_LANE], or null.
+        /// @param startEvent   The start event column, or null.
+        /// @param endEvent     The end event column, or null.
+        /// @param title        What the chart shows, or null.
+        /// @param top          The most labels kept, or null.
+        /// @param minSeconds   The shortest bar kept, or null.
+        /// @param mergeSeconds How close bars of a label are merged, or null.
+        public Spec(final String start,
+                    final String end,
+                    final String label,
+                    final String lane,
+                    final String startEvent,
+                    final String endEvent,
+                    final String title,
+                    final Integer top,
+                    final Integer minSeconds,
+                    final Integer mergeSeconds) {
+            this(start, end, label, lane, startEvent, endEvent, title, top, minSeconds, mergeSeconds, null, null);
+        }
     }
 
 

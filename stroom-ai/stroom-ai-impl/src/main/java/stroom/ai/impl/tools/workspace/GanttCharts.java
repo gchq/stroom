@@ -479,7 +479,7 @@ final class GanttCharts {
                         ? "Timeline"
                         : title).append(incomplete
                         ? GanttChartTool.INCOMPLETE_NOTE
-                        : "").append(" (times in ").append(clean(options.zone().id())).append(")\n");
+                        : "").append(" (").append(range(bySection, options)).append(")\n");
         sb.append(INDENT).append("dateFormat ").append(DATE_FORMAT).append('\n');
         sb.append(INDENT).append("axisFormat ").append(axisFormat(bySection)).append('\n');
         bySection.forEach((section, items) -> {
@@ -558,6 +558,20 @@ final class GanttCharts {
             return null;
         }
         return (text + " | " + events + " | " + start + " | " + end + active).strip();
+    }
+
+    // The range of time the chart is of, and its zone as an offset (asked for by the user 2026-11-29, in place of
+    // "times in <zone>"), e.g. `2026-10-23 00:00 – 2026-10-31 00:00 (UTC)`: the options' range, else its rows'.
+    private static String range(final Map<String, List<Item>> bySection, final Options options) {
+        final long from = options.rangeFrom() != null
+                ? options.rangeFrom()
+                : bySection.values().stream().flatMap(List::stream).mapToLong(Item::start).min().orElse(0);
+        final long to = options.rangeTo() != null
+                ? options.rangeTo()
+                : bySection.values().stream().flatMap(List::stream).mapToLong(Item::end).max().orElse(from);
+        // Not cleaned: made here of digits, dashes, colons, brackets and the zone's offset, none Mermaid's syntax in a
+        // title.
+        return ChartTimeRange.text(from, to, options.zone().zone());
     }
 
     // The ticks' format: times of day over a day or less, with the date over a week or less, else dates.
@@ -813,8 +827,34 @@ final class GanttCharts {
     /// @param minSeconds   Bars shorter than this, once merged, are left out.
     /// @param mergeSeconds A bar that follows one of its label in its lane, no other bar between, within this many
     ///                     seconds of its end is merged into it.
-    record Options(String title, ToolTimeZone zone, boolean byLane, int top, long minSeconds, long mergeSeconds) {
+    /// @param rangeFrom    The start of the range of time the chart is of (a timeline's period), named after its
+    ///                     title; null for its rows' first time.
+    /// @param rangeTo      Its end; null for its rows' last time.
+    record Options(String title,
+                   ToolTimeZone zone,
+                   boolean byLane,
+                   int top,
+                   long minSeconds,
+                   long mergeSeconds,
+                   Long rangeFrom,
+                   Long rangeTo) {
 
+        /// Of its rows' range of time.
+        ///
+        /// @param title        What the chart shows, or null.
+        /// @param zone         The time zone its times are shown in.
+        /// @param byLane       True for a section per lane, false for one per day.
+        /// @param top          The most labels kept.
+        /// @param minSeconds   Bars shorter than this, once merged, are left out.
+        /// @param mergeSeconds Bars of a label this close are merged.
+        Options(final String title,
+                final ToolTimeZone zone,
+                final boolean byLane,
+                final int top,
+                final long minSeconds,
+                final long mergeSeconds) {
+            this(title, zone, byLane, top, minSeconds, mergeSeconds, null, null);
+        }
     }
 
 

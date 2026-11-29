@@ -38,6 +38,7 @@ public final class MermaidGantt {
     private final String dateFormat;
     private final String axisFormat;
     private final List<Section> sections;
+    private final String table;
 
     /// @param title      The chart's title, or null.
     /// @param dateFormat The format its tasks' times are written in.
@@ -47,10 +48,30 @@ public final class MermaidGantt {
                         final String dateFormat,
                         final String axisFormat,
                         final List<Section> sections) {
+        this(title, dateFormat, axisFormat, sections, null);
+    }
+
+    /// @param title      The chart's title, or null.
+    /// @param dateFormat The format its tasks' times are written in.
+    /// @param axisFormat The format of its axis's ticks (d3's), or null for Mermaid's default.
+    /// @param sections   Its sections, in order.
+    /// @param table      The chat workspace table it was drawn from (`%% table`), or null.
+    public MermaidGantt(final String title,
+                        final String dateFormat,
+                        final String axisFormat,
+                        final List<Section> sections,
+                        final String table) {
         this.title = title;
         this.dateFormat = dateFormat;
         this.axisFormat = axisFormat;
         this.sections = Collections.unmodifiableList(new ArrayList<>(sections));
+        this.table = table;
+    }
+
+    /// @return The chat workspace table it was drawn from (`%% table`), e.g.
+    /// `/outputs/timelines/pat/activity-levels.csv`, for the chat to list a bar's events from; or null.
+    public String getTable() {
+        return table;
     }
 
     /// @return The chart's title, or null.
@@ -105,7 +126,7 @@ public final class MermaidGantt {
                 kept.add(new Section(section.name(), tasks));
             }
         }
-        return new MermaidGantt(title, dateFormat, axisFormat, kept);
+        return new MermaidGantt(title, dateFormat, axisFormat, kept, table);
     }
 
     /// @return How many tasks it has, in all its sections.
