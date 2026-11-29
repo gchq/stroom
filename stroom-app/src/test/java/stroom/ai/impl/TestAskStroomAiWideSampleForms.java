@@ -22,6 +22,7 @@ import stroom.ai.shared.AiAgentMode;
 import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiChatPollRequest;
+import stroom.ai.shared.AiChatRunStatus;
 import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiToolAccess;
 import stroom.ai.shared.AnswerAiApprovalRequest;
@@ -108,6 +109,8 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
     private XsltStore xsltStore;
     @Inject
     private AiChatRunManager runManager;
+    @Inject
+    private AiChatRunDao runDao;
 
     private FakeModelServer model;
     private UserRef user;
@@ -275,7 +278,10 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
                 }
                 if (message.getMessageType() == AiMessageType.ELICITATION) {
                     final ElicitationRecord form = JsonUtil.readValue(message.getMessage(), ElicitationRecord.class);
-                    if (form.status() == ElicitationRecord.Status.PENDING) {
+                    // Answered once its run waits for the user, as EvalChat.ask does: the form is stored before
+                    // the run stops for it, and a form answered in between is cancelled as no longer waited for
+                    // (seen on a loaded machine). Until then it is left for the next look.
+                    if (form.status() == ElicitationRecord.Status.PENDING && waitingForUser(chat.getId())) {
                         handled.add(message.getId());
                         forms.add(form);
                         asUser(user, () -> askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(chat,
@@ -414,5 +420,11 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
+    }
+
+    private boolean waitingForUser(final int chatId) {
+        return runDao.getActive(chatId)
+                .filter(run -> run.getStatus() == AiChatRunStatus.WAITING_FOR_USER)
+                .isPresent();
     }
 }
