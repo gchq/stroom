@@ -47,6 +47,7 @@ import stroom.ai.shared.DeleteAiMemoryRequest;
 import stroom.ai.shared.DownloadChatHistoryRequest;
 import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.GetAiMcpPromptRequest;
+import stroom.ai.shared.GetAiSpanEventValuesRequest;
 import stroom.ai.shared.GetAiSpanEventsRequest;
 import stroom.ai.shared.GetAttachmentDataRequest;
 import stroom.ai.shared.SaveAiMemoryRequest;
@@ -56,6 +57,7 @@ import stroom.ai.shared.SuggestAiPromptsRequest;
 import stroom.ai.shared.TableAnalysisConfig;
 import stroom.ai.shared.UndoAiCompactionRequest;
 import stroom.ai.shared.UndoAiMemoryChangeRequest;
+import stroom.dashboard.shared.ColumnValues;
 import stroom.dashboard.shared.DashboardConfig;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.DashboardResource;
@@ -1070,16 +1072,36 @@ public class AskStroomAiClient {
                 .exec();
     }
 
-    /// @param request            The chat, a chart's table and a bar's id.
-    /// @param consumer           Given the bar's events.
+    /// @param request            The chat, a chart's table, a bar's id, and the page, sort and filters wanted.
+    /// @param consumer           Given the page of the bar's events.
+    /// @param errorHandler       Told of a failure.
     /// @param taskMonitorFactory Shows the read in progress.
     void getSpanEvents(final GetAiSpanEventsRequest request,
                        final Consumer<AiSpanEvents> consumer,
+                       final RestErrorHandler errorHandler,
                        final TaskMonitorFactory taskMonitorFactory) {
         restFactory
                 .create(RESOURCE)
                 .method(res -> res.getSpanEvents(request))
                 .onSuccess(consumer)
+                .onFailure(errorHandler)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
+    /// @param request            The table's request, a column and the page of its values wanted.
+    /// @param consumer           Given the page of the column's distinct values.
+    /// @param errorHandler       Told of a failure.
+    /// @param taskMonitorFactory Shows the read in progress.
+    void getSpanEventValues(final GetAiSpanEventValuesRequest request,
+                            final Consumer<ColumnValues> consumer,
+                            final RestErrorHandler errorHandler,
+                            final TaskMonitorFactory taskMonitorFactory) {
+        restFactory
+                .create(RESOURCE)
+                .method(res -> res.getSpanEventValues(request))
+                .onSuccess(consumer)
+                .onFailure(errorHandler)
                 .taskMonitorFactory(taskMonitorFactory)
                 .exec();
     }

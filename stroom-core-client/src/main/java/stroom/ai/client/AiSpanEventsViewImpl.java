@@ -21,23 +21,31 @@ import stroom.widget.util.client.ElementUtil;
 
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.event.dom.client.ClickEvent;
-import com.google.gwt.safehtml.shared.SafeHtml;
-import com.google.gwt.user.client.ui.HTML;
+import com.google.gwt.user.client.ui.FlowPanel;
+import com.google.gwt.user.client.ui.Label;
+import com.google.gwt.user.client.ui.SimplePanel;
 import com.google.gwt.user.client.ui.Widget;
+import com.gwtplatform.mvp.client.View;
 import com.gwtplatform.mvp.client.ViewImpl;
 
 import java.util.function.Consumer;
 
-/// The events dialog's view: the table in a panel filling the dialog, scrolled both ways; a click on an event's
-/// link passed on (to the chat's link handling), never followed.
+/// The events dialog's view: the note of how many events there are, then the grid in its pager filling the rest
+/// of the dialog; a click on an event's link passed on (to the chat's link handling), never followed.
 public class AiSpanEventsViewImpl extends ViewImpl implements AiSpanEventsView {
 
-    private final HTML panel = new HTML();
+    private final FlowPanel panel = new FlowPanel();
+    private final Label note = new Label();
+    private final SimplePanel data = new SimplePanel();
     private Consumer<String> onLink;
 
     /// Makes the dialog's panel.
     public AiSpanEventsViewImpl() {
         panel.setStyleName("max ai-span-events");
+        note.setStyleName("ai-span-events-note");
+        data.setStyleName("ai-span-events-data form-control-border form-control-background");
+        panel.add(note);
+        panel.add(data);
         panel.addDomHandler(this::onClick, ClickEvent.getType());
     }
 
@@ -47,8 +55,13 @@ public class AiSpanEventsViewImpl extends ViewImpl implements AiSpanEventsView {
     }
 
     @Override
-    public void setContent(final SafeHtml content) {
-        panel.setHTML(content);
+    public void setDataView(final View view) {
+        data.setWidget(view.asWidget());
+    }
+
+    @Override
+    public void setNote(final String text) {
+        note.setText(text);
     }
 
     @Override
@@ -61,7 +74,7 @@ public class AiSpanEventsViewImpl extends ViewImpl implements AiSpanEventsView {
         final Element link = target == null
                 ? null
                 : ElementUtil.findParent(target, element -> element.getTagName().equalsIgnoreCase("a"), 3);
-        if (link != null) {
+        if (link != null && link.hasClassName(AiSpanEventsGrid.LINK_CLASS)) {
             event.preventDefault();
             if (onLink != null) {
                 onLink.accept(link.getAttribute("href"));

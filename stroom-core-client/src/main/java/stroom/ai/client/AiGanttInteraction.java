@@ -543,7 +543,8 @@ final class AiGanttInteraction {
             if (events != null && table != null) {
                 hidePinnedTooltip();
                 unpin(chart);
-                onEvents.accept(new EventsOf(table, events.id(), task.name(), events.events()));
+                onEvents.accept(new EventsOf(table, events.id(), task.name(), events.events(),
+                        AiGanttChart.zoneOf(gantt.getTitle())));
             } else {
                 onOpen.accept(href);
             }
@@ -1270,7 +1271,8 @@ final class AiGanttInteraction {
     /// @param id     The bar's id.
     /// @param name   Its name.
     /// @param events How many events the chart says it is made of.
-    record EventsOf(String table, String id, String name, int events) {
+    /// @param zone   The zone the chart's times are in, as its title says it ([AiGanttChart#zoneOf]), or null.
+    record EventsOf(String table, String id, String name, int events, String zone) {
 
     }
 

@@ -1417,6 +1417,32 @@ final class AiGanttChart {
         return y + LEGEND_ROW_HEIGHT;
     }
 
+    /// @param title A chart's title.
+    /// @return The zone its times are in, as the note at its end says it: a range's zone (`UTC`, `GMT +11:00`,
+    /// `GMT +10:00 / +11:00`), or an older Stroom's "times in" zone (e.g. `Australia/Canberra`); null where it says
+    /// none.
+    static String zoneOf(final String title) {
+        if (title == null) {
+            return null;
+        }
+        String rest = title.strip();
+        while (true) {
+            final int open = noteStart(rest);
+            if (open <= 0) {
+                return null;
+            }
+            final String note = rest.substring(open + 1, rest.endsWith(")")
+                    ? rest.length() - 1
+                    : rest.length());
+            if (isRangeNote(note)) {
+                return note.substring(note.lastIndexOf('(') + 1, note.length() - 1);
+            } else if (note.startsWith(ZONE_NOTE)) {
+                return note.substring(ZONE_NOTE.length()).strip();
+            }
+            rest = rest.substring(0, open).strip();
+        }
+    }
+
     /// @param note A bracketed note's text.
     /// @return True if it is the range of time a chart is of and its zone, as the tools write it (2026-11-29), e.g.
     /// `2026-10-23 00:00 – 2026-10-31 00:00 (UTC)` or `... (GMT +10:00 / +11:00)`.

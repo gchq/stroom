@@ -2590,6 +2590,13 @@ button.main-menu svg {
 	min-width: 200px;
 }
 
+/* How many rows have the value, where the list knows it. */
+.columnValueCell-count {
+	margin-left: auto;
+	color: var(--control__text-color--disabled);
+	font-variant-numeric: tabular-nums;
+}
+
 /* A value that no row in the table currently has, given the other filters. It can still be ticked. */
 .columnValueCell-unavailable .columnValueCell-text {
 	opacity: 0.5;

@@ -2975,49 +2975,39 @@ a.ai-stroom-link::after {
     fill: currentColor;
 }
 
-/* The events a chart's bar is made of, in their own dialog (AiSpanEventsPresenter): a table scrolled both ways,
-   its head kept in view. */
+/* The events a chart's bar is made of, in their own dialog (AiSpanEventsPresenter): the note of how many there
+   are, then Stroom's paged grid of them filling the rest, each heading with its text filter below its name, as a
+   dashboard table's. */
 .ai-span-events {
     box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
     padding: 12px;
-    overflow: auto;
     background-color: var(--page__background-color);
     color: var(--control__text-color);
 }
 
 .ai-span-events-note {
+    flex: 0 0 auto;
     margin-bottom: 8px;
     color: var(--control__text-color--disabled);
 }
 
-.ai-span-events-table {
-    border-collapse: collapse;
+.ai-span-events-data {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.ai-span-events-grid input {
     width: 100%;
-    font-size: var(--ai-font-size--small);
+    display: inline-block;
 }
 
-.ai-span-events-table th {
-    position: sticky;
-    top: -12px;
-    text-align: left;
-    font-weight: 600;
-    background-color: var(--page__background-color);
-    border-bottom: 1px solid var(--control__border-color);
-}
-
-.ai-span-events-table th,
-.ai-span-events-table td {
-    padding: 3px 8px;
+.ai-span-events-grid .dataGridHeader {
+    min-height: 16px;
     vertical-align: top;
-}
-
-.ai-span-events-table td {
-    border-bottom: 1px solid var(--control__border-color);
-    overflow-wrap: anywhere;
-}
-
-.ai-span-events-table td:first-child {
-    white-space: nowrap;
+    padding: var(--row__padding--vertical) var(--row__padding--horizontal) var(--row__padding--vertical)  var(--row__padding--horizontal);
 }
 
 .ai-span-events-link {
