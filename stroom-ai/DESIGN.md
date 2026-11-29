@@ -1817,6 +1817,12 @@ is the user's choice.
   pieces (a bar per day) labels each piece by its own children, most events first; a named theme keeps its name on
   every piece. Old Data Connections are left for their dashboards; a within-day zoom keeps the date at its first
   tick.
+  A piece with no children of its own is labelled from its own events, as an activity's bar is (decided by the user
+  2026-11-29). A theme's pieces are one series: the block gives each level-1 bar a `%% series <theme label>` comment
+  (from the levels table's `theme_label`), so the top-8 fold counts them as one label and the chat gives them one
+  colour and one legend entry, each bar still showing its own piece label (per-piece labels alone had folded 85 of
+  100 level-1 bars into Other); a block without it is coloured by name as before. Opening a bar's events from its
+  pinned tooltip closes the tooltip and lets the bar go.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
