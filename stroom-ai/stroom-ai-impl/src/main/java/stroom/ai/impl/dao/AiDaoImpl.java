@@ -265,6 +265,24 @@ public class AiDaoImpl implements AiDao {
     }
 
     @Override
+    public void setBrowserZone(final int chatId, final String zoneId) {
+        JooqUtil.context(aiDbConnProvider, context -> context
+                .update(AI_CHAT)
+                .set(AI_CHAT.BROWSER_ZONE, zoneId)
+                .where(AI_CHAT.ID.eq(chatId))
+                .execute());
+    }
+
+    @Override
+    public Optional<String> getBrowserZone(final int chatId) {
+        return JooqUtil.contextResult(aiDbConnProvider, context -> context
+                .select(AI_CHAT.BROWSER_ZONE)
+                .from(AI_CHAT)
+                .where(AI_CHAT.ID.eq(chatId))
+                .fetchOptional(AI_CHAT.BROWSER_ZONE));
+    }
+
+    @Override
     public void resetChatTitle(final int chatId) {
         JooqUtil.context(aiDbConnProvider, context -> context
                 .update(AI_CHAT)

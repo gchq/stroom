@@ -291,6 +291,16 @@ public class MockAiDao implements AiDao {
     }
 
     @Override
+    public void setBrowserZone(final int chatId, final String zoneId) {
+        // Not tracked by the mock.
+    }
+
+    @Override
+    public Optional<String> getBrowserZone(final int chatId) {
+        return Optional.empty();
+    }
+
+    @Override
     public void resetChatTitle(final int chatId) {
         // Not tracked by the mock.
     }

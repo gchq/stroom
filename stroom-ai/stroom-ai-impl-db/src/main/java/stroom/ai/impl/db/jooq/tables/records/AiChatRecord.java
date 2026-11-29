@@ -298,6 +298,20 @@ public class AiChatRecord extends UpdatableRecordImpl<AiChatRecord> {
         return (String) get(19);
     }
 
+    /**
+     * Setter for <code>stroom.ai_chat.browser_zone</code>.
+     */
+    public void setBrowserZone(String value) {
+        set(20, value);
+    }
+
+    /**
+     * Getter for <code>stroom.ai_chat.browser_zone</code>.
+     */
+    public String getBrowserZone() {
+        return (String) get(20);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -321,7 +335,7 @@ public class AiChatRecord extends UpdatableRecordImpl<AiChatRecord> {
     /**
      * Create a detached, initialised AiChatRecord
      */
-    public AiChatRecord(Integer id, Integer version, Long createTimeMs, String createUser, Long updateTimeMs, String updateUser, String userUuid, String title, String modelDocUuid, Integer contextWindowTokens, Integer lastInputTokens, Long totalInputTokens, Long totalOutputTokens, Long lastOpenedMs, Integer lastReadMessageId, Long lastPollMs, Boolean autoApprove, Byte agentMode, Byte titleSetByUser, String mcpSessionId) {
+    public AiChatRecord(Integer id, Integer version, Long createTimeMs, String createUser, Long updateTimeMs, String updateUser, String userUuid, String title, String modelDocUuid, Integer contextWindowTokens, Integer lastInputTokens, Long totalInputTokens, Long totalOutputTokens, Long lastOpenedMs, Integer lastReadMessageId, Long lastPollMs, Boolean autoApprove, Byte agentMode, Byte titleSetByUser, String mcpSessionId, String browserZone) {
         super(AiChat.AI_CHAT);
 
         setId(id);
@@ -344,6 +358,7 @@ public class AiChatRecord extends UpdatableRecordImpl<AiChatRecord> {
         setAgentMode(agentMode);
         setTitleSetByUser(titleSetByUser);
         setMcpSessionId(mcpSessionId);
+        setBrowserZone(browserZone);
         resetTouchedOnNotNull();
     }
 }

@@ -112,6 +112,9 @@ class TestAiMigrationFrom713 {
         assertThat(rows("SELECT id, agent_mode, auto_approve, total_input_tokens, total_output_tokens "
                         + "FROM ai_chat ORDER BY id"))
                 .containsExactly("1,0,0,0,0", "2,0,0,0,0", "3,0,0,0,0");
+        // No browser time zone is known for them.
+        assertThat(rows("SELECT id, COALESCE(browser_zone, 'null') FROM ai_chat ORDER BY id"))
+                .containsExactly("1,null", "2,null", "3,null");
         // 7.13 didn't track reading, so everything already in a chat is marked read (3 has no messages).
         assertThat(rows("SELECT id, COALESCE(last_read_message_id, 'null') FROM ai_chat ORDER BY id"))
                 .containsExactly("1,104", "2,106", "3,null");

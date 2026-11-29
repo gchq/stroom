@@ -18,6 +18,7 @@ package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
+import stroom.ai.impl.tools.time.ChatBrowserZones;
 import stroom.ai.shared.AiAgentMode;
 import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatMessage;
@@ -85,6 +86,8 @@ class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
     private ExplorerService explorerService;
     @Inject
     private ExplorerNodeService explorerNodeService;
+    @Inject
+    private ChatBrowserZones chatBrowserZones;
 
     private FakeModelServer model;
     private UserRef user;
@@ -150,6 +153,22 @@ class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
         asUser(user, () -> askStroomAIService.askStroomAi(question(chat, "What is today's date?", ZONE)));
 
         assertInTheBrowsersZone(dateResult(answered(chat)));
+    }
+
+    @Test
+    void aRunCarriedOnFromAFormAfterARestartIsInTheBrowsersZone() {
+        // The node restarts while the form waits for its answer, so the zones it held in memory are lost, and the
+        // answer sends no zone: the run must read the one saved with the chat.
+        final String questions = JsonUtil.writeValueAsString(Map.of("questions", List.of(Map.of(
+                "question", "Which environment is it?", "options", List.of("Production", "Test")))), false);
+        model.callTool("ask_user", questions)
+                .callTool(TOOL, "{}")
+                .answer("Today is the date given.");
+        final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
+
+        asUser(user, () -> askStroomAIService.askStroomAi(question(chat, "What is today's date?", ZONE)));
+
+        assertInTheBrowsersZone(dateResult(answered(chat, chatBrowserZones::clearCache)));
     }
 
     @Test
@@ -225,6 +244,12 @@ class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
     // form it shows as the user would (the first option), and polling as the user's client does, so the run knows
     // the user is watching.
     private List<AiChatMessage> answered(final AiChat chat) {
+        return answered(chat, () -> {
+        });
+    }
+
+    // As above, doing beforeEachForm before answering each form.
+    private List<AiChatMessage> answered(final AiChat chat, final Runnable beforeEachForm) {
         final int chatId = chat.getId();
         final Set<Integer> handled = new HashSet<>();
         final Instant until = Instant.now().plus(Duration.ofMinutes(2));
@@ -237,6 +262,7 @@ class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
                 if (message.getMessageType() == AiMessageType.ELICITATION && handled.add(message.getId())) {
                     final ElicitationRecord form = JsonUtil.readValue(message.getMessage(), ElicitationRecord.class);
                     if (form.status() == ElicitationRecord.Status.PENDING) {
+                        beforeEachForm.run();
                         asUser(user, () -> askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(
                                 chat, message.getId(), "ACCEPT", firstOptions(form.schema()))));
                     }

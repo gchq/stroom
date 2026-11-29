@@ -155,6 +155,11 @@ public class AiChat extends TableImpl<AiChatRecord> {
      */
     public final TableField<AiChatRecord, String> MCP_SESSION_ID = createField(DSL.name("mcp_session_id"), SQLDataType.VARCHAR(255), this, "");
 
+    /**
+     * The column <code>stroom.ai_chat.browser_zone</code>.
+     */
+    public final TableField<AiChatRecord, String> BROWSER_ZONE = createField(DSL.name("browser_zone"), SQLDataType.VARCHAR(64), this, "");
+
     private AiChat(Name alias, Table<AiChatRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

@@ -73,6 +73,18 @@ public interface AiDao {
     /// @return True if the user has named the chat themselves, so it is not named automatically.
     boolean isTitleSetByUser(int chatId);
 
+    /// Saves the time zone of the browser a chat was last asked from, with the chat. When the chat was last active
+    /// is left as it is.
+    ///
+    /// @param chatId The chat.
+    /// @param zoneId The browser's time zone id.
+    void setBrowserZone(int chatId, String zoneId);
+
+    /// @param chatId The chat.
+    /// @return The time zone id of the browser the chat was last asked from, if one was saved (see
+    ///         [#setBrowserZone(int, String)]).
+    Optional<String> getBrowserZone(int chatId);
+
     /// Gives a chat the default title again, and lets it be named automatically.
     void resetChatTitle(int chatId);
 

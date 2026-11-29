@@ -356,6 +356,22 @@ class TestAiDaoImpl {
 
 
     @Test
+    void aChatKeepsTheBrowsersZoneWithoutBeingMadeActive() {
+        final AiChat chat = aiDao.createChat(UserRef.builder().uuid("user1").build());
+        final AiChat other = aiDao.createChat(UserRef.builder().uuid("user1").build());
+        final long updated = aiDao.getChat(chat.getId()).orElseThrow().getUpdateTimeMs();
+        assertThat(aiDao.getBrowserZone(chat.getId())).isEmpty();
+
+        aiDao.setBrowserZone(chat.getId(), "Australia/Sydney");
+        aiDao.setBrowserZone(chat.getId(), "Europe/London");
+
+        assertThat(aiDao.getBrowserZone(chat.getId())).contains("Europe/London");
+        assertThat(aiDao.getBrowserZone(other.getId())).isEmpty();
+        assertThat(aiDao.getBrowserZone(999_999)).isEmpty();
+        assertThat(aiDao.getChat(chat.getId()).orElseThrow().getUpdateTimeMs()).isEqualTo(updated);
+    }
+
+    @Test
     void automaticTitlesStopOnceTheUserNamesTheChat() {
         final AiChat chat = aiDao.createChat(UserRef.builder().uuid("user1").build());
         final long updated = aiDao.getChatStatuses("user1", 10).getFirst().getUpdateTimeMs();
