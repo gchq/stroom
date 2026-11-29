@@ -107,7 +107,7 @@ class TestAiGanttTooltips {
         assertThat(AiGanttTooltips.hint(levels.getSections().getFirst().tasks().get(0), true, levels))
                 .isEqualTo(AiGanttTooltips.OPEN_HINT);
         // The help says so.
-        assertThat(AiGanttTooltips.helpLines(true)).extracting(Line::value)
+        assertThat(AiGanttTooltips.helpLines(3)).extracting(Line::value)
                 .anyMatch(value -> value.contains("a marker's is a link in its tooltip once clicked"));
     }
 

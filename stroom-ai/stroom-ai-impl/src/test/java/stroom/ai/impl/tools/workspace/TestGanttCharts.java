@@ -78,6 +78,25 @@ class TestGanttCharts {
     }
 
     @Test
+    void levelsWithOneMissingAreWrittenNumberedWithNoneMissing() {
+        // A timeline with no tasks: its themes level 1, its activities level 3, which the chat's Detail drop-down
+        // offered as Themes, an empty Tasks, and Activities.
+        final List<Row> rows = List.of(
+                new Row(ms("09:00"), ms("12:00"), "Finance proposal", "day", null, null, 1, "a1", null),
+                new Row(ms("09:10"), ms("09:40"), "Word", "day", null, null, 3, "s1", "a1"),
+                new Row(ms("10:00"), ms("10:30"), "Excel", "day", null, null, 3, "s2", "a1"));
+
+        final Chart chart = GanttCharts.write(rows, new Options("Levels", UTC, true, 8, 0, 3_600));
+
+        final MermaidGantt gantt = MermaidGanttParser.parse(chart.mermaid());
+        assertThat(gantt.maxLevel()).isEqualTo(2);
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::id, Task::level, Task::parent)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("a1", 1, null),
+                        org.assertj.core.groups.Tuple.tuple("s1", 2, "a1"),
+                        org.assertj.core.groups.Tuple.tuple("s2", 2, "a1"));
+    }
+
+    @Test
     void rowsAreWrittenAsBarsAndMarkersInASectionPerLaneWithTheZoneInTheTitle() {
         final Chart chart = GanttCharts.write(List.of(
                 row("2026-11-23T09:00:00Z", "2026-11-23T09:30:00Z", "Chrome", "host-1"),

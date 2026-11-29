@@ -42,7 +42,8 @@ import java.util.stream.Collectors;
 /// in a lane merged, bars under a minimum length left out, the top labels kept and the rest shown as "Other", and
 /// at most [#MAX_BARS] bars and markers. Rows with a level of detail (a table's `level`, `id` and `parent` columns)
 /// are written with a `%% level` comment each, for the chat to draw a level at a time: they keep their own labels
-/// and ids (never merged, nor shown as "Other"), and the deepest are left out first. What more a row says of itself
+/// and ids (never merged, nor shown as "Other"), and the deepest are left out first; the levels written have none
+/// missing between them (a table's levels 1 and 3 are written 1 and 2). What more a row says of itself
 /// (what it is or how it was made, how many events it holds, what its start and end events were of) is written
 /// after it as a `%% about` comment, cut to fit, for the chat to show when its bar is pointed at; a bar merged from
 /// several has none. The events in Stroom a row starts and ends at (a marker's own), where it names them, are
@@ -507,6 +508,7 @@ final class GanttCharts {
                         : "").append(" (").append(range(bySection, options)).append(")\n");
         sb.append(INDENT).append("dateFormat ").append(DATE_FORMAT).append('\n');
         sb.append(INDENT).append("axisFormat ").append(axisFormat(bySection)).append('\n');
+        final Map<Integer, Integer> levels = levelNumbers(bySection);
         bySection.forEach((section, items) -> {
             sb.append(INDENT).append("section ").append(section).append('\n');
             for (final Item item : items) {
@@ -548,7 +550,7 @@ final class GanttCharts {
                             : " " + endRef.text()).append('\n');
                 }
                 if (item.level() > 0) {
-                    sb.append(INDENT).append("%% level ").append(item.level()).append(" |")
+                    sb.append(INDENT).append("%% level ").append(levels.get(item.level())).append(" |")
                             .append(item.parent() == null
                                     ? ""
                                     : " " + item.parent()).append(item.kind().isEmpty()
@@ -571,6 +573,24 @@ final class GanttCharts {
             }
         });
         return sb.toString();
+    }
+
+    // The level each item's level is written as: the levels the chart has, from its broadest, with none missing
+    // between them, so a timeline with no tasks (its themes level 1, its activities level 3) has two levels, Themes
+    // and Activities, in the chat's Detail drop-down, not an empty Tasks between them.
+    private static Map<Integer, Integer> levelNumbers(final Map<String, List<Item>> bySection) {
+        final List<Integer> present = bySection.values().stream()
+                .flatMap(List::stream)
+                .map(Item::level)
+                .filter(level -> level > 0)
+                .distinct()
+                .sorted()
+                .toList();
+        final Map<Integer, Integer> numbers = new HashMap<>();
+        for (int i = 0; i < present.size(); i++) {
+            numbers.put(present.get(i), present.getFirst() + i);
+        }
+        return numbers;
     }
 
     // What more is known of an item, as its `%% about` comment's parts (`<text> | <events> | <start> | <end>`, then

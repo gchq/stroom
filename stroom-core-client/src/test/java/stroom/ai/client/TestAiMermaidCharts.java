@@ -157,11 +157,45 @@ class TestAiMermaidCharts {
     }
 
     @Test
+    void aChartOfTwoLevelsOffersThemesAndActivitiesAndItsHelpSaysSo() {
+        // A timeline with no tasks, as gantt_chart writes it (its levels 1 and 3 written 1 and 2): never seen live.
+        final String text = """
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-11-23
+                    Finance proposal :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 | | theme
+                    Word :s1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                    %% level 2 | a1 | focus session
+                    Excel :s2, 2026-11-23 10:00:00, 2026-11-23 10:30:00
+                    %% level 2 | a1 | focus session
+                """;
+        final MermaidGantt gantt = AiMermaidCharts.parse(text);
+        assertThat(gantt.maxLevel()).isEqualTo(2);
+
+        final String broadest = AiMermaidCharts.chart(text);
+        assertThat(broadest).contains("<option value=\"1\" selected>Themes</option>"
+                                      + "<option value=\"2\">Activities</option></select>")
+                .doesNotContain(">Tasks</option>");
+        final String finest = AiMermaidCharts.chart(text, gantt, null, AiGanttChart.WIDTH, true, 2,
+                AiGanttChart.BY_RELATION);
+        assertThat(finest).contains("data-gantt-level=\"2\"", "<option value=\"2\" selected>Activities</option>");
+        assertThat(plot(finest)).contains("data-task-id=\"s1\"", "data-task-id=\"s2\"");
+
+        // The help names the two levels the drop-down offers.
+        assertThat(AiGanttTooltips.helpLines(gantt.maxLevel())).filteredOn(line -> "Detail".equals(line.label()))
+                .singleElement().satisfies(line -> assertThat(line.value())
+                        .startsWith("Themes or Activities (the finest spans, each with a start and end)")
+                        .doesNotContain("Tasks"));
+        assertThat(AiGanttTooltips.help(gantt.maxLevel()).asString()).contains("Themes or Activities");
+    }
+
+    @Test
     void theHelpSaysHowToUseTheChartsControls() {
-        assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::label)
+        assertThat(AiGanttTooltips.helpLines(3)).extracting(AiGanttTooltips.Line::label)
                 .containsExactly("Zoom", "Lanes", "Time", "Spans", "Events", "Detail", "Colours", "Links", "Legend",
                         "Period");
-        assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::value)
+        assertThat(AiGanttTooltips.helpLines(3)).extracting(AiGanttTooltips.Line::value)
                 .anySatisfy(value -> assertThat(value).contains("times at the band's edges"))
                 .anySatisfy(value -> assertThat(value).contains("time under the pointer"))
                 .anySatisfy(value -> assertThat(value).contains("Themes, Tasks (thematic groups and runs) or "
@@ -173,9 +207,9 @@ class TestAiMermaidCharts {
                 .anySatisfy(value -> assertThat(value).contains("open its event"))
                 .anySatisfy(value -> assertThat(value).contains("next or previous period"));
         // Without levels: no drop-downs or links to explain.
-        assertThat(AiGanttTooltips.helpLines(false)).extracting(AiGanttTooltips.Line::label)
+        assertThat(AiGanttTooltips.helpLines(0)).extracting(AiGanttTooltips.Line::label)
                 .containsExactly("Zoom", "Lanes", "Time", "Bars", "Events", "Period");
-        assertThat(AiGanttTooltips.help(false).asString()).contains("How to use this chart")
+        assertThat(AiGanttTooltips.help(0).asString()).contains("How to use this chart")
                 .doesNotContain("ai-gantt-tooltip-swatch");
     }
 

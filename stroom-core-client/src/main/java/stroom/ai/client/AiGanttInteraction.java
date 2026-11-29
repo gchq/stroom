@@ -452,7 +452,12 @@ final class AiGanttInteraction {
         tooltipFor = key;
         helpButton = button;
         button.setAttribute("aria-expanded", "true");
-        tooltip.show(AiGanttTooltips.help(chart.hasAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE)), button);
+        final MermaidGantt gantt = chart.hasAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE)
+                ? ganttOf(chart)
+                : null;
+        tooltip.show(AiGanttTooltips.help(gantt == null
+                ? 0
+                : gantt.maxLevel()), button);
         if (help == null) {
             help = Event.addNativePreviewHandler(preview -> {
                 if (preview.getTypeInt() == Event.ONKEYDOWN

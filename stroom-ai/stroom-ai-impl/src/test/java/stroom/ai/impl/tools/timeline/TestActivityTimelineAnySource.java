@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -59,6 +60,8 @@ import stroom.ai.impl.tools.streams.StreamProvenance.StreamSource;
 import stroom.ai.impl.tools.workspace.GanttChartTool;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.ai.shared.MermaidGantt;
+import stroom.ai.shared.MermaidGanttParser;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.explorer.shared.ExplorerConstants;
@@ -2275,6 +2278,31 @@ class TestActivityTimelineAnySource {
                 "timeZone", "UTC")));
         assertThat(themeRows()).as("week lanes").singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("start", "2026-11-10T23:56:00Z").containsEntry("week", "Week of 2026-11-09"));
+    }
+
+    @Test
+    void aTimelineWithNoTasksHasTwoLevelsThemesAndActivities() {
+        // The week's spans in one theme, none merged into a task nor any run: levels 1 and 3 only in levels.csv,
+        // which the chat draws as two levels, Themes and Activities.
+        week();
+
+        final Map<String, Object> result = json(mcpWith(oneThemeModel()), arguments(Map.of("view", "levels",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeZone", "UTC")));
+
+        assertThat((Map<String, Object>) result.get("levels")).containsEntry("tasks", 0L);
+        final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
+                .orElseThrow());
+        assertThat(levels).extracting(row -> row.get("level")).containsOnly("1", "3").contains("1", "3");
+        final Map<String, Object> chart = ((List<Map<String, Object>>) ((Map<String, Object>) result.get("view"))
+                .get("gantt_charts")).getFirst();
+        final ToolResult drawn = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
+                JsonUtil.writeValueAsString(chart, false)), ToolCalls.inChat(CHAT, files.workspace()));
+        assertThat(drawn.charts()).as(drawn.text()).hasSize(1);
+        final MermaidGantt gantt = MermaidGanttParser.parse(drawn.charts().values().iterator().next());
+        assertThat(gantt.maxLevel()).isEqualTo(2);
+        assertThat(gantt.getSections()).flatExtracting(MermaidGantt.Section::tasks)
+                .filteredOn(task -> task.level() == 2).isNotEmpty()
+                .allSatisfy(task -> assertThat(task.parent()).isEqualTo("a1"));
     }
 
     // The level-1 rows of the last run's levels table of its themes (`a1`...), not the periods' bands.
