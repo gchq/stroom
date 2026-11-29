@@ -339,7 +339,9 @@ final class TimelineTables {
             activityRows.add(List.of(row.activity(), row.label(), row.day().toString(), iso(row.start()),
                     row.marker()
                             ? iso(row.start())
-                            : iso(row.end()), minutes(row.activeMs()), String.join(" ", row.spans()),
+                            : iso(row.end()), row.marker()
+                            ? ""
+                            : minutes(row.activeMs()), String.join(" ", row.spans()),
                     TimelineSpans.typesText(row.actions()), String.join("; ", row.lanes()),
                     String.join("; ", row.evidence()), NullSafe.string(row.startEvent()),
                     NullSafe.string(row.endEvent()), row.barLabel(), ref(row.startRef()), row.marker()
@@ -409,7 +411,7 @@ final class TimelineTables {
                 activityRows.size(),
                 distinct(spanRows, SPAN_LANE), distinct(activityRows, 2), distinct(activityRows, 1),
                 distinct(spanRows, SPAN_SOURCE), distinct(activityRows, ACTIVITY_COLUMNS.indexOf("week")),
-                findingsPath);
+                findingsPath, ThemeFigures.of(ACTIVITY_COLUMNS, activityRows, eventColumns, eventRows));
     }
 
     // What a level's row was made of, `;`-separated: at most MADE_OF_LISTED ids, the rest counted.
@@ -1251,6 +1253,8 @@ final class TimelineTables {
     /// @param activityWeeks  The themes' weeks (the levels chart's rows past a week, [TimelineWindow#byWeek]).
     /// @param findings       The targeted silences' findings ([TimelineSilences]), the columns alone where there are
     ///                       none.
+    /// @param themeFigures   Each theme's own figures, from its rows of `themes.csv` and `events.csv`
+    ///                       ([ThemeFigures]), the most active first; empty where the run didn't characterise.
     record Files(WorkspacePath sessions,
                  WorkspacePath actions,
                  WorkspacePath events,
@@ -1270,7 +1274,8 @@ final class TimelineTables {
                  int activityNames,
                  int sourceLanes,
                  int activityWeeks,
-                 WorkspacePath findings) {
+                 WorkspacePath findings,
+                 List<ThemeFigures.Figure> themeFigures) {
 
     }
 

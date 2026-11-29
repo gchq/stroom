@@ -625,7 +625,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                  + "user's events, at most 10). Data-quality flags for missing events; a "
                                  + "source silent on one host while reporting from others is a finding "
                                  + "(timeline-findings.csv). A partial timeline leads 'Incomplete:'. "
-                                 + "includeTargets adds what was done to the person, apart from their activity.")
+                                 + "includeTargets adds what was done to the person, apart from their activity. "
+                                 + "themes or tasks redraw the last run's chart for only those, from its saved "
+                                 + "tables (no new scan or model calls).")
                         .chatOnly(" Its tables draw as timelines with gantt_chart (dashboards group) as they are; "
                                   + "the result gives the arguments for the view.")
                         .build())
@@ -736,6 +738,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                          + "otherwise).")
                         .addBooleanProperty(CHARACTERISE_ARG, "True to find what the user was working on: the "
                                                               + "themes the spans make up.")
+                        .addProperty(TimelineRedraw.THEMES_ARG, stringArraySchema("Optional: theme labels or ids "
+                                                                                  + "of the last run (same "
+                                                                                  + "entity, period, sources) to "
+                                                                                  + "redraw its chart for."))
+                        .addProperty(TimelineRedraw.TASKS_ARG, stringArraySchema("Optional: task labels or ids "
+                                                                                 + "(levels.csv level 2), as "
+                                                                                 + "themes."))
                         .addProperty(CORRECTIONS_ARG, ArraySchema.builder().items(ObjectSchema.builder()
                                         .description("{move: <span or item id>, to: <theme id, not_work or "
                                                      + "unclear>}, {merge: [<theme id>, ...]} (into the "
@@ -767,6 +776,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     @Override
     protected ToolResult run(final ToolCall request, final ToolCallContext context) {
+        // Some themes or tasks of the last run: its chart redrawn for them from its saved tables, nothing read.
+        final TimelineRedraw.Asked redraw = TimelineRedraw.asked(argsMap(request));
+        if (redraw.any()) {
+            return redraw(request, context, redraw);
+        }
         // Where the call names no sources, the table or dashboard attached to the chat gives them: a table its
         // time range too, as the period where the call gives none, only where its query is what is read (decided by
         // the user 2026-11-28), which the sources' choice says.
@@ -1290,6 +1304,90 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 return null;
             }
         };
+    }
+
+    // The last run's chart redrawn for some of its themes or tasks, from the tables it saved, where they are of the
+    // run the call asks for (TimelineRedraw): no new scan, no model calls (chat 200, 2026-11-29).
+    private ToolResult redraw(final ToolCall request,
+                              final ToolCallContext context,
+                              final TimelineRedraw.Asked asked) {
+        if (argsMap(request).get(CORRECTIONS_ARG) != null) {
+            throw new WorkspaceException(CORRECTIONS_ARG + " need a new run: call without "
+                                         + TimelineRedraw.THEMES_ARG + " and " + TimelineRedraw.TASKS_ARG + ".");
+        }
+        final SessionWorkspace workspace = sessionWorkspace(context);
+        final String entity = who(request).label();
+        final String folder = FOLDER + safe(entity) + "/";
+        final ToolTimeZone zone = timeZone(request, context);
+        final Period given = stringArg(request, TIME_FROM_ARG) == null && stringArg(request, TIME_TO_ARG) == null
+                ? null
+                : period(request, zone, System.currentTimeMillis());
+        final TimelineSnapshot saved = TimelineRedraw.sameRun(TimelineSnapshot.read(workspace, folder), entity,
+                given == null
+                        ? null
+                        : given.fromMs(), given == null
+                        ? null
+                        : given.toMs(), sourceNames(request));
+        context.progress().report("Redrawing the timeline's chart from its saved tables");
+        final TimelineRedraw.Restricted restricted = TimelineRedraw.restrict(workspace, folder, asked);
+        final Period period = new Period(saved.fromMs(), saved.toMs(), new TimeRange(null,
+                Instant.ofEpochMilli(saved.fromMs()).toString(), Instant.ofEpochMilli(saved.toMs()).toString()));
+        final View view = view(request);
+        final List<Map<String, Object>> charts = new ArrayList<>();
+        if (view != View.SPANS) {
+            charts.add(TimelineResult.levelsChart(restricted.levels().toString(), saved.entity(), saved.lanes(),
+                    period, saved.incomplete()));
+        }
+        if (view != View.LEVELS && restricted.spans() != null) {
+            charts.add(TimelineResult.spansChart(restricted.spans().toString(), saved.entity(),
+                    TimelineLanes.parse(saved.lanes()), saved.incomplete()));
+        }
+        final Map<String, Object> structured = TimelineRedraw.structured(saved, restricted, charts, zone);
+        if (!context.session().isChat()) {
+            return ToolResult.text(JsonUtil.writeValueAsString(structured, false)).withStructuredContent(structured);
+        }
+        final GanttChartTool.Drawn chart = charts.isEmpty()
+                ? null
+                : readyChart(workspace, charts.getFirst(), zone, period);
+        final ToolResult result = ToolResult.text(TimelineRedraw.markdown(saved, restricted, view, charts,
+                chart == null
+                        ? null
+                        : chart.text(), zone)).withStructuredContent(structured);
+        return chart == null
+                ? result
+                : result.withChart(chart.id(), chart.mermaid());
+    }
+
+    // The sources a call names, by the names a run gives them (a source's name, else its index's): an index given by
+    // uuid or name read as the index's name where the user can use one of it; empty for none, all or ask.
+    private List<String> sourceNames(final ToolCall request) {
+        final Object given = argsMap(request).get(SOURCES_ARG);
+        final List<Object> items = given instanceof final List<?> list
+                ? new ArrayList<>(list)
+                : given == null
+                        ? List.of()
+                        : List.of(given);
+        final List<String> names = new ArrayList<>();
+        for (final Object item : items) {
+            final String index = text(item instanceof final Map<?, ?> map
+                    ? map.get(INDEX_KEY)
+                    : item);
+            final String name = item instanceof final Map<?, ?> map
+                    ? text(map.get(NAME_KEY))
+                    : null;
+            if (ALL_SOURCES.equalsIgnoreCase(index) || ASK_SOURCES.equalsIgnoreCase(index)) {
+                return List.of();
+            }
+            if (name != null) {
+                names.add(name);
+            } else if (index != null) {
+                final List<DocRef> found = dataSourceAccess.find(index);
+                names.add(found.size() == 1
+                        ? found.getFirst().getName()
+                        : index);
+            }
+        }
+        return names;
     }
 
     // A chart drawn as gantt_chart draws it, or null if it can't be (gantt_chart then says why): its title naming the
@@ -4488,7 +4586,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     @SuppressWarnings("unchecked")
     /// Removes the tables an older Stroom wrote by other names ([#OLD_FILES]) from the timeline's folder, so none is
-    /// read beside the ones this run wrote.
+    /// read beside the ones this run wrote, and the last run's tables redrawn for some themes or tasks
+    /// ([TimelineRedraw#redrawn]).
     ///
     /// @param workspace The chat's workspace.
     /// @param folder    The timeline's folder.
@@ -4499,6 +4598,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 workspace.delete(path);
             }
         }
+        // The last run's tables redrawn for some themes or tasks, which are of its ids.
+        TimelineRedraw.redrawn(workspace, folder).forEach(workspace::delete);
     }
 
     private static Map<String, Map<String, Object>> readCache(final SessionWorkspace workspace,

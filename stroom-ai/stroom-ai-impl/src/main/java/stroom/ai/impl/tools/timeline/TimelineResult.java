@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.accounts.AccountLinking;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.sequence.KeyGroupSource;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Activity;
 import stroom.ai.impl.tools.timeline.ActivityCharacterisation.Characterised;
 import stroom.ai.impl.tools.timeline.PairInference.Candidate;
@@ -61,6 +62,12 @@ final class TimelineResult {
 
     /// The sessions and themes shown in the result; the rest are in the tables.
     static final int SHOWN = 15;
+    // How a dense chart is drawn for one theme: redrawn from the saved tables (chat 200).
+    private static final String ONE_THEME = TimelineRedraw.THEMES_ARG + " with its label or id, which redraws the "
+                                            + "chart from the saved tables";
+    /// What the active time by host and application is said to be, so it isn't taken for the themes' (chat 200).
+    static final String BY_APPLICATION = "Active time by host (or source) and application (or place), not by "
+                                         + "theme (each theme's own figures are with the themes)";
     /// Which table answers "which events make up a span": one line in the result.
     static final String MEMBERSHIP = "Which events make up an activity (a span), a task, a theme or a period: "
                                      + "events.csv's span, task (a thematic span or run), theme "
@@ -241,7 +248,9 @@ final class TimelineResult {
             map.put("borderline_pairs", run.borderline().stream().map(candidate -> borderline(run, candidate))
                     .toList());
         }
-        // Active time by lane and label over the period (focus sessions and activity periods), the most first.
+        // Active time by lane and label over the period (focus sessions and activity periods), the most first: not
+        // the themes' (chat 200's answer gave a theme an application's minutes).
+        map.put("rows_are", BY_APPLICATION);
         map.put("columns", List.of("host", "process", "sessions", "active_minutes"));
         map.put("rows", byApplication(run.built().combined()).stream()
                 .map(row -> List.<Object>of(row.host(), row.process(), row.sessions(),
@@ -284,7 +293,7 @@ final class TimelineResult {
         if (run.characterised() != null) {
             map.put("characterisation", characterisation(run.characterised(), files, timeline.sessions().size()
                                                                                      + (int) run.built()
-                    .count(Kind.ACTIVITY)));
+                    .count(Kind.ACTIVITY), run.zone()));
         }
         if (run.learned() != null && (!run.learned().lines().isEmpty() || !run.learned().borderline().isEmpty())) {
             final Map<String, Object> learned = new LinkedHashMap<>();
@@ -557,8 +566,7 @@ final class TimelineResult {
             charts.add(activitiesChart(run, files));
             if (isDense(run, files, true)) {
                 dense.add("the levels view has " + files.activityRows() + " bars in " + activityLanes(run, files)
-                          + " lanes: draw one day (timeFrom and timeTo) or one theme (table, filtering "
-                          + files.levels() + " by theme, into a new file)");
+                          + " lanes: draw one day (timeFrom and timeTo) or one theme (" + ONE_THEME + ")");
             }
         }
         if (run.view() != View.LEVELS) {
@@ -566,7 +574,9 @@ final class TimelineResult {
             if (isDense(run, files, false)) {
                 dense.add("the spans view has " + files.spanRows() + " bars in " + spanLanes(run, files)
                           + " lanes, too many for one chart: draw one day (timeFrom and timeTo) or one theme "
-                          + "(table, filtering " + files.spans() + " by theme, into a new file)");
+                          + (run.characterised() == null
+                        ? "(table, filtering " + files.spans() + " by theme, into a new file)"
+                        : "(" + ONE_THEME + ")"));
             }
         }
         map.put("gantt_charts", charts);
@@ -701,21 +711,38 @@ final class TimelineResult {
     // lane, with no day sections.
     // Lanes by day are a row a week past a week (decided by the user 2026-11-29: chat 199's 30 days were 23 rows).
     private static Map<String, Object> activitiesChart(final TimelineRun run, final Files files) {
-        final boolean oneLane = isCombined(run.lanes());
-        final String byTime = TimelineWindow.byWeek(run.period())
+        return levelsChart((files.levelRows() > 0
+                ? files.levels()
+                : files.activities()).toString(), run.entity(), run.lanes(), run.period(),
+                TimelineCompleteness.reasons(run));
+    }
+
+    /// The gantt_chart arguments of a levels (or themes) table's chart, as a timeline's result gives them.
+    ///
+    /// @param path    The table.
+    /// @param entity  Whose timeline it is.
+    /// @param lanes   The lanes asked for, or null for the default (by day).
+    /// @param period  The timeline's period.
+    /// @param reasons Why the timeline is incomplete; empty if it is whole.
+    /// @return The arguments.
+    static Map<String, Object> levelsChart(final String path,
+                                           final String entity,
+                                           final String lanes,
+                                           final TimelineRun.Period period,
+                                           final List<String> reasons) {
+        final boolean oneLane = isCombined(lanes);
+        final String byTime = TimelineWindow.byWeek(period)
                 ? "week"
                 : "day";
-        return chart((files.levelRows() > 0
-                ? files.levels()
-                : files.activities()).toString(), "bar_label", oneLane
+        return chart(path, "bar_label", oneLane
                 ? GanttChartTool.ONE_LANE
-                : isByTheme(run.lanes())
+                : isByTheme(lanes)
                         ? "theme_label"
-                        : byTime, TimelineCompleteness.title(run.entity() + (oneLane
+                        : byTime, TimelineCompleteness.title(entity + (oneLane
                 ? ": themes"
-                : ": themes by " + (isByTheme(run.lanes())
+                : ": themes by " + (isByTheme(lanes)
                         ? TimelineLanes.THEME
-                        : byTime)), TimelineCompleteness.reasons(run)));
+                        : byTime)), reasons));
     }
 
     // True for lanes by theme (as an older Stroom named it, by activity, too).
@@ -732,13 +759,27 @@ final class TimelineResult {
 
     // The spans' chart: its lanes the lane column, as chosen (by host unless the call chose otherwise).
     private static Map<String, Object> spansChart(final TimelineRun run, final Files files) {
-        final TimelineLanes.Choice choice = run.laneChoice().choice();
-        return chart(files.spans().toString(), "label", "lane", TimelineCompleteness.title(run.entity()
+        return spansChart(files.spans().toString(), run.entity(), run.laneChoice().choice(),
+                TimelineCompleteness.reasons(run));
+    }
+
+    /// The gantt_chart arguments of a spans table's chart, as a timeline's result gives them.
+    ///
+    /// @param path    The table.
+    /// @param entity  Whose timeline it is.
+    /// @param choice  The lanes drawn, or null for the default (by host).
+    /// @param reasons Why the timeline is incomplete; empty if it is whole.
+    /// @return The arguments.
+    static Map<String, Object> spansChart(final String path,
+                                          final String entity,
+                                          final TimelineLanes.Choice choice,
+                                          final List<String> reasons) {
+        return chart(path, "label", "lane", TimelineCompleteness.title(entity
                 + (choice != null && choice.combined()
                 ? ": spans"
                 : ": spans by " + (choice == null || choice.isDefault()
                         ? TimelineLanes.HOST
-                        : choice.text())), TimelineCompleteness.reasons(run)));
+                        : choice.text())), reasons));
     }
 
     private static boolean isDense(final TimelineRun run, final Files files, final boolean activities) {
@@ -780,6 +821,34 @@ final class TimelineResult {
         return map;
     }
 
+    // Each theme's own figures, by its id.
+    private static Map<String, ThemeFigures.Figure> figures(final Files files) {
+        final Map<String, ThemeFigures.Figure> byId = new LinkedHashMap<>();
+        NullSafe.list(files.themeFigures()).forEach(figure -> byId.put(figure.id(), figure));
+        return byId;
+    }
+
+    // The themes, the most active first (by their own figures), those with no rows last in their order.
+    private static List<Activity> ordered(final Characterised characterised,
+                                          final Map<String, ThemeFigures.Figure> figures) {
+        final List<String> order = new ArrayList<>(figures.keySet());
+        return characterised.activities().stream()
+                .sorted(Comparator.comparingInt(activity -> {
+                    final int at = order.indexOf(activity.id());
+                    return at < 0
+                            ? Integer.MAX_VALUE
+                            : at;
+                }))
+                .toList();
+    }
+
+    // A theme's own figures; none (zero) where it has no rows.
+    private static ThemeFigures.Figure figureOf(final Activity activity,
+                                                final Map<String, ThemeFigures.Figure> figures) {
+        return figures.getOrDefault(activity.id(), new ThemeFigures.Figure(activity.id(), activity.label(), 0, 0, 0,
+                null, null));
+    }
+
     // An activity's minor parts, said apart so they stay in view without shaping its name (asked for by the user,
     // 2026-11-26; seen in chat 197: a 6-second archive named seven hours of build work).
     static String alsoInIt(final Activity activity) {
@@ -793,10 +862,13 @@ final class TimelineResult {
 
     private static Map<String, Object> characterisation(final Characterised characterised,
                                                         final Files files,
-                                                        final int sessions) {
+                                                        final int sessions,
+                                                        final ToolTimeZone zone) {
         final Map<String, Object> map = new LinkedHashMap<>();
         final List<Map<String, Object>> activities = new ArrayList<>();
-        for (final Activity activity : characterised.activities()) {
+        final Map<String, ThemeFigures.Figure> figures = figures(files);
+        final List<Activity> ordered = ordered(characterised, figures);
+        for (final Activity activity : ordered.stream().limit(ThemeFigures.SHOWN).toList()) {
             final Map<String, Object> one = new LinkedHashMap<>();
             one.put("id", activity.id());
             one.put("label", activity.label());
@@ -804,9 +876,10 @@ final class TimelineResult {
             one.put("found_by", activity.fromModel()
                     ? "the model (a theme several items share)"
                     : "the sessions' graph (Leiden clusters)");
+            // Its own figures, as its rows of themes.csv and its events give them (chat 200).
+            one.putAll(ThemeFigures.structured(figureOf(activity, figures), zone));
             one.put("sessions", activity.sessionCount());
             one.put("items", activity.items());
-            one.put("active_minutes", Math.round(activity.activeMs() / 6_000.0) / 10.0);
             NullSafe.consume(activity.reason(), reason -> one.put("reason", reason));
             one.put("applications", activity.applications());
             one.put("artifacts", activity.artifacts());
@@ -820,6 +893,9 @@ final class TimelineResult {
             activities.add(one);
         }
         map.put("themes", activities);
+        if (ordered.size() > ThemeFigures.SHOWN) {
+            map.put("themes_more", "+" + (ordered.size() - ThemeFigures.SHOWN) + " more in " + files.activities());
+        }
         map.put("sessions_in_no_theme", sessions - (int) characterised.sessions().values().stream()
                 .filter(placement -> placement.activity().startsWith("a"))
                 .count());
@@ -1068,7 +1144,7 @@ final class TimelineResult {
         if (run.targets() != null) {
             sb.append(TimelineTargets.markdown(run.targets(), zoneId));
         }
-        sb.append("\nActive time by host (or source) and application (or place):\n\n| host | process | sessions | "
+        sb.append("\n").append(BY_APPLICATION).append(":\n\n| host | process | sessions | "
                   + "active minutes |\n| --- | --- | --- | --- |\n");
         byApplication(run.built().combined()).stream().limit(SHOWN).forEach(row -> sb.append("| ")
                 .append(row.host()).append(" | ").append(row.process()).append(" | ").append(row.sessions())
@@ -1094,11 +1170,14 @@ final class TimelineResult {
         final Characterised characterised = run.characterised();
         if (characterised != null) {
             sb.append("\nWhat ").append(run.entity()).append(" was working on, the themes (labels are inferences "
-                                                              + "from the evidence):\n");
-            for (final Activity activity : characterised.activities().stream().limit(SHOWN).toList()) {
-                sb.append("- ").append(activity.id()).append(" \"").append(activity.label()).append("\": ")
-                        .append(activity.sessionCount()).append(" session(s), ")
-                        .append(Math.round(activity.activeMs() / 6_000.0) / 10.0).append(" active minutes, ")
+                                                              + "from the evidence), the most active first, each "
+                                                              + "with its own figures (its rows of ")
+                    .append(files.activities()).append(" and its events), times in ").append(run.zone().id())
+                    .append(":\n");
+            final Map<String, ThemeFigures.Figure> figures = figures(files);
+            final List<Activity> ordered = ordered(characterised, figures);
+            for (final Activity activity : ordered.stream().limit(ThemeFigures.SHOWN).toList()) {
+                sb.append("- ").append(ThemeFigures.line(figureOf(activity, figures), run.zone())).append(", ")
                         .append(activity.items()).append(" item(s); ").append(String.join(", ",
                                 activity.applications())).append(activity.artifacts().isEmpty()
                                 ? ""
@@ -1107,6 +1186,10 @@ final class TimelineResult {
                         .append(activity.fromModel()
                                 ? " (a theme the model found in several items)"
                                 : "").append('\n');
+            }
+            if (ordered.size() > ThemeFigures.SHOWN) {
+                sb.append("- +").append(ordered.size() - ThemeFigures.SHOWN).append(" more in ")
+                        .append(files.activities()).append('\n');
             }
             sb.append(itemsText(characterised, files.items()));
             characterised.notes().forEach(note -> sb.append("- ").append(note).append('\n'));

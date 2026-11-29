@@ -63,20 +63,29 @@ import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
@@ -790,6 +799,137 @@ class TestActivityTimelineTool {
                 "\"text\":\"Quarterly budget review\""));
     }
 
+    /// Chat 200 (2026-11-29): the answer gave the themes the per-application minutes, and a later sum over
+    /// themes.csv disagreed with them. Each theme's line gives its own figures, the ones its rows of themes.csv and
+    /// its events in events.csv give, the most active first; the per-application table says it isn't by theme.
+    @Test
+    void theThemesAreListedMostActiveFirstWithTheFiguresTheirRowsOfTheTablesGive() throws IOException {
+        final String text = characterised(Map.of(), new ArrayList<>());
+
+        final List<CSVRecord> themes = csv(FOLDER + ActivityTimelineTool.THEMES_FILE);
+        final List<CSVRecord> events = csv(FOLDER + ActivityTimelineTool.EVENTS_FILE);
+        final Map<String, Long> tenths = new LinkedHashMap<>();
+        final Map<String, Set<String>> spans = new LinkedHashMap<>();
+        final Map<String, String> labels = new LinkedHashMap<>();
+        for (final CSVRecord row : themes) {
+            if (row.get("theme").startsWith("a")) {
+                labels.put(row.get("theme"), row.get("theme_label"));
+                tenths.merge(row.get("theme"), row.get("active_minutes").isEmpty()
+                        ? 0L
+                        : Math.round(Double.parseDouble(row.get("active_minutes")) * 10), Long::sum);
+                spans.computeIfAbsent(row.get("theme"), theme -> new HashSet<>()).addAll(Stream.of(row.get("spans")
+                        .split(" ")).filter(span -> !span.isBlank()).toList());
+            }
+        }
+        assertThat(labels).as(text).isNotEmpty();
+        final List<Integer> at = new ArrayList<>();
+        for (final String theme : labels.keySet()) {
+            final long held = events.stream().filter(row -> row.get("theme").equals(theme)).count();
+            final String line = "- " + theme + " \"" + labels.get(theme) + "\": " + tenths.get(theme) / 10.0
+                                + " active minutes, " + spans.get(theme).size() + " span(s), " + held + " event(s), "
+                                + "first ";
+            assertThat(text).as(text).contains(line);
+            at.add(text.indexOf(line));
+        }
+        // The most active first.
+        final List<String> byText = labels.keySet().stream()
+                .sorted(Comparator.comparingInt(theme -> text.indexOf("- " + theme + " \"")))
+                .toList();
+        assertThat(byText).isSortedAccordingTo(Comparator.comparingLong((String theme) -> tenths.get(theme))
+                .reversed());
+        assertThat(at).doesNotContain(-1);
+        assertThat(text).contains("Active time by host (or source) and application (or place), not by theme");
+    }
+
+    /// Chat 200 (2026-11-29): "make that software development" was drawn with gantt_chart over themes.csv, losing
+    /// the levels, the week rows, the colours and the events' links. themes redraws the last run's chart for them
+    /// from its saved tables: nothing is read again and the model isn't asked.
+    @Test
+    void aThemeOfTheLastRunIsRedrawnFromItsSavedTablesWithNoScanAndNoModelCall() throws IOException {
+        characterised(Map.of(), new ArrayList<>());
+        final CSVRecord first = csv(FOLDER + ActivityTimelineTool.THEMES_FILE).stream()
+                .filter(row -> row.get("theme").startsWith("a"))
+                .findFirst()
+                .orElseThrow();
+        final String theme = first.get("theme");
+        final String label = first.get("theme_label");
+        final int scans = streams.scanned().size();
+        final ModelSideCalls refusing = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                throw new AssertionError("The model was asked: " + question.user());
+            }
+        };
+        final Map<String, Object> redraw = new LinkedHashMap<>(arguments(Map.of("view", "both")));
+        // Matched ignoring case, where nothing matches exactly.
+        redraw.put("themes", List.of(label.toUpperCase(Locale.ROOT)));
+
+        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+                JsonUtil.writeValueAsString(redraw, false)), chat(refusing));
+
+        assertThat(streams.scanned()).hasSize(scans);
+        assertThat(result.text()).as(result.text())
+                .contains("redrawn for theme(s) " + theme + " \"" + label + "\" only", "no new scan and no model "
+                                                                                      + "calls")
+                .contains("- " + theme + " \"" + label + "\": ");
+        final String levels = FOLDER + TimelineRedraw.LEVELS_PREFIX + theme + ".csv";
+        final List<CSVRecord> rows = csv(levels);
+        assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row.get("theme")).isEqualTo(theme));
+        assertThat(rows).anySatisfy(row -> assertThat(row.get("level")).isEqualTo("1"));
+        assertThat(files.content(levels).orElseThrow().lines().findFirst())
+                .isEqualTo(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE).orElseThrow().lines()
+                        .findFirst());
+        assertThat(csv(FOLDER + TimelineRedraw.SPANS_PREFIX + theme + ".csv"))
+                .allSatisfy(row -> assertThat(row.get("theme")).isEqualTo(theme));
+        // The timeline's own chart of them: its levels, the table it was drawn from (whose events.csv lists a
+        // bar's events) and its series' colours.
+        assertThat(onlyChart(result)).contains("%% table " + levels, "%% level 1", "%% series " + label);
+    }
+
+    @Test
+    void aRedrawIsRefusedWhereTheSavedTablesArentOfTheRunAskedForOrTheThemeIsntOneOfThem() {
+        final Map<String, Object> noRun = new LinkedHashMap<>(arguments(Map.of("themes", List.of("Anything"))));
+        assertThat(text(chat(ModelSideCalls.NONE), noRun)).startsWith("Error: No timeline of jsmith is saved in "
+                                                                      + "this chat.");
+
+        characterised(Map.of(), new ArrayList<>());
+
+        final Map<String, Object> unknown = new LinkedHashMap<>(arguments(Map.of("themes", List.of("Nothing like "
+                                                                                                    + "it"))));
+        assertThat(text(chat(ModelSideCalls.NONE), unknown))
+                .startsWith("Error: No theme of the saved timeline is 'Nothing like it' (matched by id or label, "
+                            + "exactly, else ignoring case). Its themes: a1 \"");
+        final Map<String, Object> otherPeriod = new LinkedHashMap<>(arguments(Map.of("themes", List.of("a1"),
+                "timeTo", "2026-11-10T13:00:00Z")));
+        assertThat(text(chat(ModelSideCalls.NONE), otherPeriod))
+                .startsWith("Error: The saved timeline of jsmith is of 2026-11-10T00:00:00Z to 2026-11-10T12:00:00Z, "
+                            + "not the period asked for");
+        final Map<String, Object> otherSources = new LinkedHashMap<>(arguments(Map.of("themes", List.of("a1"),
+                "sources", List.of("Endpoint"))));
+        assertThat(text(chat(ModelSideCalls.NONE), otherSources)).startsWith("Error: The saved timeline of jsmith "
+                                                                              + "read ");
+        final Map<String, Object> corrected = new LinkedHashMap<>(arguments(Map.of("themes", List.of("a1"),
+                "corrections", List.of(Map.of("rename", "a1", "label", "X")))));
+        assertThat(text(chat(ModelSideCalls.NONE), corrected)).startsWith("Error: corrections need a new run");
+
+        // No period or sources given: the saved run's. A new run removes what was redrawn from the last.
+        assertThat(text(mcp(), Map.of("entity", "jsmith", "themes", List.of("a1"))))
+                .contains("\"new_scan\":false", "\"model_calls\":0", TimelineRedraw.LEVELS_PREFIX + "a1.csv");
+        assertThat(files.content(FOLDER + TimelineRedraw.LEVELS_PREFIX + "a1.csv")).isPresent();
+        characterised(Map.of(), new ArrayList<>());
+        assertThat(files.content(FOLDER + TimelineRedraw.LEVELS_PREFIX + "a1.csv")).isEmpty();
+    }
+
     @Test
     void aSourceThatIsntAnElasticIndexOrNamesAFieldOrRoleItHasntIsRefused() {
         final Map<String, Object> lucene = new LinkedHashMap<>(endpointSource(false));
@@ -940,6 +1080,14 @@ class TestActivityTimelineTool {
                 .build();
         return tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(call, false)),
                 context).text();
+    }
+
+    // A table of the workspace, its rows by its header.
+    private List<CSVRecord> csv(final String path) throws IOException {
+        try (CSVParser parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get()
+                .parse(new StringReader(files.content(path).orElseThrow()))) {
+            return parser.getRecords();
+        }
     }
 
     private Map<String, Object> arguments(final Map<String, Object> more) {

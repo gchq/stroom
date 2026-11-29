@@ -130,7 +130,8 @@ for that user alone as the streaming join reads a side, and worked out in code.
 - A period covers at most 30 days unless the user agrees to more in the tool's form (refused past 30 where no form
   can be shown), and never more than 90. The levels chart has a row a day up to 7 days, past that a row a week. The
   result names the previous and next periods of the same length (the next never past now): the user's "previous
-  period" or "next period".
+  period" or "next period". A timeline's period is the one asked for: comparing it with all time doesn't make it
+  partial; say the period instead.
 - Spans: a focus session runs from a focus to the next focus, an idle start, or the idle cap (30 minutes by
   default, `idleCap`). A pair (`Process/Execute` to `Process/Terminate` by ProcessId, a lock to its unlock, a skill's
   Event chains, a source's `pairs`, or two types inferred from the user's own events: alternating for 90% of keys,
@@ -150,6 +151,10 @@ for that user alone as the streaming join reads a side, and worked out in code.
   a model outside the conversation, near-duplicate texts asked once. Labels are inferences. The user picks the model effort, once: Quick (code alone; without a form,
   unless `effort` says otherwise), Standard (at most `characteriseMaxCalls` model calls, flagged days and the most
   recent first) or Thorough (everything); `effort` gives their choice where no form can be shown. Corrections (`move`, `merge`, `rename`) are kept with the chat.
+- `themes` or `tasks` (labels or ids) redraws the last run's chart (levels and spans, with its week or day rows,
+  colours and events) for only those, from its saved tables, with no new scan or model calls: a follow-up such as
+  "show only X" uses it, not gantt_chart over the CSVs. The result lists each theme's own figures (active minutes,
+  spans, events, first and last); the active time by host and application is not by theme.
 - On a dashboard: a dashboard can't read the chat's workspace, so propose_timeline_dashboard writes spans.csv or
   levels.csv, as it is, as a CSV Data Connection (typed, `start` its time field, a dated snapshot named for the
   entity and period) with its timeline chart, in a folder the user chooses, then a dashboard of them. It holds the

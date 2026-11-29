@@ -169,7 +169,7 @@ offered in modes:
 
 ### Description
 
-Builds one user's (or entity's) activity timeline for a period from any Elastic Index sources, in code. Four tiers: themes (what the user was working on), the tasks in them (thematic groups and runs), the activities: the finest spans, each with a start and end (focus sessions where a source records where attention moved, e.g. window focus; pairs from a start to its end, e.g. a process's start and end, the schema's, a skill's, or inferred from the user's own events; spans bounded by a key, e.g. a session id; activity periods, the actions in neither close in time, by host or source), and the events (one per Events XML document). Each source is read once, each event counted once (by its raw stream and record, so a reprocessed event or one in two indexes isn't doubled); its fields (user, host, type, object...) mapped once per index: userField and the call's, the AGENTS doc's ## Fields, the feeding pipelines' index plans (each event its own pipeline's where they differ), the index's documentation, a convention, else asked (where plans differ and nothing names the field: each event's stream traced to its indexing pipeline, else its Events XML at the thing's path, else not read; said per source). Roles by event type: typeRoles or the skill's, the catalogue of the stream's translation, the AGENTS doc's ## Event types, the schema's element and Action, else the codes classified (offered as ## Event types lines). Events XML only for what the index doesn't map (an unsettled code classified once from a few of its events, read first, the rest read for their keys within the cap), named to add to its plan; the user and time always the index's. Past the events cap a day-by-day overview comes instead, to pick days. Omit sources to ask the user which (over MCP: the AGENTS doc's ## Sources, else the indexes holding the user's events, at most 10). Data-quality flags for missing events; a source silent on one host while reporting from others is a finding (timeline-findings.csv). A partial timeline leads 'Incomplete:'. includeTargets adds what was done to the person, apart from their activity. Its tables draw as timelines with gantt_chart (dashboards group) as they are; the result gives the arguments for the view.
+Builds one user's (or entity's) activity timeline for a period from any Elastic Index sources, in code. Four tiers: themes (what the user was working on), the tasks in them (thematic groups and runs), the activities: the finest spans, each with a start and end (focus sessions where a source records where attention moved, e.g. window focus; pairs from a start to its end, e.g. a process's start and end, the schema's, a skill's, or inferred from the user's own events; spans bounded by a key, e.g. a session id; activity periods, the actions in neither close in time, by host or source), and the events (one per Events XML document). Each source is read once, each event counted once (by its raw stream and record, so a reprocessed event or one in two indexes isn't doubled); its fields (user, host, type, object...) mapped once per index: userField and the call's, the AGENTS doc's ## Fields, the feeding pipelines' index plans (each event its own pipeline's where they differ), the index's documentation, a convention, else asked (where plans differ and nothing names the field: each event's stream traced to its indexing pipeline, else its Events XML at the thing's path, else not read; said per source). Roles by event type: typeRoles or the skill's, the catalogue of the stream's translation, the AGENTS doc's ## Event types, the schema's element and Action, else the codes classified (offered as ## Event types lines). Events XML only for what the index doesn't map (an unsettled code classified once from a few of its events, read first, the rest read for their keys within the cap), named to add to its plan; the user and time always the index's. Past the events cap a day-by-day overview comes instead, to pick days. Omit sources to ask the user which (over MCP: the AGENTS doc's ## Sources, else the indexes holding the user's events, at most 10). Data-quality flags for missing events; a source silent on one host while reporting from others is a finding (timeline-findings.csv). A partial timeline leads 'Incomplete:'. includeTargets adds what was done to the person, apart from their activity. themes or tasks redraw the last run's chart for only those, from its saved tables (no new scan or model calls). Its tables draw as timelines with gantt_chart (dashboards group) as they are; the result gives the arguments for the view.
 
 ### Parameters
 
@@ -775,6 +775,20 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
     "targetUserField" : {
       "description" : "Optional: the field holding the account an event was done to (AGENTS 'target user:', ECS user.target.name).",
       "type" : "string"
+    },
+    "tasks" : {
+      "description" : "Optional: task labels or ids (levels.csv level 2), as themes.",
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
+    },
+    "themes" : {
+      "description" : "Optional: theme labels or ids of the last run (same entity, period, sources) to redraw its chart for.",
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
     },
     "timeFrom" : {
       "description" : "The period's start: a date, ISO 8601 or a date expression (default now()-7d, or the 7 days to the person's latest events where those hold none). A date alone is a whole day in timeZone: timeFrom 2026-11-09 and timeTo 2026-11-13 are those five days; past 30 days the user is asked, past 90 refused.",
