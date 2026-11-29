@@ -1845,6 +1845,16 @@ is the user's choice.
   * An event opened from a chart's tooltip or a bar's events dialog opens in a data dialog over the chat, not a tab
     (decided by the user 2026-11-29: with the chat docked as a tab, opening the event's tab hid the chat, so its
     pinned tooltip or the events dialog closed at the click); links in an answer's text still open in tabs.
+* **Events grid and lane drill-down (decided by the user 2026-11-29)**: a bar's events open in Stroom's paged grid (100
+  a page, "N events" / "M of N events"): Time (in the chart's zone: the user's own where it has the title's offsets
+  at the events' times, else a single offset as it is, else UTC, said so), Event, Type, Host, Account, Object, Open;
+  each column sorted from its heading's menu and filtered as a dashboard table's (contains text below its name; a
+  list of its distinct values, at most 500, with counts, available first); paged, sorted and filtered by the server
+  (`POST /askStroomAi/v1/getSpanEvents`, `getSpanEventValues`; the chat's owner only, its workspace's files; no
+  500-row cap). Clicking a lane's label (or Enter on it) shows only that lane, its rows spread over the chart's
+  height, bars up to 30 px, "Lane: <name>" on the notes line; it is part of the zoom (`data-gantt-lane`), so Reset
+  zoom or a double-click shows every lane and the whole period again, and Maximise keeps it; clicking the label again
+  shows every lane; its tooltip gives its full name and "Click to show only this lane".
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
