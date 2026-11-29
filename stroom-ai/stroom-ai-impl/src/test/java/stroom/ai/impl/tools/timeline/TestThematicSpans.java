@@ -124,6 +124,15 @@ class TestThematicSpans {
     }
 
     @Test
+    void aRunIsSplitIntoPartsOnlyWhereItsSubjectChangesNotForTheStepsOfOneTask() {
+        // Decided by the user 2026-11-29 (eval case 115: Haiku split export, zip and copy of one file in two).
+        assertThat(ThematicSpans.SYSTEM)
+                .contains("Only where its subject changes to another matter, give \"parts\"")
+                .contains("successive steps of one task are one run, not parts")
+                .doesNotContain("Where its topic changes");
+    }
+
+    @Test
     void theModelDescribesARunSplittingItWhereItsTopicChangesAndMakesAChainOneEachCheckedAndCached() {
         for (int i = 0; i < 4; i++) {
             command("10:0" + i, "pid-7", i < 2
