@@ -35,12 +35,16 @@ import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -161,6 +165,37 @@ class TestThematicSpans {
         assertThat(ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model, cache).calls())
                 .isZero();
         assertThat(asked).hasSize(1);
+    }
+
+    @Test
+    void anAnswerGivenAsEscapedJsonIsReadAsTheJsonItHolds() throws IOException {
+        // Case 115 (2026-11-29): the model gave its answer escaped, as a JSON string's content would be, and it
+        // was dropped, the runs falling back to code. This is that answer's text exactly.
+        final String answer;
+        try (InputStream in = Objects.requireNonNull(TestThematicSpans.class.getResourceAsStream(
+                "escaped-side-call-answer-115.txt"))) {
+            answer = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        assertThat(answer).startsWith("{\\\"answers\\\": [[\\\"r1\\\"");
+        for (int i = 0; i < 12; i++) {
+            message("10:" + (10 + i), "ops", (i < 6
+                    ? "on-call rota for the weekend, "
+                    : "VPN certificate renewal, ") + WORDS.get(i % WORDS.size()));
+        }
+        for (int i = 0; i < 4; i++) {
+            command("11:0" + i, "pid-7", i < 2
+                    ? "Get-ADUser -Filter * | Select Mail"
+                    : "Copy-Item users.zip \\\\nas01\\share");
+        }
+
+        final Levels levels = build(model(question -> answer));
+
+        assertThat(levels.units()).extracting(Unit::label).containsExactly(
+                "Arrange weekend on-call rota swap",
+                "Renew the VPN certificate through internal CA",
+                "Export Active Directory user emails and copy them to NAS");
+        assertThat(levels.units()).allSatisfy(unit -> assertThat(unit.how()).startsWith("model (high)"));
+        assertThat(levels.calls()).isEqualTo(1);
     }
 
     @Test

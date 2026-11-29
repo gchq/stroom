@@ -1182,7 +1182,7 @@ final class ActivityCharacterisation {
     // An answer's list (the first in it): the whole list, else (cut off, say at its tokens) each whole object or array
     // in it; null for none.
     private static List<?> entries(final String text) {
-        final String given = NullSafe.string(text);
+        final String given = SideCallAnswers.json(text);
         final int start = given.indexOf('[');
         if (start < 0) {
             return null;
@@ -1431,12 +1431,12 @@ final class ActivityCharacterisation {
         activities.forEach(activity -> ids.add(activity.id()));
         themes.forEach(theme -> ids.add(THEME_ID_PREFIX + theme.id()));
         try {
-            final String text = sideCalls.ask(new Question((during.isEmpty()
+            final String text = SideCallAnswers.json(sideCalls.ask(new Question((during.isEmpty()
                     ? NAMING
                     : NAMING + NAMING_DURING) + (themes.isEmpty()
                     ? ""
                     : NAMING_THEMES), namingJson(activities, during, themes), 1_000 + THEME_TOKENS * themes.size(),
-                    NAMING_SCHEMA)).text();
+                    NAMING_SCHEMA)).text());
             final int start = text.indexOf('{');
             final int end = text.lastIndexOf('}');
             final Map<?, ?> read = start < 0 || end <= start

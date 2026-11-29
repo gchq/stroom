@@ -122,7 +122,7 @@ final class SkillJudgement {
     /// @throws Findings.NotKept        if they don't keep to the convention.
     /// @throws IllegalArgumentException if the answer isn't findings that can be read.
     static List<List<String>> findings(final String answer, final String person, final String skill) {
-        final String text = NullSafe.string(answer);
+        final String text = SideCallAnswers.json(answer);
         final int start = text.indexOf('{');
         final int end = text.lastIndexOf('}');
         if (start < 0 || end < start) {

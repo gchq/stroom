@@ -16,6 +16,9 @@
 
 package stroom.ai.impl.tools;
 
+import stroom.util.json.JsonUtil;
+import stroom.util.shared.NullSafe;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +26,7 @@ import java.util.Map;
 /// What the side calls' compact answers share ([ModelSideCalls]): an entry given as an array of its values in a
 /// set order rather than an object repeating its keys (decided by the user, 2026-11-28: fewer output tokens), read
 /// back into the keyed form the tools check (an object, as a model may still answer, kept as it is); and a reason
-/// cut to a few words.
+/// cut to a few words; and an answer whose JSON was given escaped, read as the JSON it holds.
 public final class SideCallAnswers {
 
     /// The most words a reason keeps (the instructions ask for at most this many, and code cuts the rest).
@@ -39,8 +42,108 @@ public final class SideCallAnswers {
     public static final String KEYED_STRINGS_SCHEMA = """
             {"type": "object", "additionalProperties": {"type": "string"}}""";
 
+    /// The most times an answer's escapes are undone: an answer escaped more often isn't taken for JSON.
+    private static final int MAX_UNESCAPES = 3;
+
     private SideCallAnswers() {
         // Static only.
+    }
+
+    /// An answer's text as the JSON in it can be read. A model may give its JSON escaped, as a JSON string's
+    /// content would be (`{\"answers\": [[\"r1\", ...]]}`), or give a whole JSON string holding it
+    /// (`"{\"answers\": ...}"`): such a text is given with its escapes undone (`\"`, `\\`, `\n` and the rest of
+    /// a JSON string's), as often as it was escaped. Any other text is given as it is, so a caller reads it, or
+    /// fails to, as before. A text is taken as escaped when its first JSON object or array opens with an escaped
+    /// quote, which JSON never does, so an answer cut off by its tokens is still read as far as it goes.
+    ///
+    /// @param text The answer's text (null for none).
+    /// @return The text, unescaped if it was escaped; empty for null.
+    public static String json(final String text) {
+        String answer = NullSafe.string(text).strip();
+        for (int i = 0; i < MAX_UNESCAPES; i++) {
+            final String unescaped = quoted(answer);
+            if (unescaped != null) {
+                answer = unescaped.strip();
+            } else if (escaped(answer)) {
+                answer = unescape(answer).strip();
+            } else {
+                return answer;
+            }
+        }
+        return answer;
+    }
+
+    // The string a whole answer that is a JSON string holds, if it holds an object or an array; else null.
+    private static String quoted(final String answer) {
+        if (answer.length() < 2 || answer.charAt(0) != '"' || answer.charAt(answer.length() - 1) != '"') {
+            return null;
+        }
+        try {
+            final String held = JsonUtil.readValue(answer, String.class);
+            final String strippedHeld = NullSafe.string(held).strip();
+            return strippedHeld.startsWith("{") || strippedHeld.startsWith("[")
+                    ? held
+                    : null;
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    // Whether the answer's first object or array opens with backslashes and a quote (past any brackets opening with
+    // it), as an escaped JSON text's does and a JSON text's never can.
+    private static boolean escaped(final String answer) {
+        int i = 0;
+        while (i < answer.length() && answer.charAt(i) != '{' && answer.charAt(i) != '[') {
+            i++;
+        }
+        while (i < answer.length() && (answer.charAt(i) == '{' || answer.charAt(i) == '['
+                                       || Character.isWhitespace(answer.charAt(i)))) {
+            i++;
+        }
+        if (i >= answer.length() || answer.charAt(i) != '\\') {
+            return false;
+        }
+        while (i < answer.length() && answer.charAt(i) == '\\') {
+            i++;
+        }
+        return i < answer.length() && answer.charAt(i) == '"';
+    }
+
+    // The text with a JSON string's escapes undone; a backslash before anything else (or at the end) is kept.
+    private static String unescape(final String text) {
+        final StringBuilder sb = new StringBuilder(text.length());
+        int i = 0;
+        while (i < text.length()) {
+            final char c = text.charAt(i);
+            if (c != '\\' || i + 1 >= text.length()) {
+                sb.append(c);
+                i++;
+                continue;
+            }
+            final char next = text.charAt(i + 1);
+            switch (next) {
+                case '"', '\\', '/' -> sb.append(next);
+                case 'n' -> sb.append('\n');
+                case 't' -> sb.append('\t');
+                case 'r' -> sb.append('\r');
+                case 'b' -> sb.append('\b');
+                case 'f' -> sb.append('\f');
+                case 'u' -> {
+                    final String hex = i + 6 <= text.length()
+                            ? text.substring(i + 2, i + 6)
+                            : "";
+                    if (hex.matches("[0-9A-Fa-f]{4}")) {
+                        sb.append((char) Integer.parseInt(hex, 16));
+                        i += 6;
+                        continue;
+                    }
+                    sb.append(c).append(next);
+                }
+                default -> sb.append(c).append(next);
+            }
+            i += 2;
+        }
+        return sb.toString();
     }
 
     /// @param key The answer's one key.

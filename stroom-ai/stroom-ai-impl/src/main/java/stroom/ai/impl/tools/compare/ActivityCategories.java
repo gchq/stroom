@@ -196,7 +196,7 @@ final class ActivityCategories {
     /// @return Each value's category.
     static Map<String, String> read(final String text, final List<String> asked) {
         final Map<String, String> out = new LinkedHashMap<>();
-        final String body = NullSafe.string(text);
+        final String body = SideCallAnswers.json(text);
         final int start = body.indexOf('{');
         final int end = body.lastIndexOf('}');
         if (start < 0 || end <= start) {

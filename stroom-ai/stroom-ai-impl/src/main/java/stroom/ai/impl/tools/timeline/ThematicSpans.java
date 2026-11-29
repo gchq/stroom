@@ -990,7 +990,7 @@ final class ThematicSpans {
     }
 
     private static Map<String, Object> read(final String text) {
-        final String answer = NullSafe.string(text);
+        final String answer = SideCallAnswers.json(text);
         final int start = answer.indexOf('[');
         final int end = answer.lastIndexOf(']');
         if (start < 0 || end <= start) {

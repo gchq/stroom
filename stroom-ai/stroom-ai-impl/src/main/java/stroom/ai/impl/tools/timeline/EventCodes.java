@@ -138,7 +138,7 @@ final class EventCodes {
         try {
             final Answer answer = sideCalls.ask(new Question(INSTRUCTIONS, data, MAX_TOKENS,
                     SideCallAnswers.KEYED_ROWS_SCHEMA));
-            final String text = NullSafe.string(answer.text()).strip();
+            final String text = SideCallAnswers.json(answer.text());
             final int start = text.indexOf('{');
             final int end = text.lastIndexOf('}');
             if (start < 0 || end <= start) {
