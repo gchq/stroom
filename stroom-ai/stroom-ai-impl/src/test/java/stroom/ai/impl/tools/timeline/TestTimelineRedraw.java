@@ -84,6 +84,43 @@ class TestTimelineRedraw {
     }
 
     @Test
+    void theFirstCallsSourcesAreItsSourcesAgainWithThoseItLeftOut() {
+        // The headless round of 2026-11-30: a run given five sources, one of which ("Insider pam") read no events,
+        // saved only the four it read, so repeating the first call's five was refused.
+        final TimelineSnapshot saved = new TimelineSnapshot("jsmith", 1_000, 2_000, "UTC", "both", null,
+                List.of("Endpoint", "Proxy"), true, 3_000, Map.of(), List.of(), List.of("Insider pam", "PAM"));
+
+        assertThat(TimelineRedraw.sameRun(Optional.of(saved), "jsmith", null, null, List.of("Endpoint", "Proxy",
+                "insider pam"))).isSameAs(saved);
+        assertThat(TimelineRedraw.sameRun(Optional.of(saved), "jsmith", null, null, List.of("Endpoint", "Proxy",
+                "PAM"))).isSameAs(saved);
+        assertThat(TimelineRedraw.sameRun(Optional.of(saved), "jsmith", null, null, List.of("Endpoint", "Proxy")))
+                .isSameAs(saved);
+        // A source it never considered may have events it didn't read; one it read can't be left out.
+        assertThatThrownBy(() -> TimelineRedraw.sameRun(Optional.of(saved), "jsmith", null, null,
+                List.of("Endpoint", "Proxy", "Mail")))
+                .hasMessageStartingWith("The saved timeline of jsmith read Endpoint, Proxy (and left out Insider pam, "
+                                        + "PAM), not Endpoint, Proxy, Mail: give its sources");
+        assertThatThrownBy(() -> TimelineRedraw.sameRun(Optional.of(saved), "jsmith", null, null,
+                List.of("Endpoint", "Insider pam")))
+                .isInstanceOf(WorkspaceException.class);
+    }
+
+    @Test
+    void aSnapshotFromBeforeTheSourcesLeftOutWereWrittenIsStillRead() {
+        workspace.write(WorkspacePath.parse(FOLDER + TimelineSnapshot.FILE), """
+                {"entity":"jsmith","fromMs":1000,"toMs":2000,"zone":"UTC","view":"both","sources":["Endpoint"],
+                "characterised":true,"builtMs":3000,"laneTitles":{},"incomplete":[]}""", null);
+
+        final TimelineSnapshot read = TimelineSnapshot.read(workspace, FOLDER).orElseThrow();
+
+        assertThat(read.sources()).containsExactly("Endpoint");
+        assertThat(read.leftOut()).isEmpty();
+        assertThat(TimelineRedraw.sameRun(Optional.of(read), "jsmith", null, null, List.of("Endpoint")))
+                .isSameAs(read);
+    }
+
+    @Test
     void aTaskIsKeptWithAllBelowItAndTheThemePieceItIsInAndATaskIsMatchedIgnoringCase() {
         levels(List.of(
                 level("a1", "1", "", "a1", "Build", "Build"),

@@ -115,11 +115,18 @@ final class TimelineRedraw {
                                          + Instant.ofEpochMilli(saved.toMs()) + ", not the period asked for: give "
                                          + "its period, or leave timeFrom and timeTo out." + again);
         }
-        final Set<String> savedSources = lowered(saved.sources());
-        if (!sources.isEmpty() && !lowered(sources).equals(savedSources)) {
+        // The sources it read, each of them, and of the rest only those it left out (one with no events of the
+        // entity, say), so the first call's sources are its sources again (the headless round of 2026-11-30).
+        final Set<String> asked = lowered(sources);
+        final Set<String> mayName = lowered(saved.sources());
+        mayName.addAll(lowered(saved.leftOut()));
+        if (!sources.isEmpty() && (!asked.containsAll(lowered(saved.sources())) || !mayName.containsAll(asked))) {
             throw new WorkspaceException("The saved timeline of " + saved.entity() + " read "
-                                         + String.join(", ", saved.sources()) + ", not " + String.join(", ", sources)
-                                         + ": give its sources, or leave sources out." + again);
+                                         + String.join(", ", saved.sources()) + (saved.leftOut().isEmpty()
+                    ? ""
+                    : " (and left out " + String.join(", ", saved.leftOut()) + ")") + ", not "
+                                         + String.join(", ", sources) + ": give its sources, or leave sources out."
+                                         + again);
         }
         if (!saved.characterised()) {
             throw new WorkspaceException("The saved timeline of " + saved.entity() + " has no themes." + again);

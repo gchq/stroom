@@ -1994,6 +1994,12 @@ class TestActivityTimelineAnySource {
                                   + "domain or as an email in 'Codes', and the user says so, give logonForms "
                                   + "[strip_domain]");
         assertThat(scripted()).isEmpty();
+        // Saved as left out, so a redraw naming the call's two sources is of this run (the headless round of
+        // 2026-11-30).
+        final TimelineSnapshot saved = JsonUtil.readValue(files.content(FOLDER + TimelineSnapshot.FILE)
+                .orElseThrow(), TimelineSnapshot.class);
+        assertThat(saved.sources()).containsExactly("Events");
+        assertThat(saved.leftOut()).containsExactly("Codes");
     }
 
     @Test
