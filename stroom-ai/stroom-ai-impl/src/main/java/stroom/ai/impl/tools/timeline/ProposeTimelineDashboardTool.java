@@ -265,8 +265,11 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                                    + "gantt_chart.");
         }
 
-        final Map<String, String> mappings = TimelineDashboardConfig.mappings(table, snapshot.lanes(),
+        // The levels laned as the chat's chart lanes them: by day up to 7 days, by week past that, or one lane.
+        final boolean byWeek = TimelineWindow.byWeek(snapshot.fromMs(), snapshot.toMs());
+        final Map<String, String> mappings = TimelineDashboardConfig.mappings(table, snapshot.lanes(), byWeek,
                 snapshot.characterised());
+        final String laneTitle = laneTitle(snapshot, table, byWeek);
         final ChartCheck.Result check = ChartCheck.check(ChartKind.TIMELINE, mappings, Map.of(),
                 TimelineDashboardConfig.chartColumns(table), new ChartCheck.Sample(rows.header(), rows.sample()));
         if (!check.ok()) {
@@ -293,8 +296,8 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 TimelineDataConnection.zone(snapshot.zone()), table);
         final TimelineDashboardPlan plan = new TimelineDashboardPlan(snapshot.entity(), table, path.toString(),
                 ProposeCodeChangeTool.sha256(rows.csv()), rows.count(), snapshot.fromMs(), snapshot.toMs(),
-                TimelineDataConnection.description(snapshot, table), mappings, replace,
-                snapshot.laneTitles().get(table), snapshot.incomplete());
+                TimelineDataConnection.description(snapshot, table), mappings, replace, laneTitle,
+                snapshot.incomplete());
 
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("doc", ProposeCodeChangeTool.docRefMap(folder));
@@ -310,8 +313,18 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 UserActions.CREATE_TIMELINE_DASHBOARD, arguments);
         documentAccess.logView(context.session(), folder, "Folder for a timeline's Data Connection, offered by "
                                                           + NAME);
-        return ToolResult.text(describe(name, where, snapshot, table, rows.count(), mappings, replace, older, check,
-                documentAccess.canCreate(folder, DashboardDoc.TYPE))).withUserAction(action);
+        return ToolResult.text(describe(name, where, snapshot, table, rows.count(), mappings, laneTitle, replace,
+                older, check, documentAccess.canCreate(folder, DashboardDoc.TYPE))).withUserAction(action);
+    }
+
+    // What the lanes are: the levels' worked out again from the period (a snapshot built before the levels were
+    // laned by week past 7 days titled its lanes by day), the spans' as the run titled them.
+    private static String laneTitle(final TimelineSnapshot snapshot, final String table, final boolean byWeek) {
+        if (!TimelineDataConnection.LEVELS.equals(table)) {
+            return snapshot.laneTitles().get(table);
+        }
+        final String zone = TimelineDataConnection.zone(snapshot.zone()).getId();
+        return TimelineLaneTitles.activities(snapshot.lanes(), zone, byWeek);
     }
 
     // True if the Data Connection holds the table's columns as this Stroom writes them; false if it can't be read.
@@ -336,6 +349,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                                    final String table,
                                    final int rows,
                                    final Map<String, String> mappings,
+                                   final String laneTitle,
                                    final DocRef replace,
                                    final List<DocRef> older,
                                    final ChartCheck.Result check,
@@ -353,8 +367,8 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 .append(" (its description says so, and from which sources), typed (start and end Date), its time "
                         + "field start; and beside it Visualisation '")
                 .append(name).append("', a timeline of start to end, label ").append(mappings.get("label"))
-                .append(", lane ").append(mappings.get("lane")).append(NullSafe.getOrElse(
-                        snapshot.laneTitles().get(table), title -> " (titled '" + title + "')", ""))
+                .append(NullSafe.getOrElse(mappings.get("lane"), lane -> ", lane " + lane, ", one lane"))
+                .append(NullSafe.getOrElse(laneTitle, title -> " (titled '" + title + "')", ""))
                 .append(", colour ").append(mappings.get("colour"))
                 .append(", each bar's tooltip saying what happened. Then Stroom's New Dashboard dialog opens in "
                         + "that folder for a dashboard of a query of the Data Connection over the timeline's period, "

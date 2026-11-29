@@ -65,6 +65,8 @@ class TestTimelineLaneTitles {
         assertThat(TimelineLaneTitles.activities("theme", "UTC")).isEqualTo("Theme");
         // As an older Stroom named it.
         assertThat(TimelineLaneTitles.activities("activity", "UTC")).isEqualTo("Theme");
+        assertThat(TimelineLaneTitles.activities(null, "UTC", true)).isEqualTo("Week (UTC)");
+        assertThat(TimelineLaneTitles.activities("combined", "UTC", true)).isEqualTo("All");
     }
 
     private static Source source(final String hostField) {

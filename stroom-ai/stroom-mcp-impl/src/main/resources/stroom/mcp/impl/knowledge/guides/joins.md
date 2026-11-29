@@ -143,9 +143,10 @@ for that user alone as the streaming join reads a side, and worked out in code.
   silent while another shows the user active, clocks that disagree), never smoothed over.
 - Four tiers: themes (what the user was working on), the tasks in them (thematic groups and runs), the activities
   (the finest spans, each with a start and end) and the events (one per Events XML document). Three views (`view`):
-  `spans` (spans.csv, lanes by host or source), `levels` (levels.csv, every level, a lane a day or a theme; turns
-  `characterise` on), `both` (the default). themes.csv has a row per theme per day (`theme`, `theme_label`, `week`
-  its week's Monday); events.csv gives each
+  `spans` (spans.csv, lanes by host or source), `levels` (levels.csv, every level, a lane a day, a week past 7 days,
+  a theme, or one combined; turns `characterise` on), `both` (the default). themes.csv has a row per theme per day
+  (per week past 7 days, uncut in one lane a theme or combined; `theme`, `theme_label`, `week` its week's Monday);
+  events.csv gives each
   event's finest spans (`span`), its task (`task`) and its `theme`. The
   result gives gantt_chart's arguments for each and says when one is too dense for one chart. With `characterise`:
   themes, spans tied by the documents, pages and terms they share (Leiden clusters), and loose items classified by

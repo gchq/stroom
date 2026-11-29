@@ -234,7 +234,14 @@ final class TimelineWindow {
     /// @param period A period.
     /// @return True if the levels chart draws it a row a week (over [#MAX_DAY_ROWS] days).
     static boolean byWeek(final Period period) {
-        return days(period) > MAX_DAY_ROWS;
+        return byWeek(period.fromMs(), period.toMs());
+    }
+
+    /// @param fromMs A period's start.
+    /// @param toMs   Its end.
+    /// @return True if the levels chart draws it a row a week (over [#MAX_DAY_ROWS] days).
+    static boolean byWeek(final long fromMs, final long toMs) {
+        return days(fromMs, toMs) > MAX_DAY_ROWS;
     }
 
     // The form's answer for the shorter period: the 30 days ending the period's last day.

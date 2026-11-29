@@ -59,8 +59,9 @@ import java.util.Map;
 import java.util.Set;
 
 /// The dashboard a timeline's Data Connection is drawn on: a query of the Data Connection over the timeline's
-/// period, a `timeline` chart of its table (lanes by host or source for the spans, by day or theme for the
-/// levels; coloured by theme; its lane axis titled by what the lanes are; each bar's tooltip saying what
+/// period, a `timeline` chart of its table (lanes by host or source for the spans; for the levels as the chat's
+/// chart has them, by day up to 7 days and by week past that, by theme, or one lane where they are combined;
+/// coloured by theme; its lane axis titled by what the lanes are; each bar's tooltip saying what
 /// happened), and the table, each column typed as the Data Connection types it (its times Date Time), in time order,
 /// filtered by a click on a bar to the rows starting within the bar's interval.
 ///
@@ -95,16 +96,32 @@ public final class TimelineDashboardConfig {
         // Static only.
     }
 
-    /// The column the timeline chart draws for each of its roles: start and end; for the spans, each span's label,
-    /// a lane as the run's lanes were chosen (by host unless the call chose otherwise), coloured by its theme
-    /// where the run found themes, else by its kind; for the levels, each row, a lane per day (or per theme),
-    /// coloured by theme.
+    /// The column the timeline chart draws for each of its roles, for a period of 7 days or less
+    /// ([#mappings(String, String, boolean, boolean)], its levels a lane a day).
     ///
     /// @param table         [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
     /// @param lanes         The run's lanes, or null for the view's default.
     /// @param characterised True if the run found themes.
     /// @return The columns, by role id.
     public static Map<String, String> mappings(final String table, final String lanes, final boolean characterised) {
+        return mappings(table, lanes, false, characterised);
+    }
+
+    /// The column the timeline chart draws for each of its roles: start and end; for the spans, each span's label,
+    /// a lane as the run's lanes were chosen (by host unless the call chose otherwise), coloured by its theme
+    /// where the run found themes, else by its kind; for the levels, each row, laned as the chat's chart lanes them
+    /// (decided by the user 2026-11-29): a lane a day up to 7 days, a lane a week past that (the `week` column), a
+    /// lane a theme, or one lane where the lanes are combined (no lane column); coloured by theme.
+    ///
+    /// @param table         [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
+    /// @param lanes         The run's lanes, or null for the view's default.
+    /// @param byWeek        True if the period is over 7 days ([TimelineWindow#byWeek]).
+    /// @param characterised True if the run found themes.
+    /// @return The columns, by role id.
+    public static Map<String, String> mappings(final String table,
+                                               final String lanes,
+                                               final boolean byWeek,
+                                               final boolean characterised) {
         final Map<String, String> mappings = new LinkedHashMap<>();
         mappings.put("start", "start");
         mappings.put("end", "end");
@@ -119,9 +136,13 @@ public final class TimelineDashboardConfig {
             // Its bars by their own labels, a minor part's marker by its own (bar_label); laned and coloured by theme.
             mappings.put("label", "bar_label");
             final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
-            mappings.put("lane", choice != null && TimelineLanes.THEME.equals(choice.text())
-                    ? "theme_label"
-                    : "day");
+            if (choice != null && TimelineLanes.THEME.equals(choice.text())) {
+                mappings.put("lane", "theme_label");
+            } else if (choice == null || !choice.combined()) {
+                mappings.put("lane", byWeek
+                        ? "week"
+                        : "day");
+            }
             mappings.put("colour", "theme_label");
         }
         return Map.copyOf(mappings);

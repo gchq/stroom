@@ -79,6 +79,13 @@ class TestTimelineDashboardConfig {
         // A run an older Stroom snapshotted with its lanes by activity: by theme.
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "activity", true))
                 .containsEntry("lane", "theme_label");
+        // As the chat's chart lanes them: a lane a week past 7 days, one lane where the lanes are combined.
+        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true, true))
+                .containsEntry("lane", "week");
+        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "theme", true, true))
+                .containsEntry("lane", "theme_label");
+        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "combined", false, true))
+                .isEqualTo(Map.of("start", "start", "end", "end", "label", "bar_label", "colour", "theme_label"));
     }
 
     @Test

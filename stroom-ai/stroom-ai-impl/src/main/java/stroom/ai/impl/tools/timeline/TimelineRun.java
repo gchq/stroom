@@ -150,7 +150,7 @@ record TimelineRun(String entity,
 
     /// @return The title of the themes' lanes ([TimelineLaneTitles#activities]).
     String activityLaneTitle() {
-        return TimelineLaneTitles.activities(lanes, zone.id());
+        return TimelineLaneTitles.activities(lanes, zone.id(), TimelineWindow.byWeek(period));
     }
 
     /// @return What the sessions were worked out with, for wording times in the user's zone.

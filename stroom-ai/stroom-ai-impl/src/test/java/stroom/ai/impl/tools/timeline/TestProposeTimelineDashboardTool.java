@@ -342,6 +342,69 @@ class TestProposeTimelineDashboardTool {
         assertThat(result.text()).startsWith("Error: Give table: spans or levels.");
     }
 
+    @Test
+    void theLevelsAreLanedAsTheChatsChartIsAWeekARowPastSevenDays() {
+        // Decided by the user 2026-11-29: the dashboard's levels follow the chat's chart, a lane a day up to 7 days,
+        // a lane a week past that, one lane where the lanes are combined.
+        levelsTimeline("2026-11-01T00:00:00Z", null);
+
+        final ToolResult result = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH));
+
+        assertThat(result.text()).contains("label bar_label, lane week (titled 'Week (UTC)'), colour theme_label");
+        final TimelineDashboardPlan plan = plan(result);
+        assertThat(plan.mappings()).containsEntry("lane", "week");
+        assertThat(plan.laneTitle()).isEqualTo("Week (UTC)");
+        assertThat(plan.description()).contains("a row per theme per week");
+    }
+
+    @Test
+    void theLevelsAreLanedByDayUpToSevenDays() {
+        levelsTimeline("2026-11-09T00:00:00Z", null);
+
+        final TimelineDashboardPlan plan = plan(run(Map.of("entity", "jsmith", "table", "levels", "folder",
+                FOLDER_PATH)));
+
+        assertThat(plan.mappings()).containsEntry("lane", "day");
+        assertThat(plan.laneTitle()).isEqualTo("Day (UTC)");
+        assertThat(plan.description()).contains("a row per theme per day");
+    }
+
+    @Test
+    void theLevelsOfLanesCombinedAreOneLane() {
+        levelsTimeline("2026-11-01T00:00:00Z", "combined");
+
+        final ToolResult result = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH));
+
+        assertThat(result.text()).contains("label bar_label, one lane (titled 'All'), colour theme_label");
+        final TimelineDashboardPlan plan = plan(result);
+        assertThat(plan.mappings()).doesNotContainKey("lane").containsEntry("label", "bar_label");
+        assertThat(plan.description()).contains("a row per stretch of a theme");
+    }
+
+    private static TimelineDashboardPlan plan(final ToolResult result) {
+        assertThat(result.userActions()).as(result.text()).hasSize(1);
+        return TimelineDashboardPlan.fromJson((String) result.userActions().getFirst().toMap().get("plan"));
+    }
+
+    // A timeline of jsmith from a time to 2026-11-14, with lanes as given, and a levels table of one theme's row
+    // (each column by its name, so a column added later is left empty).
+    private void levelsTimeline(final String from, final String lanes) {
+        final Map<String, String> row = Map.ofEntries(Map.entry("id", "a1"), Map.entry("level", "1"),
+                Map.entry("theme", "a1"), Map.entry("theme_label", "Q3 proposal"), Map.entry("day", "2026-11-10"),
+                Map.entry("start", "2026-11-10T09:00:00Z"), Map.entry("end", "2026-11-10T09:40:00Z"),
+                Map.entry("bar_label", "Q3 proposal"), Map.entry("lane", "ws-01"), Map.entry("how",
+                        "characterisation"), Map.entry("events", "4"), Map.entry("kind", "theme"),
+                Map.entry("week", "Week of 2026-11-09"));
+        final String csv = String.join(",", TimelineTables.LEVEL_COLUMNS) + "\r\n"
+                           + String.join(",", TimelineTables.LEVEL_COLUMNS.stream()
+                .map(column -> row.getOrDefault(column, "")).toList()) + "\r\n";
+        workspace.write(WorkspacePath.parse("/outputs/timelines/jsmith/levels.csv"), csv, null);
+        new TimelineSnapshot("jsmith", Instant.parse(from).toEpochMilli(),
+                Instant.parse("2026-11-14T00:00:00Z").toEpochMilli(), "UTC", "levels", lanes, List.of("Endpoint"),
+                true, Instant.parse("2026-11-24T10:00:00Z").toEpochMilli(), Map.of())
+                .write(workspace, "/outputs/timelines/jsmith/");
+    }
+
     // The Data Connections in the folder, each holding the columns given.
     @SuppressWarnings("rawtypes")
     private void dataConnections(final Map<DocRef, List<String>> columns) {

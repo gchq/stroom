@@ -183,7 +183,7 @@ public final class TimelineDataConnection {
                + "A snapshot of " + snapshot.entity() + "'s activity timeline ("
                + (SPANS.equals(table)
                 ? "the finest spans: focus sessions, pairs and activity periods"
-                : "its levels: the themes rolled up from the spans, a row per theme per day, the tasks in "
+                : "its levels: the themes rolled up from the spans, " + themeRows(snapshot) + ", the tasks in "
                   + "them and their activities")
                + ") for " + local(snapshot.fromMs(), zone) + " to " + local(snapshot.toMs(), zone) + " (" + zone.getId()
                + "), built by Stroom AI's activity_timeline at " + snapshot.built() + " from "
@@ -223,6 +223,16 @@ public final class TimelineDataConnection {
         } catch (final RuntimeException e) {
             return ZoneId.of("UTC");
         }
+    }
+
+    // How the levels' themes are cut into rows, as the chat's chart lanes them.
+    private static String themeRows(final TimelineSnapshot snapshot) {
+        return switch (TimelineTables.Cut.of(snapshot.lanes(), new TimelineRun.Period(snapshot.fromMs(),
+                snapshot.toMs(), null))) {
+            case DAY -> "a row per theme per day";
+            case WEEK -> "a row per theme per week";
+            case NONE -> "a row per stretch of a theme";
+        };
     }
 
     private static String namePrefix(final String entity) {

@@ -28,7 +28,7 @@ import java.util.function.BiFunction;
 /// What a timeline's lanes are, as a chart's lane axis (and its table's lane column) is titled, rather than the
 /// generic "lane" (seen in chat 195): the spans' lanes by the field holding the host, by its description where
 /// the index documents one (e.g. `Device host name (host.name)`), else by the field's name; `Source` for lanes by
-/// source; `Day (<zone>)` for the themes by day; `Theme` for the themes by theme.
+/// source; `Day (<zone>)` for the themes by day, `Week (<zone>)` by week; `Theme` for the themes by theme.
 final class TimelineLaneTitles {
 
     /// The title of lanes by source.
@@ -120,14 +120,26 @@ final class TimelineLaneTitles {
     /// @param lanes The lanes asked for (`theme`, as an older Stroom said it `activity`, or `combined`), or null for
     ///              by day.
     /// @param zone  The user's zone, the days', by its id (`UTC`, a region or an offset).
-    /// @return The title of the levels' lanes.
+    /// @return The title of the levels' lanes, of a period of 7 days or less.
     static String activities(final String lanes, final String zone) {
+        return activities(lanes, zone, false);
+    }
+
+    /// @param lanes  The lanes asked for (`theme`, as an older Stroom said it `activity`, or `combined`), or null
+    ///               for by day (or by week).
+    /// @param zone   The user's zone, the days', by its id (`UTC`, a region or an offset).
+    /// @param byWeek True if the period is drawn a row a week (over 7 days, [TimelineWindow#byWeek]).
+    /// @return The title of the levels' lanes.
+    static String activities(final String lanes, final String zone, final boolean byWeek) {
         final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
         if (choice != null && choice.combined()) {
             return ALL;
         }
-        return choice != null && TimelineLanes.THEME.equals(choice.text())
-                ? ACTIVITY
-                : "Day (" + zone + ")";
+        if (choice != null && TimelineLanes.THEME.equals(choice.text())) {
+            return ACTIVITY;
+        }
+        return (byWeek
+                ? "Week ("
+                : "Day (") + zone + ")";
     }
 }
