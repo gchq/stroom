@@ -156,6 +156,26 @@ class TestDocumentAccess {
         assertThat(documentAccess.findByPath("/Feeds/Event translation", "XSLT")).isEmpty();
     }
 
+    @Test
+    void aFolderIsFoundByItsPathWithoutTheLeadingSlash() {
+        // The headless round of 2026-11-30: propose_timeline_dashboard refused folder "Timelines" ("No folder
+        // 'Timelines' that you can see") and took "/Timelines".
+        final ExplorerNode timelines = folder("Timelines");
+        final ExplorerNode cases = folder("Cases");
+        Mockito.when(explorerNodeService.getNodesByName(ExplorerConstants.SYSTEM_NODE, "Timelines"))
+                .thenReturn(List.of(timelines));
+        Mockito.when(explorerNodeService.getNodesByName(timelines, "Cases")).thenReturn(List.of(cases));
+        Mockito.when(securityContext.hasDocumentPermission(Mockito.any(), Mockito.eq(DocumentPermission.VIEW)))
+                .thenReturn(true);
+
+        assertThat(documentAccess.findFolder("Timelines")).map(DocRef::getUuid).contains("Timelines-uuid");
+        assertThat(documentAccess.findFolder(" Timelines/Cases ")).map(DocRef::getUuid).contains("Cases-uuid");
+        assertThat(documentAccess.findFolder("Elsewhere")).isEmpty();
+        // A folder's UUID is taken first.
+        nodeExists(cases.getDocRef());
+        assertThat(documentAccess.findFolder("Cases-uuid")).map(DocRef::getUuid).contains("Cases-uuid");
+    }
+
     private void nodeExists(final DocRef docRef) {
         Mockito.when(explorerNodeService.getNodeByUuid(docRef.getUuid()))
                 .thenReturn(Optional.of(ExplorerNode.builder().docRef(docRef).build()));

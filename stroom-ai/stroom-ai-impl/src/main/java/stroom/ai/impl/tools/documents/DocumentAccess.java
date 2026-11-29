@@ -100,7 +100,8 @@ public class DocumentAccess {
 
     /// Finds a folder by its UUID or its Explorer path, following only folders the user can view.
     ///
-    /// @param folder A folder's UUID, or its Explorer path, e.g. `/Security/Lookups`. Null, blank or `/` for the
+    /// @param folder A folder's UUID, or its Explorer path, e.g. `/Security/Lookups`, or that path without its
+    ///               leading slash, e.g. `Timelines`, where no folder has it as its UUID. Null, blank or `/` for the
     ///               top of the tree.
     /// @return The folder, or the System root for the top of the tree, which anyone may look in. Empty if there is
     /// no such folder, or the user can't view it or a folder above it on the path, with no difference between the
@@ -111,8 +112,18 @@ public class DocumentAccess {
             return Optional.of(ExplorerConstants.SYSTEM_DOC_REF);
         }
         if (!value.startsWith("/")) {
-            return findDocRef(value).filter(ExplorerConstants::isFolder);
+            // A UUID, else a path without its leading slash (the headless round of 2026-11-30: folder "Timelines"
+            // was refused, "/Timelines" taken).
+            final Optional<DocRef> byUuid = findDocRef(value).filter(ExplorerConstants::isFolder);
+            return byUuid.isPresent()
+                    ? byUuid
+                    : folderByPath("/" + value);
         }
+        return folderByPath(value);
+    }
+
+    // A folder by its Explorer path from `/`, following only folders the user can view.
+    private Optional<DocRef> folderByPath(final String value) {
         try {
             ExplorerNode current = ExplorerConstants.SYSTEM_NODE;
             for (final String name : value.substring(1).split("/")) {
@@ -131,7 +142,7 @@ public class DocumentAccess {
             }
             return Optional.of(current.getDocRef());
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> "Unable to find the folder " + folder, e);
+            LOGGER.debug(() -> "Unable to find the folder " + value, e);
             return Optional.empty();
         }
     }
