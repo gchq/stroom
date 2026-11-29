@@ -49,6 +49,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestSkillChecks {
 
+    // What every old timeline name's fix ends with.
+    private static final String FIX_END = " (the timeline's levels are themes, activities and actions, from the "
+                                          + "broadest): propose_skill with the step changed.";
+
     private static final ToolDefinition SEARCH = ToolDefinition.builder()
             .name("search_events")
             .description("Searches the events in an index for conditions on its fields.")
@@ -282,6 +286,91 @@ class TestSkillChecks {
         assertThat(found).containsExactly("Event chains line 'any: chain Endpoint:collect -> Gone:package -> "
                                           + "Proxy:upload within 1h' names 'Gone' as a step's index, which isn't a "
                                           + "data source you can use.");
+    }
+
+    @Test
+    void aStepNamingATimelinesViewLanesTableFileOrColumnByItsOldNameIsAProblemWithTheNewOne() {
+        // Renamed by the user 2026-11-29: the levels are themes, activities and actions, from the broadest.
+        final Skill skill = SkillDoc.parse("""
+                # Working on
+
+                What a user was working on.
+
+                ## Steps
+
+                1. Build the timeline:
+                   ```json
+                   {"tool": "activity_timeline",
+                    "arguments": {"entity": "{user}", "view": "activities", "lanes": "activity"}}
+                   ```
+                2. Count each theme's events in /outputs/timelines/{user}/activities.csv:
+                   ```json
+                   {"tool": "table",
+                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "groupBy": ["activity"]}}
+                   ```
+                3. Draw the spans by activity_label from activity-levels.csv, then put it on a dashboard:
+                   ```json
+                   {"tool": "propose_timeline_dashboard", "arguments": {"entity": "{user}", "table": "activities"}}
+                   ```
+                4. Build the detail view:
+                   ```json
+                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "view": "detail"}}
+                   ```
+                """).skills().getFirst();
+
+        final List<Finding> findings = SkillChecks.check(skill, null, SkillTestFacts.permissive()).stream()
+                .filter(finding -> "old_timeline_name".equals(finding.rule()))
+                .toList();
+
+        assertThat(findings).extracting(Finding::message).containsExactly(
+                "Step 1 names the timeline's view 'activities', as an older Stroom named it.",
+                "Step 1 names the timeline's lanes 'activity', as an older Stroom named it.",
+                "Step 2 names the timeline's column 'activity', as an older Stroom named it.",
+                "Step 2 names the timeline's table 'activities.csv', as an older Stroom named it.",
+                "Step 3 names the timeline's table 'activities', as an older Stroom named it.",
+                "Step 3 names the timeline's table 'activity-levels.csv', as an older Stroom named it.",
+                "Step 3 names the timeline's column 'activity_label', as an older Stroom named it.",
+                "Step 4 names the timeline's view 'detail', as an older Stroom named it.");
+        assertThat(findings).extracting(Finding::fix).containsExactly(
+                "Use 'levels' instead" + FIX_END, "Use 'theme' instead" + FIX_END, "Use 'theme' instead" + FIX_END,
+                "Use 'themes.csv' instead" + FIX_END, "Use 'levels' instead" + FIX_END,
+                "Use 'levels.csv' instead" + FIX_END, "Use 'theme_label' instead" + FIX_END,
+                "Use 'actions' instead" + FIX_END);
+        assertThat(findings).allSatisfy(finding -> assertThat(finding.kind()).isEqualTo(Kind.PROBLEM));
+    }
+
+    @Test
+    void aStepNamingTheNewNamesOrTheWordActivityInPassingIsNotFlagged() {
+        final Skill skill = SkillDoc.parse("""
+                # Working on
+
+                What a user was working on, from their activity.
+
+                ## Steps
+
+                1. Build the timeline, then compare_activity for the user's activity over the period:
+                   ```json
+                   {"tool": "activity_timeline",
+                    "arguments": {"entity": "{user}", "view": "levels", "lanes": "theme"}}
+                   ```
+                2. Count each theme's events in daily-activity.csv and themes.csv:
+                   ```json
+                   {"tool": "table",
+                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "groupBy": ["theme"],
+                                  "title": "Each theme's activity"}}
+                   ```
+                3. Put the levels on a dashboard:
+                   ```json
+                   {"tool": "propose_timeline_dashboard", "arguments": {"entity": "{user}", "table": "levels"}}
+                   ```
+                4. Query the activity index:
+                   ```json
+                   {"tool": "run_stroomql", "arguments": {"query": "from activity select activity"}}
+                   ```
+                """).skills().getFirst();
+
+        assertThat(SkillChecks.check(skill, null, SkillTestFacts.permissive()))
+                .noneMatch(finding -> "old_timeline_name".equals(finding.rule()));
     }
 
     @Test

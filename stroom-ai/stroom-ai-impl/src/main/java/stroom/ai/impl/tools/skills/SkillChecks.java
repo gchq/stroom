@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.skills.SkillDoc.Skill;
 import stroom.ai.impl.tools.skills.SkillDoc.Step;
 import stroom.ai.impl.tools.timeline.EventChains;
 import stroom.ai.impl.tools.timeline.TimelineChainCheck;
+import stroom.ai.impl.tools.timeline.TimelineOldNames;
 import stroom.ai.impl.tools.timeline.TimelineReadNotes;
 import stroom.ai.impl.workspace.Findings;
 import stroom.util.json.JsonUtil;
@@ -137,6 +138,7 @@ final class SkillChecks {
         scoring(skill, findings);
         characterise(skill, facts, findings);
         timelineReads(skill, facts, findings);
+        oldTimelineNames(skill, findings);
         findingsWritten(skill, findings);
         findings.sort(Comparator.comparing(Finding::kind));
         return List.copyOf(findings);
@@ -424,6 +426,25 @@ final class SkillChecks {
         }
     }
 
+    // A skill's steps naming a timeline's view, lanes, table, file or column by the name it had before the levels were
+    // renamed (themes, activities, actions: the user, 2026-11-29): still read, but pointed at the new name.
+    private static void oldTimelineNames(final Skill skill, final List<Finding> findings) {
+        for (final SkillDoc.Step step : skill.steps()) {
+            final Set<TimelineOldNames.Renamed> renamed = new LinkedHashSet<>();
+            step.calls().stream()
+                    .filter(call -> call.problem() == null)
+                    .forEach(call -> renamed.addAll(TimelineOldNames.inCall(call.tool(), call.arguments())));
+            renamed.addAll(TimelineOldNames.inText(step.text()));
+            for (final TimelineOldNames.Renamed one : renamed) {
+                findings.add(Finding.problem("old_timeline_name", "Step " + step.number() + " names the timeline's "
+                                                                  + one.what() + " '" + one.old() + "', as an "
+                                                                  + "older Stroom named it.",
+                        "Use '" + one.now() + "' instead (the timeline's levels are themes, activities and "
+                        + "actions, from the broadest): propose_skill with the step changed."));
+            }
+        }
+    }
+
     // A skill's Characterise: each line one the timeline reads (use, ignore, transform with operations it knows, by
     // event type with roles it knows); each field one the data sources its timeline steps name have, where their
     // fields are known; and its activity_timeline steps naming the skill, so the lines are applied.
@@ -670,7 +691,9 @@ final class SkillChecks {
                         "Ask an administrator for the policy, or do the step another way."));
             }
             final List<String> offSchema = new ArrayList<>();
-            schema(call.arguments(), definition.get().parameters(), "", offSchema);
+            // An old timeline name the tool still reads is said once, by oldTimelineNames, with its new name.
+            schema(TimelineOldNames.normalised(call.tool(), call.arguments()), definition.get().parameters(), "",
+                    offSchema);
             if (!offSchema.isEmpty()) {
                 findings.add(Finding.problem("call_off_schema", where + " doesn't fit " + call.tool() + "'s "
                                                                 + "parameters: " + String.join("; ", offSchema)
