@@ -237,15 +237,16 @@ final class GanttCharts {
     }
 
     /// @param text What kind of span a row is, from the data, or null.
-    /// @return It as a `%% level` comment may hold it: letters, digits, spaces and `-` (anything else as a space),
-    /// its spaces collapsed, cut to 40 characters; empty for none.
+    /// @return It as a `%% level` comment may hold it: the characters [MermaidGanttParser#isKindCharacter] allows
+    /// (the same rule as the chat's, anything else as a space), its spaces collapsed, cut to 40 characters; empty
+    /// for none.
     static String kindName(final String text) {
         if (text == null) {
             return "";
         }
         final StringBuilder sb = new StringBuilder();
         for (final char c : text.toCharArray()) {
-            sb.append(Character.isLetterOrDigit(c) || c == '-'
+            sb.append(MermaidGanttParser.isKindCharacter(c)
                     ? c
                     : ' ');
         }

@@ -554,6 +554,17 @@ class TestGanttCharts {
     }
 
     @Test
+    void aKindKeepsOnlyWhatTheChatReadsAsAKindItsNonAsciiLettersAmongThem() {
+        // The JVM's Character.isLetterOrDigit kept letters and digits of every script, and the chat's (GWT's)
+        // refused all but ASCII: both now keep what MermaidGanttParser.isKindCharacter allows.
+        assertThat(GanttCharts.kindName("Überprüfung · réseau")).isEqualTo("Überprüfung réseau");
+        assertThat(GanttCharts.kindName("in → out ∑ \u0660")).isEqualTo("in out \u0660");
+        final String kind = GanttCharts.kindName("a_b.c:d|e%f→g\uD83D\uDE00h—i 読む");
+        assertThat(kind).isEqualTo("a b c d e f g h i 読む");
+        assertThat(kind.chars().allMatch(c -> MermaidGanttParser.isKindCharacter((char) c))).isTrue();
+    }
+
+    @Test
     void eventNamesAreStrippedOfMermaidSyntaxAndTheSeparator() {
         final Chart chart = GanttCharts.write(List.of(
                 new Row(hour(1), hour(2), "a", null, "%%{init}%% | x # ; <b>", "end\nsection evil")),

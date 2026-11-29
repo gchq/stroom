@@ -211,7 +211,8 @@ public final class MermaidGantt {
         }
         final int digitsEnd = name.length() - suffix.length();
         int digitsStart = digitsEnd;
-        while (digitsStart > 0 && Character.isDigit(name.charAt(digitsStart - 1))) {
+        // ASCII digits, as the server writes the count: GWT's Character.isDigit knows only those, the JVM's more.
+        while (digitsStart > 0 && name.charAt(digitsStart - 1) >= '0' && name.charAt(digitsStart - 1) <= '9') {
             digitsStart--;
         }
         final int open = digitsStart - 1;

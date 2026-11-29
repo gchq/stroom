@@ -353,6 +353,33 @@ class TestMermaidGanttParser {
     }
 
     @Test
+    void aKindOfNonAsciiLettersIsReadAndItsCharactersByOneRuleTheBrowsersToo() {
+        // A user's table's kind in German: read on the server by the JVM's Character.isLetterOrDigit, refused in
+        // the browser by GWT's, which knows only ASCII.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Prüfen :a1, 2026-11-23 09:00:00, 2026-11-23 16:09:00
+                    %% level 1 | | Überprüfung 2
+                    Lesen :s1, 2026-11-23 09:10:00, 2026-11-23 09:20:00
+                    %% level 2 | a1 | 読む
+                """);
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(Task::kind)
+                .containsExactly("Überprüfung 2", "読む");
+
+        assertThat("aZ09 -ÀéüÿĀ読".chars().allMatch(c -> MermaidGanttParser.isKindCharacter((char) c))).isTrue();
+        // Symbols, punctuation and the wider spaces, ASCII or not, and surrogates (a pair never split by a cut).
+        assertThat("_.:·×÷\u00A0\u2003\u2014\u2190\u2211\u2500\u3000\u3001\uFEFF\uD83D\uDE00".chars()
+                .noneMatch(c -> MermaidGanttParser.isKindCharacter((char) c))).isTrue();
+        assertThatThrownBy(() -> MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Prüfen :a1, 2026-11-23 09:00:00, 2026-11-23 16:09:00
+                    %% level 1 | | review · mail
+                """)).hasMessageContaining("isn't a kind");
+    }
+
+    @Test
     void aTasksSeriesIsReadFromItsSeriesCommentAfterItsLevelAndABlockWithoutOneHasNone() {
         // Decided by the user 2026-11-29: a theme's pieces, each labelled by its own children, name the theme's
         // series, which the chat colours them by.

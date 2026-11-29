@@ -335,18 +335,40 @@ public final class MermaidGanttParser {
         builder.level(number.charAt(0) - '0', parent, kind);
     }
 
-    // True for a kind of span: letters, digits, spaces and '-', at most 40 of them; or none.
+    // True for a kind of span: characters a kind may hold ([#isKindCharacter]), at most 40 of them; or none.
     private static boolean isKind(final String kind) {
         if (kind.length() > 40) {
             return false;
         }
         for (int i = 0; i < kind.length(); i++) {
-            final char c = kind.charAt(i);
-            if (!Character.isLetterOrDigit(c) && c != ' ' && c != '-') {
+            if (!isKindCharacter(kind.charAt(i))) {
                 return false;
             }
         }
         return true;
+    }
+
+    /// A rule the same in the browser as on the server: GWT's `Character.isLetterOrDigit` knows only ASCII, so a
+    /// kind of non-ASCII letters (e.g. `Überprüfung`) the server wrote and read would fail to parse in the chat.
+    ///
+    /// @param c A character of a kind of span (`%% level`'s third part).
+    /// @return True if a kind may hold it: an ASCII letter or digit, a space, `-`, or any character from U+00C0 on
+    /// (where Latin-1's letters start) but `×`, `÷`, the blocks of punctuation, spaces and symbols from U+2000 to
+    /// U+2BFF (general punctuation, arrows, maths, box drawing and the like), supplemental punctuation (U+2E00 to
+    /// U+2E7F), CJK symbols and punctuation (U+3000 to U+303F, the ideographic space among them), the byte order
+    /// mark and surrogates (so a kind cut short never splits a pair).
+    public static boolean isKindCharacter(final char c) {
+        if (isLetter(c) || isDigit(c) || c == ' ' || c == '-') {
+            return true;
+        }
+        return c >= '\u00C0'
+               && c != '\u00D7'
+               && c != '\u00F7'
+               && (c < '\u2000' || c > '\u2BFF')
+               && (c < '\u2E00' || c > '\u2E7F')
+               && (c < '\u3000' || c > '\u303F')
+               && c != '\uFEFF'
+               && (c < '\uD800' || c > '\uDFFF');
     }
 
     // What more is known of a task, ` <text> | <events> | <start detail> | <end detail>`, then its active seconds
