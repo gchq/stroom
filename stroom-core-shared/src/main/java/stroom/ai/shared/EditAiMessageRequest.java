@@ -42,6 +42,8 @@ public class EditAiMessageRequest {
     private final String message;
     @JsonProperty
     private final AiTabSnapshot tabSnapshot;
+    @JsonProperty
+    private final String localZoneId;
 
     /**
      * @param aiChat    The chat.
@@ -50,17 +52,35 @@ public class EditAiMessageRequest {
      * @param message     The new text, or null to ask the question again unchanged.
      * @param tabSnapshot What the user sees in their attached tab now, in full, or null if no tab is shared.
      */
+    public EditAiMessageRequest(final AiChat aiChat,
+                                final AskStroomAiConfig config,
+                                final Integer messageId,
+                                final String message,
+                                final AiTabSnapshot tabSnapshot) {
+        this(aiChat, config, messageId, message, tabSnapshot, null);
+    }
+
+    /**
+     * @param aiChat      The chat.
+     * @param config      The config to answer with.
+     * @param messageId   The id of the question (a USER_MESSAGE) to edit.
+     * @param message     The new text, or null to ask the question again unchanged.
+     * @param tabSnapshot What the user sees in their attached tab now, in full, or null if no tab is shared.
+     * @param localZoneId The time zone id of the user's browser (e.g. 'Australia/Canberra'), or null if not known.
+     */
     @JsonCreator
     public EditAiMessageRequest(@JsonProperty("aiChat") final AiChat aiChat,
                                 @JsonProperty("config") final AskStroomAiConfig config,
                                 @JsonProperty("messageId") final Integer messageId,
                                 @JsonProperty("message") final String message,
-                                @JsonProperty("tabSnapshot") final AiTabSnapshot tabSnapshot) {
+                                @JsonProperty("tabSnapshot") final AiTabSnapshot tabSnapshot,
+                                @JsonProperty("localZoneId") final String localZoneId) {
         this.aiChat = aiChat;
         this.config = config;
         this.messageId = Objects.requireNonNullElse(messageId, 0);
         this.message = message;
         this.tabSnapshot = tabSnapshot;
+        this.localZoneId = localZoneId;
     }
 
     public AiChat getAiChat() {
@@ -89,6 +109,13 @@ public class EditAiMessageRequest {
         return tabSnapshot;
     }
 
+    /**
+     * @return The time zone id of the user's browser, or null if not known.
+     */
+    public String getLocalZoneId() {
+        return localZoneId;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (o == null || getClass() != o.getClass()) {
@@ -99,11 +126,12 @@ public class EditAiMessageRequest {
                && Objects.equals(aiChat, that.aiChat)
                && Objects.equals(config, that.config)
                && Objects.equals(message, that.message)
-               && Objects.equals(tabSnapshot, that.tabSnapshot);
+               && Objects.equals(tabSnapshot, that.tabSnapshot)
+               && Objects.equals(localZoneId, that.localZoneId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(aiChat, config, messageId, message, tabSnapshot);
+        return Objects.hash(aiChat, config, messageId, message, tabSnapshot, localZoneId);
     }
 }

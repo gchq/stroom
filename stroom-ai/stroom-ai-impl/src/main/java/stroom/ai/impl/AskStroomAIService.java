@@ -419,6 +419,9 @@ public class AskStroomAIService {
     public AskStroomAiResponse editMessage(final EditAiMessageRequest request) {
         final Integer chatId = NullSafe.get(request.getAiChat(), AiChat::getId);
         aiService.verifyOwnership(chatId);
+        // As for a new question (chat 197: an edited and resent question sent no zone, so in a chat with none
+        // recorded on this node, e.g. one not asked here since the node started, the tools' Local was UTC).
+        recordBrowserZone(chatId, request.getLocalZoneId());
         final List<AiChatMessage> messages = aiService.getMessages(chatId);
         final AiChatMessage question = messages.stream()
                 .filter(msg -> msg.getId() == request.getMessageId())
@@ -745,8 +748,13 @@ public class AskStroomAIService {
 
     // The zone of the browser the chat is asked from, for the tools' 'local' time zone.
     private void recordBrowserZone(final Integer chatId, final AskStroomAiRequest request) {
+        recordBrowserZone(chatId, request.getLocalZoneId());
+    }
+
+    // As above, given the zone the client sent.
+    private void recordBrowserZone(final Integer chatId, final String localZoneId) {
         if (chatBrowserZones != null) {
-            chatBrowserZones.record(chatId, request.getLocalZoneId());
+            chatBrowserZones.record(chatId, localZoneId);
         }
     }
 

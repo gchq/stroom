@@ -4478,7 +4478,7 @@ public class AskStroomAiPresenter
                     // Asked with the attached tab as it is now, which may be the one the user meant, in full.
                     final AiTabSnapshot tabSnapshot = attachedTabSnapshot();
                     final EditAiMessageRequest request = new EditAiMessageRequest(currentChat, config, messageId,
-                            newText, tabSnapshot);
+                            newText, tabSnapshot, timeZones.getLocalTimeZoneId());
                     getView().setSendButtonLoadingState(true);
                     askStroomAiClient.editMessage(request, response -> {
                         rememberSentTab(currentChat.getId(), tabSnapshot);
@@ -4556,7 +4556,7 @@ public class AskStroomAiPresenter
             // Asked with the attached tab as it is now, in full.
             final AiTabSnapshot tabSnapshot = attachedTabSnapshot();
             final EditAiMessageRequest request = new EditAiMessageRequest(currentChat, config, turnId, null,
-                    tabSnapshot);
+                    tabSnapshot, timeZones.getLocalTimeZoneId());
             // Read before the question's element goes.
             final String question = NullSafe.get(renderedMessages.get(turnId), AiChatMessage::getMessage);
             askStroomAiClient.editMessage(request, response -> {
