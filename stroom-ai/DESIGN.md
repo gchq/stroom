@@ -1855,6 +1855,20 @@ is the user's choice.
   height, bars up to 30 px, "Lane: <name>" on the notes line; it is part of the zoom (`data-gantt-lane`), so Reset
   zoom or a double-click shows every lane and the whole period again, and Maximise keeps it; clicking the label again
   shows every lane; its tooltip gives its full name and "Click to show only this lane".
+* **Chat 200 review (decided by the user 2026-11-29)**:
+  * The result lists each theme's own figures (active minutes and spans from its themes.csv rows, events from
+    events.csv's theme column, first and last in the call's zone), the most active first, at most 15; the
+    per-host-and-application table says it is not by theme (chat 200's answer had paired theme names with
+    per-application minutes). themes.csv's minor-part markers have no active minutes.
+  * `themes` / `tasks` (labels or ids; exact, else ignoring case, else refused listing them) redraw the last run's
+    chart for only those from its saved tables, with no new scan or model calls, reused only where `timeline.json`
+    names the same entity, period (where given) and sources (where named) and the run found themes; else refused
+    ("Build it first"). It writes `levels-only-<ids>.csv` / `spans-only-<ids>.csv` beside the run's tables (a new run
+    removes them) and draws with the timeline's own chart arguments (rows, levels, series, tooltips, links), so
+    follow-ups like "show only software development" use it, not gantt_chart over the CSVs.
+  * The table tool's result shows UTC instant cells (ISO 8601 ending Z, min/max of them too) in the call's zone,
+    saying so once; files keep them as written.
+  * The guide: a timeline's period is the one asked for; compared with all time it isn't partial.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
   (the labels of the events each span starts and ends at), and `activity-levels.csv` fills them at every level (an
   activity's from the span or run starting or ending it, a period's from its seen start or end event, a theme's from
