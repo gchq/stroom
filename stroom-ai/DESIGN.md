@@ -1882,6 +1882,16 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Tasks within their theme's piece (decided by the user 2026-11-30, chat 202)**: code groups a task's spans by what
+  they share before any theme is found, so one task could hold spans of several themes; it was placed in the theme
+  most of its spans were in, under that theme's piece covering its start, else the last piece before it (23 of chat
+  202's 48 tasks ran outside their parent, some under a piece days before). Each task is now cut where its members'
+  themes are (`TaskPieces`): its spans (a run's events) grouped by their own theme and that theme's piece covering
+  their start, a task each, the first keeping its id, the rest `m4_2`...; a group too small to be a task alone (one
+  span, a run's fewer than 3 events) is none, its spans under their theme's piece directly; members in no theme stay
+  one task in no theme. A part of a task code labelled is labelled by its own events; one the model named keeps its
+  name on every part. `levels.tasks` counts the parts. (Eval case 114's category task over three per-site themes is
+  now three tasks: the user chose the theme hierarchy over keeping the task whole.)
 * **Headless round fixes (2026-11-30)**: a chart without levels loses its shortest bars first, then its latest
   markers; a chart with levels loses its deepest level first, its markers and bars alike (shortest first), before any
   of a shallower level, and says each level left out by its name (e.g. "Left out the activities level (930 bar(s)
