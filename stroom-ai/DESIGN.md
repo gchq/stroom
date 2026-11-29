@@ -1882,6 +1882,13 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Headless round fixes (2026-11-30)**: a chart without levels loses its shortest bars first, then its latest
+  markers; a chart with levels loses its deepest level first, its markers and bars alike (shortest first), before any
+  of a shallower level, and says each level left out by its name (e.g. "Left out the activities level (930 bar(s)
+  and 41 marker(s)) to keep the chart within 200 bars"); before, a 10-day chart kept 41 activity markers and lost all
+  44 tasks. `timeline.json` records the sources the run left out (`leftOut`); a themes/tasks redraw accepts sources
+  that include every source read and add only those left out. Folder arguments take a UUID, an Explorer path, or the
+  path without its leading slash (e.g. `Timelines`).
 * **Colour by action and whole names (decided by the user 2026-11-29)**: levels.csv has an `action` column: what was
   done in each row (a run's event's action; any other row's events' commonest, ties to the first seen), the word its
   label leads with after `## Characterise` transforms. gantt_chart writes it as `%% action <word>` for a table with
