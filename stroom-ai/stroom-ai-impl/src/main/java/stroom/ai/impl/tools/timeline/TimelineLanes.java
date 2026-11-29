@@ -36,13 +36,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
 
-/// The lanes of a timeline's detail view, as the user chooses them (decided by the user 2026-11-27): by `host` (the
+/// The lanes of a timeline's actions view, as the user chooses them (decided by the user 2026-11-27): by `host` (the
 /// default) or `source` as before; by `account` (the logon account: the person's own and each linked one, across
 /// hosts; a source read by person id by its account field, [#logonAccounts]); `combined`
 /// (one lane, each bar's label naming its host, source and account); a pair of those or of fields (e.g.
 /// `host+account`); or any field: an indexed field (fetched in the one scan, as kept fields are) or an Events XML
 /// value by its path below `Event` (e.g. `EventSource/Device/IPAddress`, read from each event's XML within the cap,
-/// and only once the user agrees). The activities view keeps `day` and `activity` only.
+/// and only once the user agrees). The levels view keeps `day` and `theme` only (`activity` read as `theme`, as an
+/// older Stroom named it).
 ///
 /// The spans are worked out as before (by host); the lanes are what each span is drawn in, from its own events: one
 /// value where its events share it, else its values joined (` + `, the most frequent first), so a span is never
@@ -51,17 +52,19 @@ import java.util.function.IntFunction;
 /// values in the period and the share of events that have one.
 final class TimelineLanes {
 
-    /// The activities view's lanes by day (its default).
+    /// The levels view's lanes by day (its default).
     static final String DAY = "day";
-    /// The activities view's lanes by activity.
-    static final String ACTIVITY = "activity";
-    /// The detail view's lanes by host (its default).
+    /// The levels view's lanes by theme (a lane per level-1 row).
+    static final String THEME = "theme";
+    /// What an older Stroom called [#THEME], read as it.
+    static final String OLD_THEME = "activity";
+    /// The actions view's lanes by host (its default).
     static final String HOST = "host";
-    /// The detail view's lanes by source.
+    /// The actions view's lanes by source.
     static final String SOURCE = "source";
-    /// The detail view's lanes by account.
+    /// The actions view's lanes by account.
     static final String ACCOUNT = "account";
-    /// The detail view in one lane.
+    /// The actions view in one lane.
     static final String COMBINED = "combined";
     /// What joins a pair's two parts in a call.
     static final String PAIR = "+";
@@ -76,9 +79,9 @@ final class TimelineLanes {
     /// The candidates a chat's result names.
     static final int CANDIDATES_SHOWN = 3;
     /// What the call's lanes argument may be, as its description and errors say.
-    static final String CHOICES = "day or activity (the activities view); host (default), source, account, "
+    static final String CHOICES = "day or theme (the levels view); host (default), source, account, "
                                   + "combined, a pair such as host+account, an indexed field, or an Events XML "
-                                  + "path below Event such as EventSource/Device/IPAddress (the detail view)";
+                                  + "path below Event such as EventSource/Device/IPAddress (the actions view)";
 
     private TimelineLanes() {
         // Static only.
@@ -95,7 +98,10 @@ final class TimelineLanes {
         }
         final String text = given.strip();
         final String word = text.toLowerCase(Locale.ROOT);
-        if (DAY.equals(word) || ACTIVITY.equals(word) || COMBINED.equals(word)) {
+        if (OLD_THEME.equals(word)) {
+            return new Choice(THEME, List.of(), false);
+        }
+        if (DAY.equals(word) || THEME.equals(word) || COMBINED.equals(word)) {
             return new Choice(word, List.of(), COMBINED.equals(word));
         }
         if (text.contains(PAIR)) {
@@ -130,8 +136,9 @@ final class TimelineLanes {
             case ACCOUNT -> {
                 return new Part(Kind.ACCOUNT, ACCOUNT);
             }
-            case DAY, ACTIVITY, COMBINED -> throw new WorkspaceException(ActivityTimelineTool.LANES_ARG + ": " + word
-                                                                         + " can't be part of a pair.");
+            case DAY, THEME, OLD_THEME, COMBINED -> throw new WorkspaceException(ActivityTimelineTool.LANES_ARG
+                                                                                    + ": " + word
+                                                                                    + " can't be part of a pair.");
             default -> {
                 // Nothing to do.
             }
@@ -525,7 +532,7 @@ final class TimelineLanes {
     /// The lanes chosen.
     ///
     /// @param text     As a call and the result give it, e.g. `host+account`.
-    /// @param parts    The detail view's parts (one, or a pair); none for combined, day or activity.
+    /// @param parts    The actions view's parts (one, or a pair); none for combined, day or theme.
     /// @param combined True for one lane.
     record Choice(String text, List<Part> parts, boolean combined) {
 
@@ -534,7 +541,7 @@ final class TimelineLanes {
             parts = List.copyOf(parts);
         }
 
-        /// @return True for by host, the detail view's default (or a choice of the activities view alone).
+        /// @return True for by host, the actions view's default (or a choice of the levels view alone).
         boolean isDefault() {
             return !combined && (parts.isEmpty() || (parts.size() == 1 && parts.getFirst().kind() == Kind.HOST));
         }

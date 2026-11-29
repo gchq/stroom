@@ -61,7 +61,13 @@ class TestTimelineLanes {
             assertThat(choice.isDefault()).isTrue();
         });
         assertThat(TimelineLanes.parse("day").isDefault()).isTrue();
-        assertThat(TimelineLanes.parse("activity").text()).isEqualTo("activity");
+        assertThat(TimelineLanes.parse("theme").text()).isEqualTo("theme");
+        // As an older Stroom named it, read as the new.
+        assertThat(TimelineLanes.parse("activity")).isEqualTo(TimelineLanes.parse("theme"));
+        assertThatThrownBy(() -> TimelineLanes.parse("theme+host"))
+                .hasMessageContaining("can't be part of a pair");
+        assertThatThrownBy(() -> TimelineLanes.parse("activity+host"))
+                .hasMessageContaining("can't be part of a pair");
         assertThat(TimelineLanes.parse("source").parts()).containsExactly(new Part(Kind.SOURCE, "source"));
         assertThat(TimelineLanes.parse("ACCOUNT").parts()).containsExactly(new Part(Kind.ACCOUNT, "account"));
         assertThat(TimelineLanes.parse("combined")).satisfies(choice -> {

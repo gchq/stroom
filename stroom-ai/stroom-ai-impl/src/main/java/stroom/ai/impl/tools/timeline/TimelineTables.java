@@ -57,49 +57,53 @@ import java.util.stream.Stream;
 
 /// The tables a timeline writes to the chat's workspace under `/outputs/timelines/<entity>/`, every run: the focus
 /// sessions, the actions with where each was attached, the events with their StreamId and EventId and how each was
-/// classified, each day's active time, the window lifetimes, the data-quality flags; the two levels drawn as views,
-/// the detail spans (`spans.csv`: focus sessions, pairs and activity periods) and the activities rolled up from them
-/// (`activities.csv`, filled when the run characterises); and the characterisation's items. Times are UTC. The spans
+/// classified, each day's active time, the window lifetimes, the data-quality flags; the finest spans (`spans.csv`:
+/// focus sessions, pairs and activity periods), the themes rolled up from them (`themes.csv`, filled when the run
+/// characterises) and every level (`levels.csv`: themes, activities, actions); and the characterisation's items
+/// (`theme-items.csv`). Times are UTC. The spans
 /// and actions say each row's role: `actor` for the person's own, `target` for what was done to them
 /// (`includeTargets`: an instant each, in a lane of its own per source, labelled by its type and who did it). The
-/// spans, activities and levels say the events in Stroom each row starts and ends at (`start_ref` and `end_ref`,
+/// spans, themes and levels say the events in Stroom each row starts and ends at (`start_ref` and `end_ref`,
 /// `StreamId:EventId`, empty where it has none), for the chat's chart to open them.
 final class TimelineTables {
 
     /// The columns of `spans.csv`, each row's last two the labels of the events it starts and ends at ([EventLabels]),
     /// shown when its bar in the chat is pointed at.
     static final List<String> SPAN_COLUMNS = List.of("span", "start", "end", "label", "action", "lane", "kind",
-            "activity", "activity_label", "host", "source", "events", "how", "uncertain", "role", "start_event",
+            "theme", "theme_label", "host", "source", "events", "how", "uncertain", "role", "start_event",
             "end_event", "account", "start_ref", "end_ref", "start_detail", "end_detail");
     /// The columns of `periods.csv`.
     static final List<String> PERIOD_COLUMNS = List.of("period", "kind", "key", "start", "end", "start_seen",
             "end_seen", "label", "description", "lane", "host", "source", "events", "start_event", "end_event");
     /// A period's kind in `spans.csv`.
     static final String PERIOD_KIND = "period";
-    /// The columns of `activity-levels.csv`: every level of the activities view, each row with its id, level and
+    /// The columns of `levels.csv`: every level of the levels view (1 themes, 2 activities, 3 actions), each row with
+    /// its id, level and
     /// parent, how its members were chosen and how many events it holds; a finest span's also the events it starts
     /// and ends at, each labelled in the imperative ([EventLabels], e.g. `View Q3 board report`), shown when its bar
     /// in the chat is pointed at (a run's event's marker labelled so too);
-    /// then its kind (an activity, a period, a theme, a run, a focus session...), what it is in plain words (the
-    /// model's reason, else how it was made) and the minutes of it that were active (an activity's or a theme's
+    /// then its kind (a theme, a period, an activity grouped in code (`merged`), a run, a focus session...), what it
+    /// is in plain words (the model's reason, else how it was made) and the minutes of it that were active (a theme's
+    /// or an activity's
     /// spans' time), for the chat's chart.
-    static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "activity", "activity_label", "day",
+    static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "theme", "theme_label", "day",
             "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
             "reason", "start_detail", "end_detail", "kind", "description", "active_minutes", "start_ref", "end_ref");
     /// The most ids a level's row lists of what it was made from; the rest are counted.
     static final int MADE_OF_LISTED = 50;
-    /// The membership columns of `events.csv`: each event's detail spans, its thematic span or run, its activity,
+    /// The membership columns of `events.csv`: each event's finest spans (`span`), its activity (`merged`: a
+    /// thematic span or run; not named `activity`, which an older Stroom used for the theme), its theme (`theme`),
     /// and the periods it fell in.
-    static final List<String> MEMBERSHIP_COLUMNS = List.of("span", "merged", "activity", "periods");
+    static final List<String> MEMBERSHIP_COLUMNS = List.of("span", "merged", "theme", "periods");
     /// The columns of `events.csv` of its own, its membership columns last; the fields kept with the events
     /// ([TimelineKeptFields]) follow them.
     static final List<String> EVENT_COLUMNS = Stream.concat(Stream.of("time", "source", "role", "kind", "host",
             "account", "process", "title", "object", "label", "StreamId", "EventId", "type", "classified_by"),
             MEMBERSHIP_COLUMNS.stream()).toList();
-    /// The lane of a level's row in no activity.
-    static final String NO_ACTIVITY = "(no activity)";
-    /// The columns of `activities.csv`.
-    static final List<String> ACTIVITY_COLUMNS = List.of("activity", "activity_label", "day", "start", "end",
+    /// The lane of a level's row in no theme.
+    static final String NO_ACTIVITY = "(no theme)";
+    /// The columns of `themes.csv`.
+    static final List<String> ACTIVITY_COLUMNS = List.of("theme", "theme_label", "day", "start", "end",
             "active_minutes", "spans", "actions", "lanes", "evidence", "start_event", "end_event", "bar_label",
             "start_ref", "end_ref");
     // The columns of spans.csv counted for how dense a view is: its lane and its source.
@@ -145,8 +149,8 @@ final class TimelineTables {
         }
         final WorkspacePath sessionsPath = path(folder, ActivityTimelineTool.SESSIONS_FILE);
         writes.add(() -> ToolTables.write(workspace, sessionsPath, List.of("session", "host", "process", "start", "end",
-                "active_minutes", "titles", "actions", "start_mark", "end_mark", "ended_by", "activity",
-                "activity_label"), sessionRows, sourceDoc));
+                "active_minutes", "titles", "actions", "start_mark", "end_mark", "ended_by", "theme",
+                "theme_label"), sessionRows, sourceDoc));
 
         final List<List<String>> actionRows = new ArrayList<>();
         for (final Action action : run.built().actions()) {
@@ -312,7 +316,7 @@ final class TimelineTables {
                 ? List.of()
                 : rollUp(run.built().spans(), characterised, labels, run.capMs(), run.zone().zone()));
         if (characterised != null) {
-            // The periods as bands beside the activities, a lane and colour for each kind.
+            // The periods as bands beside the themes, a lane and colour for each kind.
             rolledUp.addAll(periodRows(NullSafe.list(run.periods()), run.zone().zone()));
             rolledUp.sort(Comparator.comparingLong(ActivityRow::start).thenComparing(ActivityRow::activity));
         }
@@ -332,7 +336,7 @@ final class TimelineTables {
                             ? ""
                             : ref(row.endRef())));
         }
-        final WorkspacePath activitiesPath = path(folder, ActivityTimelineTool.ACTIVITIES_FILE);
+        final WorkspacePath activitiesPath = path(folder, ActivityTimelineTool.THEMES_FILE);
         writes.add(() -> ToolTables.write(workspace, activitiesPath, ACTIVITY_COLUMNS, activityRows, sourceDoc));
 
         final List<List<String>> levelRows = characterised == null
@@ -374,10 +378,10 @@ final class TimelineTables {
                                 ? ""
                                 : NullSafe.string(placement.reason())));
             }
-            final WorkspacePath items = path(folder, ActivityTimelineTool.ITEMS_FILE);
+            final WorkspacePath items = path(folder, ActivityTimelineTool.THEME_ITEMS_FILE);
             itemsPath = items;
             writes.add(() -> ToolTables.write(workspace, items,
-                    List.of("item", "time", "source", "host", "session", "activity",
+                    List.of("item", "time", "source", "host", "session", "theme",
                     "how", "confidence", "reason"), itemRows, sourceDoc));
         }
         // The targeted silences, as findings (indicators for an analyst to weigh), in the findings' columns; written
@@ -584,8 +588,9 @@ final class TimelineTables {
                 : placement.activity();
     }
 
-    // Every level's rows of the activities view: the activities and period bands (1), the thematic spans and runs
-    // (2), the finest spans and the runs' events (3), each naming its parent and how many events it holds.
+    // Every level's rows of the levels view: the themes and period bands (1), the activities (thematic spans and
+    // runs, 2), the actions (the finest spans and the runs' events, 3), each naming its parent and how many events it
+    // holds.
     private static List<List<String>> levelRows(final TimelineRun run,
                                                 final List<ActivityRow> rolledUp,
                                                 final Membership membership,
@@ -629,7 +634,7 @@ final class TimelineTables {
                             ? "minor part"
                             : row.activity().startsWith("pr")
                                     ? "period"
-                                    : "activity", described(reasons.get(row.activity()), row.activity()
+                                    : "theme", described(reasons.get(row.activity()), row.activity()
                             .startsWith("pr")
                             ? "period"
                             : run.characterised() == null || run.characterised().isNamed(row.activity())
@@ -661,7 +666,7 @@ final class TimelineTables {
                             : unit.spans()), unit.reason(), unitLabel(unit, run, byRef, spansById, true),
                     unitLabel(unit, run, byRef, spansById, false), ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? "run"
-                            : "theme", described(unit.reason(), unit.how()),
+                            : "merged", described(unit.reason(), unit.how()),
                     ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? ""
                             : minutes(Interval.covered(unit.spans().stream().map(spansById::get)
@@ -1086,17 +1091,17 @@ final class TimelineTables {
     /// @param daily          The daily totals.
     /// @param windows        The window lifetimes.
     /// @param quality        The data-quality flags.
-    /// @param spans          The detail spans.
-    /// @param activities     The activities rolled up.
+    /// @param spans          The finest spans (`spans.csv`).
+    /// @param activities     The themes rolled up (`themes.csv`).
     /// @param items          The characterisation's items, or null.
     /// @param periods        The periods.
-    /// @param levels         Every level of the activities view.
+    /// @param levels         Every level of the levels view (`levels.csv`).
     /// @param levelRows      Its rows.
     /// @param spanRows       The detail spans' rows.
-    /// @param activityRows   The activities' rows.
+    /// @param activityRows   The themes' rows.
     /// @param hostLanes      The detail spans' lanes, as drawn (by host unless the call chose otherwise).
-    /// @param activityLanes  The activities' days.
-    /// @param activityNames  The activities.
+    /// @param activityLanes  The themes' days.
+    /// @param activityNames  The themes.
     /// @param sourceLanes    The detail spans' sources.
     /// @param findings       The targeted silences' findings ([TimelineSilences]), the columns alone where there are
     ///                       none.

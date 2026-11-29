@@ -135,15 +135,17 @@ for that user alone as the streaming join reads a side, and worked out in code.
   they show when the user was active there, not what had focus. Borderline pairs are listed, not used.
 - Missing events are flagged with counts and examples (unpaired starts and ends, idle starts with no end, a source
   silent while another shows the user active, clocks that disagree), never smoothed over.
-- Two levels, three views (`view`): `detail` (spans.csv, lanes by host or source), `activities` (activities.csv, a
-  lane a day or an activity; turns `characterise` on), `both`. The result gives gantt_chart's arguments for each and
-  says when one is too dense for one chart. With `characterise`: activities, spans tied by the documents, pages and
-  terms they share (Leiden clusters), and loose items classified by a model outside the conversation, near-duplicate
-  texts asked once. Labels are inferences. The user picks the model effort, once: Quick (code alone; without a form,
+- Three levels: themes (what the user was working on), the activities in them, and the actions (the finest spans
+  and events). Three views (`view`): `actions` (spans.csv, lanes by host or source), `levels` (levels.csv, every
+  level, a lane a day or a theme; turns `characterise` on), `both`. themes.csv has a row per theme per day (`theme`,
+  `theme_label`); events.csv gives each event's finest spans (`span`), its activity (`merged`) and its `theme`. The
+  result gives gantt_chart's arguments for each and says when one is too dense for one chart. With `characterise`:
+  themes, spans tied by the documents, pages and terms they share (Leiden clusters), and loose items classified by
+  a model outside the conversation, near-duplicate texts asked once. Labels are inferences. The user picks the model effort, once: Quick (code alone; without a form,
   unless `effort` says otherwise), Standard (at most `characteriseMaxCalls` model calls, flagged days and the most
   recent first) or Thorough (everything); `effort` gives their choice where no form can be shown. Corrections (`move`, `merge`, `rename`) are kept with the chat.
 - On a dashboard: a dashboard can't read the chat's workspace, so propose_timeline_dashboard writes spans.csv or
-  activities.csv, as it is, as a CSV Data Connection (typed, `start` its time field, a dated snapshot named for the
+  levels.csv, as it is, as a CSV Data Connection (typed, `start` its time field, a dated snapshot named for the
   entity and period) with its timeline chart, in a folder the user chooses, then a dashboard of them. It holds the
   user's activity with the folder's permissions; a re-run for the same entity replaces it.
 - With `skill`, the skill's Event chains are applied first, and what was learned (pairs inferred, the source's own

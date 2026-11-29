@@ -62,7 +62,9 @@ class TestTimelineLaneTitles {
         assertThat(TimelineLaneTitles.spans(null, null)).isEqualTo("Host");
         assertThat(TimelineLaneTitles.activities(null, "Australia/Sydney"))
                 .isEqualTo("Day (Australia/Sydney)");
-        assertThat(TimelineLaneTitles.activities("activity", "UTC")).isEqualTo("Activity");
+        assertThat(TimelineLaneTitles.activities("theme", "UTC")).isEqualTo("Theme");
+        // As an older Stroom named it.
+        assertThat(TimelineLaneTitles.activities("activity", "UTC")).isEqualTo("Theme");
     }
 
     private static Source source(final String hostField) {

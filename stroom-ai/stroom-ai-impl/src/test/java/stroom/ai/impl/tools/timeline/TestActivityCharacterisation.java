@@ -251,7 +251,7 @@ class TestActivityCharacterisation {
         assertThat(result.items().get("numbers")).extracting(Placement::activity, Placement::how)
                 .containsExactly("a1", ActivityCharacterisation.BY_CORRECTION);
         assertThat(activity(result, "a2").label()).isEqualTo("Leave planning");
-        assertThat(result.notes()).contains("Correction not applied: no activity a9 to move s4 to.",
+        assertThat(result.notes()).contains("Correction not applied: no theme a9 to move s4 to.",
                 "Applied 2 correction(s) the analyst gave in this investigation.");
     }
 
@@ -612,7 +612,7 @@ class TestActivityCharacterisation {
 
         assertThat(read).containsOnlyKeys("x1", "x2", "x3", "x4");
         assertThat(read.get("x1")).containsEntry("activity", "unclear")
-                .containsEntry("reason", "named no activity offered (a99)");
+                .containsEntry("reason", "named no theme offered (a99)");
         assertThat(read.get("x2")).containsEntry("activity", "not_work");
         assertThat(read.get("x3")).containsEntry("activity", "unclear");
         assertThat(read.get("x4")).containsEntry("reason", "the model's answer left it out");
@@ -648,7 +648,7 @@ class TestActivityCharacterisation {
         assertThat(capped.notes()).anyMatch(note -> note.startsWith("Standard effort ran, as the user chose, within "
                                                                     + "the budget of 3 model call(s)")
                                                     && note.contains("2 loose item(s) (2 distinct text(s)) and 0 "
-                                                                     + "theme question(s) were left to code"));
+                                                                     + "activity question(s) were left to code"));
         assertThat(asked).filteredOn(question -> question.system().equals(ActivityCharacterisation.NAMING))
                 .hasSize(1);
 
@@ -671,7 +671,7 @@ class TestActivityCharacterisation {
         assertThat(quick.modelAgreed()).isFalse();
         assertThat(quick.items()).doesNotContainKey("prompt").containsKey("ready");
         assertThat(quick.notes()).contains("Quick effort ran, as the user chose: code alone, no model calls; 4 loose "
-                                           + "item(s) (4 distinct text(s)) and 0 theme question(s) were left to "
+                                           + "item(s) (4 distinct text(s)) and 0 activity question(s) were left to "
                                            + "code.");
     }
 
@@ -689,7 +689,7 @@ class TestActivityCharacterisation {
         assertThat(asked).singleElement().satisfies(one -> assertThat(one).isEqualTo(new Estimate(4, 4, 0, 3, 3,
                 1_000, 1, 1)));
         assertThat(declined.calls()).isZero();
-        assertThat(declined.notes()).anyMatch(note -> note.startsWith("The activities are labelled from their "
+        assertThat(declined.notes()).anyMatch(note -> note.startsWith("The themes are labelled from their "
                                                                       + "evidence"));
         assertThat(declined.asked()).isZero();
         assertThat(declined.skipped()).isEqualTo(4);
@@ -907,7 +907,7 @@ class TestActivityCharacterisation {
 
         assertThat(result.items().get("prompt").activity()).isEqualTo("a1");
         assertThat(result.items().get("later")).extracting(Placement::activity, Placement::reason)
-                .containsExactly(ActivityCharacterisation.UNCLEAR, "named no activity offered (a1)");
+                .containsExactly(ActivityCharacterisation.UNCLEAR, "named no theme offered (a1)");
         // Its call lists the activities it may name.
         assertThat(asked).anySatisfy(question -> assertThat(sentItems(question)).anySatisfy(item -> {
             assertThat(item.get("item")).isEqualTo("later");

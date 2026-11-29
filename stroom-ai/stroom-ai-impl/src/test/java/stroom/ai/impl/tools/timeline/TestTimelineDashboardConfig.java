@@ -63,19 +63,22 @@ class TestTimelineDashboardConfig {
     void theSpansAreLanedByHostOrSourceAndColouredByActivityWhereFound() {
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, null, true))
                 .isEqualTo(Map.of("start", "start", "end", "end", "label", "label", "lane", "lane",
-                        "colour", "activity_label"));
+                        "colour", "theme_label"));
         // The lane column holds each span's lane as the run chose it (by source here).
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, "source", false))
                 .containsEntry("lane", "lane").containsEntry("colour", "kind");
     }
 
     @Test
-    void theActivitiesAreLanedByDayOrActivity() {
-        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.ACTIVITIES, null, true))
+    void theLevelsAreLanedByDayOrTheme() {
+        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true))
                 .isEqualTo(Map.of("start", "start", "end", "end", "label", "bar_label", "lane", "day",
-                        "colour", "activity_label"));
-        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.ACTIVITIES, "activity", true))
-                .containsEntry("lane", "activity_label");
+                        "colour", "theme_label"));
+        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "theme", true))
+                .containsEntry("lane", "theme_label");
+        // A run an older Stroom snapshotted with its lanes by activity: by theme.
+        assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "activity", true))
+                .containsEntry("lane", "theme_label");
     }
 
     @Test
@@ -120,8 +123,8 @@ class TestTimelineDashboardConfig {
     @Test
     void theActivitiesHaveALevelInputTheQueryFiltersByOpeningAtTheBroadest() {
         final DashboardConfig config = TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION,
-                new TimelineDashboardPlan("jsmith", TimelineDataConnection.ACTIVITIES, "/a.csv", "hash", 10, FROM,
-                        TO, "A snapshot.", TimelineDashboardConfig.mappings(TimelineDataConnection.ACTIVITIES, null,
+                new TimelineDashboardPlan("jsmith", TimelineDataConnection.LEVELS, "/a.csv", "hash", 10, FROM,
+                        TO, "A snapshot.", TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null,
                         true), null, null));
 
         final ListInputComponentSettings input = (ListInputComponentSettings) component(config, "list-input")
@@ -147,7 +150,7 @@ class TestTimelineDashboardConfig {
         assertThat(chart.getTableId()).isEqualTo(TimelineDashboardConfig.CHART_TABLE_ID);
         assertThat(chart.getVisualisation()).isEqualTo(VISUALISATION);
         assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).isEqualTo(Map.of("start", "start",
-                "end", "end", "label", "label", "lane", "lane", "colour", "activity_label", "detail", "detail",
+                "end", "end", "label", "label", "lane", "lane", "colour", "theme_label", "detail", "detail",
                 "yAxisName", "Device host name (host.name)"));
 
         final TableComponentSettings own = (TableComponentSettings) config.getComponents().stream()
@@ -159,7 +162,7 @@ class TestTimelineDashboardConfig {
         assertThat(own.getDataSourceRef()).isEqualTo(DATA_CONNECTION);
         assertThat(own.getSelectionFilter()).isNullOrEmpty();
         assertThat(own.getColumns()).extracting(Column::getName)
-                .containsExactly("start", "end", "label", "lane", "activity_label", "detail");
+                .containsExactly("start", "end", "label", "lane", "theme_label", "detail");
         assertThat(own.getColumns().getLast().getExpression())
                 .isEqualTo("concat(${action}, ' · ', ${events}, ' event(s)')");
 
@@ -174,11 +177,11 @@ class TestTimelineDashboardConfig {
 
     @Test
     void theActivitiesChartsTooltipGivesTheirActionsAndActiveTime() {
-        assertThat(TimelineDashboardConfig.detailExpression(TimelineDataConnection.ACTIVITIES))
+        assertThat(TimelineDashboardConfig.detailExpression(TimelineDataConnection.LEVELS))
                 .isEqualTo("concat(${how}, ' · ', ${events}, ' event(s)')");
         assertThat(TimelineDashboardConfig.chartStyle(new TimelineDashboardPlan("jsmith",
-                TimelineDataConnection.ACTIVITIES, "/a.csv", "hash", 1, FROM, TO, "A snapshot.",
-                TimelineDashboardConfig.mappings(TimelineDataConnection.ACTIVITIES, null, true), null, null)))
+                TimelineDataConnection.LEVELS, "/a.csv", "hash", 1, FROM, TO, "A snapshot.",
+                TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true), null, null)))
                 .isEmpty();
     }
 

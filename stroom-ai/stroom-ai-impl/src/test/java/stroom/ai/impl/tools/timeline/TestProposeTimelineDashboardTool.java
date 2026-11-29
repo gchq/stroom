@@ -35,8 +35,12 @@ import stroom.ai.impl.vis.ChartLibraries.EChartsInstall;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.dashboard.shared.DashboardDoc;
+import stroom.dataconnection.shared.CsvSettings;
+import stroom.dataconnection.shared.DataColumn;
+import stroom.dataconnection.shared.DataColumnType;
 import stroom.dataconnection.shared.DataConnectionDoc;
 import stroom.docref.DocRef;
+import stroom.docstore.api.DocumentActionHandler;
 import stroom.explorer.shared.ExplorerConstants;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.script.shared.ScriptDoc;
@@ -205,14 +209,46 @@ class TestProposeTimelineDashboardTool {
                         "Timeline jsmith 2026-10-01 (activities)")).build(),
                 ExplorerNode.builder().docRef(earlier).build()));
         Mockito.when(documentAccess.canEdit(earlier)).thenReturn(true);
+        dataConnections(Map.of(earlier, TimelineTables.SPAN_COLUMNS));
 
         final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
 
         assertThat(result.text()).contains("replaces Data Connection 'Timeline jsmith 2026-10-01 to 2026-10-07 "
                                            + "(spans)' (an earlier timeline of jsmith), renamed 'Timeline jsmith "
                                            + "2026-11-09 to 2026-11-13 (spans)'");
+        assertThat(result.text()).doesNotContain("an older Stroom");
         final Map<String, Object> action = result.userActions().getFirst().toMap();
         assertThat(TimelineDashboardPlan.fromJson((String) action.get("plan")).replace()).isEqualTo(earlier);
+    }
+
+    @Test
+    void anEarlierRunsDataConnectionOfTheOlderColumnsIsLeftForItsDashboards() {
+        timeline(CSV);
+        // Written before the levels were renamed: activity and activity_label where theme and theme_label are now.
+        final DocRef older = new DocRef(DataConnectionDoc.TYPE, "dc-uuid",
+                "Timeline jsmith 2026-10-01 to 2026-10-07 (spans)");
+        Mockito.when(documentAccess.children(FOLDER)).thenReturn(List.of(ExplorerNode.builder().docRef(older)
+                .build()));
+        Mockito.when(documentAccess.canEdit(older)).thenReturn(true);
+        dataConnections(Map.of(older, TimelineTables.SPAN_COLUMNS.stream()
+                .map(column -> switch (column) {
+                    case "theme" -> "activity";
+                    case "theme_label" -> "activity_label";
+                    default -> column;
+                })
+                .toList()));
+
+        final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
+
+        assertThat(result.text()).contains("writes Data Connection 'Timeline jsmith 2026-11-09 to 2026-11-13 "
+                                           + "(spans)'", "Data Connection 'Timeline jsmith 2026-10-01 to "
+                                                         + "2026-10-07 (spans)' in that folder has the columns an "
+                                                         + "older Stroom wrote, so it is left as it is for the "
+                                                         + "dashboards built on it.");
+        assertThat(result.text()).doesNotContain("replaces Data Connection");
+        final Map<String, Object> action = result.userActions().getFirst().toMap();
+        assertThat(TimelineDashboardPlan.fromJson((String) action.get("plan")).replace()).isNull();
+        assertThat(action).doesNotContainKey("replace");
     }
 
     @Test
@@ -222,6 +258,7 @@ class TestProposeTimelineDashboardTool {
                 "Timeline jsmith 2026-10-01 to 2026-10-07 (spans)");
         Mockito.when(documentAccess.children(FOLDER)).thenReturn(List.of(ExplorerNode.builder().docRef(earlier)
                 .build()));
+        dataConnections(Map.of(earlier, TimelineTables.SPAN_COLUMNS));
 
         final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
 
@@ -272,15 +309,18 @@ class TestProposeTimelineDashboardTool {
     }
 
     @Test
-    void anEmptyActivitiesTableSaysHowToFillIt() {
+    void anEmptyLevelsTableSaysHowToFillIt() {
         timeline(CSV);
-        workspace.write(WorkspacePath.parse("/outputs/timelines/jsmith/activity-levels.csv"),
+        workspace.write(WorkspacePath.parse("/outputs/timelines/jsmith/levels.csv"),
                 String.join(",", TimelineTables.LEVEL_COLUMNS) + "\r\n", null);
 
-        final ToolResult result = run(Map.of("entity", "jsmith", "table", "activities", "folder", FOLDER_PATH));
+        final ToolResult result = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH));
 
-        assertThat(result.text()).contains("has no rows", "view activities");
+        assertThat(result.text()).contains("/outputs/timelines/jsmith/levels.csv has no rows", "view levels");
         assertThat(result.userActions()).isEmpty();
+        // The table as an older Stroom named it is read as levels.
+        assertThat(run(Map.of("entity", "jsmith", "table", "activities", "folder", FOLDER_PATH)).text())
+                .isEqualTo(result.text());
     }
 
     @Test
@@ -299,7 +339,22 @@ class TestProposeTimelineDashboardTool {
 
         final ToolResult result = run(Map.of("entity", "jsmith", "table", "sessions", "folder", FOLDER_PATH));
 
-        assertThat(result.text()).startsWith("Error: Give table: spans or activities.");
+        assertThat(result.text()).startsWith("Error: Give table: spans or levels.");
+    }
+
+    // The Data Connections in the folder, each holding the columns given.
+    @SuppressWarnings("rawtypes")
+    private void dataConnections(final Map<DocRef, List<String>> columns) {
+        final DocumentActionHandler handler = Mockito.mock(DocumentActionHandler.class);
+        columns.forEach((doc, names) -> Mockito.when(handler.readDocument(doc)).thenReturn(DataConnectionDoc.builder()
+                .uuid(doc.getUuid())
+                .name(doc.getName())
+                .csv(CsvSettings.builder()
+                        .header(true)
+                        .columns(names.stream().map(name -> new DataColumn(name, DataColumnType.TEXT)).toList())
+                        .build())
+                .build()));
+        Mockito.when(documentAccess.handler(DataConnectionDoc.TYPE)).thenReturn(Optional.of(handler));
     }
 
     // A timeline of jsmith, built in the chat: its spans and the run's snapshot.

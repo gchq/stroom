@@ -23,13 +23,15 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestSpanEvents {
 
     private static final String LEVELS = """
-            id,level,parent,activity,start,end
+            id,level,parent,theme,start,end
             a1,1,,a1,2026-10-23T01:00:00.000Z,2026-10-23T23:59:59.000Z
             a1_2,1,,a1,2026-10-24T00:00:00.000Z,2026-10-24T05:00:00.000Z
             m1,2,a1,a1,2026-10-23T01:00:00.000Z,2026-10-23T02:00:00.000Z
@@ -38,7 +40,7 @@ class TestSpanEvents {
             """;
     private static final String EVENTS = """
             time,source,role,kind,host,account,process,title,object,label,StreamId,EventId,type,classified_by,\
-            span,merged,activity,periods
+            span,merged,theme,periods
             2026-10-23T01:20:00.000Z,Endpoint,actor,edit,ws-1,qq,winword.exe,Ledger.docx - Word,,Edit Ledger,73369,\
             7,,xml,s1 s2,m1,a1,
             2026-10-23T01:10:00.000Z,Endpoint,actor,view,ws-1,qq,winword.exe,,\\\\fs01\\mail.pst,View mail,73369,8,\
@@ -72,12 +74,12 @@ class TestSpanEvents {
 
     @Test
     void everyLevelsBarHasItsEvents() throws IOException {
-        // A theme's (merged), a period's, an event of a run (itself).
+        // An activity's (merged), a period's, an event of a run (itself).
         assertThat(read("m1", 500).getTotal()).isEqualTo(3);
         assertThat(read("pr1", 500).getTotal()).isEqualTo(1);
         assertThat(read("73369:9", 500).getEvents()).singleElement()
                 .satisfies(event -> assertThat(event.getLabel()).isEqualTo("Run build"));
-        // An activity's piece: its activity's events in its time; the activity's first piece likewise.
+        // A theme's piece: its theme's events in its time; the theme's first piece likewise.
         assertThat(read("a1_2", 500).getEvents()).singleElement()
                 .satisfies(event -> assertThat(event.getLabel()).isEqualTo("View Ledger"));
         assertThat(read("a1", 500).getTotal()).isEqualTo(3);
@@ -97,6 +99,25 @@ class TestSpanEvents {
         // A spans table (its id column span) is read too.
         assertThat(SpanEvents.read(new StringReader("span,start,end\ns1,x,y\n"), new StringReader(EVENTS), "s1",
                 500).getTotal()).isEqualTo(2);
+    }
+
+    @Test
+    void anOlderStroomsTablesNamingTheThemeActivityAreReadToo() throws IOException {
+        // Before the levels were renamed (2026-11-29), the theme's column was activity, in both tables: a chat's
+        // earlier chart still lists its bars' events.
+        final String levels = LEVELS.replace("parent,theme,", "parent,activity,");
+        final String events = EVENTS.replace("merged,theme,", "merged,activity,");
+
+        for (final String id : List.of("a1", "a1_2", "m1", "s1", "pr1")) {
+            assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), id, 500).getEvents())
+                    .as(id)
+                    .extracting(AiSpanEvent::getTime, AiSpanEvent::getLabel)
+                    .isEqualTo(read(id, 500).getEvents().stream()
+                            .map(event -> tuple(event.getTime(), event.getLabel()))
+                            .toList());
+        }
+        assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1", 500).getTotal())
+                .isEqualTo(3);
     }
 
     private static AiSpanEvents read(final String id, final int max) throws IOException {

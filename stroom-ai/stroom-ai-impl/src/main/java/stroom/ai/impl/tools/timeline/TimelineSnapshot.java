@@ -33,19 +33,19 @@ import java.util.Optional;
 
 /// What a timeline run was, written beside its tables (`timeline.json`) so its tables can be written elsewhere later
 /// as they are, e.g. as a CSV Data Connection ([ProposeTimelineDashboardTool]): whose it is, the period, the user's
-/// zone, the view and lanes asked for, the sources read, whether its activities were found, and when it was built.
+/// zone, the view and lanes asked for, the sources read, whether its themes were found, and when it was built.
 ///
 /// @param entity        The user (or entity).
 /// @param fromMs        The period's start.
 /// @param toMs          The period's end.
 /// @param zone          The user's zone, e.g. `UTC`.
-/// @param view          The view asked for (activities, detail or both).
+/// @param view          The view asked for (levels, actions or both).
 /// @param lanes         The lanes asked for, or null for the view's default.
 /// @param sources       The sources read, by their names in the result.
-/// @param characterised True if the activities were found, so `activity_label` is filled.
+/// @param characterised True if the themes were found, so `theme_label` is filled.
 /// @param builtMs       When it was built.
 /// @param laneTitles    What each table's lanes are, by table ([TimelineDataConnection#SPANS],
-///                      [TimelineDataConnection#ACTIVITIES]), e.g. `Device host name (host.name)`
+///                      [TimelineDataConnection#LEVELS]), e.g. `Device host name (host.name)`
 ///                      ([TimelineLaneTitles]); empty for a snapshot from before they were written.
 /// @param incomplete    Why the timeline is incomplete ([TimelineCompleteness]), each with how to complete it, for
 ///                      whatever is made from it later (a skill's findings: their confidence at most medium, their
@@ -81,7 +81,7 @@ public record TimelineSnapshot(String entity,
     /// @param view          The view asked for.
     /// @param lanes         The lanes asked for, or null.
     /// @param sources       The sources read.
-    /// @param characterised True if the activities were found.
+    /// @param characterised True if the themes were found.
     /// @param builtMs       When it was built.
     /// @param laneTitles    What each table's lanes are, by table.
     public TimelineSnapshot(final String entity,
@@ -106,7 +106,7 @@ public record TimelineSnapshot(String entity,
         return new TimelineSnapshot(run.entity(), run.period().fromMs(), run.period().toMs(),
                 run.zone().zone().getId(), run.view().argName(), run.lanes(), run.names(),
                 run.characterised() != null, builtMs, Map.of(TimelineDataConnection.SPANS, run.spanLaneTitle(),
-                        TimelineDataConnection.ACTIVITIES, run.activityLaneTitle()),
+                        TimelineDataConnection.LEVELS, run.activityLaneTitle()),
                 TimelineCompleteness.reasons(run));
     }
 

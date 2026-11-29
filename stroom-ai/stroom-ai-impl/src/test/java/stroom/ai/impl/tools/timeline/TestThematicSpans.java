@@ -226,15 +226,15 @@ class TestThematicSpans {
 
         // Chat 197: its model calls ran for minutes with "Characterising 3301 session(s)" still shown.
         assertThat(said).hasSize(3);
-        assertThat(said.getFirst()).matches("Grouping \\d+ span\\(s\\) into themes");
-        assertThat(said.get(1)).matches("Grouping into themes: \\d+ question\\(s\\) for the model in 1 "
+        assertThat(said.getFirst()).matches("Grouping \\d+ span\\(s\\) into activities");
+        assertThat(said.get(1)).matches("Grouping into activities: \\d+ question\\(s\\) for the model in 1 "
                                         + "call\\(s\\)");
-        assertThat(said.get(2)).isEqualTo("Grouping into themes: 1 of 1 model call(s) done");
+        assertThat(said.get(2)).isEqualTo("Grouping into activities: 1 of 1 model call(s) done");
 
         // Cached: no model call to count.
         said.clear();
         ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model, cache, said::add);
-        assertThat(said).singleElement().asString().endsWith(" into themes");
+        assertThat(said).singleElement().asString().endsWith(" into activities");
     }
 
     @Test
@@ -462,8 +462,9 @@ class TestThematicSpans {
         assertThat(parallel.units()).hasSize(45).allSatisfy(unit -> assertThat(unit.label()).startsWith(
                 "Discuss r"));
         assertThat(said).filteredOn(line -> line.endsWith("model call(s) done")).containsExactly(
-                "Grouping into themes: 1 of 3 model call(s) done", "Grouping into themes: 2 of 3 model call(s) done",
-                "Grouping into themes: 3 of 3 model call(s) done");
+                "Grouping into activities: 1 of 3 model call(s) done",
+                "Grouping into activities: 2 of 3 model call(s) done",
+                "Grouping into activities: 3 of 3 model call(s) done");
     }
 
     @Test

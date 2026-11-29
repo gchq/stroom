@@ -49,7 +49,7 @@ class TestTimelineLaneAdvice {
 
         assertThat(advice.collapsed()).isTrue();
         assertThat(advice.asks()).isTrue();
-        assertThat(advice.why()).isEqualTo("all 12 span(s) are on one host (ws-09), so the detail view would be "
+        assertThat(advice.why()).isEqualTo("all 12 span(s) are on one host (ws-09), so the actions view would be "
                                            + "one lane");
         assertThat(advice.recommended()).extracting(Option::lanes).containsExactly("application");
         assertThat(advice.choices()).extracting(Option::said).containsExactly(
@@ -65,7 +65,7 @@ class TestTimelineLaneAdvice {
         nearly.addAll(spans("ws-10", 1));
         final Advice ninety = TimelineLaneAdvice.advise(nearly, ONE_ACCOUNT, CANDIDATES, List.of(), false);
         assertThat(ninety.asks()).isTrue();
-        assertThat(ninety.why()).isEqualTo("90% of the 10 spans are on one host (ws-09), so the detail view would "
+        assertThat(ninety.why()).isEqualTo("90% of the 10 spans are on one host (ws-09), so the actions view would "
                                            + "be nearly one lane");
         assertThat(ninety.choices()).last().extracting(Option::said).isEqualTo("keep host (2 lanes)");
 

@@ -34,12 +34,14 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /// The events a bar of a timeline's chart is made of, for the chat to list in a table when its count of events is
 /// clicked (asked for by the user 2026-11-29, chat 197): read from the timeline's `events.csv`, beside the chart's
 /// table, by its membership columns ([TimelineTables#MEMBERSHIP_COLUMNS]). A finest span's events name it in `span`,
-/// a theme's or run's in `merged`, an activity's in `activity`, a period's in `periods`, and an event of a run is
-/// itself (`StreamId:EventId`). An activity or period drawn in pieces (a piece a day, `a1_2`) is made of its events
+/// an activity's (a thematic span's or run's) in `merged`, a theme's in `theme` (`activity` in an older Stroom's
+/// tables), a period's in `periods`, and an event of a run is itself (`StreamId:EventId`). A theme or period drawn
+/// in pieces (a piece a day, `a1_2`) is made of its events
 /// in its piece's time, as the chart's table gives it. In time order, at most a cap of them.
 public final class SpanEvents {
 
@@ -48,13 +50,16 @@ public final class SpanEvents {
     /// The events table beside a chart's table.
     public static final String EVENTS_FILE = ActivityTimelineTool.EVENTS_FILE;
 
-    private static final List<String> ID_COLUMNS = List.of("id", "span", "period", "activity");
+    private static final List<String> ID_COLUMNS = List.of("id", "span", "period", "theme", "activity");
+    // The theme's column, and what an older Stroom's tables called it.
+    private static final List<String> THEME_COLUMNS = List.of("theme", "activity");
 
     private SpanEvents() {
         // Static only.
     }
 
-    /// @param table  The chart's table (a timeline's `activity-levels.csv`, `spans.csv`, or a copy of either).
+    /// @param table  The chart's table (a timeline's `levels.csv`, `spans.csv`, or a copy of either; an older
+    ///               Stroom's `activity-levels.csv` too).
     /// @param events Its timeline's `events.csv`.
     /// @param id     The bar's id.
     /// @param max    The most events listed.
@@ -73,7 +78,7 @@ public final class SpanEvents {
         final List<Map<String, String>> ofActivity = new ArrayList<>();
         final String activity = row == null
                 ? ""
-                : NullSafe.string(row.get("activity")).strip();
+                : themeOf(row);
         for (final Map<String, String> event : records(events)) {
             if (isOf(event, wanted)) {
                 direct.add(event);
@@ -143,10 +148,20 @@ public final class SpanEvents {
     private static boolean isOf(final Map<String, String> event, final String id) {
         return words(event.get("span")).contains(id)
                || id.equals(NullSafe.string(event.get("merged")).strip())
-               || id.equals(NullSafe.string(event.get("activity")).strip())
+               || id.equals(themeOf(event))
                || words(event.get("periods")).contains(id)
                || id.equals(NullSafe.string(event.get("StreamId")).strip() + ":"
                             + NullSafe.string(event.get("EventId")).strip());
+    }
+
+    // A row's theme: its theme column's, or the one an older Stroom's table named activity; empty for none.
+    private static String themeOf(final Map<String, String> row) {
+        return THEME_COLUMNS.stream()
+                .map(row::get)
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .findFirst()
+                .orElse("");
     }
 
     private static List<String> words(final String cell) {

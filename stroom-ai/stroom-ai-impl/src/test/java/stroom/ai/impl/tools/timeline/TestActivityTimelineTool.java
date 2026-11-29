@@ -216,7 +216,7 @@ class TestActivityTimelineTool {
         final List<String> sessions = files.content(FOLDER + ActivityTimelineTool.SESSIONS_FILE).orElseThrow()
                 .lines().toList();
         assertThat(sessions.getFirst()).isEqualTo("session,host,process,start,end,active_minutes,titles,actions,"
-                                                  + "start_mark,end_mark,ended_by,activity,activity_label");
+                                                  + "start_mark,end_mark,ended_by,theme,theme_label");
         assertThat(sessions).hasSize(5);
         assertThat(sessions.get(1)).startsWith("s1,ws-01,WINWORD.EXE,2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,"
                                                + "20.0,Q3 Proposal.docx - Word,clipboard copy: 1");
@@ -383,7 +383,7 @@ class TestActivityTimelineTool {
                 .contains("- idle_start_without_end: 1 idle starts")
                 // Chat 195: the view's chart comes ready for the reply, as gantt_chart gives it: chat 197, a marker
                 // for the reply, the chart kept with the result, not a block for the model to retype.
-                .contains("View 'detail': the chart of " + FOLDER + "spans.csv is drawn ready for your reply, its "
+                .contains("View 'actions': the chart of " + FOLDER + "spans.csv is drawn ready for your reply, its "
                           + "marker at the end of this result. On a dashboard instead")
                 .doesNotContain("draw it in the chat with gantt_chart")
                 .contains(ActivityTimelineTool.CAVEAT)
@@ -447,7 +447,7 @@ class TestActivityTimelineTool {
     }
 
     @Test
-    void overMcpNoChartIsDrawnAndBothViewsDrawTheActivitiesReadyAndSayHowToDrawTheSpans() {
+    void overMcpNoChartIsDrawnAndBothViewsDrawTheLevelsReadyAndSayHowToDrawTheSpans() {
         final Map<String, Object> result = json(mcp(), arguments(Map.of()));
         assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("```mermaid", AiChartMarkers.PREFIX);
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
@@ -459,11 +459,11 @@ class TestActivityTimelineTool {
                 files.workspace()));
         final String text = chat.text();
 
-        assertThat(text).contains("the chart of " + FOLDER + "activity-levels.csv is drawn ready for your reply, its "
+        assertThat(text).contains("the chart of " + FOLDER + "levels.csv is drawn ready for your reply, its "
                                   + "marker at the end of this result; draw the other in the chat with gantt_chart: "
                                   + "path " + FOLDER + "spans.csv, start start, end end, label label, lane lane, "
                                   + "startEvent start_event, endEvent end_event, title")
-                .contains("The chart of " + FOLDER + "activity-levels.csv:\n");
+                .contains("The chart of " + FOLDER + "levels.csv:\n");
         assertThat(onlyChart(chat)).startsWith("gantt\n");
         assertThat(text).containsOnlyOnce(AiChartMarkers.PREFIX).doesNotContain("```mermaid");
     }
@@ -514,13 +514,13 @@ class TestActivityTimelineTool {
 
         final Map<String, Object> characterisation = (Map<String, Object>) result.get("characterisation");
         assertThat(characterisation).containsEntry("model_calls", 0L);
-        final List<Map<String, Object>> activities = (List<Map<String, Object>>) characterisation.get("activities");
+        final List<Map<String, Object>> activities = (List<Map<String, Object>>) characterisation.get("themes");
         assertThat(activities).isNotEmpty();
         assertThat(activities.getFirst()).containsEntry("label_is", "inferred")
                 .containsEntry("found_by", "the sessions' graph (Leiden clusters)");
         assertThat((List<String>) characterisation.get("notes")).anyMatch(note -> note.startsWith(
                 "Strong links only") && note.contains("no model"));
-        assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIVITIES_FILE)).isPresent();
+        assertThat(files.content(FOLDER + ActivityTimelineTool.THEMES_FILE)).isPresent();
     }
 
     @Test
@@ -566,10 +566,10 @@ class TestActivityTimelineTool {
                 withText, false)), chat(model, agreeing)).text();
         assertThat(agreeing.asked()).singleElement().asString()
                 .isEqualTo("Characterising asks the model, outside this conversation, about 2 loose item(s) (2 "
-                           + "distinct text(s)) and 1 theme question(s), and names the activities. Quick: code alone, "
+                           + "distinct text(s)) and 1 activity question(s), and names the themes. Quick: code alone, "
                            + "no model calls. Standard (recommended): about 3 model call(s), about 1 min. Thorough: "
                            + "about 3 model call(s), about 1 min. How much effort? All 4 span(s) are on one host "
-                           + "(ws-01), so the detail view would be one lane. How should its lanes be laid out?");
+                           + "(ws-01), so the actions view would be one lane. How should its lanes be laid out?");
 
         assertThat(first).contains("\"The Q3 proposal\"").contains("sent to the model in 1 call(s) outside this "
                                                                     + "conversation: 2 classified;");
@@ -577,7 +577,7 @@ class TestActivityTimelineTool {
         assertThat(calls.get()).isGreaterThanOrEqualTo(1);
         assertThat(files.content(FOLDER + ActivityTimelineTool.CORRECTIONS_FILE).orElseThrow())
                 .contains("The Q3 proposal");
-        assertThat(files.content(FOLDER + ActivityTimelineTool.ITEMS_FILE).orElseThrow()).contains("not_work");
+        assertThat(files.content(FOLDER + ActivityTimelineTool.THEME_ITEMS_FILE).orElseThrow()).contains("not_work");
 
         // A re-run with no corrections keeps them, and asks the model nothing new.
         calls.set(0);
@@ -596,7 +596,7 @@ class TestActivityTimelineTool {
                 withText, false)), chat(model, FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_QUICK)))).text();
         assertThat(declined).contains("Quick effort ran, as the user chose: code alone, no model calls; 2 loose "
-                                      + "item(s) (2 distinct text(s)) and 0 theme question(s) were left to code.");
+                                      + "item(s) (2 distinct text(s)) and 0 activity question(s) were left to code.");
         assertThat(calls.get()).isZero();
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
                 false)), chat(model)).text()).contains("Quick effort ran: code alone, no model calls")
@@ -670,7 +670,23 @@ class TestActivityTimelineTool {
                         "Characterising: classifying 2 loose item(s) (2 distinct text(s)) in 1 model call(s)",
                         "Characterising: 1 of 1 model call(s) done",
                         "Writing the timeline's tables");
-        assertThat(said).anyMatch(line -> line.startsWith("Grouping ") && line.endsWith(" into themes"));
+        assertThat(said).anyMatch(line -> line.startsWith("Grouping ") && line.endsWith(" into activities"));
+        assertThat(said).anyMatch(line -> line.startsWith("Grouping into activities: 1 question(s) for the model"));
+
+        // The activities' answers as an older Stroom cached them (themes-cache.json) are read where this Stroom's
+        // cache is absent, so they aren't asked again; and written back by the new name.
+        final SessionWorkspace workspace = new SessionWorkspace(files.workspace(), CHAT);
+        final WorkspacePath merged = WorkspacePath.parse(FOLDER + ActivityTimelineTool.MERGED_CACHE_FILE);
+        final String cached = files.content(merged.toString()).orElseThrow();
+        workspace.delete(merged);
+        workspace.write(WorkspacePath.parse(FOLDER + ActivityTimelineTool.OLD_MERGED_CACHE_FILE), cached, null);
+        said.clear();
+
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText, false)),
+                context);
+
+        assertThat(said).as(String.join("\n", said))
+                .noneMatch(line -> line.startsWith("Grouping into activities: ") && line.contains("for the model"));
     }
 
     @Test

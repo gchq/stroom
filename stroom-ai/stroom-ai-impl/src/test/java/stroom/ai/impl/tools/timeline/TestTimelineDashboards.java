@@ -186,6 +186,21 @@ class TestTimelineDashboards {
     }
 
     @Test
+    void aTableAnOlderStroomWroteIsNeverWrittenUnderTheNewColumns() {
+        // Offered before the levels were renamed (2026-11-29) and clicked after: its spans.csv still names the theme
+        // activity, so writing it under this Stroom's columns would break the Data Connection's dashboards.
+        final String older = CSV.replace(",theme,theme_label,", ",activity,activity_label,");
+        new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(SPANS), older, null);
+
+        assertThatThrownBy(() -> dashboards.write(CHAT, FOLDER, NAME, plan(older, null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("can't be written as a Data Connection: its columns are 'span,start,end,label,"
+                                      + "action,lane,kind,activity,activity_label,")
+                .hasMessageContaining("Ask for the timeline again.");
+        Mockito.verifyNoInteractions(explorerService, handler, visualisationStore);
+    }
+
+    @Test
     void aNewDataConnectionThatCantBeFilledIsDeletedAgain() {
         Mockito.when(handler.writeDocument(Mockito.any())).thenThrow(new RuntimeException("The CSV is 9 MiB, more "
                                                                                           + "than the limit"));

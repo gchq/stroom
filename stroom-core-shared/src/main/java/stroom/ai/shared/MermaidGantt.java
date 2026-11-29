@@ -69,7 +69,7 @@ public final class MermaidGantt {
     }
 
     /// @return The chat workspace table it was drawn from (`%% table`), e.g.
-    /// `/outputs/timelines/pat/activity-levels.csv`, for the chat to list a bar's events from; or null.
+    /// `/outputs/timelines/pat/levels.csv`, for the chat to list a bar's events from; or null.
     public String getTable() {
         return table;
     }
@@ -107,7 +107,7 @@ public final class MermaidGantt {
 
     /// @param level A level of detail, from 1.
     /// @return It drawn at that level: the tasks of that level or broader; a section left with none left out. A
-    /// task of no level in a chart with levels is held to be of its deepest (a detail, never an activity: chat 197's
+    /// task of no level in a chart with levels is held to be of its deepest (an action, never a theme: chat 197's
     /// answer had a span's line copied without its comments, 2026-11-28).
     public MermaidGantt atLevel(final int level) {
         final int deepest = maxLevel();
@@ -312,7 +312,7 @@ public final class MermaidGantt {
     /// @param parent     The id of the task one level broader it belongs to, or null.
     /// @param about      What more is known of it (`%% about`): what it is or how it was made, how many events it
     ///                   holds, and what its start and end events were of; null for nothing.
-    /// @param kind       What kind of span it is (`%% level`'s third part, e.g. `theme` or `focus session`), for
+    /// @param kind       What kind of span it is (`%% level`'s third part, e.g. `merged` or `focus session`), for
     ///                   the chat to colour it by, or null.
     /// @param startRef   The event it starts at in Stroom (`%% refs`), for the chat to open, or null.
     /// @param endRef     The event it ends at in Stroom, or null; none for a marker.
@@ -502,7 +502,7 @@ public final class MermaidGantt {
     /// @param events        How many events it holds, or -1 if not known.
     /// @param startDetail   What the event it starts at was of (its object or title), or null.
     /// @param endDetail     What the event it ends at was of, or null.
-    /// @param activeSeconds How much of its time was active (e.g. an activity's spans' time, from its first to its
+    /// @param activeSeconds How much of its time was active (e.g. a theme's spans' time, from its first to its
     ///                      last), in seconds, or -1 if not known.
     public record About(String text, int events, String startDetail, String endDetail, long activeSeconds) {
 

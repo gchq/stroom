@@ -215,7 +215,7 @@ final class ThematicSpans {
                      final Map<String, Map<String, Object>> cache,
                      final ToolProgress progress) {
         final List<Span> finest = spans.stream().filter(ThematicSpans::isFinest).toList();
-        progress.report("Grouping " + finest.size() + " span(s) into themes");
+        progress.report("Grouping " + finest.size() + " span(s) into activities");
         final List<Unit> merged = merged(finest, titles, events, classified, capMs);
         final List<Unit> allRuns = runs(events.values(), classified, names, capMs);
         // A run whose events all share one text signature (the same command again and again) is a theme in code:
@@ -667,7 +667,7 @@ final class ThematicSpans {
             return new Called(answers, null);
         }
         final int count = batches.stream().mapToInt(List::size).sum();
-        progress.report("Grouping into themes: " + count + " question(s) for the model in " + batches.size()
+        progress.report("Grouping into activities: " + count + " question(s) for the model in " + batches.size()
                         + " call(s)");
         final AtomicInteger done = new AtomicInteger();
         // Each batch's failure by its place, so the one said is the first in the batches' order whatever order
@@ -720,15 +720,15 @@ final class ThematicSpans {
         } catch (final TaskTerminatedException e) {
             throw e;
         } catch (final SideCallException e) {
-            noted(notes, at, "Some thematic spans are code's alone: " + NullSafe.nonBlankStringElse(e.getMessage(),
+            noted(notes, at, "Some activities are code's alone: " + NullSafe.nonBlankStringElse(e.getMessage(),
                     "the model couldn't be asked") + ".");
             return null;
         } catch (final RuntimeException e) {
-            noted(notes, at, "Some thematic spans are code's alone: the model's answer couldn't be read.");
+            noted(notes, at, "Some activities are code's alone: the model's answer couldn't be read.");
             return Map.of();
         } finally {
             synchronized (done) {
-                progress.report("Grouping into themes: " + done.incrementAndGet() + " of " + notes.length
+                progress.report("Grouping into activities: " + done.incrementAndGet() + " of " + notes.length
                                 + " model call(s) done");
             }
         }

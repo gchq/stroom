@@ -161,6 +161,12 @@ public class TimelineDashboards {
                                             + "its table has changed: ask for the dashboard again, to write the "
                                             + "new one.");
         }
+        // A table an older Stroom wrote (its columns named otherwise) isn't written under this Stroom's columns.
+        final String header = csv.lines().findFirst().orElse("");
+        TimelineDataConnection.headerProblem(plan.table(), header).ifPresent(problem -> {
+            throw new IllegalStateException("The timeline's table " + plan.path() + " can't be written as a Data "
+                                            + "Connection: " + problem + ". Ask for the timeline again.");
+        });
         return csv;
     }
 

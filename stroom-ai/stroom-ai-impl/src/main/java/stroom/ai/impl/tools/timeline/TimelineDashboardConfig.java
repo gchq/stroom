@@ -59,8 +59,8 @@ import java.util.Map;
 import java.util.Set;
 
 /// The dashboard a timeline's Data Connection is drawn on: a query of the Data Connection over the timeline's
-/// period, a `timeline` chart of its table (lanes by host or source for the spans, by day or activity for the
-/// activities; coloured by activity; its lane axis titled by what the lanes are; each bar's tooltip saying what
+/// period, a `timeline` chart of its table (lanes by host or source for the spans, by day or theme for the
+/// levels; coloured by theme; its lane axis titled by what the lanes are; each bar's tooltip saying what
 /// happened), and the table, each column typed as the Data Connection types it (its times Date Time), in time order,
 /// filtered by a click on a bar to the rows starting within the bar's interval.
 ///
@@ -78,9 +78,9 @@ public final class TimelineDashboardConfig {
     public static final String CHART_ID = "vis-1";
     /// The chart's own table, unfiltered, in a hidden tab behind it.
     public static final String CHART_TABLE_ID = "table-2";
-    /// The activities' level input's component id.
+    /// The levels' level input's component id.
     public static final String LEVEL_INPUT_ID = "input-1";
-    /// The parameter the level input sets, which the activities' query filters by.
+    /// The parameter the level input sets, which the levels' query filters by.
     public static final String LEVEL_PARAM = "level";
     /// The levels the input offers, the broadest first; the dashboard opens at the first.
     public static final List<String> LEVELS = List.of("1", "2", "3");
@@ -96,13 +96,13 @@ public final class TimelineDashboardConfig {
     }
 
     /// The column the timeline chart draws for each of its roles: start and end; for the spans, each span's label,
-    /// a lane as the run's lanes were chosen (by host unless the call chose otherwise), coloured by its activity
-    /// where the run found activities, else by its kind; for the activities, each activity, a lane per day (or per
-    /// activity), coloured by activity.
+    /// a lane as the run's lanes were chosen (by host unless the call chose otherwise), coloured by its theme
+    /// where the run found themes, else by its kind; for the levels, each row, a lane per day (or per theme),
+    /// coloured by theme.
     ///
-    /// @param table         [TimelineDataConnection#SPANS] or [TimelineDataConnection#ACTIVITIES].
+    /// @param table         [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
     /// @param lanes         The run's lanes, or null for the view's default.
-    /// @param characterised True if the run found activities.
+    /// @param characterised True if the run found themes.
     /// @return The columns, by role id.
     public static Map<String, String> mappings(final String table, final String lanes, final boolean characterised) {
         final Map<String, String> mappings = new LinkedHashMap<>();
@@ -113,22 +113,23 @@ public final class TimelineDashboardConfig {
             // The lane column holds each span's lane as the run chose it.
             mappings.put("lane", "lane");
             mappings.put("colour", characterised
-                    ? "activity_label"
+                    ? "theme_label"
                     : "kind");
         } else {
-            // Its bars by the activity's label, a minor part's marker by its own (bar_label); coloured by activity.
+            // Its bars by their own labels, a minor part's marker by its own (bar_label); laned and coloured by theme.
             mappings.put("label", "bar_label");
-            mappings.put("lane", "activity".equals(lanes)
-                    ? "activity_label"
+            final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
+            mappings.put("lane", choice != null && TimelineLanes.THEME.equals(choice.text())
+                    ? "theme_label"
                     : "day");
-            mappings.put("colour", "activity_label");
+            mappings.put("colour", "theme_label");
         }
         return Map.copyOf(mappings);
     }
 
     /// The table's columns as the chart check sees them: each with the format the dashboard's table gives it.
     ///
-    /// @param table [TimelineDataConnection#SPANS] or [TimelineDataConnection#ACTIVITIES].
+    /// @param table [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
     /// @return The columns.
     public static List<ChartCheck.TableColumn> chartColumns(final String table) {
         return TimelineDataConnection.columns(table).stream()
@@ -160,7 +161,7 @@ public final class TimelineDashboardConfig {
                 .build());
         final boolean levels = !TimelineDataConnection.SPANS.equals(plan.table());
         if (levels) {
-            // Less or more detail: a level the query filters the activities by, from the broadest (decided with the
+            // Less or more detail: a level the query filters the levels by, from the broadest (decided with the
             // user 2026-11-26: an input Stroom's dashboards have, no new dashboard code).
             components.add(ComponentConfig.builder()
                     .type("list-input")
@@ -226,7 +227,7 @@ public final class TimelineDashboardConfig {
                 .build();
     }
 
-    /// The query's expression: for the activities, the rows of the level the input gives and broader
+    /// The query's expression: for the levels, the rows of the level the input gives and broader
     /// (`level <= ${level}`); for the spans, every row.
     ///
     /// @param plan What the button writes.
@@ -281,10 +282,10 @@ public final class TimelineDashboardConfig {
     }
 
     /// The expression of the chart's tooltip column ([#DETAIL]): for a span, what happened and its events (e.g.
-    /// `Focus-Window to Unfocus-Window · 2 event(s)`); for a row of the activities' levels, how its members were
+    /// `Focus-Window to Unfocus-Window · 2 event(s)`); for a row of the levels, how its members were
     /// chosen and its events (e.g. `code: sharing example.com · 4 event(s)`).
     ///
-    /// @param table [TimelineDataConnection#SPANS] or [TimelineDataConnection#ACTIVITIES].
+    /// @param table [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
     /// @return The expression.
     static String detailExpression(final String table) {
         return TimelineDataConnection.SPANS.equals(table)

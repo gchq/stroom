@@ -39,13 +39,15 @@ import java.util.regex.Pattern;
 /// 2026-10-20 to 2026-10-26 (spans)`, and described as the dated snapshot it is.
 public final class TimelineDataConnection {
 
-    /// The detail spans' table (`spans.csv`).
+    /// The finest spans' table (`spans.csv`).
     public static final String SPANS = "spans";
-    /// The activities' table: every level of it (`activity-levels.csv`), drawn a level at a time by the dashboard's
+    /// The levels' table: themes, activities and actions (`levels.csv`), drawn a level at a time by the dashboard's
     /// level input.
-    public static final String ACTIVITIES = "activities";
+    public static final String LEVELS = "levels";
+    /// What an older Stroom called [#LEVELS], read as it.
+    public static final String OLD_LEVELS = "activities";
     /// The tables that can be written.
-    public static final List<String> TABLES = List.of(SPANS, ACTIVITIES);
+    public static final List<String> TABLES = List.of(SPANS, LEVELS);
     /// The time field: a dashboard's time range keeps the rows starting in it.
     public static final String TIME_FIELD = "start";
 
@@ -56,7 +58,7 @@ public final class TimelineDataConnection {
             "start", DataColumnType.DATE,
             "end", DataColumnType.DATE,
             "events", DataColumnType.LONG);
-    private static final Map<String, DataColumnType> ACTIVITY_TYPES = Map.of(
+    private static final Map<String, DataColumnType> LEVEL_TYPES = Map.of(
             "start", DataColumnType.DATE,
             "end", DataColumnType.DATE,
             "level", DataColumnType.LONG,
@@ -66,7 +68,7 @@ public final class TimelineDataConnection {
         // Static only.
     }
 
-    /// @param table [#SPANS] or [#ACTIVITIES].
+    /// @param table [#SPANS] or [#LEVELS].
     /// @return The table's file in the timeline's folder.
     public static String file(final String table) {
         return SPANS.equals(table)
@@ -77,7 +79,7 @@ public final class TimelineDataConnection {
     /// The table's columns, typed: its start and end Date (ISO 8601 instants, as the table has them), its counts
     /// numbers, the rest text (a day stays text, as it is a lane's name).
     ///
-    /// @param table [#SPANS] or [#ACTIVITIES].
+    /// @param table [#SPANS] or [#LEVELS].
     /// @return The columns, in the table's order.
     public static List<DataColumn> columns(final String table) {
         final boolean spans = SPANS.equals(table);
@@ -86,7 +88,7 @@ public final class TimelineDataConnection {
                 : TimelineTables.LEVEL_COLUMNS;
         final Map<String, DataColumnType> types = spans
                 ? SPAN_TYPES
-                : ACTIVITY_TYPES;
+                : LEVEL_TYPES;
         final List<DataColumn> columns = new ArrayList<>();
         names.forEach(name -> columns.add(new DataColumn(name, types.getOrDefault(name, DataColumnType.TEXT))));
         return List.copyOf(columns);
@@ -95,7 +97,7 @@ public final class TimelineDataConnection {
     /// Checks a table's header is the one its columns are typed for, as a table written by an older Stroom may not
     /// be.
     ///
-    /// @param table  [#SPANS] or [#ACTIVITIES].
+    /// @param table  [#SPANS] or [#LEVELS].
     /// @param header The table's first line.
     /// @return Why it isn't, or empty if it is.
     public static Optional<String> headerProblem(final String table, final String header) {
@@ -114,7 +116,7 @@ public final class TimelineDataConnection {
     /// @param fromMs The period's start.
     /// @param toMs   The period's end (a day's end at midnight is the day before's).
     /// @param zone   The user's zone.
-    /// @param table  [#SPANS] or [#ACTIVITIES].
+    /// @param table  [#SPANS] or [#LEVELS].
     /// @return The name, e.g. `Timeline sam.patel 2026-10-20 to 2026-10-26 (spans)`.
     public static String name(final String entity,
                               final long fromMs,
@@ -136,26 +138,53 @@ public final class TimelineDataConnection {
     ///
     /// @param name   A document's name.
     /// @param entity The user (or entity).
-    /// @param table  [#SPANS] or [#ACTIVITIES].
+    /// @param table  [#SPANS] or [#LEVELS].
     /// @return True if it is.
     public static boolean isFor(final String name, final String entity, final String table) {
         final String text = NullSafe.string(name);
         return text.startsWith(namePrefix(entity)) && text.endsWith(" (" + table + ")");
     }
 
+    /// @param given A call's table argument.
+    /// @return The table it names, by its name or the name an older Stroom gave it, or null for none.
+    public static String table(final String given) {
+        final String text = NullSafe.trim(given);
+        if (OLD_LEVELS.equals(text)) {
+            return LEVELS;
+        }
+        return TABLES.contains(text)
+                ? text
+                : null;
+    }
+
+    /// Says whether a Data Connection holds a table's columns as this Stroom writes them: one written by an older
+    /// Stroom (e.g. `activity_label` where `theme_label` is now) isn't rewritten under the dashboards built on it.
+    ///
+    /// @param doc   The Data Connection.
+    /// @param table [#SPANS] or [#LEVELS].
+    /// @return True if its columns are the table's.
+    public static boolean holdsColumns(final DataConnectionDoc doc, final String table) {
+        final List<String> names = NullSafe.list(NullSafe.get(doc, DataConnectionDoc::getCsv, CsvSettings::getColumns))
+                .stream()
+                .map(DataColumn::getName)
+                .toList();
+        return names.equals(columns(table).stream().map(DataColumn::getName).toList());
+    }
+
     /// The description of a timeline's Data Connection: the dated snapshot it is, of whom, for which period, from
     /// which sources.
     ///
     /// @param snapshot The run.
-    /// @param table    [#SPANS] or [#ACTIVITIES].
+    /// @param table    [#SPANS] or [#LEVELS].
     /// @return The description.
     public static String description(final TimelineSnapshot snapshot, final String table) {
         final ZoneId zone = zone(snapshot.zone());
         return NullSafe.getOrElse(TimelineCompleteness.lead(snapshot.incomplete()), lead -> lead + " ", "")
                + "A snapshot of " + snapshot.entity() + "'s activity timeline ("
                + (SPANS.equals(table)
-                ? "the detail spans: focus sessions, pairs and activity periods"
-                : "the activities rolled up from the spans, a row per activity per day")
+                ? "the finest spans: focus sessions, pairs and activity periods"
+                : "its levels: the themes rolled up from the spans, a row per theme per day, the activities in "
+                  + "them and their actions")
                + ") for " + local(snapshot.fromMs(), zone) + " to " + local(snapshot.toMs(), zone) + " (" + zone.getId()
                + "), built by Stroom AI's activity_timeline at " + snapshot.built() + " from "
                + (snapshot.sources().isEmpty()
@@ -168,7 +197,7 @@ public final class TimelineDataConnection {
     /// A Data Connection's settings holding a timeline's table.
     ///
     /// @param builder     The document's builder.
-    /// @param table       [#SPANS] or [#ACTIVITIES].
+    /// @param table       [#SPANS] or [#LEVELS].
     /// @param csv         The table's CSV, as written to the workspace.
     /// @param description Its description ([#description]).
     /// @return The builder, with the settings.

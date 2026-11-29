@@ -50,7 +50,7 @@ import java.util.Set;
 /// @param built          The spans of every kind, and the actions' attachment.
 /// @param byId           Every event, by its id.
 /// @param borderline     The borderline pairs, listed, not used.
-/// @param characterised  The activities, or null.
+/// @param characterised  The themes (level 1), or null.
 /// @param view           The view asked for.
 /// @param lanes          The lanes asked for, or null for the view's default.
 /// @param learned        What was learned for the skill, and the offer to record it.
@@ -65,12 +65,12 @@ import java.util.Set;
 /// @param periods        The periods ([TimelinePeriods]), in time order, each with the model's description where it
 ///                       has one.
 /// @param noise          The noise proposed and the exclusions applied ([TimelineNoise]).
-/// @param levels         The activities view's middle level ([ThematicSpans]); none for the detail view.
+/// @param levels         The levels view's middle level, its activities ([ThematicSpans]); none for the actions view.
 /// @param keptFields     The fields kept with the events, as columns of `events.csv` ([TimelineKeptFields]).
 /// @param silences       The sources' silences told apart ([TimelineSilences]): targeted, an outage, or unchecked.
 /// @param skill          The skill in use's name, or null.
 /// @param accounts       The person's other accounts, each decided ([TimelineAccounts]).
-/// @param laneChoice     The detail view's lanes as chosen, each event's values of them and the choices a
+/// @param laneChoice     The actions view's lanes as chosen, each event's values of them and the choices a
 ///                       recommendation is made from ([TimelineLanes]).
 /// @param eventLabels    Each event's label in the imperative, and the spans' ([EventLabels]).
 record TimelineRun(String entity,
@@ -148,7 +148,7 @@ record TimelineRun(String entity,
         return TimelineLaneTitles.spans(lanes, hostLanes);
     }
 
-    /// @return The title of the activities' lanes ([TimelineLaneTitles#activities]).
+    /// @return The title of the themes' lanes ([TimelineLaneTitles#activities]).
     String activityLaneTitle() {
         return TimelineLaneTitles.activities(lanes, zone.id());
     }
@@ -295,16 +295,36 @@ record TimelineRun(String entity,
 
     /// A view: which level the timeline is drawn at.
     enum View {
-        /// What the user was working on: an activity row a day (or an activity a lane).
-        ACTIVITIES,
-        /// The spans: lanes by host (or source).
-        DETAIL,
+        /// The levels chart: themes (what the user was working on, a lane a day or a theme a lane), the activities
+        /// in them and their actions.
+        LEVELS("activities"),
+        /// The actions: the finest spans, lanes by host (or source).
+        ACTIONS("detail"),
         /// Both.
-        BOTH;
+        BOTH(null);
+
+        // What an older Stroom called it, read as it; or null.
+        private final String oldName;
+
+        View(final String oldName) {
+            this.oldName = oldName;
+        }
 
         /// @return Its name in a call.
         String argName() {
             return name().toLowerCase(Locale.ROOT);
+        }
+
+        /// @param given A call's view argument.
+        /// @return The view it names, by its name or the name an older Stroom gave it (case ignored), or null.
+        static View named(final String given) {
+            final String text = NullSafe.trim(given);
+            for (final View view : values()) {
+                if (view.argName().equalsIgnoreCase(text) || text.equalsIgnoreCase(view.oldName)) {
+                    return view;
+                }
+            }
+            return null;
         }
     }
 

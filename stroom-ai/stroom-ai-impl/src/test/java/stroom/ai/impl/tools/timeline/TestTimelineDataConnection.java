@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.dataconnection.shared.CsvSettings;
 import stroom.dataconnection.shared.DataColumn;
 import stroom.dataconnection.shared.DataColumnType;
 import stroom.dataconnection.shared.DataConnectionDoc;
@@ -51,16 +52,16 @@ class TestTimelineDataConnection {
     }
 
     @Test
-    void theActivitiesDayStaysTextAsItIsALanesName() {
-        final List<DataColumn> columns = TimelineDataConnection.columns(TimelineDataConnection.ACTIVITIES);
+    void theLevelsDayStaysTextAsItIsALanesName() {
+        final List<DataColumn> columns = TimelineDataConnection.columns(TimelineDataConnection.LEVELS);
 
-        // Every level of the activities view, its level a number the dashboard's level input filters by.
+        // Every level (themes, activities, actions), its level a number the dashboard's level input filters by.
         assertThat(columns).extracting(DataColumn::getName).isEqualTo(TimelineTables.LEVEL_COLUMNS);
         assertThat(columns).filteredOn(column -> column.getType() != DataColumnType.TEXT)
                 .extracting(DataColumn::getName, DataColumn::getType)
                 .containsExactly(tuple("level", DataColumnType.LONG), tuple("start", DataColumnType.DATE),
                         tuple("end", DataColumnType.DATE), tuple("events", DataColumnType.LONG));
-        assertThat(TimelineDataConnection.file(TimelineDataConnection.ACTIVITIES))
+        assertThat(TimelineDataConnection.file(TimelineDataConnection.LEVELS))
                 .isEqualTo(ActivityTimelineTool.LEVELS_FILE);
     }
 
@@ -79,8 +80,8 @@ class TestTimelineDataConnection {
                 .isEqualTo("Timeline sam.patel 2026-10-20 to 2026-10-26 (spans)");
         // One day is named once; the days are the user's.
         assertThat(TimelineDataConnection.name("sam.patel", FROM, FROM + 3_600_000L * 5,
-                ZoneId.of("Australia/Sydney"), TimelineDataConnection.ACTIVITIES))
-                .isEqualTo("Timeline sam.patel 2026-10-20 (activities)");
+                ZoneId.of("Australia/Sydney"), TimelineDataConnection.LEVELS))
+                .isEqualTo("Timeline sam.patel 2026-10-20 (levels)");
         // A character a document's name can't hold is made _.
         assertThat(TimelineDataConnection.name("CORP\\sam@x", FROM, TO, UTC, TimelineDataConnection.SPANS))
                 .isEqualTo("Timeline CORP_sam_x 2026-10-20 to 2026-10-26 (spans)");
@@ -90,8 +91,11 @@ class TestTimelineDataConnection {
     void anEarlierRunsNameForTheSameEntityAndTableIsOneToReplace() {
         assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 to 2026-09-07 (spans)", "sam.patel",
                 TimelineDataConnection.SPANS)).isTrue();
-        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (activities)", "sam.patel",
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (levels)", "sam.patel",
                 TimelineDataConnection.SPANS)).isFalse();
+        // An older Stroom's levels table, named (activities), isn't this Stroom's levels: its dashboards keep it.
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (activities)", "sam.patel",
+                TimelineDataConnection.LEVELS)).isFalse();
         assertThat(TimelineDataConnection.isFor("Timeline sam.patelson 2026-09-01 (spans)", "sam.patel",
                 TimelineDataConnection.SPANS)).isFalse();
         assertThat(TimelineDataConnection.isFor(null, "sam.patel", TimelineDataConnection.SPANS)).isFalse();
@@ -104,9 +108,41 @@ class TestTimelineDataConnection {
                 Map.of());
 
         assertThat(TimelineDataConnection.description(snapshot, TimelineDataConnection.SPANS))
-                .contains("A snapshot of sam.patel's activity timeline (the detail spans",
+                .contains("A snapshot of sam.patel's activity timeline (the finest spans",
                         "for 2026-10-20 00:00 to 2026-10-27 00:00 (UTC)", "at 2026-11-24T10:15:00Z",
                         "from Endpoint, Proxy", "isn't updated: run the timeline again to replace it");
+    }
+
+    @Test
+    void theTableIsReadByItsNameOrTheNameAnOlderStroomGaveIt() {
+        assertThat(TimelineDataConnection.table("spans")).isEqualTo(TimelineDataConnection.SPANS);
+        assertThat(TimelineDataConnection.table("levels")).isEqualTo(TimelineDataConnection.LEVELS);
+        assertThat(TimelineDataConnection.table(" activities ")).isEqualTo(TimelineDataConnection.LEVELS);
+        assertThat(TimelineDataConnection.table("sessions")).isNull();
+        assertThat(TimelineDataConnection.table(null)).isNull();
+    }
+
+    @Test
+    void aDataConnectionHoldsTheTablesColumnsOnlyAsThisStroomWritesThem() {
+        final String csv = String.join(",", TimelineTables.LEVEL_COLUMNS) + "\r\n";
+        final DataConnectionDoc current = TimelineDataConnection.apply(DataConnectionDoc.builder().uuid("u")
+                .name("n"), TimelineDataConnection.LEVELS, csv, "A snapshot.").build();
+        final DataConnectionDoc older = DataConnectionDoc.builder().uuid("o").name("o")
+                .csv(CsvSettings.builder()
+                        .header(true)
+                        .columns(TimelineTables.LEVEL_COLUMNS.stream()
+                                .map(name -> new DataColumn("theme_label".equals(name)
+                                        ? "activity_label"
+                                        : name, DataColumnType.TEXT))
+                                .toList())
+                        .build())
+                .build();
+
+        assertThat(TimelineDataConnection.holdsColumns(current, TimelineDataConnection.LEVELS)).isTrue();
+        assertThat(TimelineDataConnection.holdsColumns(current, TimelineDataConnection.SPANS)).isFalse();
+        assertThat(TimelineDataConnection.holdsColumns(older, TimelineDataConnection.LEVELS)).isFalse();
+        assertThat(TimelineDataConnection.holdsColumns(DataConnectionDoc.builder().uuid("e").name("e").build(),
+                TimelineDataConnection.LEVELS)).isFalse();
     }
 
     @Test

@@ -585,7 +585,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "object", "Url",
                 "eventTypeField", "code", "typeRoles", Map.of("web.get", "action"));
 
-        json(mcp(), arguments(Map.of("sources", List.of(source), "view", "activities")));
+        json(mcp(), arguments(Map.of("sources", List.of(source), "view", "levels")));
 
         // One thematic span of the three sites, merged in code by their category, holding every visit.
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
@@ -635,7 +635,7 @@ class TestActivityTimelineAnySource {
             }
         };
 
-        json(mcpWith(model), arguments(Map.of("sources", List.of(source), "view", "activities",
+        json(mcpWith(model), arguments(Map.of("sources", List.of(source), "view", "levels",
                 ActivityTimelineTool.EFFORT_ARG, "thorough")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
@@ -689,17 +689,17 @@ class TestActivityTimelineAnySource {
             }
         };
 
-        json(mcpWith(model), arguments(Map.of("sources", List.of(source), "view", "activities",
+        json(mcpWith(model), arguments(Map.of("sources", List.of(source), "view", "levels",
                 ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
         final List<Map<String, String>> pieces = levels.stream()
-                .filter(row -> "1".equals(row.get("level")) && row.get("activity").startsWith("a"))
+                .filter(row -> "1".equals(row.get("level")) && row.get("theme").startsWith("a"))
                 .toList();
         // The one activity in two pieces, each with an id of its own (the first the activity's).
         assertThat(pieces).hasSize(2);
-        assertThat(pieces).extracting(row -> row.get("activity")).containsOnly(pieces.getFirst().get("id"));
+        assertThat(pieces).extracting(row -> row.get("theme")).containsOnly(pieces.getFirst().get("id"));
         assertThat(pieces).extracting(row -> row.get("id")).doesNotHaveDuplicates();
         // Each run names the piece whose time covers its start.
         final List<Map<String, String>> runs = levels.stream()
@@ -742,7 +742,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
                 "typeRoles", Map.of("process.start", "action"));
 
-        json(mcp(), arguments(Map.of("sources", List.of(source), "view", "activities")));
+        json(mcp(), arguments(Map.of("sources", List.of(source), "view", "levels")));
 
         // One run of the four commands, each a level-3 row labelled by its command line.
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
@@ -772,7 +772,7 @@ class TestActivityTimelineAnySource {
         final ModelSideCalls model = model(asked, "[]");
 
         // Over MCP with no form: proposed, never left out.
-        final Map<String, Object> listed = json(mcpWith(model), arguments(Map.of("view", "activities",
+        final Map<String, Object> listed = json(mcpWith(model), arguments(Map.of("view", "levels",
                 ActivityTimelineTool.EFFORT_ARG, "thorough")));
         assertThat((Map<String, Object>) listed.get("noise_proposed")).satisfies(proposed -> assertThat(
                 (List<Map<String, Object>>) proposed.get("patterns")).singleElement().satisfies(pattern ->
@@ -788,7 +788,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.EXCLUDE, List.of("noise-1"),
                 ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.LEVEL_STANDARD));
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("view", "activities")), false)), chat(questions, model)).text();
+                arguments(Map.of("view", "levels")), false)), chat(questions, model)).text();
         final Map<String, Object> noiseForm = questions.forms.stream()
                 .filter(form -> ((Map<String, Object>) form.get("properties"))
                         .containsKey(ActivityTimelineTool.EXCLUDE))
@@ -823,7 +823,7 @@ class TestActivityTimelineAnySource {
                 ActivityTimelineTool.LEVEL_STANDARD));
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("view", "activities")), false)), chat(questions, model(new ArrayList<>(), "[]")))
+                arguments(Map.of("view", "levels")), false)), chat(questions, model(new ArrayList<>(), "[]")))
                 .text();
 
         // Applied first, with no noise form, said with the doc it is written in; the person's own visit kept.
@@ -1184,7 +1184,7 @@ class TestActivityTimelineAnySource {
 
         // Said once, its likely fields named, and the object not named again among the things not mapped.
         assertThat(characterised).contains("no object or title field, so its events have nothing to group into "
-                                           + "thematic spans or themes (maybe Object",
+                                           + "activities or themes (maybe Object",
                 "give one in the call's sources ({index, object} or {index, title})")
                 .contains("not mapped: host (maybe Host)")
                 .doesNotContain("object (maybe Object)");
@@ -1193,7 +1193,7 @@ class TestActivityTimelineAnySource {
         assertThat(given).doesNotContain("no object or title field");
         // In a chat's result, a line of the source's.
         assertThat(inChat).contains("- Flat: no object or title field, so its events have nothing to group into "
-                                    + "thematic spans or themes (maybe Object");
+                                    + "activities or themes (maybe Object");
     }
 
     @Test
@@ -1206,7 +1206,7 @@ class TestActivityTimelineAnySource {
                 ActivityTimelineTool.LEVEL_STANDARD), ActivityTimelineTool.EXCLUDE);
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("view", "activities")), false)), chat(questions, model(new ArrayList<>(), "[]")))
+                arguments(Map.of("view", "levels")), false)), chat(questions, model(new ArrayList<>(), "[]")))
                 .text();
 
         // As in eval case 116, the model told the noise is still in has the way to leave it out.
@@ -1225,7 +1225,7 @@ class TestActivityTimelineAnySource {
         web(at("13:06"), "pat", "https://www.a.example.com/y");
         web(at("13:09"), "pat", "https://b.example.org/2");
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "activities")));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "levels")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
@@ -1453,7 +1453,7 @@ class TestActivityTimelineAnySource {
             assertThat((List<String>) field.get("enum")).containsExactlyElementsOf(URL_CHOICES);
             assertThat(field).containsEntry("default", URL_RECOMMENDED);
             assertThat(questions.intros.get(questions.forms.indexOf(form))).startsWith("All ")
-                    .endsWith(" span(s) are on one host (ws-09), so the detail view would be one lane. How should "
+                    .endsWith(" span(s) are on one host (ws-09), so the actions view would be one lane. How should "
                               + "its lanes be laid out?");
         });
         assertThat(text).contains("Lanes by url (2 lanes), as the user chose in the form");
@@ -1548,10 +1548,11 @@ class TestActivityTimelineAnySource {
     @Test
     void lanesByAFieldNoSourceHasAreRefusedBeforeAnythingIsRead() {
         week();
-        // The activities view keeps day and activity only.
+        // The levels view keeps day and theme only.
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("lanes", "account", "view", "activities")), false)), mcp()).text())
-                .startsWith("Error: lanes account is the detail view's");
+                arguments(Map.of("lanes", "account", "view", "levels")), false)), mcp()).text())
+                .startsWith("Error: lanes account is the actions view's: the levels view's lanes are day, theme or "
+                            + "combined");
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "no.such.field")), false)), mcp()).text();
@@ -2049,7 +2050,7 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
-    void theActivitiesViewCharacterisesAndBothTablesAreWritten() {
+    void theLevelsViewCharacterisesAndBothTablesAreWritten() {
         week();
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "both")));
@@ -2057,19 +2058,65 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> view = (Map<String, Object>) result.get("view");
         assertThat((List<Map<String, Object>>) view.get("gantt_charts")).extracting(chart -> chart.get("path"),
                 chart -> chart.get("label"), chart -> chart.get("lane")).containsExactly(
-                org.assertj.core.groups.Tuple.tuple(FOLDER + "activity-levels.csv", "bar_label", "day"),
+                org.assertj.core.groups.Tuple.tuple(FOLDER + "levels.csv", "bar_label", "day"),
                 org.assertj.core.groups.Tuple.tuple(FOLDER + "spans.csv", "label", "lane"));
         assertThat(result).containsKey("characterisation");
-        assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIVITIES_FILE).orElseThrow().lines().findFirst()
+        assertThat(files.content(FOLDER + ActivityTimelineTool.THEMES_FILE).orElseThrow().lines().findFirst()
                 .orElseThrow()).isEqualTo(String.join(",", TimelineTables.ACTIVITY_COLUMNS));
 
-        // The detail view alone: the activities table is still written, empty, and the spans have no activity.
+        // The actions view alone: the themes table is still written, empty, and the spans have no theme.
         final Map<String, Object> detail = json(mcp(), arguments(Map.of("lanes", "source")));
         assertThat((List<Map<String, Object>>) ((Map<String, Object>) detail.get("view")).get("gantt_charts"))
                 .singleElement().satisfies(chart -> assertThat(chart).containsEntry("lane", "lane")
                         .containsEntry("title", "pat: spans by source"));
         assertThat(detail).doesNotContainKey("characterisation");
-        assertThat(files.content(FOLDER + ActivityTimelineTool.ACTIVITIES_FILE).orElseThrow().lines()).hasSize(1);
+        assertThat(files.content(FOLDER + ActivityTimelineTool.THEMES_FILE).orElseThrow().lines()).hasSize(1);
+    }
+
+    @Test
+    void theOldViewAndLanesNamesGiveWhatTheNewOnesDo() {
+        // Renamed by the user 2026-11-29 (the levels are themes, activities and actions): a skill or chat still
+        // naming the old values gets the same timeline.
+        week();
+
+        final Map<String, Object> renamed = json(mcp(), arguments(Map.of("view", "levels", "lanes", "theme")));
+        final String levels = files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE).orElseThrow();
+        final Map<String, Object> old = json(mcp(), arguments(Map.of("view", "activities", "lanes", "activity")));
+
+        assertThat(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE).orElseThrow()).isEqualTo(levels);
+        assertThat(old.get("view")).isEqualTo(renamed.get("view"));
+        assertThat((Map<String, Object>) renamed.get("view")).containsEntry("view", "levels");
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) renamed.get("view")).get("gantt_charts"))
+                .singleElement().satisfies(chart -> assertThat(chart).containsEntry("lane", "theme_label")
+                        .containsEntry("title", "pat: themes by theme"));
+
+        final Map<String, Object> actions = json(mcp(), arguments(Map.of("view", "actions")));
+        final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
+        final Map<String, Object> detail = json(mcp(), arguments(Map.of("view", "detail")));
+
+        assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow()).isEqualTo(spans);
+        assertThat(detail.get("view")).isEqualTo(actions.get("view"));
+        assertThat((Map<String, Object>) actions.get("view")).containsEntry("view", "actions");
+        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("view", "summary")), false)), mcp()).text())
+                .startsWith("Error: view is one of levels, actions or both.");
+    }
+
+    @Test
+    void aRunRemovesTheTablesAnOlderStroomWroteByOtherNames() {
+        week();
+        for (final String old : ActivityTimelineTool.OLD_FILES) {
+            new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER + old),
+                    "activity,activity_label\r\n", null);
+        }
+
+        json(mcp(), arguments(Map.of("view", "levels")));
+
+        assertThat(ActivityTimelineTool.OLD_FILES).allSatisfy(old -> assertThat(files.content(FOLDER + old))
+                .isEmpty());
+        assertThat(files.content(FOLDER + ActivityTimelineTool.THEMES_FILE)).isPresent();
+        assertThat(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)).isPresent();
+        assertThat(files.content(FOLDER + ActivityTimelineTool.THEME_ITEMS_FILE)).isPresent();
     }
 
     @Test
@@ -2081,12 +2128,12 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> json = json(mcp(), arguments(Map.of("view", "both", "lanes", "combined")));
         final Map<String, Object> view = (Map<String, Object>) json.get("view");
         assertThat((List<Map<String, Object>>) view.get("gantt_charts")).first().satisfies(chart -> assertThat(chart)
-                .containsEntry("path", FOLDER + "activity-levels.csv")
+                .containsEntry("path", FOLDER + "levels.csv")
                 .containsEntry("lane", GanttChartTool.ONE_LANE)
-                .containsEntry("title", "pat: activities"));
-        // The activities view alone takes it too.
+                .containsEntry("title", "pat: themes"));
+        // The levels view alone takes it too.
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("view", "activities", "lanes", "combined")), false)), mcp()).text())
+                arguments(Map.of("view", "levels", "lanes", "combined")), false)), mcp()).text())
                 .doesNotStartWith("Error:");
     }
 
@@ -2101,7 +2148,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> result = json(mcp(), arguments(Map.of("timeTo", "2026-11-12T12:00:00Z")));
 
         assertThat((List<String>) ((Map<String, Object>) result.get("view")).get("too_dense")).singleElement()
-                .asString().startsWith("the detail view has 260 bars in 1 lanes, too many for one chart");
+                .asString().startsWith("the actions view has 260 bars in 1 lanes, too many for one chart");
     }
 
     @Test

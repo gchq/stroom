@@ -28,19 +28,19 @@ import java.util.function.BiFunction;
 /// What a timeline's lanes are, as a chart's lane axis (and its table's lane column) is titled, rather than the
 /// generic "lane" (seen in chat 195): the spans' lanes by the field holding the host, by its description where
 /// the index documents one (e.g. `Device host name (host.name)`), else by the field's name; `Source` for lanes by
-/// source; `Day (<zone>)` for the activities by day; `Activity` for the activities by activity.
+/// source; `Day (<zone>)` for the themes by day; `Theme` for the themes by theme.
 final class TimelineLaneTitles {
 
     /// The title of lanes by source.
     static final String SOURCE = "Source";
     /// The title of lanes by account.
     static final String ACCOUNT = "Account";
-    /// The title of the activities' one lane.
+    /// The title of the levels' one lane.
     static final String ALL = "All";
     /// The title of the one lane of combined lanes.
     static final String COMBINED = "All (each label names its host, source and account)";
-    /// The title of the activities' lanes by activity.
-    static final String ACTIVITY = "Activity";
+    /// The title of the levels' lanes by theme.
+    static final String ACTIVITY = "Theme";
     /// The title of lanes by host where no source names the field holding it (the host from the events' XML).
     static final String HOST = "Host";
     /// The longest description a title keeps.
@@ -117,15 +117,16 @@ final class TimelineLaneTitles {
         return String.join(" / ", parts);
     }
 
-    /// @param lanes The lanes asked for (`activity` or `combined`), or null for by day.
+    /// @param lanes The lanes asked for (`theme`, as an older Stroom said it `activity`, or `combined`), or null for
+    ///              by day.
     /// @param zone  The user's zone, the days', by its id (`UTC`, a region or an offset).
-    /// @return The title of the activities' lanes.
+    /// @return The title of the levels' lanes.
     static String activities(final String lanes, final String zone) {
         final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
         if (choice != null && choice.combined()) {
             return ALL;
         }
-        return "activity".equals(lanes)
+        return choice != null && TimelineLanes.THEME.equals(choice.text())
                 ? ACTIVITY
                 : "Day (" + zone + ")";
     }

@@ -20,8 +20,8 @@ they were idle, and the events missing from the sources.
   every one they can use.
 - user_field (default [[user field, or leave empty to find it in each index]]): the field holding the user in every
   source that has it.
-- detail (default both): the level to draw: activities (what they were working on), detail (the spans by host or
-  source), or both.
+- detail (default both): what to draw: levels (the themes they were working on, the activities in them and their
+  actions), actions (the finest spans by host or source), or both.
 
 ## Steps
 
@@ -35,7 +35,7 @@ they were idle, and the events missing from the sources.
    with its index, fields and roles:
    [[the source recording focus, its fields and its focus role's conditions, or none]].
 2. Draw each view the result gives with gantt_chart, using the arguments it gives for that view; where it says a view
-   is too dense for one chart, draw one day or one activity.
+   is too dense for one chart, draw one day or one theme.
 3. Say what the data-quality flags found (unpaired starts and ends, idle starts with no end, a source silent while
    another shows the user active, clocks that disagree): events may be missing, so say so rather than read a gap as
    idleness. A source silent on one host while it still reported from others is a finding of the timeline's; silent
@@ -50,8 +50,8 @@ inference: a line each, a pair as source: pair start -> end by key, or a type's 
 
 ## Fields to keep
 
-Fields read with each event and written as columns of events.csv, so a measure per span or activity is a table step
-(groupBy span, sum bytes_out): a line each, source: field, field (or *: for every source), at most 10 a source.
+Fields read with each event and written as columns of events.csv, so a measure per span or theme is a table step
+(groupBy span or theme, sum bytes_out): a line each, source: field, field (or *: for every source), at most 10 a source.
 
 ## Characterise
 
@@ -64,6 +64,6 @@ action: the verb its events' labels lead with). None: every field as read.
 ## Output
 
 Where the result leads with "Incomplete:", that first, with how to complete it. The timeline in the chat at the
-level asked for (the activities, each label marked as an inference with its
-evidence; the spans by host or source), the active time by application or place, and the data-quality flags with
+level asked for (the themes and their activities, each label marked as an inference with its
+evidence; the actions by host or source), the active time by application or place, and the data-quality flags with
 examples.

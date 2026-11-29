@@ -28,7 +28,7 @@ import java.util.Map;
 /// drawn with. The table is read again when the button is clicked, and written only if it is unchanged.
 ///
 /// @param entity      The user (or entity).
-/// @param table       [TimelineDataConnection#SPANS] or [TimelineDataConnection#ACTIVITIES].
+/// @param table       [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
 /// @param path        The table's path in the chat's workspace.
 /// @param hash        The SHA-256 of the table's CSV when the button was offered, as hex.
 /// @param rows        Its rows.
@@ -64,7 +64,7 @@ public record TimelineDashboardPlan(String entity,
     /// A whole timeline's plan.
     ///
     /// @param entity      The user (or entity).
-    /// @param table       [TimelineDataConnection#SPANS] or [TimelineDataConnection#ACTIVITIES].
+    /// @param table       [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
     /// @param path        The table's path in the chat's workspace.
     /// @param hash        The SHA-256 of the table's CSV when the button was offered, as hex.
     /// @param rows        Its rows.

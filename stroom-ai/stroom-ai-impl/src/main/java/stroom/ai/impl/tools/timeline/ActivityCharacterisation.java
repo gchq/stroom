@@ -353,7 +353,9 @@ final class ActivityCharacterisation {
         if (spend.naming() && sideCalls.available() && (!activities.isEmpty() || !themes.isEmpty())) {
             progress.report("Characterising: naming " + activityCount(activities.size()) + (themes.isEmpty()
                     ? ""
-                    : " and " + themes.size() + " theme(s)") + " with the model");
+                    : " and " + themes.size() + (themes.size() == 1
+                            ? " activity"
+                            : " activities")) + " with the model");
         }
         final Map<String, String> allLabels = labels(activities, during(placedSoFar, sessions, settings.periods()),
                 themes, classified.cache(), spend.naming()
@@ -377,7 +379,7 @@ final class ActivityCharacterisation {
         if (!spend.naming() && sideCalls.available() && !activities.isEmpty()
             && !classified.cache().containsKey(labelsKey(activities, during(placedSoFar, sessions,
                 settings.periods()), themes))) {
-            notes.add("The activities are labelled from their evidence (their main artifacts and terms), not named "
+            notes.add("The themes are labelled from their evidence (their main artifacts and terms), not named "
                       + "by the model, as " + (spend.level() == Level.QUICK
                     ? "Quick effort ran."
                     : "the budget was spent."));
@@ -870,7 +872,7 @@ final class ActivityCharacterisation {
         }
         if (reused > 0) {
             notes.add(reused + " item(s) (" + reusedQuestions + " distinct text(s)) were classified before, with the "
-                      + "same text and nearby activities, so their answers were reused.");
+                      + "same text and nearby themes, so their answers were reused.");
         }
         final int pendingItems = pending.stream().mapToInt(question -> question.items().size()).sum();
         int skipped = 0;
@@ -881,7 +883,7 @@ final class ActivityCharacterisation {
             skipped = pendingItems;
             toAsk = List.of();
             notes.add("Strong links only: " + pendingItems + " loose item(s) (messages, prompts, sessions whose "
-                      + "words match no activity) were not classified, as there is no model to ask: "
+                      + "words match no theme) were not classified, as there is no model to ask: "
                       + sideCalls.via() + ".");
         } else {
             toAsk = pending.stream()
@@ -1018,11 +1020,11 @@ final class ActivityCharacterisation {
         return results;
     }
 
-    // How many activities, in words.
+    // How many themes, in words.
     private static String activityCount(final int count) {
         return count + (count == 1
-                ? " activity"
-                : " activities");
+                ? " theme"
+                : " themes");
     }
 
     // A batch's answers, its end said as one more of the model calls done: counted and said together, so the
@@ -1190,7 +1192,7 @@ final class ActivityCharacterisation {
             } else {
                 answer.put("activity", UNCLEAR);
                 answer.put("confidence", "low");
-                answer.put("reason", "named no activity offered (" + shortReason(activity) + ")");
+                answer.put("reason", "named no theme offered (" + shortReason(activity) + ")");
             }
             answers.put(item, answer);
         }
@@ -1395,7 +1397,7 @@ final class ActivityCharacterisation {
             return null;
         }
         final String left = classified.skipped() + " loose item(s) (" + spend.questionsLeft() + " distinct text(s)) "
-                            + "and " + spend.themesLeft() + " theme question(s)";
+                            + "and " + spend.themesLeft() + " activity question(s)";
         return switch (spend.level()) {
             case QUICK -> "Quick effort ran" + (spend.asked()
                     ? ", as the user chose"
@@ -1466,17 +1468,17 @@ final class ActivityCharacterisation {
                 }
             });
         } catch (final SideCallException e) {
-            notes.add("The activities keep the names made from their evidence: " + NullSafe.nonBlankStringElse(
+            notes.add("The themes keep the names made from their evidence: " + NullSafe.nonBlankStringElse(
                     e.getMessage(), "the model couldn't be asked") + ".");
             return labels;
         } catch (final TaskTerminatedException e) {
             throw e;
         } catch (final RuntimeException e) {
-            notes.add("The activities keep the names made from their evidence: the model's names couldn't be read.");
+            notes.add("The themes keep the names made from their evidence: the model's names couldn't be read.");
             return labels;
         }
         if (labels.isEmpty()) {
-            notes.add("The activities keep the names made from their evidence: the model's names couldn't be read.");
+            notes.add("The themes keep the names made from their evidence: the model's names couldn't be read.");
         } else {
             final Map<String, Object> kept = new LinkedHashMap<>();
             labels.forEach((id, label) -> kept.put(id, reasons.containsKey(id)
@@ -2356,8 +2358,8 @@ final class ActivityCharacterisation {
     // --------------------------------------------------------------------------------
 
 
-    /// An analyst's corrections: `{"move": "<session or item id>", "to": "<activity id, not_work or unclear>"}`,
-    /// `{"merge": ["<activity id>", ...]}` (into the first), `{"rename": "<activity id>", "label": "<name>"}`.
+    /// An analyst's corrections: `{"move": "<session or item id>", "to": "<theme id, not_work or unclear>"}`,
+    /// `{"merge": ["<theme id>", ...]}` (into the first), `{"rename": "<theme id>", "label": "<name>"}`.
     /// Applied in order; one naming what isn't there is said in the notes and left out.
     static final class Corrections {
 
@@ -2392,7 +2394,7 @@ final class ActivityCharacterisation {
                     final String id = String.valueOf(correction.get(MOVE));
                     final String to = String.valueOf(correction.get(TO));
                     if (!byId.containsKey(to) && !NOT_WORK.equals(to) && !UNCLEAR.equals(to)) {
-                        notes.add("Correction not applied: no activity " + to + " to move " + id + " to.");
+                        notes.add("Correction not applied: no theme " + to + " to move " + id + " to.");
                         continue;
                     }
                     final Placement placement = new Placement(id, to, BY_CORRECTION, null, "moved by the analyst");
@@ -2405,13 +2407,13 @@ final class ActivityCharacterisation {
                 } else if (correction.get(MERGE) instanceof final List<?> merged && merged.size() >= 2) {
                     final String into = String.valueOf(merged.getFirst());
                     if (!byId.containsKey(into)) {
-                        notes.add("Correction not applied: no activity " + into + " to merge into.");
+                        notes.add("Correction not applied: no theme " + into + " to merge into.");
                         continue;
                     }
                     for (final Object other : merged.subList(1, merged.size())) {
                         final String from = String.valueOf(other);
                         if (byId.remove(from) == null) {
-                            notes.add("Correction not applied: no activity " + from + " to merge into " + into + ".");
+                            notes.add("Correction not applied: no theme " + from + " to merge into " + into + ".");
                             continue;
                         }
                         sessionPlacements.replaceAll((id, placement) -> from.equals(placement.activity())
@@ -2426,7 +2428,7 @@ final class ActivityCharacterisation {
                     final String id = String.valueOf(correction.get(RENAME));
                     final Activity activity = byId.get(id);
                     if (activity == null) {
-                        notes.add("Correction not applied: no activity " + id + " to rename.");
+                        notes.add("Correction not applied: no theme " + id + " to rename.");
                         continue;
                     }
                     byId.put(id, activity.labelled(String.valueOf(correction.get(LABEL)).strip())

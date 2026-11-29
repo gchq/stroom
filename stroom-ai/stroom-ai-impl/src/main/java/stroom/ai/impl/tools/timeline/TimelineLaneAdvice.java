@@ -165,11 +165,11 @@ final class TimelineLaneAdvice {
         /// view would be one lane`.
         String why() {
             if (lanes == 1) {
-                return "all " + spans + " span(s) are on one host (" + topLane + "), so the detail view would be "
+                return "all " + spans + " span(s) are on one host (" + topLane + "), so the actions view would be "
                        + "one lane";
             }
             return Math.round(100.0 * topSpans / spans) + "% of the " + spans + " spans are on one host ("
-                   + topLane + "), so the detail view would be nearly one lane";
+                   + topLane + "), so the actions view would be nearly one lane";
         }
 
         /// @return The form's choices, in order: the recommendation (the default), the other candidates, combined,

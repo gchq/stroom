@@ -807,8 +807,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
 
     @JsonPropertyDescription("The strongest links each session keeps in an activity timeline's characterisation, "
                              + "where sessions are linked by the significant terms they share before being grouped "
-                             + "into activities: fewer is faster and uses less memory on long or busy timelines, "
-                             + "and may split activities whose sessions share only common words. Links by a shared "
+                             + "into themes: fewer is faster and uses less memory on long or busy timelines, "
+                             + "and may split themes whose sessions share only common words. Links by a shared "
                              + "artifact (a file, page or similar) or by being close in time are always kept "
                              + "besides. At least 1.")
     @JsonProperty("characteriseTopLinks")
