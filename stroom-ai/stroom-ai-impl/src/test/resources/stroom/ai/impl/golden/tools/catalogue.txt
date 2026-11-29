@@ -777,7 +777,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "timeFrom" : {
-      "description" : "The period's start: a date, ISO 8601 or a date expression (default now()-7d, or the 7 days to the person's latest events where those hold none). A date alone is a whole day in timeZone: timeFrom 2026-11-09 and timeTo 2026-11-13 are those five days.",
+      "description" : "The period's start: a date, ISO 8601 or a date expression (default now()-7d, or the 7 days to the person's latest events where those hold none). A date alone is a whole day in timeZone: timeFrom 2026-11-09 and timeTo 2026-11-13 are those five days; past 30 days the user is asked, past 90 refused.",
       "type" : "string"
     },
     "timeTo" : {
@@ -793,7 +793,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "view" : {
-      "description" : "Which to draw: levels (themes, what the user was working on, did or discussed, then the tasks in them, e.g. runs of messages and commands, and their activities; turns characterise on), spans (the finest spans, the activities), or both (default spans).",
+      "description" : "Which to draw: levels (themes, what the user was working on, did or discussed, then the tasks in them, e.g. runs of messages and commands, and their activities; turns characterise on), spans (the finest spans, the activities), or both (default both).",
       "enum" : [ "levels", "spans", "both" ],
       "type" : "string"
     }
