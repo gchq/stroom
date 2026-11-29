@@ -173,11 +173,22 @@ class TestTimelineTables {
                 // One piece: labelled by the whole theme's children already.
                 level("a3", "1", "", "a3", "Plan sprint", "0"),
                 level("m4", "2", "a3", "a3", "Edit plan (3 events)", "3"),
-                // A piece with no children keeps its label.
+                // A piece with no children, nor events of its own, keeps its label.
                 level("a4", "1", "", "a4", "Read mail", "0"),
-                level("a4_2", "1", "", "a4", "Read mail", "0"));
+                level("a4_2", "1", "", "a4", "Read mail", "0"),
+                // A piece with no children is labelled by its own events, as an activity's bar is (decided by the
+                // user 2026-11-29: it kept the whole theme's label while its tooltip's Contains was empty); one
+                // with children by them.
+                level("a5", "1", "", "a5", "Browse chrome and related sites +7", "0"),
+                level("a5_2", "1", "", "a5", "Browse chrome and related sites +7", "0"),
+                level("m5", "2", "a5_2", "a5", "Browse org chart (6 events)", "6"),
+                // A named theme's piece with no children keeps its name.
+                level("a2_3", "1", "", "a2", "Quarterly report", "0"));
+        final Map<String, String> ownLabels = Map.of("a5", "View/Download Finance portal (5 events)", "a5_2",
+                "Browse intranet (6 events)", "a2_3", "Edit report (2 events)");
 
-        final List<List<String>> labelled = TimelineTables.piecesLabelled(rows, theme -> !"a2".equals(theme));
+        final List<List<String>> labelled = TimelineTables.piecesLabelled(rows, theme -> !"a2".equals(theme),
+                ownLabels::get);
 
         assertThat(labelled).extracting(row -> row.getFirst(), row -> barLabel(row)).containsExactly(
                 tuple("a1", "Edit notes, Build agent"), tuple("a1_2", "Run tests, Review PR"),
@@ -185,7 +196,9 @@ class TestTimelineTables {
                 tuple("m2", "Review PR (5 events)"), tuple("r1", "Run tests"), tuple("s9", "View PR (5 events)"),
                 tuple("a2", "Quarterly report"), tuple("a2_2", "Quarterly report"),
                 tuple("m3", "Edit report (4 events)"), tuple("a3", "Plan sprint"),
-                tuple("m4", "Edit plan (3 events)"), tuple("a4", "Read mail"), tuple("a4_2", "Read mail"));
+                tuple("m4", "Edit plan (3 events)"), tuple("a4", "Read mail"), tuple("a4_2", "Read mail"),
+                tuple("a5", "View/Download Finance portal (5 events)"), tuple("a5_2", "Browse org chart"),
+                tuple("m5", "Browse org chart (6 events)"), tuple("a2_3", "Quarterly report"));
     }
 
     @Test

@@ -55,6 +55,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -615,8 +616,16 @@ final class TimelineTables {
                 NullSafe.consume(activity.reason(), reason -> reasons.put(activity.id(), reason)));
         final Pieces pieces = Pieces.of(rolledUp);
         final List<List<String>> rows = new ArrayList<>();
+        // Each piece's label made from its own events, as an activity's bar is, for a piece with no children.
+        final Map<String, String> ownLabels = new HashMap<>();
         for (final ActivityRow row : rolledUp) {
             ToolDeadline.checkStop();
+            if (!row.marker() && !row.activity().startsWith("pr") && !row.spans().isEmpty()) {
+                NullSafe.consume(run.eventLabels().span(row.spans().stream().map(spansById::get)
+                        .filter(Objects::nonNull).flatMap(span -> span.eventIds().stream())
+                        .map(id -> run.byId().get(id)).filter(Objects::nonNull).toList()), label ->
+                        ownLabels.put(pieces.idOf(row), label));
+            }
             final int events = row.activity().startsWith("pr")
                     ? NullSafe.list(run.periods()).stream().filter(period -> period.id().equals(row.activity()))
                     .mapToInt(period -> period.eventIds().size()).sum()
@@ -726,7 +735,7 @@ final class TimelineTables {
         }
         final Characterised characterised = run.characterised();
         final Predicate<String> codeLabelled = theme -> characterised != null && !characterised.isNamed(theme);
-        final List<List<String>> labelled = new ArrayList<>(piecesLabelled(rows, codeLabelled));
+        final List<List<String>> labelled = new ArrayList<>(piecesLabelled(rows, codeLabelled, ownLabels::get));
         labelled.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
         return labelled;
     }
@@ -734,13 +743,19 @@ final class TimelineTables {
     /// Labels each piece of a theme drawn in pieces (a bar a day, or between gaps past the idle cap: `a1`, `a1_2`)
     /// that code labelled by its own children, as its tooltip's Contains lists them (the levels rows naming it as
     /// their parent, the most events first), within the label budget ([CodeLabels#listed]), rather than by the whole
-    /// theme's (decided by the user 2026-11-29). A theme the model or the analyst named keeps its name on every piece;
-    /// one drawn in a single piece, or a piece with no children, keeps its label.
+    /// theme's (decided by the user 2026-11-29); a piece with no children by its own events, as an activity's bar is
+    /// ([EventLabels#span(List)]: their commonest actions and thing, and how many there are), not the whole theme's
+    /// list its tooltip doesn't show (decided by the user 2026-11-29). A theme the model or the analyst named keeps its
+    /// name on every piece; one drawn in a single piece keeps its label, as does a piece with neither children nor
+    /// events of its own.
     ///
     /// @param rows         The levels table's rows ([#LEVEL_COLUMNS]).
     /// @param codeLabelled True for a theme's id whose label code gave it.
+    /// @param ownLabel     A piece's label made from its own events, by its id; null for none.
     /// @return The rows, in the same order, with those pieces' bar labels replaced.
-    static List<List<String>> piecesLabelled(final List<List<String>> rows, final Predicate<String> codeLabelled) {
+    static List<List<String>> piecesLabelled(final List<List<String>> rows,
+                                             final Predicate<String> codeLabelled,
+                                             final Function<String, String> ownLabel) {
         final int idAt = LEVEL_COLUMNS.indexOf("id");
         final int levelAt = LEVEL_COLUMNS.indexOf("level");
         final int parentAt = LEVEL_COLUMNS.indexOf("parent");
@@ -766,16 +781,19 @@ final class TimelineTables {
         }
         final List<List<String>> out = new ArrayList<>();
         for (final List<String> row : rows) {
-            final List<List<String>> its = children.get(row.get(idAt));
-            if (!broadest.equals(row.get(levelAt)) || its == null
+            if (!broadest.equals(row.get(levelAt)) || !pieces.contains(row.get(idAt))
                 || piecesOf.getOrDefault(row.get(themeAt), 0) < 2) {
                 out.add(row);
                 continue;
             }
-            final String label = CodeLabels.listed(its.stream()
-                    .sorted(Comparator.comparingInt((List<String> child) -> count(child.get(eventsAt))).reversed())
-                    .map(child -> child.get(labelAt))
-                    .toList());
+            final List<List<String>> its = children.get(row.get(idAt));
+            final String label = its == null
+                    ? NullSafe.string(ownLabel.apply(row.get(idAt)))
+                    : CodeLabels.listed(its.stream()
+                            .sorted(Comparator.comparingInt((List<String> child) -> count(child.get(eventsAt)))
+                                    .reversed())
+                            .map(child -> child.get(labelAt))
+                            .toList());
             if (label.isEmpty()) {
                 out.add(row);
             } else {
