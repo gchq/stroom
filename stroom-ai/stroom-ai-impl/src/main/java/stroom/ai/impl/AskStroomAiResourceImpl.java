@@ -52,6 +52,7 @@ import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.FindAiChatHistoryCriteria;
 import stroom.ai.shared.GeneralTableContext;
 import stroom.ai.shared.GetAiMcpPromptRequest;
+import stroom.ai.shared.GetAiSpanEventValuesRequest;
 import stroom.ai.shared.GetAiSpanEventsRequest;
 import stroom.ai.shared.GetAttachmentDataRequest;
 import stroom.ai.shared.QueryTableContext;
@@ -62,6 +63,7 @@ import stroom.ai.shared.SuggestAiPromptsRequest;
 import stroom.ai.shared.TableAnalysisConfig;
 import stroom.ai.shared.UndoAiCompactionRequest;
 import stroom.ai.shared.UndoAiMemoryChangeRequest;
+import stroom.dashboard.shared.ColumnValues;
 import stroom.dashboard.shared.DashboardSearchRequest;
 import stroom.dashboard.shared.Search;
 import stroom.docref.DocRef;
@@ -1133,6 +1135,31 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
                                 .build())
                         .build())
                 .withSimpleLoggedResult(() -> spanEventsServiceProvider.get().getSpanEvents(request))
+                .getResultAndLog();
+    }
+
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
+    @Override
+    public ColumnValues getSpanEventValues(final GetAiSpanEventValuesRequest request) {
+        final GetAiSpanEventsRequest events = request.getEvents();
+        final String table = NullSafe.get(events, GetAiSpanEventsRequest::getTable);
+        final String chatId = String.valueOf(NullSafe.get(events, GetAiSpanEventsRequest::getChatId));
+        return stroomEventLoggingServiceProvider.get().loggedWorkBuilder()
+                .withTypeId(StroomEventLoggingUtil.buildTypeId(this, "getSpanEventValues"))
+                .withDescription("View the values of " + request.getColumn() + " of the events of "
+                                 + NullSafe.get(events, GetAiSpanEventsRequest::getId) + " in " + table
+                                 + " in AI chat " + chatId)
+                .withDefaultEventAction(ViewEventAction.builder()
+                        .addObject(OtherObject.builder()
+                                .withType("AiChatWorkspaceFile")
+                                .withId(table)
+                                .addData(Data.builder()
+                                        .withName("ChatId")
+                                        .withValue(chatId)
+                                        .build())
+                                .build())
+                        .build())
+                .withSimpleLoggedResult(() -> spanEventsServiceProvider.get().getSpanEventValues(request))
                 .getResultAndLog();
     }
 }

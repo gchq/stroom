@@ -53,7 +53,7 @@ class TestSpanEvents {
     @Test
     void aSpansEventsAreThoseNamingItInTimeOrderEachWithItsKeyDetailsAndItsEventInStroom() throws IOException {
         // Chat 197 (2026-11-29): a bar's "11 events" opens a table of them.
-        final AiSpanEvents events = read("s1", 500);
+        final AiSpanEvents events = read("s1");
 
         assertThat(events.getTotal()).isEqualTo(2);
         assertThat(events.getMessage()).isNull();
@@ -75,30 +75,31 @@ class TestSpanEvents {
     @Test
     void everyLevelsBarHasItsEvents() throws IOException {
         // An activity's (merged), a period's, an event of a run (itself).
-        assertThat(read("m1", 500).getTotal()).isEqualTo(3);
-        assertThat(read("pr1", 500).getTotal()).isEqualTo(1);
-        assertThat(read("73369:9", 500).getEvents()).singleElement()
+        assertThat(read("m1").getTotal()).isEqualTo(3);
+        assertThat(read("pr1").getTotal()).isEqualTo(1);
+        assertThat(read("73369:9").getEvents()).singleElement()
                 .satisfies(event -> assertThat(event.getLabel()).isEqualTo("Run build"));
         // A theme's piece: its theme's events in its time; the theme's first piece likewise.
-        assertThat(read("a1_2", 500).getEvents()).singleElement()
+        assertThat(read("a1_2").getEvents()).singleElement()
                 .satisfies(event -> assertThat(event.getLabel()).isEqualTo("View Ledger"));
-        assertThat(read("a1", 500).getTotal()).isEqualTo(3);
+        assertThat(read("a1").getTotal()).isEqualTo(3);
         // No StreamId or EventId: listed with none, so without a link.
-        assertThat(read("a1_2", 500).getEvents().getFirst().getStreamId()).isNull();
+        assertThat(read("a1_2").getEvents().getFirst().getStreamId()).isNull();
     }
 
     @Test
-    void theEventsAreCappedSayingHowManyThereAreAndNoneSaysWhy() throws IOException {
-        final AiSpanEvents capped = read("m1", 2);
-        assertThat(capped.getEvents()).hasSize(2);
-        assertThat(capped.getTotal()).isEqualTo(3);
+    void everyEventIsListedUncappedAndNoneSaysWhy() throws IOException {
+        // The chat's grid pages them (asked for by the user 2026-11-29), so none is left out here.
+        final AiSpanEvents all = read("m1");
+        assertThat(all.getEvents()).hasSize(3);
+        assertThat(all.getTotal()).isEqualTo(3);
 
-        assertThat(read("nothing", 500).getMessage()).isEqualTo("No events of nothing are in the timeline's events "
+        assertThat(read("nothing").getMessage()).isEqualTo("No events of nothing are in the timeline's events "
                                                                 + "table.");
-        assertThat(read(" ", 500).getMessage()).isEqualTo("No bar was given.");
+        assertThat(read(" ").getMessage()).isEqualTo("No bar was given.");
         // A spans table (its id column span) is read too.
-        assertThat(SpanEvents.read(new StringReader("span,start,end\ns1,x,y\n"), new StringReader(EVENTS), "s1",
-                500).getTotal()).isEqualTo(2);
+        assertThat(SpanEvents.read(new StringReader("span,start,end\ns1,x,y\n"), new StringReader(EVENTS), "s1")
+                .getTotal()).isEqualTo(2);
     }
 
     @Test
@@ -109,28 +110,28 @@ class TestSpanEvents {
         final String events = EVENTS.replace("task,theme,", "merged,activity,");
 
         for (final String id : List.of("a1", "a1_2", "m1", "s1", "pr1")) {
-            assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), id, 500).getEvents())
+            assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), id).getEvents())
                     .as(id)
                     .extracting(AiSpanEvent::getTime, AiSpanEvent::getLabel)
-                    .isEqualTo(read(id, 500).getEvents().stream()
+                    .isEqualTo(read(id).getEvents().stream()
                             .map(event -> tuple(event.getTime(), event.getLabel()))
                             .toList());
         }
-        assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1", 500).getTotal())
+        assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1").getTotal())
                 .isEqualTo(3);
     }
 
     @Test
     void aTasksEventsAreThoseNamingItInTheTaskColumn() throws IOException {
         // The four tiers (decided by the user 2026-11-29): a task's events name it in events.csv's task column.
-        assertThat(read("m1", 500).getEvents()).extracting(AiSpanEvent::getLabel)
+        assertThat(read("m1").getEvents()).extracting(AiSpanEvent::getLabel)
                 .containsExactly("View mail", "Edit Ledger", "Run build");
         // Read from an older Stroom's merged column too.
         assertThat(SpanEvents.read(new StringReader(LEVELS), new StringReader(EVENTS.replace("span,task,",
-                "span,merged,")), "m1", 500).getTotal()).isEqualTo(3);
+                "span,merged,")), "m1").getTotal()).isEqualTo(3);
     }
 
-    private static AiSpanEvents read(final String id, final int max) throws IOException {
-        return SpanEvents.read(new StringReader(LEVELS), new StringReader(EVENTS), id, max);
+    private static AiSpanEvents read(final String id) throws IOException {
+        return SpanEvents.read(new StringReader(LEVELS), new StringReader(EVENTS), id);
     }
 }

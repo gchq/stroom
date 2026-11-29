@@ -16,6 +16,7 @@
 
 package stroom.ai.shared;
 
+import stroom.dashboard.shared.ColumnValues;
 import stroom.docref.DocRef;
 import stroom.util.shared.ResourceGeneration;
 import stroom.util.shared.ResourcePaths;
@@ -430,8 +431,16 @@ public interface AskStroomAiResource extends RestResource, DirectRestService {
     @POST
     @Path("/getSpanEvents")
     @Operation(
-            summary = "Get the events a bar of a chat's chart is made of",
+            summary = "Get a page of the events a bar of a chat's chart is made of, sorted and filtered",
             operationId = "getSpanEvents")
     AiSpanEvents getSpanEvents(
             @Parameter(description = "request", required = true) GetAiSpanEventsRequest request);
+
+    @POST
+    @Path("/getSpanEventValues")
+    @Operation(
+            summary = "Get the distinct values of a column of the events a bar of a chat's chart is made of",
+            operationId = "getSpanEventValues")
+    ColumnValues getSpanEventValues(
+            @Parameter(description = "request", required = true) GetAiSpanEventValuesRequest request);
 }

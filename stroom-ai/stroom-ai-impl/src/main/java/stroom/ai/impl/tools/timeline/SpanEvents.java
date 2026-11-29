@@ -42,11 +42,10 @@ import java.util.Objects;
 /// a task's (a thematic span's or run's) in `task` (`merged` in an older Stroom's tables), a theme's in `theme`
 /// (`activity` in an older Stroom's tables), a period's in `periods`, and an event of a run is itself
 /// (`StreamId:EventId`). A theme or period drawn in pieces (a piece a day, `a1_2`) is made of its events in its
-/// piece's time, as the chart's table gives it. In time order, at most a cap of them.
+/// piece's time, as the chart's table gives it. In time order, all of them: the chat's table of them pages, sorts
+/// and filters them ([SpanEventsView]).
 public final class SpanEvents {
 
-    /// The most events listed.
-    public static final int MAX_EVENTS = 500;
     /// The events table beside a chart's table.
     public static final String EVENTS_FILE = ActivityTimelineTool.EVENTS_FILE;
 
@@ -64,13 +63,12 @@ public final class SpanEvents {
     ///               Stroom's `activity-levels.csv` too).
     /// @param events Its timeline's `events.csv`.
     /// @param id     The bar's id.
-    /// @param max    The most events listed.
-    /// @return The bar's events, in time order, at most `max` of them, with how many there are in all.
+    /// @return The bar's events, in time order, their times as the events table holds them (ISO 8601, UTC), with
+    /// how many there are; none, saying why, where there are none.
     /// @throws IOException if either can't be read.
     public static AiSpanEvents read(final Reader table,
                                     final Reader events,
-                                    final String id,
-                                    final int max) throws IOException {
+                                    final String id) throws IOException {
         final String wanted = NullSafe.trim(id);
         if (wanted.isEmpty()) {
             return new AiSpanEvents(List.of(), 0, "No bar was given.");
@@ -105,7 +103,6 @@ public final class SpanEvents {
         }
         found.sort(Comparator.comparing(event -> NullSafe.string(event.get("time"))));
         final List<AiSpanEvent> listed = found.stream()
-                .limit(Math.max(0, max))
                 .map(SpanEvents::event)
                 .toList();
         return new AiSpanEvents(listed, found.size(), found.isEmpty()

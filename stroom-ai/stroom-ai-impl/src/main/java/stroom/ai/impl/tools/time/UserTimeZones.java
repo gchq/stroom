@@ -104,7 +104,7 @@ public final class UserTimeZones {
 
     /// @param text A zone id (in any case) or an offset (e.g. `+11:00`, `+11`, `UTC+11:00`).
     /// @return The zone, or empty if it isn't one.
-    static Optional<ZoneId> parse(final String text) {
+    public static Optional<ZoneId> parse(final String text) {
         try {
             return Optional.of(ZoneId.of(text));
         } catch (final DateTimeException e) {
