@@ -1825,8 +1825,9 @@ is the user's choice.
   pinned tooltip closes the tooltip and lets the bar go.
 * **Chats 198 and 199 notes (decided by the user 2026-11-29)**:
   * `view` defaults to `both` (chat 198's call gave none and drew spans only, no effort form, no Detail drop-down).
-  * A timeline covers at most 30 days unless the user agrees in the tool's form ("This covers N days; build it?":
-    build it / the 30 days ending its last day / cancel); with no form to show, past 30 is refused and the most
+  * A timeline covers at most 30 days unless the user agrees in the tool's form ("This timeline would cover N days,
+    more than the 30 a timeline covers unless you ask for more. Which period?": All N days (first – last day) / The
+    30 days ending its last day / Cancel; reworded 2026-11-29 after chat 201's "Build it" read oddly); with no form to show, past 30 is refused and the most
     recent 30 offered; past 90 always refused, the most recent 90 offered (`TimelineWindow`). The result names the
     previous and next periods, the same length, the next never past now (`time.around`), for "previous period" /
     "next period"; the chart's help says so.
@@ -1869,6 +1870,12 @@ is the user's choice.
   * The table tool's result shows UTC instant cells (ISO 8601 ending Z, min/max of them too) in the call's zone,
     saying so once; files keep them as written.
   * The guide: a timeline's period is the one asked for; compared with all time it isn't partial.
+* **Chat 201 (2026-11-29)**: a period with none of the user's events gives, after each source's first and last, the
+  7, 30 and 90 days of their activity up to their last event across the sources (whole days in the call's zone, each
+  exactly N days by TimelineWindow's count, so 30 asks no form), in the text and as `up_to_last_event`; "the last N
+  days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
+  day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
+  filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
 * **Bar titles at the lane labels' size (decided by the user 2026-11-29)**: 12px (was 9px), in bars 16px tall (was 12)
   and rows 22px (was 18), a title's characters taken as 7px wide for fitting it.
 * **Label fixes from the final headless checks (2026-11-29)**: `spans.csv` ends with `start_detail` and `end_detail`
