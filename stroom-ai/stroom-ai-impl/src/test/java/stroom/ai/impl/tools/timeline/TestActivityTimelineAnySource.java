@@ -590,13 +590,100 @@ class TestActivityTimelineAnySource {
 
         json(mcp(), arguments(Map.of("sources", List.of(source), "view", "levels")));
 
-        // One thematic span of the three sites, merged in code by their category, holding every visit.
+        // The three sites' visits merged in code by their category; each site a theme of its own here (code alone
+        // characterising), so the task is cut where its spans' themes are, a task a theme holding its site's visits
+        // (chat 202, 2026-11-30: a task over several themes ran outside the one it was placed in).
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
-        assertThat(levels).filteredOn(row -> "2".equals(row.get("level"))).singleElement().satisfies(row -> {
-            assertThat(row.get("how")).isEqualTo("code: sharing category real estate");
-            assertThat(row.get("events")).isEqualTo("9");
-        });
+        assertThat(levels).filteredOn(row -> "2".equals(row.get("level")))
+                .extracting(row -> row.get("how"), row -> row.get("events"))
+                .containsOnly(tuple("code: sharing category real estate", "3"))
+                .hasSize(3);
+        assertThat(levels).filteredOn(row -> "2".equals(row.get("level"))).extracting(row -> row.get("theme"))
+                .doesNotHaveDuplicates();
+    }
+
+    @Test
+    void aTaskOfSeveralThemesIsCutIntoATaskATheirPieceEachWithinIt() {
+        // Chat 202 (2026-11-30): a task grouped in code by what its spans share (here the sites' category) held
+        // spans of several themes, was placed in the theme most were in and under that theme's piece covering its
+        // start: it overran the piece, or (where none covered its start) named one days before.
+        final String finder = "https://finder.example.net/";
+        final String homes = "https://homes.example.com.au/";
+        final String[][] visits = {
+                // The day before: the finder site alone, a piece of its theme.
+                {"2026-11-09T10:00", finder + "x"}, {"2026-11-09T10:05", finder + "y"},
+                // A task mostly the finder site's, starting on the homes site's visit (in a theme of its own).
+                {"2026-11-10T09:00", homes + "a"}, {"2026-11-10T09:10", finder + "a"},
+                {"2026-11-10T09:15", finder + "b"}, {"2026-11-10T09:20", "https://rentals.example.org/a"},
+                {"2026-11-10T09:30", finder + "c"}, {"2026-11-10T09:35", finder + "d"},
+                // A task of the sites by turns, in the afternoon.
+                {"2026-11-10T13:00", homes + "b"}, {"2026-11-10T13:05", homes + "c"},
+                {"2026-11-10T13:15", finder + "e"}, {"2026-11-10T13:30", finder + "f"},
+                {"2026-11-10T13:45", finder + "g"}, {"2026-11-10T13:55", homes + "d"},
+                {"2026-11-10T14:00", homes + "e"}};
+        for (final String[] visit : visits) {
+            codes.add(new LinkedHashMap<>(Map.of("@timestamp", Instant.parse(visit[0] + ":00Z").toEpochMilli(),
+                    "user", "pat", "code", "web.get", "Url", visit[1], "Category", "Real Estate")));
+        }
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "object", "Url",
+                "eventTypeField", "code", "typeRoles", Map.of("web.get", "action"));
+
+        json(mcpWith(siteThemesModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-09", "timeTo",
+                "2026-11-10T18:00:00Z", "timeZone", "UTC")));
+
+        final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
+                .orElseThrow());
+        final Map<String, Map<String, String>> byId = new LinkedHashMap<>();
+        levels.forEach(row -> byId.put(row.get("id"), row));
+        final List<Map<String, String>> tasks = levels.stream()
+                .filter(row -> "2".equals(row.get("level")))
+                .toList();
+        assertThat(tasks).as("the tasks").isNotEmpty().allSatisfy(task -> assertThat(task.get("parent"))
+                .as("the parent of %s", task.get("id")).isNotEmpty());
+        // Every child within its parent, and of its parent's theme; a task's spans each of its theme.
+        for (final Map<String, String> row : levels) {
+            if ("1".equals(row.get("level")) || row.get("parent").isEmpty()) {
+                continue;
+            }
+            final Map<String, String> parent = byId.get(row.get("parent"));
+            assertThat(parent).as("the parent of %s", row.get("id")).isNotNull();
+            assertThat(Instant.parse(parent.get("start"))).as("%s starts within its parent %s", row.get("id"),
+                    parent.get("id")).isBeforeOrEqualTo(Instant.parse(row.get("start")));
+            assertThat(Instant.parse(parent.get("end"))).as("%s ends within its parent %s", row.get("id"),
+                    parent.get("id")).isAfterOrEqualTo(Instant.parse(row.get("end")));
+            assertThat(row.get("theme")).as("the theme of %s", row.get("id")).isEqualTo(parent.get("theme"));
+        }
+    }
+
+    // A model placing each session it is asked about in a theme of its site, and naming nothing.
+    private static ModelSideCalls siteThemesModel() {
+        return new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                final java.util.regex.Matcher items = java.util.regex.Pattern.compile(
+                                "\"item\":\\s*\"([^\"]+)\"[^}]*?\"application\":\\s*\"([^\"]+)\"")
+                        .matcher(question.user());
+                final List<String> placed = new ArrayList<>();
+                while (items.find()) {
+                    placed.add("{\"item\": \"" + items.group(1) + "\", \"activity\": \"new\", \"name\": "
+                               + "\"Browse " + items.group(2) + "\", \"confidence\": \"high\", \"reason\": "
+                               + "\"the site\"}");
+                }
+                return new Answer("[" + String.join(", ", placed) + "]", 1, 1);
+            }
+        };
     }
 
     @Test

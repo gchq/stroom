@@ -1045,11 +1045,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The model asked under the characterisation's choice.
         final Map<String, TimelineSpans.Span> spansById = new LinkedHashMap<>();
         built.spans().forEach(span -> spansById.put(span.id(), span));
-        // The tasks and themes the model didn't name labelled by what they hold, as the spans are (chat 197).
+        // The tasks and themes the model didn't name labelled by what they hold, as the spans are (chat 197); each
+        // task cut where its members' theme pieces are, so its bar lies within its theme's (chat 202).
         final ThematicSpans.Levels levels = characterisedAsIs == null
                 ? ThematicSpans.Levels.NONE
-                : CodeLabels.themes(themes(context, workspace, themes, characterisedAsIs, config),
-                        characterisedAsIs.themeNames(), eventLabels, spansById, byId);
+                : TaskPieces.fitted(CodeLabels.themes(themes(context, workspace, themes, characterisedAsIs, config),
+                        characterisedAsIs.themeNames(), eventLabels, spansById, byId),
+                        characterisedAsIs.themeNames(), characterisedAsIs, built.spans(), byId, eventLabels, capMs,
+                        zone.zone(), TimelineTables.Cut.of(drawn == null
+                                ? null
+                                : drawn.text(), period));
         final Characterised characterised = CodeLabels.activities(characterisedAsIs, levels, built.spans(), byId,
                 eventLabels);
         // The model's descriptions of the periods, where it was asked; their plain labels otherwise.

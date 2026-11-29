@@ -1445,16 +1445,18 @@ final class TimelineTables {
     // --------------------------------------------------------------------------------
 
 
-    // The pieces each level-1 row of the activities' table is of an activity or period (split at a cut, or by
-    // the idle cap): each an id of its own, the first the activity's (`a1`), the rest numbered after it in time order
-    // (`a1_2`), and a minor part's marker its own (`a1_m1`); and the piece a finer row of the activity belongs to,
-    // the one covering its start (found in chat 197, 2026-11-28: every child named the first piece, so the chat's
-    // links ran across the chart).
-    private static final class Pieces {
+    /// The pieces each level-1 row of the activities' table is of an activity or period (split at a cut, or by
+    /// the idle cap): each an id of its own, the first the activity's (`a1`), the rest numbered after it in time order
+    /// (`a1_2`), and a minor part's marker its own (`a1_m1`); and the piece a finer row of the activity belongs to,
+    /// the one covering its start (found in chat 197, 2026-11-28: every child named the first piece, so the chat's
+    /// links ran across the chart). A task's members are cut to the pieces by the same ([TaskPieces]).
+    static final class Pieces {
 
         private final Map<ActivityRow, String> ids = new IdentityHashMap<>();
         private final Map<String, List<ActivityRow>> byActivity = new HashMap<>();
 
+        /// @param rows The level-1 rows ([#rollUp]).
+        /// @return Their pieces, each with its id.
         static Pieces of(final List<ActivityRow> rows) {
             final Pieces pieces = new Pieces();
             final Map<String, Integer> counts = new HashMap<>();
@@ -1476,12 +1478,16 @@ final class TimelineTables {
             return pieces;
         }
 
+        /// @param row A level-1 row.
+        /// @return Its piece's id.
         String idOf(final ActivityRow row) {
             return ids.getOrDefault(row, row.activity());
         }
 
-        // The id of an activity's piece covering a time: the first whose start and end hold it, else the last
-        // starting before it, else the first; the activity's own id where it has no pieces (or none is given).
+        /// @param activity An activity's (a theme's) id.
+        /// @param time     A time.
+        /// @return The id of its piece covering the time: the first whose start and end hold it, else the last
+        /// starting before it, else the first; the activity's own id where it has no pieces (or none is given).
         String covering(final String activity, final long time) {
             final List<ActivityRow> list = byActivity.get(activity);
             if (activity == null || activity.isEmpty() || list == null || list.isEmpty()) {
