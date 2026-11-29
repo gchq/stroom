@@ -20,7 +20,9 @@ import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /// The types that the arguments of a function take, as the [FunctionArg]s of its [FunctionDef] say, so that what the
 /// help says is what is checked. Text is only read as another type by the casts, `to…()`, and by `parse…()`, so a
@@ -42,6 +44,12 @@ final class ArgTypes {
         }
     };
 
+    private static final Pattern WORD = Pattern.compile("\\p{L}[\\p{L}\\p{Nd}_]*");
+    // The operators whose names are words, other than those that are functions too, such as contains.
+    private static final Set<String> OPERATOR_WORDS = Set.of(
+            Like.NAME, In.NAME, StartsWith.KUSTO, StartsWith.KUSTO_CS, EndsWith.KUSTO, EndsWith.KUSTO_CS,
+            Contains.CS);
+
     private ArgTypes() {
         // Utility class.
     }
@@ -60,7 +68,7 @@ final class ArgTypes {
         for (int i = 0; i < params.length; i++) {
             if (params[i] instanceof final Val val && val.type().isValue()) {
                 final List<Class<? extends Val>> taken = takenAt(def, params.length, i);
-                if (taken != null && !takes(taken, typeOfConstant(val))) {
+                if (taken != null && !takes(taken, val.type())) {
                     throw new ParseException(refusal(name, params.length, i, val, taken), 0);
                 }
             }
@@ -189,15 +197,6 @@ final class ArgTypes {
                 : args[varargs];
     }
 
-    // Until the literals of stage 3, a whole number written in an expression is a double, though it is a long.
-    private static Type typeOfConstant(final Val val) {
-        return val instanceof ValDouble
-               && val.toDouble() == Math.rint(val.toDouble())
-               && Math.abs(val.toDouble()) <= 0x1p53
-                ? Type.LONG
-                : val.type();
-    }
-
     private static Type kind(final Type type) {
         return switch (type) {
             case BYTE, SHORT, INTEGER -> Type.LONG;
@@ -215,13 +214,14 @@ final class ArgTypes {
         if (count > 1) {
             sb.append(" as its ").append(ordinal(pos + 1)).append(" argument");
         }
-        final Type type = typeOfConstant(val);
+        final Type type = val.type();
         sb.append(", but is given ").append(Casts.lowerArticle(type));
         return sb.append(advice(type, cast(taken))).toString();
     }
 
+    // A function is named with its brackets, and an operator, such as 'like' or '+', in quotes.
     private static String describe(final String name) {
-        return Character.isLetter(name.charAt(0))
+        return WORD.matcher(name).matches() && !OPERATOR_WORDS.contains(name.toLowerCase(Locale.ROOT))
                 ? name + "()"
                 : "'" + name + "'";
     }

@@ -1678,6 +1678,11 @@ public class SearchRequestFactory {
             return cleanName + "-" + id;
         }
 
+        // A token of the name of a field, as the tokeniser of queries reads one.
+        private static boolean isName(final AbstractToken token) {
+            return TokenType.STRING.equals(token.getTokenType()) || TokenType.PARAM.equals(token.getTokenType());
+        }
+
         private Column createColumn(final AbstractToken token,
                                     final String id,
                                     final String fieldName,
@@ -1692,10 +1697,10 @@ public class SearchRequestFactory {
             if (expression == null) {
                 final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
                 try {
-                    expression = expressionParser.parse(
-                            expressionContext,
-                            fieldIndex,
-                            Collections.singletonList(token));
+                    // A name is a name, whatever it is, such as one with a space that a data source gives.
+                    expression = isName(token)
+                            ? expressionParser.parseName(fieldIndex, token.getUnescapedText())
+                            : expressionParser.parse(expressionContext, fieldIndex, Collections.singletonList(token));
                 } catch (final ParseException e) {
                     throw new TokenException(token, e.getMessage());
                 }
@@ -1742,10 +1747,7 @@ public class SearchRequestFactory {
             final Token fieldToken = new Token(TokenType.STRING, field.toCharArray(), 0, field.length() - 1);
             final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(Collections.emptyMap()));
             try {
-                final Expression expression = expressionParser.parse(
-                        expressionContext,
-                        fieldIndex,
-                        Collections.singletonList(fieldToken));
+                final Expression expression = expressionParser.parseName(fieldIndex, field);
                 return Column.builder()
                         .id(columnName)
                         .name(columnName)

@@ -388,7 +388,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testStaticNumber() {
         compute("50",
                 Val.of("this"),
-                ValAssertions.valDouble(50));
+                ValAssertions.valLong(50));
     }
 
     @Test
@@ -1386,14 +1386,14 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testAdd1() {
         compute("3+4",
                 Val.of(1D),
-                ValAssertions.valDouble(7D));
+                ValAssertions.valLong(7));
     }
 
     @Test
     void testAdd2() {
         compute("3+4+5",
                 Val.of(1D),
-                ValAssertions.valDouble(12D));
+                ValAssertions.valLong(12));
     }
 
     @Test
@@ -1403,13 +1403,27 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             gen.set(Val.of(1D), storedValues);
 
             Val out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(4D).actual(out);
+            ValAssertions.valLong(4).actual(out);
 
             gen.set(Val.of(1D), storedValues);
             gen.set(Val.of(1D), storedValues);
 
             out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(6D).actual(out);
+            ValAssertions.valLong(6).actual(out);
+        });
+    }
+
+    // The value of between is worked out once for each row, so an aggregate counts each row once.
+    @Test
+    void testBetweenOfAnAggregate() {
+        createGenerator("count() between 2 and 3", (gen, storedValues) -> {
+            gen.set(Val.of(1D), storedValues);
+            gen.set(Val.of(1D), storedValues);
+            assertThat(gen.eval(storedValues, null)).isEqualTo(ValBoolean.TRUE);
+
+            gen.set(Val.of(1D), storedValues);
+            gen.set(Val.of(1D), storedValues);
+            assertThat(gen.eval(storedValues, null)).isEqualTo(ValBoolean.FALSE);
         });
     }
 
@@ -1417,7 +1431,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testSubtract1() {
         compute("3-4",
                 Val.of(1D),
-                ValAssertions.valDouble(-1D));
+                ValAssertions.valLong(-1));
     }
 
     @Test
@@ -1427,13 +1441,13 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             gen.set(Val.of(1D), storedValues);
 
             Val out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(0D).actual(out);
+            ValAssertions.valLong(0).actual(out);
 
             gen.set(Val.of(1D), storedValues);
             gen.set(Val.of(1D), storedValues);
 
             out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(-2D).actual(out);
+            ValAssertions.valLong(-2).actual(out);
         });
     }
 
@@ -1441,7 +1455,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testMultiply1() {
         compute("3*4",
                 Val.of(1D),
-                ValAssertions.valDouble(12D));
+                ValAssertions.valLong(12));
     }
 
     @Test
@@ -1451,13 +1465,13 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             gen.set(Val.of(1D), storedValues);
 
             Val out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(4D).actual(out);
+            ValAssertions.valLong(4).actual(out);
 
             gen.set(Val.of(1D), storedValues);
             gen.set(Val.of(1D), storedValues);
 
             out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(8D).actual(out);
+            ValAssertions.valLong(8).actual(out);
         });
     }
 
@@ -1715,25 +1729,25 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("(4+4)/2+2", ValDouble.create(6)),
                         TestCase.of("(4+4)/(2+2)", ValDouble.create(2)),
                         TestCase.of("4+4/2+2*3", ValDouble.create(12)),
-                        TestCase.of("8%3", ValDouble.create(2)),
+                        TestCase.of("8%3", ValLong.create(2)),
                         // Addition and subtraction are worked out left to right.
-                        TestCase.of("10-3+2", ValDouble.create(9)),
-                        TestCase.of("10+3-2", ValDouble.create(11)),
-                        TestCase.of("10-3-2", ValDouble.create(5)),
-                        TestCase.of("100-10-5+3", ValDouble.create(88)),
-                        TestCase.of("10-3+2-4+1", ValDouble.create(6)),
-                        TestCase.of("10-(3+2)", ValDouble.create(5)),
-                        TestCase.of("10-2*3+4", ValDouble.create(8)),
-                        TestCase.of("10--3+2", ValDouble.create(15)),
-                        TestCase.of("-10-3+2", ValDouble.create(-11)),
+                        TestCase.of("10-3+2", ValLong.create(9)),
+                        TestCase.of("10+3-2", ValLong.create(11)),
+                        TestCase.of("10-3-2", ValLong.create(5)),
+                        TestCase.of("100-10-5+3", ValLong.create(88)),
+                        TestCase.of("10-3+2-4+1", ValLong.create(6)),
+                        TestCase.of("10-(3+2)", ValLong.create(5)),
+                        TestCase.of("10-2*3+4", ValLong.create(8)),
+                        TestCase.of("10--3+2", ValLong.create(15)),
+                        TestCase.of("-10-3+2", ValLong.create(-11)),
                         // Division, multiplication and modulus are worked out left to right.
                         TestCase.of("8/4*2", ValDouble.create(4)),
                         TestCase.of("8*4/2", ValDouble.create(16)),
-                        TestCase.of("10%4*3", ValDouble.create(6)),
-                        TestCase.of("10*4%3", ValDouble.create(1)),
+                        TestCase.of("10%4*3", ValLong.create(6)),
+                        TestCase.of("10*4%3", ValLong.create(1)),
                         TestCase.of("10%6/2", ValDouble.create(2)),
                         TestCase.of("20/6%2", ValDouble.create(20D / 6 % 2)),
-                        TestCase.of("10-7%4+2", ValDouble.create(9)),
+                        TestCase.of("10-7%4+2", ValLong.create(9)),
                         // Order comes before all of them and is worked out left to right.
                         TestCase.of("2^3^2", ValDouble.create(64)),
                         TestCase.of("20-2^3+1", ValDouble.create(13)),
@@ -1745,9 +1759,10 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 ValDouble.create(9), Val.of(10, 3, 2))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
-                        compute(testCase.expression,
-                                testCase.inputValues,
-                                ValAssertions.valDouble(testCase.expectedResult.toDouble()))));
+                        assertThatItEvaluatesTo(
+                                testCase.expression,
+                                testCase.expectedResult,
+                                testCase.inputValues)));
     }
 
     @TestFactory
@@ -1875,7 +1890,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             "typeOf(err())", error
             "typeOf(null())", null
             "typeOf(true())", boolean
-            "typeOf(1+2)", double
+            "typeOf(1+2)", long
             "typeOf(concat('a', 'b'))", string
             "typeOf('xxx')", string
             "typeOf(1.234)", double
@@ -1978,18 +1993,18 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         final ValLong val2 = ValLong.create(5);
 
         return Stream.of(
-                        TestCase.of("-20-10", ValDouble.create(-30)),
+                        TestCase.of("-20-10", ValLong.create(-30)),
 
-                        TestCase.of("20-10", ValDouble.create(10)),
+                        TestCase.of("20-10", ValLong.create(10)),
 
-                        TestCase.of("-20--10", ValDouble.create(-10)),
-                        TestCase.of("-20+-10", ValDouble.create(-30)),
-                        TestCase.of("-10", ValDouble.create(-10)),
+                        TestCase.of("-20--10", ValLong.create(-10)),
+                        TestCase.of("-20+-10", ValLong.create(-30)),
+                        TestCase.of("-10", ValLong.create(-10)),
                         TestCase.of("${val1}", val1, val1),
                         // Longs give a long.
                         TestCase.of("-${val1}", ValLong.create(-val1.toLong()), val1),
 //                        TestCase.of("-'text'", ValErr.INSTANCE),
-                        TestCase.of("add(-10, 20)", ValDouble.create(10)),
+                        TestCase.of("add(-10, 20)", ValLong.create(10)),
                         TestCase.of(
                                 "add(${val1}, ${val2})",
                                 ValLong.create(val1.toLong() + val2.toLong()),
@@ -2010,28 +2025,26 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 testCase.inputValues)));
     }
 
+    // A comparison of a comparison is refused, and brackets say what is meant.
+    @ParameterizedTest
+    @ValueSource(strings = {"2=2=true()", "true()=2=2", "3=3!=false()", "3<5=true()", "5>3=2<4", "1<2<true()",
+            "3>2>=true()", "1+1=4/2=true()", "${val1}=${val2}=true()"})
+    void testChainedComparisons(final String expression) {
+        assertThatThrownBy(() -> createExpression(expression, exp -> {
+        }))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("A comparison of a comparison, as in a < b < c, is refused");
+    }
+
     @TestFactory
-    Stream<DynamicTest> testChainedComparisons() {
+    Stream<DynamicTest> testBracketedComparisons() {
         return Stream.of(
-                        // Equal and not equal are worked out left to right.
-                        TestCase.of("2=2=true()", ValBoolean.TRUE),
-                        TestCase.of("true()=2=2", ValBoolean.FALSE),
-                        TestCase.of("3=3!=false()", ValBoolean.TRUE),
-                        TestCase.of("3!=3=false()", ValBoolean.TRUE),
-                        TestCase.of("3!=4!=false()", ValBoolean.TRUE),
                         TestCase.of("2=(2=true())", ValBoolean.FALSE),
-                        // Greater than and less than come before them, on either side.
-                        TestCase.of("3<5=true()", ValBoolean.TRUE),
-                        TestCase.of("true()=3<5", ValBoolean.TRUE),
-                        TestCase.of("5>3=2<4", ValBoolean.TRUE),
-                        TestCase.of("5>=5!=4<=3", ValBoolean.TRUE),
-                        // Greater than and less than are worked out left to right.
-                        TestCase.of("1<2<true()", ValBoolean.FALSE),
-                        TestCase.of("3>2>=true()", ValBoolean.TRUE),
-                        // Arithmetic comes before all of them.
-                        TestCase.of("1+1=4/2=true()", ValBoolean.TRUE),
-                        // The same with fields.
-                        TestCase.of("${val1}=${val2}=true()", ValBoolean.TRUE, Val.of(2, 2))
+                        TestCase.of("(2=2)=true()", ValBoolean.TRUE),
+                        TestCase.of("(3<5)=true()", ValBoolean.TRUE),
+                        TestCase.of("(5>3)=(2<4)", ValBoolean.TRUE),
+                        TestCase.of("(1+1=4/2)=true()", ValBoolean.TRUE),
+                        TestCase.of("(${val1}=${val2})=true()", ValBoolean.TRUE, Val.of(2, 2))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
                         assertThatItEvaluatesTo(
@@ -2041,7 +2054,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"=1", "1=", "1==1", "1=2=", "1<=", "1<>2", "1<2<"})
+    @ValueSource(strings = {"=1", "1=", "1=2=", "1<=", "1<>2", "1<2<"})
     void testBadComparisons(final String expression) {
         assertThatThrownBy(() -> createExpression(expression, exp -> {
         })).hasStackTraceContaining(TokenException.class.getSimpleName());
@@ -2107,7 +2120,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("null()+'a'+'b'", ValNull.INSTANCE),
                         TestCase.of("concat('a', null())", ValString.create("a")),
                         // Sum still ignores nulls.
-                        TestCase.of("sum(1,null(),2)", ValDouble.create(3))
+                        TestCase.of("sum(1,null(),2)", ValLong.create(3))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
                         assertThatItEvaluatesTo(

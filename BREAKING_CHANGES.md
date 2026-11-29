@@ -8,6 +8,30 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v8.0]
 
+* Expressions are read by a new grammar, in `eval`, `select`, `having` and the columns of dashboards:
+  * A whole number written in an expression is a long, so `1 + 2` is the long 3 and `typeOf(1 + 2)` is `long`, where
+    it was a double. `5 / 2` is still 2.5. A whole number too large for a long is refused, so write it with a point,
+    as in `12345678901234567890.0`.
+  * A number that starts with a 0 and another digit (`07`), a number with a point and nothing after it (`5.`), and a
+    literal with a letter or digit straight after it (`5L`, `1d2h`, `1.5d`) are refused, as is a date or time that
+    there isn't, such as `2024-02-30`, and text with an escape that isn't one, as in `'C:\Users'`, which is written
+    `"""C:\Users"""` or `'C:\\Users'`.
+  * A comparison of a comparison, as in `a = b = true()` or `a < b < c`, is refused. Write `(a = b) = true()`, or
+    `a < b and b < c`.
+  * `true`, `false`, `null`, `and`, `or`, `not`, `between`, `is`, `distinct`, `from`, `like`, `in`, `matches`,
+    `regex`, `contains`, `starts`, `ends`, `with`, `startswith`, `endswith` and `has`, in any case, are keywords, so a
+    field with one of these names is written `${from}`, though `contains()` and `distinct()` are still functions.
+    So is a field whose name has a symbol other than a dot in it, such as `${annotation:Status}`, in an expression,
+    where `upperCase(annotation:Status)` is now refused. A name on its own in `select` still needs no `${…}`, whatever
+    it is.
+  * `contains(a, b)` ignores case, as the `contains` operator and Kusto's `contains` do. `contains(a, b)` and the text
+    operators take text, so a constant that isn't text is refused, and a value of a row that isn't text is an error
+    for the row.
+
+  **Review expressions** that do arithmetic of whole numbers and compare `typeOf()` with `'double'`, that chain
+  comparisons, that name a field that is now a keyword, or that rely on `contains()` matching case: use
+  `a contains_cs b` for that.
+
 * A double whose size is below 0.000001 or from 1e21 up is now shown with an exponent, as JavaScript and JSON show it, so `1e-7`
   where it was `0.0000001`, and `-1e+300` where it was 301 digits. A float is shown by its own shortest digits, so the
   float 0.1 is `0.1` where it was `0.10000000149011612`. This is so in `toString()`, `concat()` and a column with a

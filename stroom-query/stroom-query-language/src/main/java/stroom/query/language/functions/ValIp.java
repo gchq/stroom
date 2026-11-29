@@ -148,7 +148,8 @@ public final class ValIp implements Val {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // There is no literal of an IP address, so it is written as a cast of its text.
+        sb.append("toIp('").append(this).append("')");
     }
 
     @Override

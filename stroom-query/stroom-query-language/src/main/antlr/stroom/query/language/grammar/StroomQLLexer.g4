@@ -24,10 +24,56 @@
 // Where two rules match, the longer match wins, and of two that are as long, the first.
 lexer grammar StroomQLLexer;
 
-// Keywords ignore case. Units don't, so the lexer as a whole can't.
+// Comments, which are kept out of the way of the parser.
+LINE_COMMENT  : '//' ~[\r\n]* -> channel(HIDDEN) ;
+BLOCK_COMMENT : '/*' .*? '*/' -> channel(HIDDEN) ;
+
+// Keywords ignore case. Units don't, so the lexer as a whole can't. A name that is a keyword is written `${…}`.
 TRUE  : T R U E ;
 FALSE : F A L S E ;
 NULL  : N U L L ;
+
+AND      : A N D ;
+OR       : O R ;
+NOT      : N O T ;
+BETWEEN  : B E T W E E N ;
+IS       : I S ;
+DISTINCT : D I S T I N C T ;
+FROM     : F R O M ;
+
+// The text operators. `_cs` and `~` are written with no space before them. `matches regex`, `starts with` and
+// `ends with` are two words, and Kusto's `startswith` and `endswith` one.
+LIKE          : L I K E ;
+LIKE_TILDE    : L I K E '~' ;
+IN            : I N ;
+IN_TILDE      : I N '~' ;
+MATCHES       : M A T C H E S ;
+REGEX         : R E G E X ;
+REGEX_TILDE   : R E G E X '~' ;
+CONTAINS      : C O N T A I N S ;
+CONTAINS_CS   : C O N T A I N S CS ;
+STARTS        : S T A R T S ;
+ENDS          : E N D S ;
+WITH          : W I T H ;
+WITH_CS       : W I T H CS ;
+STARTSWITH    : S T A R T S W I T H ;
+STARTSWITH_CS : S T A R T S W I T H CS ;
+ENDSWITH      : E N D S W I T H ;
+ENDSWITH_CS   : E N D S W I T H CS ;
+HAS           : H A S ;
+HAS_CS        : H A S CS ;
+
+// Kusto's `!` before a text operator, with no space, as in `!contains` and `!in~`.
+BANG_IN            : '!' I N ;
+BANG_IN_TILDE      : '!' I N '~' ;
+BANG_CONTAINS      : '!' C O N T A I N S ;
+BANG_CONTAINS_CS   : '!' C O N T A I N S CS ;
+BANG_STARTSWITH    : '!' S T A R T S W I T H ;
+BANG_STARTSWITH_CS : '!' S T A R T S W I T H CS ;
+BANG_ENDSWITH      : '!' E N D S W I T H ;
+BANG_ENDSWITH_CS   : '!' E N D S W I T H CS ;
+BANG_HAS           : '!' H A S ;
+BANG_HAS_CS        : '!' H A S CS ;
 
 // Text. Triple quotes hold text exactly as written. Quotes straight after the last three are part of the text, so it
 // can end with one.
@@ -75,7 +121,10 @@ DIVIDE        : '/' ;
 MODULUS       : '%' ;
 POWER         : '^' ;
 EQUALS        : '=' ;
+DOUBLE_EQUALS : '==' ;
+EQUALS_TILDE  : '=~' ;
 NOT_EQUALS    : '!=' ;
+NOT_TILDE     : '!~' ;
 LESS          : '<' ;
 LESS_EQUAL    : '<=' ;
 GREATER       : '>' ;
@@ -95,12 +144,25 @@ fragment DIGIT4    : DIGIT DIGIT DIGIT DIGIT ;
 fragment DIGIT     : [0-9] ;
 fragment HEX_DIGIT : [0-9a-fA-F] ;
 
+fragment CS : '_' C S ;
+
 fragment A : [aA] ;
+fragment B : [bB] ;
+fragment C : [cC] ;
+fragment D : [dD] ;
 fragment E : [eE] ;
 fragment F : [fF] ;
+fragment G : [gG] ;
+fragment H : [hH] ;
+fragment I : [iI] ;
+fragment K : [kK] ;
 fragment L : [lL] ;
+fragment M : [mM] ;
 fragment N : [nN] ;
+fragment O : [oO] ;
 fragment R : [rR] ;
 fragment S : [sS] ;
 fragment T : [tT] ;
 fragment U : [uU] ;
+fragment W : [wW] ;
+fragment X : [xX] ;

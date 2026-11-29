@@ -155,3 +155,26 @@ and EventTime <= 2000-01-01T00:00:00.000Z
 or EventTime = 2016-01-02T00:00:00.000Z
 and UserId = user10
 select StreamId, EventId, EventTime, Status
+-----
+from 'Test Index'
+eval x = UserId like 'a%' and not Count between 1 and 5 or Status in ('a', 'b') // A comment
+select x
+-----
+from 'Test Index'
+eval y = UserId !contains_cs 'b' and UserId starts with 'c' and Count is not null
+select y
+-----
+from 'Test Index'
+eval z = 1 < 2 < 3
+select z
+-----
+from 'Test Index'
+eval s = upperCase(${annotation:Status})
+select annotation:Status, s
+-----
+from 'Test Index'
+eval s = upperCase(annotation:Status)
+select s
+-----
+from 'Test Index'
+select Matches, Like, Null

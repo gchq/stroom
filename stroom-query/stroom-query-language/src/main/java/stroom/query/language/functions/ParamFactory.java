@@ -16,11 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.api.token.Token;
-import stroom.query.api.token.TokenException;
-import stroom.query.language.token.TimeLiteral;
-import stroom.util.shared.time.SimpleDuration;
-
 import java.util.Map;
 
 public class ParamFactory {
@@ -31,50 +26,13 @@ public class ParamFactory {
         this.expressionReference = expressionReference;
     }
 
-    /// Creates the parameter that a token of an expression stands for.
+    /// Creates what a name stands for: an expression that it is the name of, or else a field, which is added to the
+    /// fields of the expression.
     ///
-    /// @param expressionContext The context of the expression, whose time zone a date with no offset is in.
-    /// @param fieldIndex        The fields of the expression, which any field the token names is added to.
-    /// @param token             The token.
-    /// @return The parameter.
-    public Param create(final ExpressionContext expressionContext,
-                        final FieldIndex fieldIndex,
-                        final Token token) {
-        try {
-            // Token should be string or number or field.
-            switch (token.getTokenType()) {
-                case DOUBLE_QUOTED_STRING, SINGLE_QUOTED_STRING:
-                    return ValString.create(token.getUnescapedText());
-
-                case STRING, PARAM:
-                    return createRef(token.getUnescapedText(), fieldIndex);
-
-                case DATE_TIME:
-                    return ValDateTime.create(DateReader.parseDateTime(
-                            token.getText(), new QueryZone(expressionContext)));
-
-                case DURATION:
-                    final SimpleDuration literal = TimeLiteral.parse(token.getText());
-                    return TimeLiteral.isPeriod(literal)
-                            ? ValPeriod.create(TimeLiteral.toPeriod(literal))
-                            : ValDuration.create(TimeLiteral.toExactDuration(literal));
-
-                case NUMBER:
-                    final double number = Double.parseDouble(token.getText());
-                    if (Double.isInfinite(number)) {
-                        throw new TokenException(token, "Number is out of range");
-                    }
-                    return ValDouble.create(number);
-
-                default:
-                    throw new TokenException(token, "Unexpected token type '" + token.getTokenType() + "'");
-            }
-        } catch (final RuntimeException e) {
-            throw new TokenException(token, e.getMessage());
-        }
-    }
-
-    private Param createRef(final String name, final FieldIndex fieldIndex) {
+    /// @param name       The name.
+    /// @param fieldIndex The fields of the expression.
+    /// @return The expression or the field.
+    public Param createRef(final String name, final FieldIndex fieldIndex) {
         final Expression expression = expressionReference.get(name);
         if (expression != null) {
             return expression;

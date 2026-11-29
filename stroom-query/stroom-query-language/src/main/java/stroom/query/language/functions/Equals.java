@@ -48,6 +48,20 @@ class Equals extends AbstractEqualityFunction {
         super(name, NAME);
     }
 
+    /// Compares two values as `=` does, with its checks of what can be compared.
+    ///
+    /// @param a A value, which is not an error.
+    /// @param b Another, which is not an error.
+    /// @return True or false, or an error if they can't be compared.
+    static Val equal(final Val a, final Val b) {
+        final Val first = DateArithmetic.readPeriodFor(b, a);
+        final Val second = DateArithmetic.readPeriodFor(first, b);
+        final ValErr notComparable = DateArithmetic.checkEquality(first, second);
+        return notComparable != null
+                ? notComparable
+                : EVALUATOR.evaluate(first, second);
+    }
+
     @Override
     Evaluator createEvaluator() {
         return EVALUATOR;

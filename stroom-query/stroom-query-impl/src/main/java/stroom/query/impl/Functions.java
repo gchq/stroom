@@ -426,8 +426,8 @@ public class Functions {
         final List<CompletionItem> completionItems = new ArrayList<>();
         for (final FunctionDef functionDef : FunctionFactory.getFunctionDefinitions()) {
             if (functionDef != null) {
-                if (isSymbolicFunction(functionDef.name())) {
-                    // We don't want to see all the funcs like +, > !=, etc.
+                if (functionDef.operator() || isSymbolicFunction(functionDef.name())) {
+                    // We don't want to see all the funcs like +, > !=, like, etc., as they are operators.
                     continue;
                 }
 

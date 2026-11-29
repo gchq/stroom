@@ -58,7 +58,7 @@ final class OneType {
         Type type = null;
         for (final Param param : params) {
             if (param instanceof final Val val && val.type().isValue()) {
-                final Type constantType = typeOfConstant(val);
+                final Type constantType = val.type();
                 final Type joined = join(type, constantType);
                 if (joined == null) {
                     throw new ParseException(mixed(function, type, constantType), 0);
@@ -69,17 +69,12 @@ final class OneType {
         return new OneType(function, type, zone);
     }
 
-    /// Makes a constant that the function gives the one type, so that a whole number written in an expression is a
-    /// long, or a decimal if that is the type, rather than a double.
+    /// Makes a constant that the function gives the one type, so that a long written in an expression is a decimal
+    /// if that is the type.
     ///
     /// @param param A constant, or anything else, which is given back as it is.
     /// @return The constant of the one type, or an error if it can't be.
     Param fitConstant(final Param param) {
-        if (param instanceof final ValDouble val
-            && typeOfConstant(val) == Type.LONG
-            && (type == Type.LONG || type == Type.DECIMAL)) {
-            return fit(ValLong.create(val.toLong()));
-        }
         return param instanceof final Val val
                 ? fit(val)
                 : param;
@@ -151,16 +146,6 @@ final class OneType {
         return ValDouble.create(val instanceof final ValDecimal decimal
                 ? decimal.getValue().doubleValue()
                 : val.toDouble());
-    }
-
-    // Until the literals of stage 3, a whole number written in an expression, such as the 0 of if(x, Count, 0), is a
-    // double, but is typed as a long so that it doesn't widen the others. One past 2^53 may not be whole as written.
-    private static Type typeOfConstant(final Val val) {
-        return val instanceof ValDouble
-               && val.toDouble() == Math.rint(val.toDouble())
-               && Math.abs(val.toDouble()) <= 0x1p53
-                ? Type.LONG
-                : val.type();
     }
 
     // The wider of two types, or null if they aren't one type.

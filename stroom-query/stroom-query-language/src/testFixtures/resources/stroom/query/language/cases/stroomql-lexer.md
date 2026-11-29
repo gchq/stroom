@@ -79,3 +79,37 @@ nothing between them that a letter or a digit begins, so `07`, `5L` and `1d2h` a
 | `a < b <= c > d >= e` | `NAME LESS NAME LESS_EQUAL NAME GREATER NAME GREATER_EQUAL NAME` | 0 |
 | `#` | `UNKNOWN` | 0 |
 | `'unended` | `UNKNOWN NAME` | 0 |
+
+## Keywords, text operators and comments
+
+| Typed | Tokens | Stage |
+| --- | --- | --- |
+| `a and b OR not c` | `NAME AND NAME OR NOT NAME` | 3 |
+| `x between 1 and 5` | `NAME BETWEEN LONG AND LONG` | 3 |
+| `x is not null` | `NAME IS NOT NULL` | 3 |
+| `x is distinct from y` | `NAME IS DISTINCT FROM NAME` | 3 |
+| `x like 'a%'` | `NAME LIKE TEXT` | 3 |
+| `x like~ 'a%'` | `NAME LIKE_TILDE TEXT` | 3 |
+| `x like ~'a%'` | `NAME LIKE UNKNOWN TEXT` | 3 |
+| `x in (1, 2)` | `NAME IN LEFT_PAREN LONG COMMA LONG RIGHT_PAREN` | 3 |
+| `x in~ ('a')` | `NAME IN_TILDE LEFT_PAREN TEXT RIGHT_PAREN` | 3 |
+| `x !in~ ('a')` | `NAME BANG_IN_TILDE LEFT_PAREN TEXT RIGHT_PAREN` | 3 |
+| `x matches regex 'a'` | `NAME MATCHES REGEX TEXT` | 3 |
+| `x matches regex~ 'a'` | `NAME MATCHES REGEX_TILDE TEXT` | 3 |
+| `x contains 'a'` | `NAME CONTAINS TEXT` | 3 |
+| `x Contains_CS 'a'` | `NAME CONTAINS_CS TEXT` | 3 |
+| `x !contains_cs 'a'` | `NAME BANG_CONTAINS_CS TEXT` | 3 |
+| `x starts with 'a'` | `NAME STARTS WITH TEXT` | 3 |
+| `x ends with_cs 'a'` | `NAME ENDS WITH_CS TEXT` | 3 |
+| `x startswith 'a'` | `NAME STARTSWITH TEXT` | 3 |
+| `x !endswith 'a'` | `NAME BANG_ENDSWITH TEXT` | 3 |
+| `x has 'a'` | `NAME HAS TEXT` | 3 |
+| `x == y` | `NAME DOUBLE_EQUALS NAME` | 3 |
+| `x =~ y` | `NAME EQUALS_TILDE NAME` | 3 |
+| `x !~ y` | `NAME NOT_TILDE NAME` | 3 |
+| `${and}` | `BRACED_NAME` | 3 |
+| `andy` | `NAME` | 3 |
+| `contains(a, b)` | `CONTAINS LEFT_PAREN NAME COMMA NAME RIGHT_PAREN` | 3 |
+| `1 // the rest` | `LONG` | 3 |
+| `1 /* a */ + 2` | `LONG PLUS LONG` | 3 |
+| `a / b` | `NAME DIVIDE NAME` | 3 |

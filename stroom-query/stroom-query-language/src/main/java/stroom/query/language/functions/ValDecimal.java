@@ -124,7 +124,8 @@ public final class ValDecimal implements ValNumber {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // There is no literal of a decimal, so it is written as a cast of its text.
+        sb.append("toDecimal('").append(this).append("')");
     }
 
     @Override

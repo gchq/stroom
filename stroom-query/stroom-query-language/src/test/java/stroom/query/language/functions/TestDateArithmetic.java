@@ -251,7 +251,7 @@ class TestDateArithmetic {
             "1d + 5|as a number has no unit",
             "1h + 1.6|as a number has no unit",
             "average(1h, 1000)|as a number has no unit",
-            "1000 / 1s|Can't divide a double by a duration",
+            "1000 / 1s|Can't divide a long by a duration",
             "1d + 2h|Can't mix a duration and a period",
             "2h + 1d|Can't mix a duration and a period",
             "1w - 1h|Can't mix a duration and a period",
@@ -308,7 +308,7 @@ class TestDateArithmetic {
             "average(1, 2)|1.5",
             // The average of dates is worked out from the total of their milliseconds.
             "stDev(1, 3)|1",
-            "7 % 4|3"})
+            "7.0 % 4|3"})
     void numbers(final String expression, final double expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDouble.create(expected));
     }
@@ -339,9 +339,9 @@ class TestDateArithmetic {
             "1y >= 1y|A period of months or years can't be compared",
             "1d < 1M|A period of months or years can't be compared",
             "1M < 'foo'|A period of months or years can't be compared",
-            "1M = 5|Can't compare a double and a period",
+            "1M = 5|Can't compare a long and a period",
             "2024-01-01T00:00:00Z = 1d|Can't compare a date and a period",
-            "1M != 5|Can't compare a double and a period",
+            "1M != 5|Can't compare a long and a period",
             "2024-01-01T00:00:00Z < 1d|Can't compare a date and a period",
             "parseDuration(parsePeriod('P1M'))|parseDuration() takes text, but is given a period",
             "average(parsePeriod('P1M'), 1y)|Can't average a period",
@@ -508,10 +508,10 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "1h < 2h = true()|true",
-            "1d = 24h = true()|true",
-            "1h = 2h = false()|true",
-            "2024-01-01T00:00:00Z < 2024-01-02T00:00:00Z != false()|true"})
+            "(1h < 2h) = true()|true",
+            "(1d = 24h) = true()|true",
+            "(1h = 2h) = false()|true",
+            "(2024-01-01T00:00:00Z < 2024-01-02T00:00:00Z) != false()|true"})
     void chainedComparisons(final String expression, final boolean expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValBoolean.create(expected));
     }

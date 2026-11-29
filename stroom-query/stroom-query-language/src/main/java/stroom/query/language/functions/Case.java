@@ -143,9 +143,9 @@ class Case extends AbstractManyChildFunction {
         return super.hasAggregate();
     }
 
-    // A test is `=` with the input, under which numbers are the same exact value whatever their types, so the long 1
-    // is the 1 written in the expression, which is a double until the literals of stage 3. Other values are compared
-    // as they are until stage 4.
+    // A test is `=` with the input, under which numbers are the same exact value whatever their types, as `=` is
+    // from stage 4, so the double 1 matches the long 1 written in the expression. Other values are compared as they
+    // are until stage 4.
     private static boolean isSameValue(final Val input, final Val test) {
         if (input.type().isNumber() && test.type().isNumber()) {
             final BigDecimal left = toExact(input);

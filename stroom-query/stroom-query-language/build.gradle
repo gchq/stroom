@@ -29,7 +29,12 @@ configurations {
 }
 
 generateGrammarSource {
-    arguments += ['-package', 'stroom.query.language.grammar', '-visitor', '-no-listener', '-Werror']
+    // The parser finds the lexer's tokens where ANTLR has just written them.
+    arguments += ['-package', 'stroom.query.language.grammar', '-visitor', '-no-listener', '-Werror',
+                  '-lib', "${outputDirectory}/stroom/query/language/grammar".toString()]
+    doFirst {
+        file("${outputDirectory}/stroom/query/language/grammar").mkdirs()
+    }
 }
 
 // Checkstyle is for what is written, not what ANTLR makes.

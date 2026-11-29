@@ -1165,14 +1165,14 @@ where 'my.name' = '"foo bar"'
 eval UserId =
 select UserId
 =====
-TokenException{tokenType=STRING, start=69, end=74, text=UserId, message=Unexpected token without joining operator}
+TokenException{tokenType=UNKNOWN, start=69, end=74, text=UserId, message='UserId' is not expected here}
 -----
 from 'Test Index'
 where 'my.name' = '"foo bar"'
 eval UserId = uCase(UserId)
 select UserId
 =====
-TokenException{tokenType=FUNCTION_GROUP, start=62, end=74, text=uCase(UserId), message=Unknown function 'uCase'}
+TokenException{tokenType=UNKNOWN, start=62, end=66, text=uCase, message=Unknown function 'uCase'}
 -----
 from 'Test Index'
 eval comp = max(toFloat(day()-10d))
@@ -2240,6 +2240,310 @@ select StreamId, EventId, EventTime, Status
         "id" : "status-1",
         "name" : "Status",
         "expression" : "${Status}",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "__stream_id__",
+        "name" : "__stream_id__",
+        "expression" : "${StreamId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__event_id__",
+        "name" : "__event_id__",
+        "expression" : "${EventId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__annotation_id__",
+        "name" : "__annotation_id__",
+        "expression" : "${annotation:Id}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      } ]
+    } ],
+    "resultStyle" : "TABLE",
+    "fetch" : "ALL",
+    "groupSelection" : {
+      "expandedDepth" : 0,
+      "openGroups" : [ ],
+      "closedGroups" : [ ]
+    }
+  } ],
+  "incremental" : false,
+  "dateTimeSettings" : {
+    "dateTimePattern" : "yyyy-MM-dd'T'HH:mm:ss.SSSXX",
+    "localZoneId" : "Z",
+    "referenceTime" : 0,
+    "timeZone" : { }
+  }
+}
+-----
+from 'Test Index'
+eval x = UserId like 'a%' and not Count between 1 and 5 or Status in ('a', 'b') // A comment
+select x
+=====
+{
+  "key" : {
+    "uuid" : "test"
+  },
+  "query" : {
+    "dataSource" : {
+      "type" : "Test Index",
+      "uuid" : "Test Index",
+      "name" : "Test Index"
+    },
+    "expression" : {
+      "type" : "operator"
+    }
+  },
+  "resultRequests" : [ {
+    "componentId" : "table",
+    "mappings" : [ {
+      "fields" : [ {
+        "id" : "x-1",
+        "name" : "x",
+        "expression" : "or(and(${UserId} like 'a%', not(and(${Count}>=1, ${Count}<=5))), ${Status} in ('a', 'b'))",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "__stream_id__",
+        "name" : "__stream_id__",
+        "expression" : "${StreamId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__event_id__",
+        "name" : "__event_id__",
+        "expression" : "${EventId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__annotation_id__",
+        "name" : "__annotation_id__",
+        "expression" : "${annotation:Id}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      } ]
+    } ],
+    "resultStyle" : "TABLE",
+    "fetch" : "ALL",
+    "groupSelection" : {
+      "expandedDepth" : 0,
+      "openGroups" : [ ],
+      "closedGroups" : [ ]
+    }
+  } ],
+  "incremental" : false,
+  "dateTimeSettings" : {
+    "dateTimePattern" : "yyyy-MM-dd'T'HH:mm:ss.SSSXX",
+    "localZoneId" : "Z",
+    "referenceTime" : 0,
+    "timeZone" : { }
+  }
+}
+-----
+from 'Test Index'
+eval y = UserId !contains_cs 'b' and UserId starts with 'c' and Count is not null
+select y
+=====
+{
+  "key" : {
+    "uuid" : "test"
+  },
+  "query" : {
+    "dataSource" : {
+      "type" : "Test Index",
+      "uuid" : "Test Index",
+      "name" : "Test Index"
+    },
+    "expression" : {
+      "type" : "operator"
+    }
+  },
+  "resultRequests" : [ {
+    "componentId" : "table",
+    "mappings" : [ {
+      "fields" : [ {
+        "id" : "y-1",
+        "name" : "y",
+        "expression" : "and(not(${UserId} contains_cs 'b'), ${UserId} starts with 'c', not(isNull(${Count})))",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "__stream_id__",
+        "name" : "__stream_id__",
+        "expression" : "${StreamId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__event_id__",
+        "name" : "__event_id__",
+        "expression" : "${EventId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__annotation_id__",
+        "name" : "__annotation_id__",
+        "expression" : "${annotation:Id}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      } ]
+    } ],
+    "resultStyle" : "TABLE",
+    "fetch" : "ALL",
+    "groupSelection" : {
+      "expandedDepth" : 0,
+      "openGroups" : [ ],
+      "closedGroups" : [ ]
+    }
+  } ],
+  "incremental" : false,
+  "dateTimeSettings" : {
+    "dateTimePattern" : "yyyy-MM-dd'T'HH:mm:ss.SSSXX",
+    "localZoneId" : "Z",
+    "referenceTime" : 0,
+    "timeZone" : { }
+  }
+}
+-----
+from 'Test Index'
+eval z = 1 < 2 < 3
+select z
+=====
+TokenException{tokenType=UNKNOWN, start=33, end=33, text=<, message=A comparison of a comparison, as in a < b < c, is refused. Write a < b and b < c}
+-----
+from 'Test Index'
+eval s = upperCase(${annotation:Status})
+select annotation:Status, s
+=====
+{
+  "key" : {
+    "uuid" : "test"
+  },
+  "query" : {
+    "dataSource" : {
+      "type" : "Test Index",
+      "uuid" : "Test Index",
+      "name" : "Test Index"
+    },
+    "expression" : {
+      "type" : "operator"
+    }
+  },
+  "resultRequests" : [ {
+    "componentId" : "table",
+    "mappings" : [ {
+      "fields" : [ {
+        "id" : "annotation_status-1",
+        "name" : "annotation:Status",
+        "expression" : "${annotation:Status}",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "s-1",
+        "name" : "s",
+        "expression" : "upperCase(${annotation:Status})",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "__stream_id__",
+        "name" : "__stream_id__",
+        "expression" : "${StreamId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__event_id__",
+        "name" : "__event_id__",
+        "expression" : "${EventId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__annotation_id__",
+        "name" : "__annotation_id__",
+        "expression" : "${annotation:Id}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      } ]
+    } ],
+    "resultStyle" : "TABLE",
+    "fetch" : "ALL",
+    "groupSelection" : {
+      "expandedDepth" : 0,
+      "openGroups" : [ ],
+      "closedGroups" : [ ]
+    }
+  } ],
+  "incremental" : false,
+  "dateTimeSettings" : {
+    "dateTimePattern" : "yyyy-MM-dd'T'HH:mm:ss.SSSXX",
+    "localZoneId" : "Z",
+    "referenceTime" : 0,
+    "timeZone" : { }
+  }
+}
+-----
+from 'Test Index'
+eval s = upperCase(annotation:Status)
+select s
+=====
+TokenException{tokenType=UNKNOWN, start=47, end=47, text=:, message=':' is not part of StroomQL. A name with a space or a symbol is written ${…}, as in ${annotation:Status}}
+-----
+from 'Test Index'
+select Matches, Like, Null
+=====
+{
+  "key" : {
+    "uuid" : "test"
+  },
+  "query" : {
+    "dataSource" : {
+      "type" : "Test Index",
+      "uuid" : "Test Index",
+      "name" : "Test Index"
+    },
+    "expression" : {
+      "type" : "operator"
+    }
+  },
+  "resultRequests" : [ {
+    "componentId" : "table",
+    "mappings" : [ {
+      "fields" : [ {
+        "id" : "matches-1",
+        "name" : "Matches",
+        "expression" : "${Matches}",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "like-1",
+        "name" : "Like",
+        "expression" : "${Like}",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "null-1",
+        "name" : "Null",
+        "expression" : "${Null}",
         "width" : 200,
         "visible" : true,
         "special" : false

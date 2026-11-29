@@ -96,7 +96,10 @@ public final class ValFloat implements ValNumber {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // A float is written as a cast of the double of its digits, which is read again as the same float.
+        sb.append("toFloat(");
+        ValDouble.create(Double.parseDouble(Float.toString(value))).appendString(sb);
+        sb.append(')');
     }
 
     @Override

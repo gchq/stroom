@@ -188,6 +188,8 @@ public final class ValString implements Val {
         String val = value;
         val = BACK_SLASH_PATTERN.matcher(val).replaceAll("\\\\\\\\");
         val = SINGLE_QUOTE_PATTERN.matcher(val).replaceAll("\\\\'");
+        // Text in quotes is on one line, so a line break or a tab is an escape.
+        val = val.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
 
         // Assume that strings are single quoted even though they may actually be double quoted in source.
         sb.append("'");

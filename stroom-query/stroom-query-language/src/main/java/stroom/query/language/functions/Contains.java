@@ -1,5 +1,5 @@
 /*
- * Copyright 2020 Crown Copyright
+ * Copyright 2026 Crown Copyright
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,111 +16,43 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.functions.ref.StoredValues;
+import java.util.function.Predicate;
 
-import java.text.ParseException;
-import java.util.function.Supplier;
-
-@SuppressWarnings("unused") //Used by FunctionFactory
+/// `a contains b` or `contains(a, b)`, which ignore case, and `a contains_cs b`, where it matters, as in Kusto.
+@SuppressWarnings("unused") // Used by FunctionFactory
 @FunctionDef(
         name = Contains.NAME,
+        aliases = {Contains.CS},
         commonCategory = FunctionCategory.STRING,
         commonReturnType = ValBoolean.class,
-        commonReturnDescription = "True if string contains substring",
+        commonReturnDescription = "True if the text contains the pattern.",
         signatures = @FunctionSignature(
-                description = "Tests if inputString contains subString.",
+                description = "Written a contains b, or contains(a, b). Tests that the text contains other text, "
+                              + "ignoring case. a contains_cs b matches case.",
                 args = {
                         @FunctionArg(
-                                name = "inputString",
-                                description = "The string to find subString in.",
-                                argType = Val.class),
+                                name = "text",
+                                description = "The text to test.",
+                                argType = ValString.class),
                         @FunctionArg(
-                                name = "subString",
-                                description = "The string to find in inputString.",
-                                argType = Val.class)
-                }))
-class Contains extends AbstractManyChildFunction {
+                                name = "pattern",
+                                description = "The text to look for.",
+                                argType = ValString.class)}))
+class Contains extends AbstractTextOperator {
 
     static final String NAME = "contains";
-    private Generator gen;
-    private boolean simple;
+    static final String CS = "contains_cs";
 
     public Contains(final String name) {
-        super(name, 2, 2);
+        super(name, !lower(name).endsWith("_cs"));
     }
 
     @Override
-    public void setParams(final Param[] params) throws ParseException {
-        super.setParams(params);
-
-        // See if this is a static computation.
-        simple = true;
-        for (final Param param : params) {
-            if (!(param instanceof Val)) {
-                simple = false;
-                break;
-            }
+    Predicate<String> createTest(final String pattern, final boolean ignoreCase) {
+        if (ignoreCase) {
+            final String lowerPattern = lower(pattern);
+            return text -> lower(text).contains(lowerPattern);
         }
-
-        if (simple) {
-            // Static computation.
-            final String string = params[0].toString();
-            final String substring = params[1].toString();
-            final boolean result = string.contains(substring);
-            gen = new StaticValueFunction(ValBoolean.create(result)).createGenerator();
-        }
-    }
-
-    @Override
-    public Generator createGenerator() {
-        if (gen != null) {
-            return gen;
-        }
-        return super.createGenerator();
-    }
-
-    @Override
-    protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(childGenerators);
-    }
-
-    @Override
-    public boolean hasAggregate() {
-        if (simple) {
-            return false;
-        }
-        return super.hasAggregate();
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static final class Gen extends AbstractManyChildGenerator {
-
-        Gen(final Generator[] childGenerators) {
-            super(childGenerators);
-        }
-
-        @Override
-        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-            final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return val;
-            }
-            final Val valSubString = childGenerators[1].eval(storedValues, childDataSupplier);
-            if (!valSubString.type().isValue()) {
-                return ValErr.wrap(valSubString);
-            }
-
-            try {
-                final String string = val.toString();
-                final String substring = valSubString.toString();
-                return ValBoolean.create(string.contains(substring));
-
-            } catch (final RuntimeException e) {
-                return ValErr.create(e.getMessage());
-            }
-        }
+        return text -> text.contains(pattern);
     }
 }

@@ -114,5 +114,44 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `not 1 = 2` | `true` | boolean | 3 |
 | `not(1.5 = 2.5)` | `true` | boolean | 0 |
 | `1 < 2 < 3` | | refused | 3 |
+| `(1 < 2) = true` | `true` | boolean | 3 |
+| `5 between 1 and 10` | `true` | boolean | 3 |
+| `5 not between 1 and 3` | `true` | boolean | 3 |
+| `2 in (1, 2)` | `true` | boolean | 3 |
+| `3 not in (1, 2)` | `true` | boolean | 3 |
+| `1 in (2, null)` | | null | 3 |
+| `null is null` | `true` | boolean | 3 |
+| `1 is not null` | `true` | boolean | 3 |
+| `1 == 1` | `true` | boolean | 3 |
 | `null + 1` | | null | 0 |
 | `null = null` | | null | 4 |
+
+## Text operators
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `'abc' like 'a%'` | `true` | boolean | 3 |
+| `'ABC' like 'a%'` | `false` | boolean | 3 |
+| `'ABC' like~ 'a%'` | `true` | boolean | 3 |
+| `'a_c' like 'a\\_c'` | `true` | boolean | 3 |
+| `'abc' like 'a\\_c'` | `false` | boolean | 3 |
+| `'abc' not like 'b%'` | `true` | boolean | 3 |
+| `'abc' matches regex 'b'` | `true` | boolean | 3 |
+| `'abc' matches regex '^b'` | `false` | boolean | 3 |
+| `'ABC' matches regex~ 'b'` | `true` | boolean | 3 |
+| `'ABC' contains 'b'` | `true` | boolean | 3 |
+| `'ABC' contains_cs 'b'` | `false` | boolean | 3 |
+| `'ABC' !contains 'b'` | `false` | boolean | 3 |
+| `contains('ABC', 'b')` | `true` | boolean | 3 |
+| `'Abc' starts with 'a'` | `true` | boolean | 3 |
+| `'Abc' starts with_cs 'a'` | `false` | boolean | 3 |
+| `'Abc' startswith 'a'` | `true` | boolean | 3 |
+| `'abC' ends with 'c'` | `true` | boolean | 3 |
+| `'abC' !endswith_cs 'c'` | `true` | boolean | 3 |
+| `'ABC' =~ 'abc'` | `true` | boolean | 3 |
+| `'ABC' !~ 'abc'` | `false` | boolean | 3 |
+| `'ABC' = 'abc'` | `false` | boolean | 3 |
+| `'A' in~ ('a', 'b')` | `true` | boolean | 3 |
+| `'A' in ('a', 'b')` | `false` | boolean | 3 |
+| `5 like '5'` | | refused | 3 |
+| `'the quick fox' has 'fox'` | `true` | boolean | 5 |

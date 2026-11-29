@@ -72,7 +72,7 @@ class TestToDateTime {
         for (final String literal : new String[]{"2024-02-30T10:00:00", "2024-02-30T10:00:00Z"}) {
             assertThatThrownBy(() -> eval(literal, ValNull.INSTANCE))
                     .isInstanceOf(TokenException.class)
-                    .hasMessageContaining("Invalid date 'FEBRUARY 30'");
+                    .hasMessageContaining("'" + literal + "' is not a date and time that there is");
         }
     }
 
@@ -221,7 +221,7 @@ class TestToDateTime {
     @CsvSource(delimiter = '|', value = {
             "toDateTime(1h)|A duration can't be cast to a datetime",
             "toDateTime(1d)|A period can't be cast to a datetime",
-            "toDateTime(1719824400000)|A double is not a datetime. Use fromEpoch(x, 'ms')",
+            "toDateTime(1719824400000)|A long is not a datetime. Use fromEpoch(x, 'ms')",
             "toDateTime('1719824400000')|'1719824400000' can't be read as a datetime",
             "toDateTime('')|'' can't be read as a datetime",
             "toDateTime('soon')|'soon' can't be read as a datetime"})

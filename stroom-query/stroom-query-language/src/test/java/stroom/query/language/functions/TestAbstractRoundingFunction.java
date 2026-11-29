@@ -133,7 +133,7 @@ class TestAbstractRoundingFunction {
             "floor(4.35, 2)|4.35",
             "round(1.005, 2)|1.01",
             "round(1.5, 20)|1.5",
-            "floor(1719820800000, 300)|1719820800000",
+            "floor(1719820800000.0, 300)|1719820800000",
             "ceiling(1.5, 308)|1.5",
             "round(478934961435163.94, 1)|478934961435163.9",
             // Halfway is rounded up.
@@ -244,7 +244,7 @@ class TestAbstractRoundingFunction {
             "floor(${field}, 1d, ${field})|not something computed per row",
             "floor(${field}, 1d, 5m)|floor() takes a date or a datetime as its 3rd argument, but is given a duration",
             "floorTime(${field}, 1M, 5m)|floorTime() takes a date or a datetime as its 3rd argument",
-            "floor(${field}, 1d, 99999999999999999999)|floor() takes a date or a datetime as its 3rd argument",
+            "floor(${field}, 1d, 1e20)|floor() takes a date or a datetime as its 3rd argument",
             "floor(${field}, 1d, toDateTime('2024-02-30T00:00:00'))|'2024-02-30T00:00:00' can't be read as a "
             + "datetime",
             "floor(${field}, 1d, null(), 'Mars/Base')|Unknown time zone 'Mars/Base'",

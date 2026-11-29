@@ -146,8 +146,8 @@ the first, and null past the end. `expand Groups` gives a row for each. `length(
 as it is a list of one list, with advice to drop the brackets.
 
 **JSON.** `doc['user']['name']` gives JSON, which has to be cast, or null if it isn't there or is JSON's null.
-`jsonValue(doc, '$.user.name')` does the same with a path. A dot is only ever for a joined source's field:
-`logon.UserId`.
+`jsonValue(doc, '$.user.name')` does the same with a path. A dot is only ever in a name: of a joined source's
+field, `logon.UserId`, or of a field whose name has dots, as Elasticsearch's nested fields do, `source.geo.city`.
 
 **Others.** There is no literal for an IP address, JSON or XML: use `toIp('10.0.0.1')`, `parseJson()` and
 `parseXml()`.
@@ -155,6 +155,10 @@ as it is a list of one list, with advice to drop the brackets.
 **Names.** Case matters, and an unknown name that differs only by case is refused with the right one suggested. A name
 with a space or a symbol is `${My field}`, as is one that is also a keyword, such as `${true}`. Only after `from`,
 `join`, `as` and `dictionary`, where a value can't be, is a name in quotes. Keywords and functions' names ignore case.
+The keywords of expressions are `true`, `false`, `null`, `and`, `or`, `not`, `between`, `is`, `distinct`, `from`,
+`like`, `in`, `matches`, `regex`, `contains`, `starts`, `ends`, `with`, `startswith`, `endswith` and `has`, with their
+`_cs` and `~` forms, and those of queries come with the grammar of queries. `and()`, `or()`, `not()`, `true()`,
+`false()`, `null()`, `contains()` and `distinct()` are still functions. Comments are `// to the end of the line` and `/* … */`.
 
 **Unknown names.** If a source declares all its fields then a name that isn't one, nor a column, is refused, with the
 closest suggested. If it doesn't, as for events with no index, the name is a field of text, or of `any` if the source
@@ -330,7 +334,8 @@ take any type include `toString()`, `concat()` and `count()`. Decided 2026-11-28
   says to cast it with `toDateTime(x)`, and `getYear(5)`, which says to use `fromEpoch(x, 'ms')`. A boolean argument
   takes a number, of which 0 is false.
 - The text functions, such as `upperCase()`, `substring()` and `stringLength()`, take a value of any type and use it
-  as it is shown, as `concat()` does.
+  as it is shown, as `concat()` does. The [text operators](#text-operators) take text, and `contains(a, b)` is the
+  same as `a contains b`, so it ignores case, as Kusto's does. Decided 2026-11-28.
 - `parse…()` reads only text. A number is made a duration by its unit, as in `x * 1s`, rather than
   `parseDuration(x, 's')`.
 - `+` joins text only to text, and text joined to a null is null, as `concat()` is for leaving nulls out.
@@ -356,11 +361,9 @@ and offers the brackets that say what it means: `(a and b) or c`.
 `max(a, b)`, `min(a, b)` and `coalesce()` are of one type, with the widening of arithmetic. Null can be one of them.
 `if(x, 1, 'none')` is refused. A date widens to a datetime at midnight in the time zone of the query, as PostgreSQL
 widens a date to a timestamp, and a duration and a period aren't one type. Until stage 4, the type is that of the
-constants, a mix of which is refused, and a value of a row that doesn't fit it is an error for the row. Until the
-literals of stage 3, a whole number written in an expression is a double, though it is made a long so that
-`if(x, Count, 0)` and `max(Count, 0)` don't widen `Count`, and the tests of `case()` compare numbers by their exact
-value whatever their types, as `=` will in stage 4, so that `case(Count, 1, …)` matches the long 1. Decided
-2026-11-28.
+constants, a mix of which is refused, and a value of a row that doesn't fit it is an error for the row. The tests of
+`case()` compare numbers by their exact value whatever their types, as `=` will in stage 4, so that
+`case(Price, 1, …)` matches the double 1. Decided 2026-11-28.
 
 ### Totals
 
@@ -419,7 +422,9 @@ Nulls are left out, other than by `count()` with nothing in its brackets. All bu
 
 `_cs` is written with no space before it. Kusto's spellings mean the same, so its users can type what they know: `==`,
 `startswith`, `endswith`, their `_cs` forms, and `!` before `contains`, `startswith`, `endswith`, `has` and `in`, as
-in `!contains_cs` and `!in~`. The help and the checker's suggestions use StroomQL's own.
+in `!contains_cs` and `!in~`. The help and the checker's suggestions use StroomQL's own. Either side being null gives
+null. `x between a and b` includes both ends, and `x in (a, b)` is null if `x` is, or if it is none of them and one of
+them is null, as in SQL. Until stage 5, `has` is refused, and until stage 7, `in` takes values in brackets only.
 
 
 ## Nulls
@@ -958,7 +963,9 @@ content can change its meaning, so the branch isn't run against real content unt
    Kusto's spellings and `like` with `%`. The query model changes, and what is saved is moved to it. A checker lists
    what no longer compiles, without changing it. The old tokeniser stays for the filters. The editor's colouring,
    `mode-stroom_query.js`, is its own copy of the rules of tokens, in the browser, so is brought up to date by hand.
-   It is in the Ace folder, which needs approval to change.
+   It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
+   2026-11-28, 3b date terms, 3c queries on today's model, 3d the new model and the move of what is saved, 3e
+   completion and the editor's colouring, and 3f the checker.
 4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
    and Stroom checking, so that `=` is exact everywhere at once. The types of fields gain duration, decimal, IP address
    and date, so that a source declares them: SQL's `TIME` is a duration since midnight, its `DATE` a date and its

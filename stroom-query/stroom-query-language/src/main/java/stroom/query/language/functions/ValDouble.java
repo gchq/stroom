@@ -97,7 +97,12 @@ public final class ValDouble implements ValNumber {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // Read again as a double, and not as a long, so a whole one has a point.
+        final String text = toString();
+        sb.append(text);
+        if (text != null && text.indexOf('.') < 0 && text.indexOf('e') < 0) {
+            sb.append(".0");
+        }
     }
 
     @Override
