@@ -47,8 +47,6 @@ final class TimelineWindow {
     static final int MAX_DAY_ROWS = 7;
     /// The form's id.
     static final String FORM = "timeline-period";
-    /// The form's answer that builds the whole period.
-    static final String BUILD = "Build it";
     /// The form's answer that cancels the call.
     static final String CANCEL = "Cancel";
     /// What the tool says where the user cancels.
@@ -59,6 +57,10 @@ final class TimelineWindow {
     private static final long DAY_MS = 24 * HOUR_MS;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
     private static final DateTimeFormatter WEEK = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter DAY_MONTH_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
+    /// The lengths of the windows of a user's activity up to their last event, in days ([#upTo]).
+    static final List<Integer> ACTIVITY_WINDOW_DAYS = List.of(7, MAX_UNASKED_DAYS, MAX_DAYS);
     /// What starts the name of a week's row in the levels chart.
     static final String WEEK_PREFIX = "Week of ";
 
@@ -109,16 +111,31 @@ final class TimelineWindow {
     }
 
     /// @param period A period over [#MAX_UNASKED_DAYS] days.
-    /// @return What the user is asked of it.
+    /// @return What the user is asked of it: which period, the timeline being what they asked for (reworded by the
+    /// user 2026-11-29 from "This covers N days; build it?").
     static String question(final Period period) {
-        return "This covers " + days(period) + " days; build it?";
+        return "This timeline would cover " + days(period) + " days, more than the " + MAX_UNASKED_DAYS
+               + " a timeline covers unless you ask for more. Which period?";
     }
 
     /// @param period A period over [#MAX_UNASKED_DAYS] days.
     /// @param zone   The zone its dates are in.
-    /// @return The form's answers: build it, the [#MAX_UNASKED_DAYS] days ending its last day, or cancel.
+    /// @return The form's answers: the whole period, the [#MAX_UNASKED_DAYS] days ending its last day, or cancel.
     static List<String> options(final Period period, final ZoneId zone) {
-        return List.of(BUILD, shorter(period, zone), CANCEL);
+        return List.of(whole(period, zone), shorter(period, zone), CANCEL);
+    }
+
+    /// @param period A period over [#MAX_UNASKED_DAYS] days.
+    /// @param zone   The zone its dates are in.
+    /// @return The form's answer that builds the whole period, e.g. `All 31 days (1 Oct – 31 Oct)`: its first and
+    /// last days in the zone, with their years where they differ.
+    static String whole(final Period period, final ZoneId zone) {
+        final LocalDate first = Instant.ofEpochMilli(period.fromMs()).atZone(zone).toLocalDate();
+        final LocalDate last = lastDay(period, zone);
+        final DateTimeFormatter format = first.getYear() == last.getYear()
+                ? DAY_MONTH
+                : DAY_MONTH_YEAR;
+        return "All " + days(period) + " days (" + format.format(first) + " – " + format.format(last) + ")";
     }
 
     /// @param answer The user's answer, or null where they gave none.
@@ -126,7 +143,7 @@ final class TimelineWindow {
     /// @param zone   The zone its dates are in.
     /// @return The period to build: it, or its last [#MAX_UNASKED_DAYS] days; empty where the user cancelled.
     static Optional<Period> chosen(final String answer, final Period period, final ZoneId zone) {
-        if (BUILD.equals(answer)) {
+        if (whole(period, zone).equals(answer)) {
             return Optional.of(period);
         } else if (shorter(period, zone).equals(answer)) {
             return Optional.of(last(period, MAX_UNASKED_DAYS, zone));
@@ -142,6 +159,38 @@ final class TimelineWindow {
         final long from = Instant.ofEpochMilli(period.toMs()).atZone(zone).minusDays(days).toInstant()
                 .toEpochMilli();
         return of(Math.max(from, period.fromMs()), period.toMs());
+    }
+
+    /// @param last The user's last event across the sources.
+    /// @param zone The call's zone.
+    /// @return The windows of the user's activity up to it (decided by the user 2026-11-29, after chat 201 built the
+    /// "last 30 days" back from today): for each of [#ACTIVITY_WINDOW_DAYS], the whole days in the zone ending the
+    /// day of their last event, as the call's dates, exactly that many days by [#days(Period)].
+    static List<ActivityWindow> upTo(final Instant last, final ZoneId zone) {
+        final LocalDate lastDay = last.atZone(zone).toLocalDate();
+        final long to = lastDay.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        return ACTIVITY_WINDOW_DAYS.stream().map(days -> {
+            final LocalDate firstDay = lastDay.minusDays(days - 1);
+            final long from = firstDay.atStartOfDay(zone).toInstant().toEpochMilli();
+            return new ActivityWindow(days(from, to), DATE.format(firstDay), DATE.format(lastDay));
+        }).toList();
+    }
+
+    /// @param value A time as an aggregate gives it (ISO 8601, or epoch milliseconds).
+    /// @return It; null if it isn't one.
+    static Instant instantOf(final String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Instant.parse(value.strip());
+        } catch (final RuntimeException e) {
+            try {
+                return Instant.ofEpochMilli(Long.parseLong(value.strip()));
+            } catch (final NumberFormatException notNumber) {
+                return null;
+            }
+        }
     }
 
     /// @param period The period built.
@@ -190,8 +239,7 @@ final class TimelineWindow {
 
     // The form's answer for the shorter period: the 30 days ending the period's last day.
     private static String shorter(final Period period, final ZoneId zone) {
-        return MAX_UNASKED_DAYS + " days ending " + WEEK.format(lastDay(period, zone)) + " "
-               + lastDay(period, zone).getYear();
+        return "The " + MAX_UNASKED_DAYS + " days ending " + WEEK.format(lastDay(period, zone));
     }
 
     // The last day a period covers (its end's day, or the day before where it ends at midnight).
@@ -217,5 +265,14 @@ final class TimelineWindow {
     private static Period of(final long fromMs, final long toMs) {
         return new Period(fromMs, toMs, new TimeRange(null, Instant.ofEpochMilli(fromMs).toString(),
                 Instant.ofEpochMilli(toMs).toString()));
+    }
+
+    /// A window of a user's activity up to their last event.
+    ///
+    /// @param days     How many days it covers.
+    /// @param timeFrom Its first day, as the call's `timeFrom`.
+    /// @param timeTo   Its last day (included), as the call's `timeTo`.
+    record ActivityWindow(int days, String timeFrom, String timeTo) {
+
     }
 }

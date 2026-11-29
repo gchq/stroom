@@ -22,6 +22,7 @@ import stroom.query.api.TimeRange;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -79,11 +80,13 @@ class TestTimelineWindow {
     void theFormBuildsTheWholePeriodItsLast30DaysOrNothing() {
         final Period period = days(SYDNEY, "2026-09-01", "2026-11-01");
 
-        assertThat(TimelineWindow.question(period)).isEqualTo("This covers 61 days; build it?");
-        assertThat(TimelineWindow.options(period, SYDNEY)).containsExactly("Build it",
-                "30 days ending Sat 31 Oct 2026", "Cancel");
-        assertThat(TimelineWindow.chosen("Build it", period, SYDNEY)).contains(period);
-        assertThat(TimelineWindow.chosen("30 days ending Sat 31 Oct 2026", period, SYDNEY))
+        assertThat(TimelineWindow.question(period)).isEqualTo("This timeline would cover 61 days, more than the 30 a "
+                                                              + "timeline covers unless you ask for more. Which "
+                                                              + "period?");
+        assertThat(TimelineWindow.options(period, SYDNEY)).containsExactly("All 61 days (1 Sep – 31 Oct)",
+                "The 30 days ending Sat 31 Oct", "Cancel");
+        assertThat(TimelineWindow.chosen("All 61 days (1 Sep – 31 Oct)", period, SYDNEY)).contains(period);
+        assertThat(TimelineWindow.chosen("The 30 days ending Sat 31 Oct", period, SYDNEY))
                 .hasValueSatisfying(shorter -> {
                     assertThat(shorter.fromMs()).isEqualTo(midnight(SYDNEY, "2026-10-02"));
                     assertThat(shorter.toMs()).isEqualTo(period.toMs());
@@ -92,6 +95,49 @@ class TestTimelineWindow {
         assertThat(TimelineWindow.chosen("Cancel", period, SYDNEY)).isEmpty();
         assertThat(TimelineWindow.chosen(null, period, SYDNEY)).isEmpty();
         assertThat(TimelineWindow.chosen("something else", period, SYDNEY)).isEmpty();
+    }
+
+    @Test
+    void theWholePeriodsAnswerGivesItsYearsWhereTheyDiffer() {
+        final Period period = days(SYDNEY, "2025-12-15", "2026-01-20");
+
+        assertThat(TimelineWindow.whole(period, SYDNEY)).isEqualTo("All 36 days (15 Dec 2025 – 19 Jan 2026)");
+        assertThat(TimelineWindow.options(period, SYDNEY)).contains("The 30 days ending Mon 19 Jan");
+        // The days are in the zone: Sydney's 1 September starts on 31 August in UTC.
+        assertThat(TimelineWindow.whole(days(SYDNEY, "2026-09-01", "2026-11-01"), ZoneOffset.UTC))
+                .isEqualTo("All 61 days (31 Aug – 31 Oct)");
+    }
+
+    @Test
+    void theWindowsOfAUsersActivityEndTheDayOfTheirLastEventAndAreEachExactlyTheirDays() {
+        // Chat 201: the last event at 2026-10-30T06:44Z, 17:44 in Sydney.
+        final Instant last = Instant.parse("2026-10-30T06:44:00Z");
+
+        assertThat(TimelineWindow.upTo(last, SYDNEY)).containsExactly(
+                new TimelineWindow.ActivityWindow(7, "2026-10-24", "2026-10-30"),
+                new TimelineWindow.ActivityWindow(30, "2026-10-01", "2026-10-30"),
+                new TimelineWindow.ActivityWindow(90, "2026-08-02", "2026-10-30"));
+        // Its day is the zone's: 2026-10-29 still in Los Angeles.
+        assertThat(TimelineWindow.upTo(last, ZoneId.of("America/Los_Angeles")).get(1))
+                .isEqualTo(new TimelineWindow.ActivityWindow(30, "2026-09-30", "2026-10-29"));
+        // Each counts as its days when given back as the call's dates (the end date included), so 30 is built
+        // without the form, Sydney's clocks going forward on 2026-10-04 inside it.
+        for (final TimelineWindow.ActivityWindow window : TimelineWindow.upTo(last, SYDNEY)) {
+            final Period given = days(SYDNEY, window.timeFrom(),
+                    LocalDate.parse(window.timeTo()).plusDays(1).toString());
+            assertThat(TimelineWindow.days(given)).isEqualTo(window.days());
+        }
+        assertThat(TimelineWindow.check(days(SYDNEY, "2026-10-01", "2026-10-31"), SYDNEY, () -> true)).isFalse();
+    }
+
+    @Test
+    void anAggregatesTimeIsReadAsISO8601OrEpochMilliseconds() {
+        assertThat(TimelineWindow.instantOf("2026-10-30T06:44:00.000Z"))
+                .isEqualTo(Instant.parse("2026-10-30T06:44:00Z"));
+        assertThat(TimelineWindow.instantOf(" 1000 ")).isEqualTo(Instant.ofEpochMilli(1000));
+        assertThat(TimelineWindow.instantOf("not a time")).isNull();
+        assertThat(TimelineWindow.instantOf(" ")).isNull();
+        assertThat(TimelineWindow.instantOf(null)).isNull();
     }
 
     @Test

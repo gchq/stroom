@@ -2124,17 +2124,20 @@ class TestActivityTimelineAnySource {
                 "timeZone", "UTC"));
         final String call = JsonUtil.writeValueAsString(arguments, false);
 
-        final Questions build = new Questions(Map.of(TimelineWindow.FORM, TimelineWindow.BUILD));
+        final Questions build = new Questions(Map.of(TimelineWindow.FORM, "All 41 days (1 Oct – 10 Nov)"));
         final String built = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call),
                 chat(build, ModelSideCalls.NONE)).text();
-        assertThat(build.intros).first().isEqualTo("This covers 41 days; build it?");
-        assertThat((List<String>) ((Map<String, Object>) ((Map<String, Object>) build.forms.getFirst()
-                .get("properties")).get(TimelineWindow.FORM)).get("enum"))
-                .containsExactly("Build it", "30 days ending Tue 10 Nov 2026", "Cancel");
+        assertThat(build.intros).first().isEqualTo("This timeline would cover 41 days, more than the 30 a timeline "
+                                                   + "covers unless you ask for more. Which period?");
+        final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) build.forms.getFirst()
+                .get("properties")).get(TimelineWindow.FORM);
+        assertThat((List<String>) field.get("enum"))
+                .containsExactly("All 41 days (1 Oct – 10 Nov)", "The 30 days ending Tue 10 Nov", "Cancel");
+        assertThat(field).containsEntry("title", "Period").containsEntry("default", "All 41 days (1 Oct – 10 Nov)");
         assertThat(built).startsWith("Activity timeline of pat, 2026-10-01 00:00 to 2026-11-11 00:00:");
 
         final String shorter = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
-                Map.of(TimelineWindow.FORM, "30 days ending Tue 10 Nov 2026")), ModelSideCalls.NONE)).text();
+                Map.of(TimelineWindow.FORM, "The 30 days ending Tue 10 Nov")), ModelSideCalls.NONE)).text();
         assertThat(shorter).startsWith("Activity timeline of pat, 2026-10-12 00:00 to 2026-11-11 00:00:");
 
         final String cancelled = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
@@ -2157,7 +2160,7 @@ class TestActivityTimelineAnySource {
                                       + "timeTo 2026-11-10.");
         Mockito.verifyNoInteractions(elasticEsql);
 
-        final Questions questions = new Questions(Map.of(TimelineWindow.FORM, TimelineWindow.BUILD));
+        final Questions questions = new Questions(Map.of(TimelineWindow.FORM, "All 133 days (1 Jul – 9 Nov)"));
         final String tooLong = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("timeFrom", "2026-07-01", "timeTo", "2026-11-10", "timeZone", "UTC")), false)),
                 chat(questions, ModelSideCalls.NONE)).text();
@@ -2649,6 +2652,11 @@ class TestActivityTimelineAnySource {
                 assertThat(range).containsEntry("source", "Events").containsEntry("events", 11L)
                         .containsEntry("first", "2026-11-10T08:55:00.000Z")
                         .containsEntry("last", "2026-11-10T10:30:00.000Z"));
+        // The windows of their activity up to their last event (chat 201), in the call's zone, each exactly its days.
+        assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).containsExactly(
+                Map.of("days", 7L, "timeFrom", "2026-11-04", "timeTo", "2026-11-10"),
+                Map.of("days", 30L, "timeFrom", "2026-10-12", "timeTo", "2026-11-10"),
+                Map.of("days", 90L, "timeFrom", "2026-08-13", "timeTo", "2026-11-10"));
         // The period's events counted first (decided 2026-11-25), then one aggregate on the user's events at any time.
         assertThat(asked).hasSize(2);
         assertThat(asked.getFirst().timeRange()).isNotNull();
@@ -2667,7 +2675,11 @@ class TestActivityTimelineAnySource {
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(two, false)),
                 mcp()).text()).contains("None in the period. Their events at any time, per source:\n- Events: 11 "
                                         + "event(s), first 2026-11-10T08:55:00.000Z, last "
-                                        + "2026-11-10T10:30:00.000Z");
+                                        + "2026-11-10T10:30:00.000Z")
+                .contains("\n- The 7 days of their activity up to their last event: timeFrom 2026-11-04, timeTo "
+                          + "2026-11-10\n- The 30 days of their activity up to their last event: timeFrom "
+                          + "2026-10-12, timeTo 2026-11-10\n- The 90 days of their activity up to their last event: "
+                          + "timeFrom 2026-08-13, timeTo 2026-11-10");
     }
 
     // ------------------------------------------------------------------------------------------------

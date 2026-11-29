@@ -205,6 +205,13 @@ final class TimelineResult {
         map.put("scans", run.read().scans());
         if (!NullSafe.list(run.ranges()).isEmpty()) {
             map.put("none_in_period", run.ranges().stream().map(TimelineResult::range).toList());
+            final List<Map<String, Object>> windows = activityWindows(run.ranges(), run.zone().zone()).stream()
+                    .map(window -> Map.<String, Object>of("days", window.days(), "timeFrom", window.timeFrom(),
+                            "timeTo", window.timeTo()))
+                    .toList();
+            if (!windows.isEmpty()) {
+                map.put("up_to_last_event", windows);
+            }
         }
         if (run.classification().ignored() > 0) {
             map.put("events_ignored", run.classification().ignored());
@@ -418,8 +425,10 @@ final class TimelineResult {
     }
 
     /// @param ranges Each source's first and last events at any time, for a period with none.
-    /// @return What a result says of them: empty for none.
-    static String rangesText(final List<EventRange> ranges) {
+    /// @param zone   The call's zone.
+    /// @return What a result says of them, with the windows of the user's activity up to their last event across
+    /// the sources ([TimelineWindow#upTo]): empty for none.
+    static String rangesText(final List<EventRange> ranges, final ZoneId zone) {
         if (NullSafe.list(ranges).isEmpty()) {
             return "";
         }
@@ -436,7 +445,22 @@ final class TimelineResult {
                         .append(range.last());
             }
         }
+        for (final TimelineWindow.ActivityWindow window : activityWindows(ranges, zone)) {
+            sb.append("\n- The ").append(window.days()).append(" days of their activity up to their last event: ")
+                    .append("timeFrom ").append(window.timeFrom()).append(", timeTo ").append(window.timeTo());
+        }
         return sb.toString();
+    }
+
+    // The windows of the user's activity up to their latest event across the sources; none where none is known.
+    private static List<TimelineWindow.ActivityWindow> activityWindows(final List<EventRange> ranges,
+                                                                       final ZoneId zone) {
+        return NullSafe.list(ranges).stream()
+                .map(range -> TimelineWindow.instantOf(range.last()))
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .map(last -> TimelineWindow.upTo(last, zone))
+                .orElse(List.of());
     }
 
     private static Map<String, Object> range(final EventRange range) {
@@ -1062,7 +1086,7 @@ final class TimelineResult {
             sb.append("\n").append(early).append("\n");
         }
         if (!NullSafe.list(run.ranges()).isEmpty()) {
-            sb.append(rangesText(run.ranges()).substring(1)).append('\n');
+            sb.append(rangesText(run.ranges(), run.zone().zone()).substring(1)).append('\n');
         }
         sb.append("\nSources: ").append(run.chosen()).append(".\n");
         for (int i = 0; i < run.sources().size(); i++) {

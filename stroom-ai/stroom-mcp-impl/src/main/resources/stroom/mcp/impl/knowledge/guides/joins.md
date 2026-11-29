@@ -131,7 +131,8 @@ for that user alone as the streaming join reads a side, and worked out in code.
   can be shown), and never more than 90. The levels chart has a row a day up to 7 days, past that a row a week. The
   result names the previous and next periods of the same length (the next never past now): the user's "previous
   period" or "next period". A timeline's period is the one asked for: comparing it with all time doesn't make it
-  partial; say the period instead.
+  partial; say the period instead. The last N days of a user's activity end at their last event, not today; the
+  result for a period with none of their events gives those windows.
 - Spans: a focus session runs from a focus to the next focus, an idle start, or the idle cap (30 minutes by
   default, `idleCap`). A pair (`Process/Execute` to `Process/Terminate` by ProcessId, a lock to its unlock, a skill's
   Event chains, a source's `pairs`, or two types inferred from the user's own events: alternating for 90% of keys,

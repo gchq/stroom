@@ -1173,7 +1173,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 source.userField(), source.values(), deadline, filters)).toList();
         Instant latest = null;
         for (final EventRange range : ranges) {
-            final Instant last = instantOf(range.last());
+            final Instant last = TimelineWindow.instantOf(range.last());
             if (last != null && (latest == null || last.isAfter(latest))) {
                 latest = last;
             }
@@ -1189,22 +1189,6 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                             + LATEST_DAY.format(day) + ", so the " + DEFAULT_DAYS + " days to then were read.";
         return new LatestWeek(new Period(from, to, new TimeRange(null, Instant.ofEpochMilli(from).toString(),
                 Instant.ofEpochMilli(to).toString()), note), ranges);
-    }
-
-    // A time as an aggregate gives it (ISO 8601, or epoch milliseconds); null if it isn't one.
-    private static Instant instantOf(final String value) {
-        if (NullSafe.isBlankString(value)) {
-            return null;
-        }
-        try {
-            return Instant.parse(value.strip());
-        } catch (final RuntimeException e) {
-            try {
-                return Instant.ofEpochMilli(Long.parseLong(value.strip()));
-            } catch (final NumberFormatException notNumber) {
-                return null;
-            }
-        }
     }
 
     // What the result says of lanes by a field some event holds several values of: each span drawn in each of its
@@ -1843,7 +1827,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     .map(automatic -> range(context, automatic.name(), automatic.doc(), automatic.user().field(),
                             automatic.values(), deadline, filters))
                     .toList();
-            sb.append(TimelineResult.rangesText(ranges));
+            sb.append(TimelineResult.rangesText(ranges, timeZone(request, context).zone()));
             throw new WorkspaceException(sb.toString());
         }
         final List<KeyRule> keys = new ArrayList<>(keysOf(kept));
@@ -3923,8 +3907,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             return period;
         }
         final String question = TimelineWindow.question(period);
-        final Map<String, Object> field = Map.of("type", "string", "title", "Build it?", "enum",
-                TimelineWindow.options(period, zone), "default", TimelineWindow.BUILD);
+        final Map<String, Object> field = Map.of("type", "string", "title", "Period", "enum",
+                TimelineWindow.options(period, zone), "default", TimelineWindow.whole(period, zone));
         final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
                 TimelineWindow.FORM), question, Map.of("type", "object", "properties", Map.of(TimelineWindow.FORM,
                 field), "required", List.of(TimelineWindow.FORM)));
