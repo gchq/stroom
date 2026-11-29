@@ -427,7 +427,7 @@ final class SkillChecks {
     }
 
     // A skill's steps naming a timeline's view, lanes, table, file or column by the name it had before the levels were
-    // renamed (themes, activities, actions: the user, 2026-11-29): still read, but pointed at the new name.
+    // renamed (themes, tasks, activities and events: the user, 2026-11-29): still read, but pointed at the new name.
     private static void oldTimelineNames(final Skill skill, final List<Finding> findings) {
         for (final SkillDoc.Step step : skill.steps()) {
             final Set<TimelineOldNames.Renamed> renamed = new LinkedHashSet<>();
@@ -439,8 +439,8 @@ final class SkillChecks {
                 findings.add(Finding.problem("old_timeline_name", "Step " + step.number() + " names the timeline's "
                                                                   + one.what() + " '" + one.old() + "', as an "
                                                                   + "older Stroom named it.",
-                        "Use '" + one.now() + "' instead (the timeline's levels are themes, activities and "
-                        + "actions, from the broadest): propose_skill with the step changed."));
+                        "Use '" + one.now() + "' instead (the timeline's tiers are themes, tasks, activities and "
+                        + "events, from the broadest): propose_skill with the step changed."));
             }
         }
     }

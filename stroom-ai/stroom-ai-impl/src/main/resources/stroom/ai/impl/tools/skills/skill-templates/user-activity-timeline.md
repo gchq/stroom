@@ -20,8 +20,8 @@ they were idle, and the events missing from the sources.
   every one they can use.
 - user_field (default [[user field, or leave empty to find it in each index]]): the field holding the user in every
   source that has it.
-- detail (default both): what to draw: levels (the themes they were working on, the activities in them and their
-  actions), actions (the finest spans by host or source), or both.
+- detail (default both): what to draw: levels (the themes they were working on, the tasks in them and their
+  activities), spans (the finest spans, the activities, by host or source), or both.
 
 ## Steps
 
@@ -64,6 +64,6 @@ action: the verb its events' labels lead with). None: every field as read.
 ## Output
 
 Where the result leads with "Incomplete:", that first, with how to complete it. The timeline in the chat at the
-level asked for (the themes and their activities, each label marked as an inference with its
-evidence; the actions by host or source), the active time by application or place, and the data-quality flags with
+level asked for (the themes and their tasks, each label marked as an inference with its
+evidence; the activities by host or source), the active time by application or place, and the data-quality flags with
 examples.

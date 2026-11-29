@@ -648,7 +648,7 @@ class TestActivityCharacterisation {
         assertThat(capped.notes()).anyMatch(note -> note.startsWith("Standard effort ran, as the user chose, within "
                                                                     + "the budget of 3 model call(s)")
                                                     && note.contains("2 loose item(s) (2 distinct text(s)) and 0 "
-                                                                     + "activity question(s) were left to code"));
+                                                                     + "task question(s) were left to code"));
         assertThat(asked).filteredOn(question -> question.system().equals(ActivityCharacterisation.NAMING))
                 .hasSize(1);
 
@@ -671,7 +671,7 @@ class TestActivityCharacterisation {
         assertThat(quick.modelAgreed()).isFalse();
         assertThat(quick.items()).doesNotContainKey("prompt").containsKey("ready");
         assertThat(quick.notes()).contains("Quick effort ran, as the user chose: code alone, no model calls; 4 loose "
-                                           + "item(s) (4 distinct text(s)) and 0 activity question(s) were left to "
+                                           + "item(s) (4 distinct text(s)) and 0 task question(s) were left to "
                                            + "code.");
     }
 

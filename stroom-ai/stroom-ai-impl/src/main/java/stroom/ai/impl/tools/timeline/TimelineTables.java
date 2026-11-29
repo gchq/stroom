@@ -59,7 +59,7 @@ import java.util.stream.Stream;
 /// sessions, the actions with where each was attached, the events with their StreamId and EventId and how each was
 /// classified, each day's active time, the window lifetimes, the data-quality flags; the finest spans (`spans.csv`:
 /// focus sessions, pairs and activity periods), the themes rolled up from them (`themes.csv`, filled when the run
-/// characterises) and every level (`levels.csv`: themes, activities, actions); and the characterisation's items
+/// characterises) and every level (`levels.csv`: themes, tasks, activities); and the characterisation's items
 /// (`theme-items.csv`). Times are UTC. The spans
 /// and actions say each row's role: `actor` for the person's own, `target` for what was done to them
 /// (`includeTargets`: an instant each, in a lane of its own per source, labelled by its type and who did it). The
@@ -77,24 +77,23 @@ final class TimelineTables {
             "end_seen", "label", "description", "lane", "host", "source", "events", "start_event", "end_event");
     /// A period's kind in `spans.csv`.
     static final String PERIOD_KIND = "period";
-    /// The columns of `levels.csv`: every level of the levels view (1 themes, 2 activities, 3 actions), each row with
+    /// The columns of `levels.csv`: every level of the levels view (1 themes, 2 tasks, 3 activities), each row with
     /// its id, level and
     /// parent, how its members were chosen and how many events it holds; a finest span's also the events it starts
     /// and ends at, each labelled in the imperative ([EventLabels], e.g. `View Q3 board report`), shown when its bar
     /// in the chat is pointed at (a run's event's marker labelled so too);
-    /// then its kind (a theme, a period, an activity grouped in code (`merged`), a run, a focus session...), what it
-    /// is in plain words (the model's reason, else how it was made) and the minutes of it that were active (a theme's
-    /// or an activity's
+    /// then its kind (a theme, a period, a task grouped in code (`task`; `merged` in an older Stroom), a run, a focus
+    /// session...), what it is in plain words (the model's reason, else how it was made) and the minutes of it that
+    /// were active (a theme's or a task's
     /// spans' time), for the chat's chart.
     static final List<String> LEVEL_COLUMNS = List.of("id", "level", "parent", "theme", "theme_label", "day",
             "start", "end", "bar_label", "lane", "how", "events", "evidence", "start_event", "end_event", "made_of",
             "reason", "start_detail", "end_detail", "kind", "description", "active_minutes", "start_ref", "end_ref");
     /// The most ids a level's row lists of what it was made from; the rest are counted.
     static final int MADE_OF_LISTED = 50;
-    /// The membership columns of `events.csv`: each event's finest spans (`span`), its activity (`merged`: a
-    /// thematic span or run; not named `activity`, which an older Stroom used for the theme), its theme (`theme`),
-    /// and the periods it fell in.
-    static final List<String> MEMBERSHIP_COLUMNS = List.of("span", "merged", "theme", "periods");
+    /// The membership columns of `events.csv`: each event's finest spans (`span`: its activities), its task (`task`:
+    /// a thematic span or run; `merged` in an older Stroom), its theme (`theme`), and the periods it fell in.
+    static final List<String> MEMBERSHIP_COLUMNS = List.of("span", "task", "theme", "periods");
     /// The columns of `events.csv` of its own, its membership columns last; the fields kept with the events
     /// ([TimelineKeptFields]) follow them.
     static final List<String> EVENT_COLUMNS = Stream.concat(Stream.of("time", "source", "role", "kind", "host",
@@ -588,9 +587,9 @@ final class TimelineTables {
                 : placement.activity();
     }
 
-    // Every level's rows of the levels view: the themes and period bands (1), the activities (thematic spans and
-    // runs, 2), the actions (the finest spans and the runs' events, 3), each naming its parent and how many events it
-    // holds.
+    // Every level's rows of the levels view: the themes and period bands (1), the tasks (thematic spans and
+    // runs, 2), the activities (the finest spans and the runs' events, 3), each naming its parent and how many
+    // events it holds.
     private static List<List<String>> levelRows(final TimelineRun run,
                                                 final List<ActivityRow> rolledUp,
                                                 final Membership membership,
@@ -666,7 +665,7 @@ final class TimelineTables {
                             : unit.spans()), unit.reason(), unitLabel(unit, run, byRef, spansById, true),
                     unitLabel(unit, run, byRef, spansById, false), ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? "run"
-                            : "merged", described(unit.reason(), unit.how()),
+                            : "task", described(unit.reason(), unit.how()),
                     ThematicSpans.Unit.RUN.equals(unit.kind())
                             ? ""
                             : minutes(Interval.covered(unit.spans().stream().map(spansById::get)

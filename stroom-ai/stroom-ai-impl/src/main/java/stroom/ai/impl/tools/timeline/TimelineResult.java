@@ -62,8 +62,8 @@ final class TimelineResult {
     /// The sessions and themes shown in the result; the rest are in the tables.
     static final int SHOWN = 15;
     /// Which table answers "which events make up a span": one line in the result.
-    static final String MEMBERSHIP = "Which events make up an action (a span), an activity, a theme or a period: "
-                                     + "events.csv's span, merged (the activity: a thematic span or run), theme "
+    static final String MEMBERSHIP = "Which events make up an activity (a span), a task, a theme or a period: "
+                                     + "events.csv's span, task (a thematic span or run), theme "
                                      + "and periods columns give each event's ids, with its StreamId and "
                                      + "EventId; its events are those with its id there, not those in its times.";
     /// The most periods the JSON result lists.
@@ -83,7 +83,7 @@ final class TimelineResult {
     static final String WORKINGS_SAID = "Each row of the levels table names what it was made of (made_of: spans, "
                                         + "or a run's events) and, where the model described it, its one-line "
                                         + "reason; show them only when the user asks.";
-    /// How the actions view's lanes are chosen.
+    /// How the spans view's lanes are chosen.
     static final String LANES_CHOOSE = "Other lanes (lanes: account, combined, a pair, any field) are the user's "
                                        + "choice: offer the recommendation, or one fitting their question; "
                                        + "keepFields counts more fields.";
@@ -552,7 +552,7 @@ final class TimelineResult {
         map.put("view", run.view().argName());
         final List<Map<String, Object>> charts = new ArrayList<>();
         final List<String> dense = new ArrayList<>();
-        if (run.view() != View.ACTIONS) {
+        if (run.view() != View.SPANS) {
             charts.add(activitiesChart(run, files));
             if (isDense(run, files, true)) {
                 dense.add("the levels view has " + files.activityRows() + " bars in " + activityLanes(run, files)
@@ -563,7 +563,7 @@ final class TimelineResult {
         if (run.view() != View.LEVELS) {
             charts.add(spansChart(run, files));
             if (isDense(run, files, false)) {
-                dense.add("the actions view has " + files.spanRows() + " bars in " + spanLanes(run, files)
+                dense.add("the spans view has " + files.spanRows() + " bars in " + spanLanes(run, files)
                           + " lanes, too many for one chart: draw one day (timeFrom and timeTo) or one theme "
                           + "(table, filtering " + files.spans() + " by theme, into a new file)");
             }
@@ -575,7 +575,7 @@ final class TimelineResult {
         if (!dense.isEmpty()) {
             map.put("too_dense", dense);
         }
-        if (run.view() != View.ACTIONS && run.characterised() == null) {
+        if (run.view() != View.SPANS && run.characterised() == null) {
             map.put("note", ActivityTimelineTool.THEMES_FILE + " is empty: no themes were found.");
         }
         map.put("dashboard", "A dashboard can't read the workspace: " + ProposeTimelineDashboardTool.NAME
@@ -585,7 +585,7 @@ final class TimelineResult {
         return map;
     }
 
-    // The actions view's lanes: as chosen, what they're titled, what was said of them, and the choices a
+    // The spans view's lanes: as chosen, what they're titled, what was said of them, and the choices a
     // recommendation is made from, each with its count of values and share of events covered.
     private static Map<String, Object> lanes(final TimelineRun run) {
         final TimelineLanes.Choice choice = run.laneChoice().choice();
@@ -620,7 +620,7 @@ final class TimelineResult {
         return map;
     }
 
-    // The actions view's lanes in the chat: the line naming them and what is recommended, and what was said of them.
+    // The spans view's lanes in the chat: the line naming them and what is recommended, and what was said of them.
     private static String lanesText(final TimelineRun run) {
         final StringBuilder sb = new StringBuilder(laneLine(run).text()).append(' ').append(LANES_CHOOSE)
                 .append('\n');
@@ -628,7 +628,7 @@ final class TimelineResult {
         return sb.toString();
     }
 
-    // The actions view's lanes as drawn and what is recommended (decided by the user 2026-11-28), e.g. "Lanes by host
+    // The spans view's lanes as drawn and what is recommended (decided by the user 2026-11-28), e.g. "Lanes by host
     // (1 lane). Recommended: application (4 values, 98% of events), or account (2 accounts: pat, admin adm-pat).":
     // account first where the person has linked accounts; where the default (by host) collapses, the best candidate
     // too; the other candidates that fit one chart as also possible.
@@ -672,7 +672,7 @@ final class TimelineResult {
         return new LaneLine(sb.append('.').toString(), recommended);
     }
 
-    // How many lanes the actions view draws for the person's own spans.
+    // How many lanes the spans view draws for the person's own spans.
     private static int lanesDrawn(final TimelineRun run) {
         return (int) run.built().spans().stream().flatMap(span -> run.lanesOf(span).stream()).distinct().count();
     }
@@ -685,7 +685,7 @@ final class TimelineResult {
     /// @return The gantt_chart arguments that draw it (as the result's `gantt_charts` give them), or null if no
     /// view's chart can be drawn as it is.
     static Map<String, Object> readyChart(final TimelineRun run, final Files files) {
-        if (run.view() != View.ACTIONS && files.activityRows() > 0 && !isDense(run, files, true)) {
+        if (run.view() != View.SPANS && files.activityRows() > 0 && !isDense(run, files, true)) {
             return activitiesChart(run, files);
         }
         if (run.view() != View.LEVELS && files.spanRows() > 0 && !isDense(run, files, false)) {
@@ -831,7 +831,7 @@ final class TimelineResult {
         map.put("questions_asked", characterised.counts().questions());
         if (spend.questionsLeft() > 0 || spend.themesLeft() > 0) {
             map.put("left_to_code", Map.of("items", characterised.skipped(), "distinct_texts", spend.questionsLeft(),
-                    "activity_questions", spend.themesLeft()));
+                    "task_questions", spend.themesLeft()));
         }
         map.put("items_linked_in_code", characterised.counts().linked());
         map.put("items_reused", characterised.counts().reused());
@@ -1104,8 +1104,9 @@ final class TimelineResult {
             sb.append(itemsText(characterised, files.items()));
             characterised.notes().forEach(note -> sb.append("- ").append(note).append('\n'));
         }
-        sb.append("\nTables: ").append(files.spans()).append(" (the finest spans, the actions: focus sessions, pairs "
-                                                             + "and activity periods), ").append(files.activities())
+        sb.append("\nTables: ").append(files.spans()).append(" (the finest spans, the activities: focus sessions, "
+                                                             + "pairs and activity periods), ")
+                .append(files.activities())
                 .append(" (the themes rolled up from them), ").append(files.sessions()).append(" (focus sessions), ")
                 .append(files.actions()).append(" (actions, with where each was attached), ").append(files.daily())
                 .append(" (per day), ").append(files.windows()).append(" (window lifetimes), ").append(files.events())
@@ -1113,7 +1114,7 @@ final class TimelineResult {
                 .append(files.quality()).append(" (data quality), ").append(files.findings())
                 .append(" (findings: a source silent on one host only), ").append(files.periods()).append(" (periods)")
                 .append(files.levelRows() > 0
-                        ? ", " + files.levels() + " (every level: themes, activities and actions, each row's id "
+                        ? ", " + files.levels() + " (every level: themes, tasks and activities, each row's id "
                           + "and parent)"
                         : "").append(".\n").append(MEMBERSHIP).append('\n');
         final Map<String, Object> views = views(run, files);
@@ -1205,14 +1206,14 @@ final class TimelineResult {
         return map;
     }
 
-    // The levels view's levels: how many rows of each, and what the model did for the middle level, the activities.
+    // The levels view's levels: how many rows of each, and what the model did for the middle level, the tasks.
     private static Map<String, Object> levels(final TimelineRun run, final Files files) {
         final Map<String, Object> map = new LinkedHashMap<>();
         map.put("table", files.levels().toString());
         map.put("rows", files.levelRows());
         final ThematicSpans.Levels levels = run.levels();
         if (levels != null) {
-            map.put("activities", levels.units().size());
+            map.put("tasks", levels.units().size());
             map.put("model_calls", levels.calls());
             map.put("questions_asked", levels.asked());
             if (levels.left() > 0) {

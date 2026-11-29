@@ -171,11 +171,12 @@ import java.util.function.Function;
 import java.util.function.IntConsumer;
 
 /// `activity_timeline`: one user's (or entity's) activity over a period from any sources, worked out in code
-/// ([TimelineSessions], [TimelineSpans]), never by the model. Three levels: themes, what the user was working on
-/// ([ActivityCharacterisation]); the activities in them ([ThematicSpans]); and the actions, the finest spans (focus
-/// sessions of an application on a host where a source records window focus; pairs, from a start to its end, such
-/// as a process's start and end; and activity periods, the actions in neither, close in time) and events; three
-/// views of them (levels, actions, both), each a table `gantt_chart` draws as it is.
+/// ([TimelineSessions], [TimelineSpans]), never by the model. Four tiers: themes, what the user was working on
+/// ([ActivityCharacterisation]); the tasks in them, thematic groups and runs ([ThematicSpans]); the activities, the
+/// finest spans, each with a start and end (focus sessions of an application on a host where a source records window
+/// focus; pairs, from a start to its end, such as a process's start and end; and activity periods, the actions in
+/// neither, close in time); and the events, one per Events XML document. Three views of them (levels, spans, both),
+/// each a table `gantt_chart` draws as it is.
 ///
 /// - **Sources**: given by the call (or a skill); else asked in a chat's form ([TimelineSourceChoice]); over MCP,
 ///   every Elastic Index the user can use. A source with roles is read by them, as before (the override, e.g. for a
@@ -291,8 +292,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String THEME_ITEMS_FILE = "theme-items.csv";
     /// The periods' table.
     static final String PERIODS_FILE = "periods.csv";
-    /// The levels view's every level: themes, activities (thematic spans and runs), actions (the finest spans and
-    /// events).
+    /// The levels view's every level: themes, tasks (thematic spans and runs), activities (the finest spans) and
+    /// events.
     static final String LEVELS_FILE = "levels.csv";
     /// The tables an older Stroom wrote by other names ([#THEMES_FILE], [#LEVELS_FILE], [#THEME_ITEMS_FILE]), removed
     /// from the folder by a run, so none is read beside the new ones.
@@ -300,7 +301,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String OVERVIEW_FILE = "period-overview.csv";
     static final String CORRECTIONS_FILE = "corrections.json";
     static final String CACHE_FILE = "characterisation-cache.json";
-    /// The cache of the activities' (thematic spans') model answers, in the timeline's folder.
+    /// The cache of the tasks' (thematic spans') model answers, in the timeline's folder.
     static final String MERGED_CACHE_FILE = "merged-cache.json";
     /// What an older Stroom called [#MERGED_CACHE_FILE], read where it is absent.
     static final String OLD_MERGED_CACHE_FILE = "themes-cache.json";
@@ -311,7 +312,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String LEVEL_QUICK = "Quick (code only)";
     static final String LEVEL_STANDARD = "Standard (recommended)";
     static final String LEVEL_THOROUGH = "Thorough (everything)";
-    /// The form's key asking how to lay out the actions view's lanes where the default collapses, and its field's.
+    /// The form's key asking how to lay out the spans view's lanes where the default collapses, and its field's.
     static final String LANES_FORM = "timeline-lanes";
     static final String LANES_FIELD = "lanes";
     static final String LANES_TITLE = "Lanes";
@@ -596,13 +597,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .name(NAME)
                 .description(ToolDescription.builder()
                         .general("Builds one user's (or entity's) activity timeline for a period from any Elastic "
-                                 + "Index sources, in code. Three levels: themes (what the user was working on), "
-                                 + "the activities in them, and the actions: the finest spans (focus sessions where "
+                                 + "Index sources, in code. Four tiers: themes (what the user was working on), "
+                                 + "the tasks in them (thematic groups and runs), the activities: the finest "
+                                 + "spans, each with a start and end (focus sessions where "
                                  + "a source records where attention moved, e.g. window focus; pairs from a start "
                                  + "to its end, e.g. a process's start and end, the schema's, a skill's, or "
                                  + "inferred from the user's own events; spans bounded by a key, e.g. a session id; "
-                                 + "activity periods, the actions in neither close in time, by host or source) and "
-                                 + "events. Each source is "
+                                 + "activity periods, the actions in neither close in time, by host or source), and "
+                                 + "the events (one per Events XML document). Each source is "
                                  + "read once, each event counted once (by its raw stream and record, so a "
                                  + "reprocessed event or one in two indexes isn't doubled); its fields (user, "
                                  + "host, type, object...) mapped once per index: "
@@ -675,14 +677,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                         + "alone is included.")
                         .addStringProperty(IDLE_CAP_ARG, "How long with no event on a host ends an interval, "
                                                          + "e.g. 30m (default the setting, 30 minutes).")
-                        .addEnumProperty(VIEW_ARG, List.of(View.LEVELS.argName(), View.ACTIONS.argName(),
+                        .addEnumProperty(VIEW_ARG, List.of(View.LEVELS.argName(), View.SPANS.argName(),
                                 View.BOTH.argName()), "Which to draw: levels (themes, what the user was working "
-                                                      + "on, did or discussed, then the activities in them, e.g. "
-                                                      + "runs of messages and commands, and their actions; turns "
-                                                      + "characterise on), actions (the finest spans), or both "
-                                                      + "(default actions).")
+                                                      + "on, did or discussed, then the tasks in them, e.g. "
+                                                      + "runs of messages and commands, and their activities; turns "
+                                                      + "characterise on), spans (the finest spans, the "
+                                                      + "activities), or both (default spans).")
                         .addStringProperty(LANES_ARG, "Optional: the lanes: combined (one lane, both views); "
-                                                      + "levels by day (default) or theme; actions by host "
+                                                      + "levels by day (default) or theme; spans by host "
                                                       + "(default), source, account, a pair (host+account), an "
                                                       + "indexed field (read in the one scan) or an Events XML path "
                                                       + "below "
@@ -786,7 +788,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final TimelineLanes.Choice asked = lanes(request);
         if (view == View.LEVELS && asked != null && !TimelineLanes.DAY.equals(asked.text())
             && !TimelineLanes.THEME.equals(asked.text()) && !asked.combined()) {
-            throw new WorkspaceException(LANES_ARG + " " + asked.text() + " is the actions view's: the levels "
+            throw new WorkspaceException(LANES_ARG + " " + asked.text() + " is the spans view's: the levels "
                                          + "view's lanes are day, theme or combined (view both draws each).");
         }
         final EventsXml eventsXml = eventsXml(request);
@@ -817,7 +819,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // How characterising uses each source's fields (the skill's ## Characterise over the AGENTS docs'), a by
         // event type line's fields fetched in the same scan; read whether or not it characterises, as the events'
         // labels read a by event type line's fields too.
-        final boolean characterising = booleanArg(request, CHARACTERISE_ARG, false) || view != View.ACTIONS;
+        final boolean characterising = booleanArg(request, CHARACTERISE_ARG, false) || view != View.SPANS;
         final Map<String, CharacterisePolicy> characterisePolicies = characterisePolicies(context, plan.sources(),
                 skill);
         final List<Source> withKept = withTypeFields(laneFields(lanes, TimelineKeptFields.applied(plan.sources(),
@@ -986,14 +988,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final TimelineLaneAdvice.Advice laneAdvice = TimelineLaneAdvice.advise(built.spans(), laneValues,
                 laneCandidates, accountsDecided.linked(), sources.stream()
                         .anyMatch(source -> source.by() == PersonScope.By.PERSON && source.accountField() != null));
-        // Asked only where the call names no lanes, the actions view is drawn, and a form can be shown.
+        // Asked only where the call names no lanes, the spans view is drawn, and a form can be shown.
         final LaneQuestion laneQuestion = asked == null && view != View.LEVELS && laneAdvice.asks()
                                           && context.session().isChat() && context.userQuestions().canAsk()
                 ? new LaneQuestion(laneAdvice)
                 : null;
 
         final String folder = FOLDER + safe(entity) + "/";
-        // The levels view's middle level, the activities, worked out first (thematic spans and runs), so its questions
+        // The levels view's middle level, the tasks, worked out first (thematic spans and runs), so its questions
         // for the model are counted in the one form asking the user and spent from the same budget (decided by the
         // user, 2026-11-28).
         // What characterising sees of the events: each source's ## Characterise lines applied (never to the tables).
@@ -1017,7 +1019,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The model asked under the characterisation's choice.
         final Map<String, TimelineSpans.Span> spansById = new LinkedHashMap<>();
         built.spans().forEach(span -> spansById.put(span.id(), span));
-        // The activities and themes the model didn't name labelled by what they hold, as the spans are (chat 197).
+        // The tasks and themes the model didn't name labelled by what they hold, as the spans are (chat 197).
         final ThematicSpans.Levels levels = characterisedAsIs == null
                 ? ThematicSpans.Levels.NONE
                 : CodeLabels.themes(themes(context, workspace, themes, characterisedAsIs, config),
@@ -3121,7 +3123,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (themes.cache().size() > before) {
             workspace.write(themes.path(), JsonUtil.writeValueAsString(themes.cache(), false), null);
         }
-        // The activities code grouped by what they share named by the model with the themes, where it named them.
+        // The tasks code grouped by what they share named by the model with the themes, where it named them.
         return levels.named(characterised.themeNames());
     }
 
@@ -3745,11 +3747,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static View view(final ToolCall request) {
         final Object given = argsMap(request).get(VIEW_ARG);
         if (given == null || String.valueOf(given).isBlank()) {
-            return View.ACTIONS;
+            return View.SPANS;
         }
         final View view = View.named(String.valueOf(given));
         if (view == null) {
-            throw new WorkspaceException(VIEW_ARG + " is one of levels, actions or both.");
+            throw new WorkspaceException(VIEW_ARG + " is one of levels, spans or both.");
         }
         return view;
     }
@@ -4377,7 +4379,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (estimate.themeQuestions() > 0) {
             sb.append(estimate.items() > 0
                     ? " and "
-                    : ", about ").append(estimate.themeQuestions()).append(" activity question(s)");
+                    : ", about ").append(estimate.themeQuestions()).append(" task question(s)");
         }
         sb.append(", and names the themes. Quick: code alone, no model calls. Standard (recommended): ")
                 .append(callsAndTime(estimate, estimate.standardCalls()));
@@ -4804,7 +4806,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // --------------------------------------------------------------------------------
 
 
-    // The question asking how to lay out the actions view's lanes where the default collapses, and its answer: asked
+    // The question asking how to lay out the spans view's lanes where the default collapses, and its answer: asked
     // once, in the model effort's form or one of its own.
     private static final class LaneQuestion {
 

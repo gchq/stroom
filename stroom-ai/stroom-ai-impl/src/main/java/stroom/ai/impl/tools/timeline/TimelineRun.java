@@ -65,12 +65,12 @@ import java.util.Set;
 /// @param periods        The periods ([TimelinePeriods]), in time order, each with the model's description where it
 ///                       has one.
 /// @param noise          The noise proposed and the exclusions applied ([TimelineNoise]).
-/// @param levels         The levels view's middle level, its activities ([ThematicSpans]); none for the actions view.
+/// @param levels         The levels view's middle level, its tasks ([ThematicSpans]); none for the spans view.
 /// @param keptFields     The fields kept with the events, as columns of `events.csv` ([TimelineKeptFields]).
 /// @param silences       The sources' silences told apart ([TimelineSilences]): targeted, an outage, or unchecked.
 /// @param skill          The skill in use's name, or null.
 /// @param accounts       The person's other accounts, each decided ([TimelineAccounts]).
-/// @param laneChoice     The actions view's lanes as chosen, each event's values of them and the choices a
+/// @param laneChoice     The spans view's lanes as chosen, each event's values of them and the choices a
 ///                       recommendation is made from ([TimelineLanes]).
 /// @param eventLabels    Each event's label in the imperative, and the spans' ([EventLabels]).
 record TimelineRun(String entity,
@@ -295,19 +295,20 @@ record TimelineRun(String entity,
 
     /// A view: which level the timeline is drawn at.
     enum View {
-        /// The levels chart: themes (what the user was working on, a lane a day or a theme a lane), the activities
-        /// in them and their actions.
+        /// The levels chart: themes (what the user was working on, a lane a day or a theme a lane), the tasks in them
+        /// and their activities.
         LEVELS("activities"),
-        /// The actions: the finest spans, lanes by host (or source).
-        ACTIONS("detail"),
+        /// The finest spans, the activities: lanes by host (or source). Called `actions` for a while, and `detail`
+        /// before that (decided by the user 2026-11-29: `activities` keeps naming the levels view, as it did).
+        SPANS("actions", "detail"),
         /// Both.
-        BOTH(null);
+        BOTH;
 
-        // What an older Stroom called it, read as it; or null.
-        private final String oldName;
+        // What an older Stroom called it, read as it.
+        private final List<String> oldNames;
 
-        View(final String oldName) {
-            this.oldName = oldName;
+        View(final String... oldNames) {
+            this.oldNames = List.of(oldNames);
         }
 
         /// @return Its name in a call.
@@ -315,12 +316,18 @@ record TimelineRun(String entity,
             return name().toLowerCase(Locale.ROOT);
         }
 
+        /// @return What an older Stroom called it, read as it.
+        List<String> oldNames() {
+            return oldNames;
+        }
+
         /// @param given A call's view argument.
-        /// @return The view it names, by its name or the name an older Stroom gave it (case ignored), or null.
+        /// @return The view it names, by its name or a name an older Stroom gave it (case ignored), or null.
         static View named(final String given) {
             final String text = NullSafe.trim(given);
             for (final View view : values()) {
-                if (view.argName().equalsIgnoreCase(text) || text.equalsIgnoreCase(view.oldName)) {
+                if (view.argName().equalsIgnoreCase(text)
+                    || view.oldNames.stream().anyMatch(text::equalsIgnoreCase)) {
                     return view;
                 }
             }

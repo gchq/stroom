@@ -166,7 +166,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 .description(ToolDescription.builder()
                         .general("Puts an activity timeline built in this session on a dashboard, when the user "
                                  + "wants it there rather than in the chat: offers one button that writes its spans "
-                                 + "(actions) or levels table, as it is, as a CSV Data Connection (a dated "
+                                 + "(activities) or levels table, as it is, as a CSV Data Connection (a dated "
                                  + "snapshot, named for the entity and period) with its timeline chart in the "
                                  + "folder the user chooses, then opens the New Dashboard dialog for a dashboard "
                                  + "of a query, the chart and a table a bar's click filters. A Data Connection of "
@@ -179,8 +179,9 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(ENTITY_ARG, "The user (or entity), as the timeline was built for.")
                         .addEnumProperty(TABLE_ARG, TimelineDataConnection.TABLES, "Which table: spans (the "
-                                                                                    + "actions) or levels (themes, "
-                                                                                    + "activities and actions).")
+                                                                                    + "activities) or levels "
+                                                                                    + "(themes, tasks and "
+                                                                                    + "activities).")
                         .addStringProperty(FOLDER_ARG, "Optional: the folder, by UUID or Explorer path, as the "
                                                        + "user chose it.")
                         .required(ENTITY_ARG, TABLE_ARG)

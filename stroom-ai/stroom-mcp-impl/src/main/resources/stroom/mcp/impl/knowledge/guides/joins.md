@@ -135,10 +135,11 @@ for that user alone as the streaming join reads a side, and worked out in code.
   they show when the user was active there, not what had focus. Borderline pairs are listed, not used.
 - Missing events are flagged with counts and examples (unpaired starts and ends, idle starts with no end, a source
   silent while another shows the user active, clocks that disagree), never smoothed over.
-- Three levels: themes (what the user was working on), the activities in them, and the actions (the finest spans
-  and events). Three views (`view`): `actions` (spans.csv, lanes by host or source), `levels` (levels.csv, every
-  level, a lane a day or a theme; turns `characterise` on), `both`. themes.csv has a row per theme per day (`theme`,
-  `theme_label`); events.csv gives each event's finest spans (`span`), its activity (`merged`) and its `theme`. The
+- Four tiers: themes (what the user was working on), the tasks in them (thematic groups and runs), the activities
+  (the finest spans, each with a start and end) and the events (one per Events XML document). Three views (`view`):
+  `spans` (spans.csv, lanes by host or source), `levels` (levels.csv, every level, a lane a day or a theme; turns
+  `characterise` on), `both`. themes.csv has a row per theme per day (`theme`, `theme_label`); events.csv gives each
+  event's finest spans (`span`), its task (`task`) and its `theme`. The
   result gives gantt_chart's arguments for each and says when one is too dense for one chart. With `characterise`:
   themes, spans tied by the documents, pages and terms they share (Leiden clusters), and loose items classified by
   a model outside the conversation, near-duplicate texts asked once. Labels are inferences. The user picks the model effort, once: Quick (code alone; without a form,

@@ -55,10 +55,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
-/// The activities view's middle level (decided with the user 2026-11-26): thematic spans over the finest spans and
-/// runs of point events under them, each naming its parent, so the view has three levels: 1, the activities; 2, the
-/// thematic spans and runs; 3, the finest spans, sessions and events. Generic: statistical and structural only, no
-/// list of sites, processes or vendors.
+/// The levels view's middle level (decided with the user 2026-11-26): thematic spans over the finest spans and
+/// runs of point events under them, each naming its parent, so the view has three levels: 1, the themes; 2, the
+/// tasks (thematic spans and runs); 3, the activities (the finest spans and sessions), with the events under
+/// them. Generic: statistical and structural only, no list of sites, processes or vendors.
 ///
 /// - **Merged in code** where spans on one lane, each within the idle cap of its group so far (others between them
 ///   allowed), share a fact: the same category (a key named so), the same registrable domain, the same document
@@ -75,7 +75,7 @@ import java.util.regex.Pattern;
 ///   it was given, never times, always its evidence ([#check]); a failed check leaves code's result.
 final class ThematicSpans {
 
-    /// The broadest level: the activities (and the periods' bands).
+    /// The broadest level: the themes (and the periods' bands).
     static final int THEMES = 1;
     /// The middle level: thematic spans and runs.
     static final int MERGED = 2;
@@ -215,7 +215,7 @@ final class ThematicSpans {
                      final Map<String, Map<String, Object>> cache,
                      final ToolProgress progress) {
         final List<Span> finest = spans.stream().filter(ThematicSpans::isFinest).toList();
-        progress.report("Grouping " + finest.size() + " span(s) into activities");
+        progress.report("Grouping " + finest.size() + " span(s) into tasks");
         final List<Unit> merged = merged(finest, titles, events, classified, capMs);
         final List<Unit> allRuns = runs(events.values(), classified, names, capMs);
         // A run whose events all share one text signature (the same command again and again) is a theme in code:
@@ -667,7 +667,7 @@ final class ThematicSpans {
             return new Called(answers, null);
         }
         final int count = batches.stream().mapToInt(List::size).sum();
-        progress.report("Grouping into activities: " + count + " question(s) for the model in " + batches.size()
+        progress.report("Grouping into tasks: " + count + " question(s) for the model in " + batches.size()
                         + " call(s)");
         final AtomicInteger done = new AtomicInteger();
         // Each batch's failure by its place, so the one said is the first in the batches' order whatever order
@@ -720,15 +720,15 @@ final class ThematicSpans {
         } catch (final TaskTerminatedException e) {
             throw e;
         } catch (final SideCallException e) {
-            noted(notes, at, "Some activities are code's alone: " + NullSafe.nonBlankStringElse(e.getMessage(),
+            noted(notes, at, "Some tasks are code's alone: " + NullSafe.nonBlankStringElse(e.getMessage(),
                     "the model couldn't be asked") + ".");
             return null;
         } catch (final RuntimeException e) {
-            noted(notes, at, "Some activities are code's alone: the model's answer couldn't be read.");
+            noted(notes, at, "Some tasks are code's alone: the model's answer couldn't be read.");
             return Map.of();
         } finally {
             synchronized (done) {
-                progress.report("Grouping into activities: " + done.incrementAndGet() + " of " + notes.length
+                progress.report("Grouping into tasks: " + done.incrementAndGet() + " of " + notes.length
                                 + " model call(s) done");
             }
         }

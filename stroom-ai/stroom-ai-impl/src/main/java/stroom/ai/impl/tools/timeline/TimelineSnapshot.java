@@ -39,7 +39,7 @@ import java.util.Optional;
 /// @param fromMs        The period's start.
 /// @param toMs          The period's end.
 /// @param zone          The user's zone, e.g. `UTC`.
-/// @param view          The view asked for (levels, actions or both).
+/// @param view          The view asked for (levels, spans or both).
 /// @param lanes         The lanes asked for, or null for the view's default.
 /// @param sources       The sources read, by their names in the result.
 /// @param characterised True if the themes were found, so `theme_label` is filled.

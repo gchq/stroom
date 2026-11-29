@@ -199,6 +199,20 @@ class TestEventLabels {
     }
 
     @Test
+    void aSpanWithNothingToDescribeIsNamedForItsTier() {
+        // The four tiers (decided by the user 2026-11-29: themes, tasks, activities and events): a span of the
+        // finest level, an activity, with nothing to describe is labelled as one.
+        final Event bare = bare("b1");
+        final Event other = bare("b2");
+
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.span(List.of(bare))).isEqualTo("Activity (1 event)");
+        assertThat(labels.span(List.of(bare, other))).isEqualTo("Activity (2 events)");
+        assertThat(labels.span(List.of(bare), " ")).isEqualTo("Activity (1 event)");
+    }
+
+    @Test
     void aThemeIsLabelledByWhatWasDoneAndWhatItsEventsShare() {
         // Chat 197 (2026-11-29): a theme code grouped was titled by its shared value alone ("ledger redesign").
         final Event view = event("t1", "view", "winword.exe", "Ledger redesign.docx - Word", null, null);
@@ -443,6 +457,13 @@ class TestEventLabels {
                         final String text) {
         final Event event = new Event(0L, 0, id, Role.ACTION, kind, "ws-01", process, title, null, object, text,
                 null, null);
+        events.put(id, event);
+        return event;
+    }
+
+    // An event with no role, type, application, title or object: nothing to describe it by.
+    private Event bare(final String id) {
+        final Event event = new Event(0L, 0, id, null, null, "ws-01", null, null, null, null, null, null, null);
         events.put(id, event);
         return event;
     }

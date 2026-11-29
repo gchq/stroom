@@ -354,8 +354,8 @@ final class ActivityCharacterisation {
             progress.report("Characterising: naming " + activityCount(activities.size()) + (themes.isEmpty()
                     ? ""
                     : " and " + themes.size() + (themes.size() == 1
-                            ? " activity"
-                            : " activities")) + " with the model");
+                            ? " task"
+                            : " tasks")) + " with the model");
         }
         final Map<String, String> allLabels = labels(activities, during(placedSoFar, sessions, settings.periods()),
                 themes, classified.cache(), spend.naming()
@@ -1397,7 +1397,7 @@ final class ActivityCharacterisation {
             return null;
         }
         final String left = classified.skipped() + " loose item(s) (" + spend.questionsLeft() + " distinct text(s)) "
-                            + "and " + spend.themesLeft() + " activity question(s)";
+                            + "and " + spend.themesLeft() + " task question(s)";
         return switch (spend.level()) {
             case QUICK -> "Quick effort ran" + (spend.asked()
                     ? ", as the user chose"

@@ -26,17 +26,20 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The timeline's names before the levels were renamed (decided by the user 2026-11-29: themes, activities and
-/// actions, from the broadest), each pointed at the new, and the old argument values read as the new.
+/// The timeline's names before the levels were renamed (decided by the user 2026-11-29: the tiers are themes, tasks,
+/// activities and events, from the broadest), each pointed at the new, and the old argument values read as the new.
 class TestTimelineOldNames {
 
     @Test
     void theOldViewsAreReadAsTheNewOnesAndAnythingElseIsNone() {
         assertThat(View.named("levels")).isEqualTo(View.LEVELS);
-        assertThat(View.named("Actions")).isEqualTo(View.ACTIONS);
+        assertThat(View.named("spans")).isEqualTo(View.SPANS);
+        // No value changed what it names: activities was always the levels view; actions (this morning's name)
+        // and detail (before it) the spans view.
+        assertThat(View.named("Actions")).isEqualTo(View.SPANS);
         assertThat(View.named("both")).isEqualTo(View.BOTH);
         assertThat(View.named(" activities ")).isEqualTo(View.LEVELS);
-        assertThat(View.named("DETAIL")).isEqualTo(View.ACTIONS);
+        assertThat(View.named("DETAIL")).isEqualTo(View.SPANS);
         assertThat(View.named("summary")).isNull();
         assertThat(View.named(null)).isNull();
     }
@@ -48,7 +51,11 @@ class TestTimelineOldNames {
         assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, old))
                 .isEqualTo(Map.of("entity", "pat", "view", "levels", "lanes", "theme"));
         assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, Map.of("view", "detail")))
-                .isEqualTo(Map.of("view", "actions"));
+                .isEqualTo(Map.of("view", "spans"));
+        assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, Map.of("view", "actions")))
+                .isEqualTo(Map.of("view", "spans"));
+        assertThat(TimelineOldNames.inCall(ActivityTimelineTool.NAME, Map.of("view", "actions")))
+                .containsExactly(new Renamed("view", "actions", "spans"));
         assertThat(TimelineOldNames.normalised(ProposeTimelineDashboardTool.NAME, Map.of("table", "activities")))
                 .isEqualTo(Map.of("table", "levels"));
         // The new names, another tool's arguments, and none, as they are.
@@ -66,6 +73,15 @@ class TestTimelineOldNames {
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/spans.csv",
                 "expression", "concat(${activity}, ' ', ${label})"))).containsExactly(new Renamed("column",
                 "activity", "theme"));
+        // The task's membership column (and its kind in the levels table) was merged.
+        assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
+                "groupBy", List.of("merged")))).containsExactly(new Renamed("column", "merged", "task"));
+        assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/levels.csv",
+                "where", List.of(Map.of("column", "kind", "op", "=", "value", "merged")))))
+                .containsExactly(new Renamed("column", "merged", "task"));
+        assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
+                "expression", "concat(${merged}, ' ', ${label})"))).containsExactly(new Renamed("column",
+                "merged", "task"));
         final List<Renamed> drawn = TimelineOldNames.inCall("gantt_chart", Map.of("path",
                 "/outputs/timelines/pat/activities.csv", "lane", "activity_label"));
         assertThat(drawn).containsExactlyInAnyOrder(new Renamed("table", "activities.csv", "themes.csv"),
@@ -76,5 +92,9 @@ class TestTimelineOldNames {
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
                 "title", "Each theme's activity", "groupBy", "theme"))).isEmpty();
         assertThat(TimelineOldNames.inText("daily-activity.csv and themes.csv, by compare_activity")).isEmpty();
+        assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
+                "groupBy", "task"))).isEmpty();
+        assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/compare/merged.csv",
+                "groupBy", "merged"))).isEmpty();
     }
 }

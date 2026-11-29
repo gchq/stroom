@@ -36,7 +36,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
 
-/// The lanes of a timeline's actions view, as the user chooses them (decided by the user 2026-11-27): by `host` (the
+/// The lanes of a timeline's spans view, as the user chooses them (decided by the user 2026-11-27): by `host` (the
 /// default) or `source` as before; by `account` (the logon account: the person's own and each linked one, across
 /// hosts; a source read by person id by its account field, [#logonAccounts]); `combined`
 /// (one lane, each bar's label naming its host, source and account); a pair of those or of fields (e.g.
@@ -58,13 +58,13 @@ final class TimelineLanes {
     static final String THEME = "theme";
     /// What an older Stroom called [#THEME], read as it.
     static final String OLD_THEME = "activity";
-    /// The actions view's lanes by host (its default).
+    /// The spans view's lanes by host (its default).
     static final String HOST = "host";
-    /// The actions view's lanes by source.
+    /// The spans view's lanes by source.
     static final String SOURCE = "source";
-    /// The actions view's lanes by account.
+    /// The spans view's lanes by account.
     static final String ACCOUNT = "account";
-    /// The actions view in one lane.
+    /// The spans view in one lane.
     static final String COMBINED = "combined";
     /// What joins a pair's two parts in a call.
     static final String PAIR = "+";
@@ -81,7 +81,7 @@ final class TimelineLanes {
     /// What the call's lanes argument may be, as its description and errors say.
     static final String CHOICES = "day or theme (the levels view); host (default), source, account, "
                                   + "combined, a pair such as host+account, an indexed field, or an Events XML "
-                                  + "path below Event such as EventSource/Device/IPAddress (the actions view)";
+                                  + "path below Event such as EventSource/Device/IPAddress (the spans view)";
 
     private TimelineLanes() {
         // Static only.
@@ -532,7 +532,7 @@ final class TimelineLanes {
     /// The lanes chosen.
     ///
     /// @param text     As a call and the result give it, e.g. `host+account`.
-    /// @param parts    The actions view's parts (one, or a pair); none for combined, day or theme.
+    /// @param parts    The spans view's parts (one, or a pair); none for combined, day or theme.
     /// @param combined True for one lane.
     record Choice(String text, List<Part> parts, boolean combined) {
 
@@ -541,7 +541,7 @@ final class TimelineLanes {
             parts = List.copyOf(parts);
         }
 
-        /// @return True for by host, the actions view's default (or a choice of the levels view alone).
+        /// @return True for by host, the spans view's default (or a choice of the levels view alone).
         boolean isDefault() {
             return !combined && (parts.isEmpty() || (parts.size() == 1 && parts.getFirst().kind() == Kind.HOST));
         }

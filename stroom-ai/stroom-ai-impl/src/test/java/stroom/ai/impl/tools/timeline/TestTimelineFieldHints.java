@@ -85,10 +85,10 @@ class TestTimelineFieldHints {
     @Test
     void theNoteOfNoObjectOrTitleSaysWhatToGive() {
         assertThat(TimelineFieldHints.noContent(List.of("Object", "Category"))).isEqualTo(
-                "no object or title field, so its events have nothing to group into activities or themes (maybe "
+                "no object or title field, so its events have nothing to group into tasks or themes (maybe "
                 + "Object or Category; give one in the call's sources ({index, object} or {index, title}))");
         assertThat(TimelineFieldHints.noContent(List.of())).isEqualTo(
-                "no object or title field, so its events have nothing to group into activities or themes (give "
+                "no object or title field, so its events have nothing to group into tasks or themes (give "
                 + "one in the call's sources ({index, object} or {index, title}))");
     }
 }

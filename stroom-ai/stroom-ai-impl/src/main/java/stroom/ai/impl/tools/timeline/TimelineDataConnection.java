@@ -41,7 +41,7 @@ public final class TimelineDataConnection {
 
     /// The finest spans' table (`spans.csv`).
     public static final String SPANS = "spans";
-    /// The levels' table: themes, activities and actions (`levels.csv`), drawn a level at a time by the dashboard's
+    /// The levels' table: themes, tasks and activities (`levels.csv`), drawn a level at a time by the dashboard's
     /// level input.
     public static final String LEVELS = "levels";
     /// What an older Stroom called [#LEVELS], read as it.
@@ -183,8 +183,8 @@ public final class TimelineDataConnection {
                + "A snapshot of " + snapshot.entity() + "'s activity timeline ("
                + (SPANS.equals(table)
                 ? "the finest spans: focus sessions, pairs and activity periods"
-                : "its levels: the themes rolled up from the spans, a row per theme per day, the activities in "
-                  + "them and their actions")
+                : "its levels: the themes rolled up from the spans, a row per theme per day, the tasks in "
+                  + "them and their activities")
                + ") for " + local(snapshot.fromMs(), zone) + " to " + local(snapshot.toMs(), zone) + " (" + zone.getId()
                + "), built by Stroom AI's activity_timeline at " + snapshot.built() + " from "
                + (snapshot.sources().isEmpty()

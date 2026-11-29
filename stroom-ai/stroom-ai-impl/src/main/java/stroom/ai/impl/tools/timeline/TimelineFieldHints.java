@@ -151,10 +151,10 @@ final class TimelineFieldHints {
 
     /// @param fields The likely fields of the object or title ([#contentFields]).
     /// @return The source's note where it gives neither, e.g. "no object or title field, so its events have nothing
-    /// to group into activities or themes (maybe Object or Category; give one in the call's sources ({index,
+    /// to group into tasks or themes (maybe Object or Category; give one in the call's sources ({index,
     /// object} or {index, title}))".
     static String noContent(final List<String> fields) {
-        return "no object or title field, so its events have nothing to group into activities or themes ("
+        return "no object or title field, so its events have nothing to group into tasks or themes ("
                + (fields.isEmpty()
                 ? ""
                 : "maybe " + String.join(" or ", fields) + "; ")

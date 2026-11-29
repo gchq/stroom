@@ -39,10 +39,10 @@ import java.util.Objects;
 /// The events a bar of a timeline's chart is made of, for the chat to list in a table when its count of events is
 /// clicked (asked for by the user 2026-11-29, chat 197): read from the timeline's `events.csv`, beside the chart's
 /// table, by its membership columns ([TimelineTables#MEMBERSHIP_COLUMNS]). A finest span's events name it in `span`,
-/// an activity's (a thematic span's or run's) in `merged`, a theme's in `theme` (`activity` in an older Stroom's
-/// tables), a period's in `periods`, and an event of a run is itself (`StreamId:EventId`). A theme or period drawn
-/// in pieces (a piece a day, `a1_2`) is made of its events
-/// in its piece's time, as the chart's table gives it. In time order, at most a cap of them.
+/// a task's (a thematic span's or run's) in `task` (`merged` in an older Stroom's tables), a theme's in `theme`
+/// (`activity` in an older Stroom's tables), a period's in `periods`, and an event of a run is itself
+/// (`StreamId:EventId`). A theme or period drawn in pieces (a piece a day, `a1_2`) is made of its events in its
+/// piece's time, as the chart's table gives it. In time order, at most a cap of them.
 public final class SpanEvents {
 
     /// The most events listed.
@@ -53,6 +53,8 @@ public final class SpanEvents {
     private static final List<String> ID_COLUMNS = List.of("id", "span", "period", "theme", "activity");
     // The theme's column, and what an older Stroom's tables called it.
     private static final List<String> THEME_COLUMNS = List.of("theme", "activity");
+    // The task's column, and what an older Stroom's tables called it.
+    private static final List<String> TASK_COLUMNS = List.of("task", "merged");
 
     private SpanEvents() {
         // Static only.
@@ -147,7 +149,7 @@ public final class SpanEvents {
     // True if an event is of the id: named in a membership column, or it is the event.
     private static boolean isOf(final Map<String, String> event, final String id) {
         return words(event.get("span")).contains(id)
-               || id.equals(NullSafe.string(event.get("merged")).strip())
+               || id.equals(firstColumn(event, TASK_COLUMNS))
                || id.equals(themeOf(event))
                || words(event.get("periods")).contains(id)
                || id.equals(NullSafe.string(event.get("StreamId")).strip() + ":"
@@ -156,7 +158,12 @@ public final class SpanEvents {
 
     // A row's theme: its theme column's, or the one an older Stroom's table named activity; empty for none.
     private static String themeOf(final Map<String, String> row) {
-        return THEME_COLUMNS.stream()
+        return firstColumn(row, THEME_COLUMNS);
+    }
+
+    // The value of the first of the columns a row has, stripped; empty for none.
+    private static String firstColumn(final Map<String, String> row, final List<String> columns) {
+        return columns.stream()
                 .map(row::get)
                 .filter(Objects::nonNull)
                 .map(String::strip)

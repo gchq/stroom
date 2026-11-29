@@ -1184,7 +1184,7 @@ class TestActivityTimelineAnySource {
 
         // Said once, its likely fields named, and the object not named again among the things not mapped.
         assertThat(characterised).contains("no object or title field, so its events have nothing to group into "
-                                           + "activities or themes (maybe Object",
+                                           + "tasks or themes (maybe Object",
                 "give one in the call's sources ({index, object} or {index, title})")
                 .contains("not mapped: host (maybe Host)")
                 .doesNotContain("object (maybe Object)");
@@ -1193,7 +1193,7 @@ class TestActivityTimelineAnySource {
         assertThat(given).doesNotContain("no object or title field");
         // In a chat's result, a line of the source's.
         assertThat(inChat).contains("- Flat: no object or title field, so its events have nothing to group into "
-                                    + "activities or themes (maybe Object");
+                                    + "tasks or themes (maybe Object");
     }
 
     @Test
@@ -1250,7 +1250,7 @@ class TestActivityTimelineAnySource {
             assertThat(levels).filteredOn(child -> row.get("id").equals(child.get("parent")))
                     .hasSizeGreaterThanOrEqualTo(2)
                     .allSatisfy(child -> assertThat(child.get("level")).isEqualTo("3"));
-            assertThat(events).filteredOn(event -> row.get("id").equals(event.get("merged")))
+            assertThat(events).filteredOn(event -> row.get("id").equals(event.get("task")))
                     .hasSize(Integer.parseInt(row.get("events")))
                     .allSatisfy(event -> assertThat(event.get("StreamId")).isNotEmpty());
         }
@@ -1301,7 +1301,7 @@ class TestActivityTimelineAnySource {
         // starts and ends at (the headless checks of 2026-11-29: their bars' ends named only the events' kinds).
         for (final Map<String, String> row : merged) {
             final List<Map<String, String>> members = events.stream()
-                    .filter(event -> row.get("id").equals(event.get("merged")))
+                    .filter(event -> row.get("id").equals(event.get("task")))
                     .toList();
             final String first = members.stream().map(event -> event.get("time")).min(String::compareTo)
                     .orElseThrow();
@@ -1453,7 +1453,7 @@ class TestActivityTimelineAnySource {
             assertThat((List<String>) field.get("enum")).containsExactlyElementsOf(URL_CHOICES);
             assertThat(field).containsEntry("default", URL_RECOMMENDED);
             assertThat(questions.intros.get(questions.forms.indexOf(form))).startsWith("All ")
-                    .endsWith(" span(s) are on one host (ws-09), so the actions view would be one lane. How should "
+                    .endsWith(" span(s) are on one host (ws-09), so the spans view would be one lane. How should "
                               + "its lanes be laid out?");
         });
         assertThat(text).contains("Lanes by url (2 lanes), as the user chose in the form");
@@ -1551,7 +1551,7 @@ class TestActivityTimelineAnySource {
         // The levels view keeps day and theme only.
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "account", "view", "levels")), false)), mcp()).text())
-                .startsWith("Error: lanes account is the actions view's: the levels view's lanes are day, theme or "
+                .startsWith("Error: lanes account is the spans view's: the levels view's lanes are day, theme or "
                             + "combined");
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
@@ -2064,7 +2064,7 @@ class TestActivityTimelineAnySource {
         assertThat(files.content(FOLDER + ActivityTimelineTool.THEMES_FILE).orElseThrow().lines().findFirst()
                 .orElseThrow()).isEqualTo(String.join(",", TimelineTables.ACTIVITY_COLUMNS));
 
-        // The actions view alone: the themes table is still written, empty, and the spans have no theme.
+        // The spans view alone: the themes table is still written, empty, and the spans have no theme.
         final Map<String, Object> detail = json(mcp(), arguments(Map.of("lanes", "source")));
         assertThat((List<Map<String, Object>>) ((Map<String, Object>) detail.get("view")).get("gantt_charts"))
                 .singleElement().satisfies(chart -> assertThat(chart).containsEntry("lane", "lane")
@@ -2075,8 +2075,9 @@ class TestActivityTimelineAnySource {
 
     @Test
     void theOldViewAndLanesNamesGiveWhatTheNewOnesDo() {
-        // Renamed by the user 2026-11-29 (the levels are themes, activities and actions): a skill or chat still
-        // naming the old values gets the same timeline.
+        // Renamed by the user 2026-11-29 (the tiers are themes, tasks, activities and events): a skill or chat still
+        // naming the old values gets the same timeline, and no value changed what it names (activities is still the
+        // levels view; actions and detail the spans view).
         week();
 
         final Map<String, Object> renamed = json(mcp(), arguments(Map.of("view", "levels", "lanes", "theme")));
@@ -2090,16 +2091,18 @@ class TestActivityTimelineAnySource {
                 .singleElement().satisfies(chart -> assertThat(chart).containsEntry("lane", "theme_label")
                         .containsEntry("title", "pat: themes by theme"));
 
-        final Map<String, Object> actions = json(mcp(), arguments(Map.of("view", "actions")));
+        final Map<String, Object> spanView = json(mcp(), arguments(Map.of("view", "spans")));
         final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
+        final Map<String, Object> actions = json(mcp(), arguments(Map.of("view", "actions")));
         final Map<String, Object> detail = json(mcp(), arguments(Map.of("view", "detail")));
 
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow()).isEqualTo(spans);
-        assertThat(detail.get("view")).isEqualTo(actions.get("view"));
-        assertThat((Map<String, Object>) actions.get("view")).containsEntry("view", "actions");
+        assertThat(actions.get("view")).isEqualTo(spanView.get("view"));
+        assertThat(detail.get("view")).isEqualTo(spanView.get("view"));
+        assertThat((Map<String, Object>) spanView.get("view")).containsEntry("view", "spans");
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "summary")), false)), mcp()).text())
-                .startsWith("Error: view is one of levels, actions or both.");
+                .startsWith("Error: view is one of levels, spans or both.");
     }
 
     @Test
@@ -2148,7 +2151,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> result = json(mcp(), arguments(Map.of("timeTo", "2026-11-12T12:00:00Z")));
 
         assertThat((List<String>) ((Map<String, Object>) result.get("view")).get("too_dense")).singleElement()
-                .asString().startsWith("the actions view has 260 bars in 1 lanes, too many for one chart");
+                .asString().startsWith("the spans view has 260 bars in 1 lanes, too many for one chart");
     }
 
     @Test

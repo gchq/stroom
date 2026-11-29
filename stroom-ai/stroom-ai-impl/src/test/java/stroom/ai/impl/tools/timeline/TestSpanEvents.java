@@ -40,7 +40,7 @@ class TestSpanEvents {
             """;
     private static final String EVENTS = """
             time,source,role,kind,host,account,process,title,object,label,StreamId,EventId,type,classified_by,\
-            span,merged,theme,periods
+            span,task,theme,periods
             2026-10-23T01:20:00.000Z,Endpoint,actor,edit,ws-1,qq,winword.exe,Ledger.docx - Word,,Edit Ledger,73369,\
             7,,xml,s1 s2,m1,a1,
             2026-10-23T01:10:00.000Z,Endpoint,actor,view,ws-1,qq,winword.exe,,\\\\fs01\\mail.pst,View mail,73369,8,\
@@ -103,10 +103,10 @@ class TestSpanEvents {
 
     @Test
     void anOlderStroomsTablesNamingTheThemeActivityAreReadToo() throws IOException {
-        // Before the levels were renamed (2026-11-29), the theme's column was activity, in both tables: a chat's
-        // earlier chart still lists its bars' events.
+        // Before the levels were renamed (2026-11-29), the theme's column was activity, in both tables, and the
+        // task's (a thematic span's or run's) merged: a chat's earlier chart still lists its bars' events.
         final String levels = LEVELS.replace("parent,theme,", "parent,activity,");
-        final String events = EVENTS.replace("merged,theme,", "merged,activity,");
+        final String events = EVENTS.replace("task,theme,", "merged,activity,");
 
         for (final String id : List.of("a1", "a1_2", "m1", "s1", "pr1")) {
             assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), id, 500).getEvents())
@@ -118,6 +118,16 @@ class TestSpanEvents {
         }
         assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1", 500).getTotal())
                 .isEqualTo(3);
+    }
+
+    @Test
+    void aTasksEventsAreThoseNamingItInTheTaskColumn() throws IOException {
+        // The four tiers (decided by the user 2026-11-29): a task's events name it in events.csv's task column.
+        assertThat(read("m1", 500).getEvents()).extracting(AiSpanEvent::getLabel)
+                .containsExactly("View mail", "Edit Ledger", "Run build");
+        // Read from an older Stroom's merged column too.
+        assertThat(SpanEvents.read(new StringReader(LEVELS), new StringReader(EVENTS.replace("span,task,",
+                "span,merged,")), "m1", 500).getTotal()).isEqualTo(3);
     }
 
     private static AiSpanEvents read(final String id, final int max) throws IOException {

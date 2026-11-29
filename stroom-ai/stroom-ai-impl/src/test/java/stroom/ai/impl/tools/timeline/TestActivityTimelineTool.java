@@ -383,7 +383,7 @@ class TestActivityTimelineTool {
                 .contains("- idle_start_without_end: 1 idle starts")
                 // Chat 195: the view's chart comes ready for the reply, as gantt_chart gives it: chat 197, a marker
                 // for the reply, the chart kept with the result, not a block for the model to retype.
-                .contains("View 'actions': the chart of " + FOLDER + "spans.csv is drawn ready for your reply, its "
+                .contains("View 'spans': the chart of " + FOLDER + "spans.csv is drawn ready for your reply, its "
                           + "marker at the end of this result. On a dashboard instead")
                 .doesNotContain("draw it in the chat with gantt_chart")
                 .contains(ActivityTimelineTool.CAVEAT)
@@ -566,10 +566,10 @@ class TestActivityTimelineTool {
                 withText, false)), chat(model, agreeing)).text();
         assertThat(agreeing.asked()).singleElement().asString()
                 .isEqualTo("Characterising asks the model, outside this conversation, about 2 loose item(s) (2 "
-                           + "distinct text(s)) and 1 activity question(s), and names the themes. Quick: code alone, "
+                           + "distinct text(s)) and 1 task question(s), and names the themes. Quick: code alone, "
                            + "no model calls. Standard (recommended): about 3 model call(s), about 1 min. Thorough: "
                            + "about 3 model call(s), about 1 min. How much effort? All 4 span(s) are on one host "
-                           + "(ws-01), so the actions view would be one lane. How should its lanes be laid out?");
+                           + "(ws-01), so the spans view would be one lane. How should its lanes be laid out?");
 
         assertThat(first).contains("\"The Q3 proposal\"").contains("sent to the model in 1 call(s) outside this "
                                                                     + "conversation: 2 classified;");
@@ -596,7 +596,7 @@ class TestActivityTimelineTool {
                 withText, false)), chat(model, FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_QUICK)))).text();
         assertThat(declined).contains("Quick effort ran, as the user chose: code alone, no model calls; 2 loose "
-                                      + "item(s) (2 distinct text(s)) and 0 activity question(s) were left to code.");
+                                      + "item(s) (2 distinct text(s)) and 0 task question(s) were left to code.");
         assertThat(calls.get()).isZero();
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
                 false)), chat(model)).text()).contains("Quick effort ran: code alone, no model calls")
@@ -670,8 +670,8 @@ class TestActivityTimelineTool {
                         "Characterising: classifying 2 loose item(s) (2 distinct text(s)) in 1 model call(s)",
                         "Characterising: 1 of 1 model call(s) done",
                         "Writing the timeline's tables");
-        assertThat(said).anyMatch(line -> line.startsWith("Grouping ") && line.endsWith(" into activities"));
-        assertThat(said).anyMatch(line -> line.startsWith("Grouping into activities: 1 question(s) for the model"));
+        assertThat(said).anyMatch(line -> line.startsWith("Grouping ") && line.endsWith(" into tasks"));
+        assertThat(said).anyMatch(line -> line.startsWith("Grouping into tasks: 1 question(s) for the model"));
 
         // The activities' answers as an older Stroom cached them (themes-cache.json) are read where this Stroom's
         // cache is absent, so they aren't asked again; and written back by the new name.
@@ -686,7 +686,7 @@ class TestActivityTimelineTool {
                 context);
 
         assertThat(said).as(String.join("\n", said))
-                .noneMatch(line -> line.startsWith("Grouping into activities: ") && line.contains("for the model"));
+                .noneMatch(line -> line.startsWith("Grouping into tasks: ") && line.contains("for the model"));
     }
 
     @Test
