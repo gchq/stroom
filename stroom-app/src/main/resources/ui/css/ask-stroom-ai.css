@@ -2895,6 +2895,12 @@ a.ai-stroom-link::after {
     white-space: normal;
 }
 
+/* A pinned tooltip's whole name wraps, even a path with no spaces. */
+.ai-gantt-tooltip-name > b {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .ai-gantt-tooltip-swatch {
     flex: none;
 }

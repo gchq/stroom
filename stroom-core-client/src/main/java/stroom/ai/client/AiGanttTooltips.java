@@ -44,9 +44,9 @@ import java.util.function.Consumer;
 ///
 /// A bar's end has its own: its event, when, what it was of, and its bar. An end, or a marker a click doesn't pin
 /// ([AiGanttChart#pins]), whose event is in Stroom (the block's `%% refs`) adds that a click opens it. A bar or a
-/// marker pinned by a click has its tooltip kept open by it ([#pinned]): a button copying its name, the events it
-/// starts and ends at (a marker's own) as links, which open them (each said once, as its link), and its count of
-/// events as a link to a table of them. A hover tooltip is see-through and placed off the row pointed at
+/// marker pinned by a click has its tooltip kept open by it ([#pinned]): its whole name, a button copying it, the
+/// events it starts and ends at (a marker's own) as links, which open them (each said once, as its link), and its
+/// count of events as a link to a table of them. A hover tooltip is see-through and placed off the row pointed at
 /// ([#placement]). A legend item or a lane's label cut short shows its whole name; the chart's help button, how to
 /// use the chart. The lines are worked out apart from the markup, so they can be tested.
 final class AiGanttTooltips {
@@ -110,7 +110,15 @@ final class AiGanttTooltips {
         if (events != null) {
             links.add(events);
         }
-        return html(task.name(), colour, lines(task, gantt, true), null, links, false);
+        return html(pinnedTitle(task), colour, lines(task, gantt, true), null, links, false);
+    }
+
+    /// @param task A task pinned.
+    /// @return Its pinned tooltip's title, which its copy button copies: its whole name where the block carries one
+    /// (`%% name`, where the name on its bar was cut; decided by the user 2026-11-29), else its name as shown. A
+    /// hover tooltip keeps the name as shown.
+    static String pinnedTitle(final Task task) {
+        return task.wholeName();
     }
 
     /// @param task  A task pinned.
@@ -225,7 +233,9 @@ final class AiGanttTooltips {
                                          + "spans, each with a start and end): the spans at that level. A marker "
                                          + "is one event in Stroom, as is each row of a bar's events."));
             lines.add(new Line("Colours", "By relation colours each span as the theme it is part of; By kind "
-                                          + "colours it by what kind of span it is."));
+                                          + "colours it by what kind of span it is; By action (where the chart "
+                                          + "says) colours it by what was done: a marker's event's action, a "
+                                          + "span's commonest."));
             lines.add(new Line("Links", "Show links joins each span to the one it is part of."));
             lines.add(new Line("Legend", "Click a name to pick its spans out."));
         } else {

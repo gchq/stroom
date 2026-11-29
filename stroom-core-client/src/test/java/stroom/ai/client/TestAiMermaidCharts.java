@@ -127,6 +127,36 @@ class TestAiMermaidCharts {
     }
 
     @Test
+    void aChartWhoseSpansSayWhatWasDoneOffersByActionAndAnOlderOneDoesNot() {
+        final String text = """
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Finance :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 | | theme
+                    %% action View
+                """;
+        final String old = """
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Finance :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 | | theme
+                """;
+
+        assertThat(AiMermaidCharts.chart(text)).contains("<option value=\"relation\" selected>By relation</option>"
+                                                         + "<option value=\"kind\">By kind</option><option "
+                                                         + "value=\"action\">By action</option></select>");
+        final String byAction = AiMermaidCharts.chart(text, AiMermaidCharts.parse(text), null, AiGanttChart.WIDTH,
+                true, 1, AiGanttChart.BY_ACTION);
+        assertThat(byAction).contains(AiMermaidCharts.COLOUR_ATTRIBUTE + "=\"action\"",
+                "<option value=\"action\" selected>By action</option>");
+        assertThat(AiMermaidCharts.chart(old)).doesNotContain("By action");
+        // Asked for by action, an older block is drawn by relation.
+        assertThat(AiMermaidCharts.chart(old, AiMermaidCharts.parse(old), null, AiGanttChart.WIDTH, true, 1,
+                AiGanttChart.BY_ACTION)).doesNotContain(AiMermaidCharts.COLOUR_ATTRIBUTE, "By action")
+                .contains("<option value=\"relation\" selected>By relation</option>");
+    }
+
+    @Test
     void theHelpSaysHowToUseTheChartsControls() {
         assertThat(AiGanttTooltips.helpLines(true)).extracting(AiGanttTooltips.Line::label)
                 .containsExactly("Zoom", "Lanes", "Time", "Spans", "Events", "Detail", "Colours", "Links", "Legend",
@@ -138,7 +168,7 @@ class TestAiMermaidCharts {
                                                                 + "Activities (the finest spans, each with a start "
                                                                 + "and end)",
                         "A marker is one event in Stroom, as is each row of a bar's events"))
-                .anySatisfy(value -> assertThat(value).contains("By relation", "By kind"))
+                .anySatisfy(value -> assertThat(value).contains("By relation", "By kind", "By action"))
                 .anySatisfy(value -> assertThat(value).contains("Show links"))
                 .anySatisfy(value -> assertThat(value).contains("open its event"))
                 .anySatisfy(value -> assertThat(value).contains("next or previous period"));

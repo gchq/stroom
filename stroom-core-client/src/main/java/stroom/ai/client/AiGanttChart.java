@@ -46,7 +46,9 @@ import java.util.Set;
 /// the rest grey). A chart with levels colours each task by its level-1 activity (the task it belongs to at the
 /// broadest level, by that task's series where it names one, so a theme's pieces share a colour: a family shares a
 /// colour, so colours never change between levels), or, as the chart's colour scheme chooses, by its kind
-/// (`%% level`'s third part: a theme, a run, a focus session...). The order of the colours is of the whole chart,
+/// (`%% level`'s third part: a theme, a run, a focus session...) or by its action (`%% action`: what was done, e.g.
+/// View, Execute; ignoring case, the commonest actions of the whole chart coloured, the rest grey as "Other
+/// actions"). The order of the colours is of the whole chart,
 /// every level, so a series keeps its colour; the legend lists only the series of the tasks the span and level drawn
 /// show (decided by the user, 2026-11-28).
 ///
@@ -190,6 +192,11 @@ final class AiGanttChart {
     static final String BY_RELATION = "relation";
     /// The colour scheme colouring a chart with levels by each task's kind.
     static final String BY_KIND = "kind";
+    /// The colour scheme colouring a chart with levels by what was done in each task (`%% action`; decided by the
+    /// user 2026-11-29): a marker's event's action, a span's events' commonest, the same word as its label shows.
+    static final String BY_ACTION = "action";
+    /// What the legend calls the actions past the coloured ones, and the tasks of none, by action.
+    static final String OTHER_ACTIONS = "Other actions";
     /// The level of detail a chart with levels is first drawn at: the broadest.
     static final int FIRST_LEVEL = 1;
 
@@ -655,6 +662,61 @@ final class AiGanttChart {
     /// @return The class of its colour, as it is drawn.
     static String seriesClass(final Task task, final MermaidGantt gantt, final String scheme) {
         return Colours.of(gantt, scheme).classOf(task);
+    }
+
+    /// @param value A colour scheme as a chart's element or drop-down holds it, or null.
+    /// @return It as one of the schemes: [#BY_KIND], [#BY_ACTION], else [#BY_RELATION] (the default).
+    static String scheme(final String value) {
+        if (BY_KIND.equals(value)) {
+            return BY_KIND;
+        }
+        return BY_ACTION.equals(value)
+                ? BY_ACTION
+                : BY_RELATION;
+    }
+
+    /// @param gantt A chart.
+    /// @return True if any of its tasks says what was done in it (`%% action`), so it can be coloured by action; an
+    /// older block, with none, isn't offered that scheme.
+    static boolean hasActions(final MermaidGantt gantt) {
+        for (final Section section : gantt.getSections()) {
+            for (final Task task : section.tasks()) {
+                if (task.action() != null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// @param gantt A chart, every level of it.
+    /// @return Its actions as coloured by action: grouped ignoring case (each as first spelt), the most tasks
+    /// first, a tie in the order first seen; the first [#COLOURS] take a colour each, the rest grey.
+    static List<String> actions(final MermaidGantt gantt) {
+        final Map<String, String> spelt = new HashMap<>();
+        final Map<String, Integer> counts = new HashMap<>();
+        final List<String> order = new ArrayList<>();
+        for (final Section section : gantt.getSections()) {
+            for (final Task task : section.tasks()) {
+                if (task.action() == null) {
+                    continue;
+                }
+                final String key = task.action().toLowerCase();
+                if (!spelt.containsKey(key)) {
+                    spelt.put(key, task.action());
+                    order.add(key);
+                }
+                counts.put(key, counts.getOrDefault(key, 0) + 1);
+            }
+        }
+        final List<String> ranked = new ArrayList<>(order);
+        // A stable sort: a tie keeps the order first seen.
+        ranked.sort((a, b) -> Integer.compare(counts.get(b), counts.get(a)));
+        final List<String> names = new ArrayList<>();
+        for (final String key : ranked) {
+            names.add(spelt.get(key));
+        }
+        return names;
     }
 
     /// @param name  A series' name.
@@ -1468,7 +1530,9 @@ final class AiGanttChart {
         if (shown.contains(OTHER) && !colours.names().contains(OTHER)) {
             otherShown = true;
         }
-        if (otherShown || others > 0) {
+        if (colours.byAction() && (otherShown || others > 0)) {
+            entries.add(new LegendEntry(OTHER_ACTIONS, GREY));
+        } else if (otherShown || others > 0) {
             entries.add(new LegendEntry(otherShown && others == 0
                     ? OTHER
                     : (otherShown
@@ -1590,7 +1654,7 @@ final class AiGanttChart {
     // A child's shade of its parent's colour, coloured by relation (where it shares its parent's colour); none
     // otherwise.
     private static String shade(final Task task, final Drawing drawing) {
-        if (!drawing.levels() || drawing.colours().byKind()) {
+        if (!drawing.levels() || !drawing.colours().byRelation()) {
             return "";
         }
         final int shade = AiGanttHierarchy.shadeOf(task, drawing.gantt());
@@ -1858,16 +1922,20 @@ final class AiGanttChart {
         private final List<String> names;
         private final Map<String, Task> byId;
         private final boolean levels;
-        private final boolean byKind;
+        private final String scheme;
+        // By action: each action's name in the legend, by its spelling ignoring case.
+        private final Map<String, String> actionNames;
 
         private Colours(final List<String> names,
                         final Map<String, Task> byId,
                         final boolean levels,
-                        final boolean byKind) {
+                        final String scheme,
+                        final Map<String, String> actionNames) {
             this.names = names;
             this.byId = byId;
             this.levels = levels;
-            this.byKind = byKind;
+            this.scheme = scheme;
+            this.actionNames = actionNames;
         }
 
         static Colours of(final MermaidGantt gantt, final String scheme) {
@@ -1880,7 +1948,19 @@ final class AiGanttChart {
                     }
                 }
             }
-            final Colours colours = new Colours(new ArrayList<>(), byId, levels, levels && BY_KIND.equals(scheme));
+            final String chosen = levels
+                    ? scheme(scheme)
+                    : BY_RELATION;
+            final Map<String, String> actionNames = new HashMap<>();
+            final List<String> names = new ArrayList<>();
+            if (BY_ACTION.equals(chosen)) {
+                // The commonest actions first, so they take the colours.
+                for (final String action : actions(gantt)) {
+                    actionNames.put(action.toLowerCase(), action);
+                    names.add(action);
+                }
+            }
+            final Colours colours = new Colours(names, byId, levels, chosen, actionNames);
             for (final Section section : gantt.getSections()) {
                 for (final Task task : section.tasks()) {
                     final String series = colours.seriesOf(task);
@@ -1900,8 +1980,14 @@ final class AiGanttChart {
             return names;
         }
 
-        boolean byKind() {
-            return byKind;
+        // True for the colours of each task's level-1 theme (the default), where a child is a shade of its parent.
+        boolean byRelation() {
+            return BY_RELATION.equals(scheme);
+        }
+
+        // True for the colours of what was done in each task.
+        boolean byAction() {
+            return BY_ACTION.equals(scheme);
         }
 
         String classOf(final Task task) {
@@ -1926,16 +2012,24 @@ final class AiGanttChart {
 
         // A task's series: in a chart without levels, the series it names (`%% series`), else its name less the
         // count of events it ends in (so a span's label with 2 events and with 4 share a colour, as gantt_chart
-        // keeps them as one label); by kind, its kind (Other for none); by relation, the level-1 task it belongs to
+        // keeps them as one label); by kind, its kind (Other for none); by action, its action as the legend names it
+        // (ignoring case; Other for none); by relation, the level-1 task it belongs to
         // (itself for one): the series that names, else its name (so a theme's pieces, a bar a day each labelled by
         // its own, share a colour, as gantt_chart keeps them as one label), Other for a finer task in none.
         String seriesOf(final Task task) {
             if (!levels) {
                 return ownSeries(task);
-            } else if (byKind) {
+            } else if (BY_KIND.equals(scheme)) {
                 return task.kind() == null
                         ? OTHER
                         : task.kind();
+            } else if (byAction()) {
+                final String action = task.action() == null
+                        ? null
+                        : actionNames.get(task.action().toLowerCase());
+                return action == null
+                        ? OTHER
+                        : action;
             }
             final Task root = rootOf(task);
             if (root == null) {

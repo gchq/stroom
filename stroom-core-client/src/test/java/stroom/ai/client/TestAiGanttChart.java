@@ -974,6 +974,90 @@ class TestAiGanttChart {
         assertThat(AiGanttChart.levelName(3, 4)).isEqualTo("Level 3");
     }
 
+    @Test
+    void byActionEachSpanIsColouredByWhatWasDoneIgnoringCaseTheCommonestFirst() {
+        // Decided by the user 2026-11-29: a third scheme, by the events' action, at every level.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section host
+                    Finance :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 | | theme
+                    %% action Execute
+                    Sites :m1, 2026-11-23 09:10:00, 2026-11-23 09:40:00
+                    %% level 2 | a1 | task
+                    %% action View
+                    Chrome :s1, 2026-11-23 09:10:00, 2026-11-23 09:20:00
+                    %% level 3 | m1 | focus session
+                    %% action view
+                    Report :milestone, s2, 2026-11-23 09:30:00, 0d
+                    %% level 3 | m1
+                    %% action VIEW
+                    Word :s3, 2026-11-23 10:10:00, 2026-11-23 10:20:00
+                    %% level 3 | a1 | focus session
+                    %% action Execute
+                    Idle :s4, 2026-11-23 10:30:00, 2026-11-23 10:40:00
+                    %% level 3 | a1
+                """);
+
+        // View four times (any case, its first spelling kept), Execute twice: View takes the first colour.
+        assertThat(AiGanttChart.actions(gantt)).containsExactly("View", "Execute");
+        assertThat(AiGanttChart.hasActions(gantt)).isTrue();
+        assertThat(AiGanttChart.seriesClass(taskById(gantt, "m1"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo(AiGanttChart.seriesClass(taskById(gantt, "s1"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo(AiGanttChart.seriesClass(taskById(gantt, "s2"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo("ai-gantt-c1");
+        assertThat(AiGanttChart.seriesClass(taskById(gantt, "a1"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo(AiGanttChart.seriesClass(taskById(gantt, "s3"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo("ai-gantt-c2");
+        // A span of no action is grey, in the legend as the other actions.
+        assertThat(AiGanttChart.seriesClass(taskById(gantt, "s4"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo("ai-gantt-other");
+        final String finest = AiGanttChart.svg(gantt, settings(3, null, false, null, AiGanttChart.BY_ACTION));
+        assertThat(legend(finest)).containsExactly("View", "Execute", AiGanttChart.OTHER_ACTIONS);
+        // No shades of a parent's colour: a child is its own action's.
+        assertThat(finest).doesNotContain(AiGanttChart.SHADE_CLASS);
+        // At the broadest level, the theme's own action.
+        assertThat(legend(AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_ACTION))))
+                .containsExactly("Execute");
+        // By relation, as before.
+        assertThat(legend(AiGanttChart.svg(gantt, settings(3, null, false, null, AiGanttChart.BY_RELATION))))
+                .containsExactly("Finance");
+    }
+
+    @Test
+    void byActionTheActionsPastTheColoursAreGreyAsOtherActionsAndATieGoesToTheFirstSeen() {
+        final StringBuilder text = new StringBuilder("gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n");
+        for (int i = 0; i < 10; i++) {
+            text.append("    t").append(i).append(" :s").append(i).append(", 2026-11-23 09:0").append(i)
+                    .append(":00, 2026-11-23 09:0").append(i).append(":30\n    %% level 1 |\n    %% action Act")
+                    .append(i).append('\n');
+        }
+        final MermaidGantt gantt = MermaidGanttParser.parse(text.toString());
+
+        assertThat(AiGanttChart.actions(gantt)).startsWith("Act0", "Act1").hasSize(10);
+        assertThat(AiGanttChart.seriesClass(taskById(gantt, "s0"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo("ai-gantt-c1");
+        assertThat(AiGanttChart.seriesClass(taskById(gantt, "s7"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo("ai-gantt-c8");
+        assertThat(AiGanttChart.seriesClass(taskById(gantt, "s8"), gantt, AiGanttChart.BY_ACTION))
+                .isEqualTo("ai-gantt-other");
+        assertThat(legend(AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_ACTION))))
+                .hasSize(AiGanttChart.COLOURS + 1).endsWith(AiGanttChart.OTHER_ACTIONS);
+    }
+
+    @Test
+    void aSchemeIsReadAsOneOfTheThreeAndAnOlderBlockHasNoActions() {
+        assertThat(AiGanttChart.scheme("kind")).isEqualTo(AiGanttChart.BY_KIND);
+        assertThat(AiGanttChart.scheme("action")).isEqualTo(AiGanttChart.BY_ACTION);
+        assertThat(AiGanttChart.scheme("relation")).isEqualTo(AiGanttChart.BY_RELATION);
+        assertThat(AiGanttChart.scheme(null)).isEqualTo(AiGanttChart.BY_RELATION);
+        assertThat(AiGanttChart.scheme("bogus")).isEqualTo(AiGanttChart.BY_RELATION);
+        final MermaidGantt old = MermaidGanttParser.parse("gantt\n    t :a1, 2026-11-23, 1d\n    %% level 1 |\n");
+        assertThat(AiGanttChart.hasActions(old)).isFalse();
+        assertThat(AiGanttChart.actions(old)).isEmpty();
+    }
+
     private static AiGanttChart.Settings settings(final int level,
                                                   final long[] view,
                                                   final boolean links,

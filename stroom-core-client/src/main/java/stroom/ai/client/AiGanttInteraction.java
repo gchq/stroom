@@ -263,11 +263,10 @@ final class AiGanttInteraction {
     }
 
     /// @param chart A chart's element.
-    /// @return Its colour scheme: [AiGanttChart#BY_KIND] where chosen, else [AiGanttChart#BY_RELATION].
+    /// @return Its colour scheme: [AiGanttChart#BY_KIND] or [AiGanttChart#BY_ACTION] where chosen, else
+    /// [AiGanttChart#BY_RELATION].
     static String schemeOf(final Element chart) {
-        return AiGanttChart.BY_KIND.equals(chart.getAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE))
-                ? AiGanttChart.BY_KIND
-                : AiGanttChart.BY_RELATION;
+        return AiGanttChart.scheme(chart.getAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE));
     }
 
     /// @param chart A chart's element.
@@ -493,8 +492,9 @@ final class AiGanttInteraction {
             chart.setAttribute(AiMermaidCharts.LEVEL_ATTRIBUTE, String.valueOf(AiGanttChart.level(level,
                     gantt.maxLevel())));
         } else if (target.hasClassName(AiMermaidCharts.COLOUR_CLASS)) {
-            if (AiGanttChart.BY_KIND.equals(value)) {
-                chart.setAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE, AiGanttChart.BY_KIND);
+            final String scheme = AiGanttChart.scheme(value);
+            if (!AiGanttChart.BY_RELATION.equals(scheme)) {
+                chart.setAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE, scheme);
             } else {
                 chart.removeAttribute(AiMermaidCharts.COLOUR_ATTRIBUTE);
             }

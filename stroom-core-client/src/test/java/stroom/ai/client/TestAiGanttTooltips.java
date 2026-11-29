@@ -112,6 +112,34 @@ class TestAiGanttTooltips {
     }
 
     @Test
+    void aPinnedTooltipsTitleAndCopyAreTheWholeNameAndAHoversTheNameAsShown() {
+        // Decided by the user 2026-11-29: a bar's name cut on the server is carried whole (`%% name`).
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Execute/Termin…16 OUTLOOK.EXE :a1, 2026-11-23 09:00:00, 2026-11-23 10:00:00
+                    %% refs 10:1 | 10:2
+                    %% level 1 | | theme
+                    %% name Execute/Terminate C:\\Program Files\\Office16\\OUTLOOK.EXE
+                    Short :a2, 2026-11-23 11:00:00, 2026-11-23 12:00:00
+                    %% refs 10:3 | 10:4
+                    %% level 1 | | theme
+                """);
+        final Task cut = gantt.getSections().getFirst().tasks().get(0);
+        final Task whole = gantt.getSections().getFirst().tasks().get(1);
+        final String full = "Execute/Terminate C:\\Program Files\\Office16\\OUTLOOK.EXE";
+
+        assertThat(AiGanttTooltips.pinnedTitle(cut)).isEqualTo(full);
+        assertThat(AiGanttTooltips.pinnedTitle(whole)).isEqualTo("Short");
+        assertThat(AiGanttTooltips.pinned(cut, gantt, "ai-gantt-c1").asString())
+                .contains("<b>" + full + "</b>", AiGanttTooltips.COPY_TEXT_ATTRIBUTE + "=\"" + full + "\"");
+        assertThat(AiGanttTooltips.pinned(whole, gantt, "ai-gantt-c1").asString())
+                .contains(AiGanttTooltips.COPY_TEXT_ATTRIBUTE + "=\"Short\"");
+        assertThat(AiGanttTooltips.task(cut, gantt, "ai-gantt-c1").asString())
+                .contains("Execute/Termin…16 OUTLOOK.EXE").doesNotContain("Program Files");
+    }
+
+    @Test
     void anEndOrAMarkerWhoseEventIsInStroomSaysAClickOpensIt() {
         final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
 
