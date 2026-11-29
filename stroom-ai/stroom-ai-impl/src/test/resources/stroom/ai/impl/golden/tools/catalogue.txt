@@ -3180,7 +3180,7 @@ offered in modes:
 
 ### Description
 
-Puts an activity timeline built in this session on a dashboard, when the user wants it there rather than in the chat: offers one button that writes its spans (activities) or levels table, as it is, as a CSV Data Connection (a dated snapshot, named for the entity and period) with its timeline chart in the folder the user chooses, then opens the New Dashboard dialog for a dashboard of a query, the chart and a table a bar's click filters. A Data Connection of an earlier run for the same entity and table there is replaced. It holds the user's activity: anyone who can view the folder can read it. Omit folder to ask the user (the attached dashboard's folder suggested).
+Puts an activity timeline built in this session on a dashboard, when the user wants it there rather than in the chat: offers one button that writes its spans (activities) or levels table, as it is, as a CSV Data Connection (a dated snapshot, named for the entity and period) with its timeline chart in the folder the user chooses, then opens the New Dashboard dialog for a dashboard of a query, the chart and a table a bar's click filters. Each build gets its own (an earlier build's are left for their dashboards). It holds the user's activity: anyone who can view the folder can read it. Omit folder to ask the user (the attached dashboard's folder suggested).
 
 ### Parameters
 

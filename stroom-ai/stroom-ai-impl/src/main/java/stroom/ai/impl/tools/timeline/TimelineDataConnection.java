@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// How a timeline's table is written as a CSV Data Connection (stroom#6010), so a dashboard can query it: the
@@ -54,6 +55,8 @@ public final class TimelineDataConnection {
     private static final String PREFIX = "Timeline ";
     // A name Stroom's explorer takes: its characters, as the UI's name pattern allows them.
     private static final Pattern NOT_IN_NAME = Pattern.compile("[^A-Za-z0-9_\\- .()]");
+    // A timeline's name: what is before its table, the table, and any number.
+    private static final Pattern NUMBERED = Pattern.compile("^(.*) \\(([^() ]+)(?: \\d+)?\\)$");
     private static final Map<String, DataColumnType> SPAN_TYPES = Map.of(
             "start", DataColumnType.DATE,
             "end", DataColumnType.DATE,
@@ -133,8 +136,8 @@ public final class TimelineDataConnection {
                 : " to " + last) + " (" + table + ")";
     }
 
-    /// Says whether a name is that of a timeline's Data Connection of the same entity and table, for any period: one
-    /// a re-run of the timeline replaces.
+    /// Says whether a name is that of a timeline's Data Connection of the same entity and table, for any period and
+    /// with any number ([#numbered]): an earlier build's, left as it is for the dashboards built on it.
     ///
     /// @param name   A document's name.
     /// @param entity The user (or entity).
@@ -142,7 +145,28 @@ public final class TimelineDataConnection {
     /// @return True if it is.
     public static boolean isFor(final String name, final String entity, final String table) {
         final String text = NullSafe.string(name);
-        return text.startsWith(namePrefix(entity)) && text.endsWith(" (" + table + ")");
+        return text.startsWith(namePrefix(entity)) && (text.endsWith(" (" + table + ")")
+                                                       || Pattern.compile(" \\(" + Pattern.quote(table)
+                                                                          + " \\d+\\)$").matcher(text).find());
+    }
+
+    /// A timeline's name ([#name]) numbered, for a build whose name another build's documents already hold in the
+    /// folder (decided with the user 2026-11-30: each build gets its own Data Connection and Visualisation).
+    ///
+    /// @param name   A timeline's name, numbered or not.
+    /// @param number 1 for the name unnumbered; else the number, after the table, e.g. `Timeline sam.patel
+    ///               2026-10-20 to 2026-10-26 (spans 2)`.
+    /// @return The name with that number.
+    public static String numbered(final String name, final int number) {
+        final Matcher matcher = NUMBERED.matcher(NullSafe.string(name));
+        if (!matcher.matches()) {
+            return number <= 1
+                    ? name
+                    : name + " " + number;
+        }
+        return matcher.group(1) + " (" + matcher.group(2) + (number <= 1
+                ? ""
+                : " " + number) + ")";
     }
 
     /// @param given A call's table argument.
@@ -190,7 +214,7 @@ public final class TimelineDataConnection {
                + (snapshot.sources().isEmpty()
                 ? "its sources"
                 : String.join(", ", snapshot.sources()))
-               + ". It holds the user's activity, and isn't updated: run the timeline again to replace it. Times are "
+               + ". It holds the user's activity, and isn't updated: building the timeline again writes a new one beside it. Times are "
                + "UTC.";
     }
 

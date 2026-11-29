@@ -300,23 +300,24 @@ class TestUserActionService {
         final DashboardConfig config = DashboardConfig.builder().build();
         final ExplorerNode node = ExplorerNode.builder().docRef(folder).build();
         Mockito.when(timelineDashboards.write(CHAT, folder, "Timeline jsmith (spans)", plan)).thenReturn(
-                new TimelineDashboards.Written(new DocRef("DataConnection", "dc", "Timeline jsmith (spans)"),
-                        new DocRef("Visualisation", "vis", "Timeline jsmith (spans)"), null, config, node));
+                // Numbered: another build's documents took the name after the button was offered.
+                new TimelineDashboards.Written(new DocRef("DataConnection", "dc", "Timeline jsmith (spans 2)"),
+                        new DocRef("Visualisation", "vis", "Timeline jsmith (spans 2)"), null, config, node));
         storeResult(timelineDashboard(folder, plan));
 
         final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "t1");
 
         assertThat(result.isDone()).isTrue();
-        assertThat(result.getCreateDashboardName()).isEqualTo("Timeline jsmith (spans)");
+        assertThat(result.getCreateDashboardName()).isEqualTo("Timeline jsmith (spans 2)");
         assertThat(result.getCreateDashboardConfig()).isSameAs(config);
         assertThat(result.getCreateDashboardFolder()).isSameAs(node);
         // The button can be used again (e.g. after the dialog was cancelled): it writes the same documents again.
         Mockito.verify(aiDao, Mockito.never()).compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(),
                 Mockito.anyString());
         Mockito.verify(auditLog).processed(Mockito.eq(ToolSession.chat(CHAT)),
-                Mockito.eq(new DocRef("DataConnection", "dc", "Timeline jsmith (spans)")),
+                Mockito.eq(new DocRef("DataConnection", "dc", "Timeline jsmith (spans 2)")),
                 Mockito.eq(UserActionService.WRITE_TIMELINE_COMMAND), Mockito.anyString(),
-                Mockito.startsWith("Created Data Connection 'Timeline jsmith (spans)'"), Mockito.eq(true));
+                Mockito.startsWith("Created Data Connection 'Timeline jsmith (spans 2)'"), Mockito.eq(true));
         Mockito.verify(aiService).storeMessage(Mockito.eq(CHAT), Mockito.eq(AiMessageType.STEER_MESSAGE),
                 Mockito.contains("I wrote the timeline to Folder 'Case 12'"));
     }
@@ -341,7 +342,7 @@ class TestUserActionService {
 
     private static TimelineDashboardPlan timelinePlan() {
         return new TimelineDashboardPlan("jsmith", "spans", "/outputs/timelines/jsmith/spans.csv", "abc", 2, 0L, 1L,
-                "A snapshot.", Map.of("start", "start", "end", "end", "label", "label"), null, null);
+                "A snapshot.", Map.of("start", "start", "end", "end", "label", "label"), null);
     }
 
     private static UserActionRecord timelineDashboard(final DocRef folder, final TimelineDashboardPlan plan) {

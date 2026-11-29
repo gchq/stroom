@@ -16,7 +16,6 @@
 
 package stroom.ai.impl.tools.timeline;
 
-import stroom.docref.DocRef;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
@@ -36,8 +35,6 @@ import java.util.Map;
 /// @param toMs        The period's end.
 /// @param description The Data Connection's description.
 /// @param mappings    The column the timeline chart draws for each of its roles, by role id.
-/// @param replace     The Data Connection of an earlier run for the same entity and table that it replaces (and
-///                    renames), or null to write a new one.
 /// @param laneTitle   What the lanes are, the chart's lane axis title and the table's lane column header (e.g.
 ///                    `Device host name (host.name)`), or null for the lane column's name.
 /// @param incomplete  Why the timeline is incomplete ([TimelineCompleteness]): the chart's title says so; empty if
@@ -51,7 +48,6 @@ public record TimelineDashboardPlan(String entity,
                                     long toMs,
                                     String description,
                                     Map<String, String> mappings,
-                                    DocRef replace,
                                     String laneTitle,
                                     List<String> incomplete) {
 
@@ -72,7 +68,6 @@ public record TimelineDashboardPlan(String entity,
     /// @param toMs        The period's end.
     /// @param description The Data Connection's description.
     /// @param mappings    The column the timeline chart draws for each of its roles, by role id.
-    /// @param replace     The Data Connection it replaces, or null.
     /// @param laneTitle   What the lanes are, or null.
     public TimelineDashboardPlan(final String entity,
                                  final String table,
@@ -83,9 +78,8 @@ public record TimelineDashboardPlan(String entity,
                                  final long toMs,
                                  final String description,
                                  final Map<String, String> mappings,
-                                 final DocRef replace,
                                  final String laneTitle) {
-        this(entity, table, path, hash, rows, fromMs, toMs, description, mappings, replace, laneTitle, List.of());
+        this(entity, table, path, hash, rows, fromMs, toMs, description, mappings, laneTitle, List.of());
     }
 
     /// @return The chart's title: `Timeline`, marked where the timeline is incomplete.

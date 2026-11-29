@@ -97,9 +97,9 @@ class TestTimelineCompleteness {
         assertThat(TimelineCompleteness.title("jsmith: spans by host", List.of())).isEqualTo("jsmith: spans by host");
         assertThat(TimelineCompleteness.title(null, List.of("x"))).isNull();
         assertThat(new TimelineDashboardPlan("jsmith", TimelineDataConnection.SPANS, "/p", "h", 1, 0, 1, "d",
-                Map.of("label", "label"), null, null, List.of("x")).chartTitle()).isEqualTo("Timeline (incomplete)");
+                Map.of("label", "label"), null, List.of("x")).chartTitle()).isEqualTo("Timeline (incomplete)");
         assertThat(new TimelineDashboardPlan("jsmith", TimelineDataConnection.SPANS, "/p", "h", 1, 0, 1, "d",
-                Map.of("label", "label"), null, null).chartTitle()).isEqualTo("Timeline");
+                Map.of("label", "label"), null).chartTitle()).isEqualTo("Timeline");
     }
 
     @Test
@@ -107,7 +107,7 @@ class TestTimelineCompleteness {
         final TimelineSnapshot snapshot = new TimelineSnapshot("jsmith", 0, 1, "UTC", "detail", null, List.of("A"),
                 false, 2, Map.of(), List.of("reading cut short"));
         final TimelineDashboardPlan plan = new TimelineDashboardPlan("jsmith", TimelineDataConnection.SPANS, "/p",
-                "h", 1, 0, 1, "d", Map.of("label", "label"), null, null, List.of("reading cut short"));
+                "h", 1, 0, 1, "d", Map.of("label", "label"), null, List.of("reading cut short"));
 
         assertThat(JsonUtil.readValue(JsonUtil.writeValueAsString(snapshot, false),
                 TimelineSnapshot.class).incomplete()).containsExactly("reading cut short");

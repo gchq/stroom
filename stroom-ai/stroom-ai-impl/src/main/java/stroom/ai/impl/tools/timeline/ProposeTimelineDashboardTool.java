@@ -48,9 +48,6 @@ import stroom.docref.DocRef;
 import stroom.explorer.shared.ExplorerConstants;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.search.elastic.shared.ElasticIndexDoc;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.visualisation.shared.VisualisationDoc;
 
@@ -87,14 +84,12 @@ import java.util.stream.Collectors;
 /// its tables already hold, and `propose_dashboard` reads data sources, never the workspace; so this is a tool of its
 /// own in the timelines group, offered only once the group is turned on.
 ///
-/// A re-run of the timeline for the same entity and table offers to replace the earlier run's Data Connection in
-/// the folder (rewritten and renamed for the new period). Needs Create (Data Connection and Visualisation) in the
-/// folder, and Edit on a Data Connection it replaces, checked before the button is offered. One an older Stroom
-/// wrote with other columns (`activity_label` before `theme_label`) is left as it is for the dashboards built on it,
-/// and a new one written beside it.
+/// Each build of the timeline gets its own Data Connection and Visualisation (decided with the user 2026-11-30): an
+/// earlier build's in the folder, of any period or columns (an older Stroom's `activity_label` before
+/// `theme_label`), is left as it is for the dashboards built on it, and a name it holds is numbered for the new one
+/// ([TimelineDashboards#choose]); offering the same build again names its own documents, which the button rewrites.
+/// Needs Create (Data Connection and Visualisation) in the folder, checked before the button is offered.
 public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
-
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ProposeTimelineDashboardTool.class);
 
     static final String NAME = "propose_timeline_dashboard";
     static final String ENTITY_ARG = ActivityTimelineTool.ENTITY_ARG;
@@ -133,9 +128,9 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
     @Override
     public ToolPermissions permissions() {
         return ToolPermissions.builder()
-                .note("Offered only if the user may create a Data Connection and a Visualisation in the folder "
-                      + "(and edit the Data Connection it replaces); the button writes them as the user, and the "
-                      + "New Dashboard dialog checks the dashboard's folder.")
+                .note("Offered only if the user may create a Data Connection and a Visualisation in the folder; "
+                      + "the button writes them as the user, and the New Dashboard dialog checks the dashboard's "
+                      + "folder.")
                 .build();
     }
 
@@ -169,8 +164,8 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                                  + "(activities) or levels table, as it is, as a CSV Data Connection (a dated "
                                  + "snapshot, named for the entity and period) with its timeline chart in the "
                                  + "folder the user chooses, then opens the New Dashboard dialog for a dashboard "
-                                 + "of a query, the chart and a table a bar's click filters. A Data Connection of "
-                                 + "an earlier run for the same entity and table there is replaced. It holds the "
+                                 + "of a query, the chart and a table a bar's click filters. Each build gets its own "
+                                 + "(an earlier build's are left for their dashboards). It holds the "
                                  + "user's activity: anyone who can view the folder can read it. Omit folder to "
                                  + "ask the user")
                         .chatOnly(" (the attached dashboard's folder suggested)")
@@ -278,25 +273,22 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         }
 
         final List<ExplorerNode> children = documentAccess.children(folder);
+        final String description = TimelineDataConnection.description(snapshot, table);
+        final String hash = ProposeCodeChangeTool.sha256(rows.csv());
+        final TimelineDashboards.Choice choice = TimelineDashboards.choose(children, TimelineDataConnection.name(
+                        snapshot.entity(), snapshot.fromMs(), snapshot.toMs(),
+                        TimelineDataConnection.zone(snapshot.zone()), table),
+                doc -> TimelineDashboards.isThisBuilds(documentAccess, doc, description, hash));
+        final String name = choice.name();
+        // Earlier builds' are left for the dashboards built on them.
         final List<DocRef> earlier = children.stream()
                 .map(ExplorerNode::getDocRef)
                 .filter(doc -> doc != null && DataConnectionDoc.TYPE.equals(doc.getType())
-                               && TimelineDataConnection.isFor(doc.getName(), snapshot.entity(), table))
+                               && TimelineDataConnection.isFor(doc.getName(), snapshot.entity(), table)
+                               && !doc.equals(choice.own()))
                 .toList();
-        // One an older Stroom wrote with other columns is left for the dashboards built on it.
-        final List<DocRef> older = earlier.stream().filter(doc -> !holdsColumns(doc, table)).toList();
-        final DocRef replace = earlier.stream().filter(doc -> !older.contains(doc)).findFirst().orElse(null);
-        if (replace != null && !documentAccess.canEdit(replace)) {
-            return ToolResult.text("No button was offered: " + where + " has Data Connection '" + replace.getName()
-                                   + "' of an earlier timeline of " + snapshot.entity() + ", which a new one "
-                                   + "replaces, and you don't have permission to edit it. Ask the user for "
-                                   + "another folder.");
-        }
-        final String name = TimelineDataConnection.name(snapshot.entity(), snapshot.fromMs(), snapshot.toMs(),
-                TimelineDataConnection.zone(snapshot.zone()), table);
         final TimelineDashboardPlan plan = new TimelineDashboardPlan(snapshot.entity(), table, path.toString(),
-                ProposeCodeChangeTool.sha256(rows.csv()), rows.count(), snapshot.fromMs(), snapshot.toMs(),
-                TimelineDataConnection.description(snapshot, table), mappings, replace, laneTitle,
+                hash, rows.count(), snapshot.fromMs(), snapshot.toMs(), description, mappings, laneTitle,
                 snapshot.incomplete());
 
         final Map<String, Object> arguments = new LinkedHashMap<>();
@@ -306,15 +298,13 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         arguments.put("summary", rows.count() + " " + (TimelineDataConnection.SPANS.equals(table)
                 ? "spans"
                 : "level rows") + " of " + snapshot.entity() + ", as built at " + snapshot.builtShown() + ".");
-        if (replace != null) {
-            arguments.put("replace", ProposeCodeChangeTool.docRefMap(replace));
-        }
         final ToolUserAction action = new ToolUserAction("create-timeline-dashboard-" + SEQUENCE.incrementAndGet(),
                 UserActions.CREATE_TIMELINE_DASHBOARD, arguments);
         documentAccess.logView(context.session(), folder, "Folder for a timeline's Data Connection, offered by "
                                                           + NAME);
-        return ToolResult.text(describe(name, where, snapshot, table, rows.count(), mappings, laneTitle, replace,
-                older, check, documentAccess.canCreate(folder, DashboardDoc.TYPE))).withUserAction(action);
+        return ToolResult.text(describe(name, where, snapshot, table, rows.count(), mappings, laneTitle,
+                choice.own() != null, earlier, check, documentAccess.canCreate(folder, DashboardDoc.TYPE)))
+                .withUserAction(action);
     }
 
     // What the lanes are: the levels' worked out again from the period (a snapshot built before the levels were
@@ -327,21 +317,6 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         return TimelineLaneTitles.activities(snapshot.lanes(), zone, byWeek);
     }
 
-    // True if the Data Connection holds the table's columns as this Stroom writes them; false if it can't be read.
-    private boolean holdsColumns(final DocRef doc, final String table) {
-        try {
-            return documentAccess.handler(DataConnectionDoc.TYPE)
-                    .map(handler -> handler.readDocument(doc))
-                    .filter(DataConnectionDoc.class::isInstance)
-                    .map(DataConnectionDoc.class::cast)
-                    .map(read -> TimelineDataConnection.holdsColumns(read, table))
-                    .orElse(false);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Couldn't read Data Connection {}: {}", doc, e.getMessage()));
-            return false;
-        }
-    }
-
     // What the user has been offered, for the model to tell them.
     private static String describe(final String name,
                                    final String where,
@@ -350,17 +325,16 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                                    final int rows,
                                    final Map<String, String> mappings,
                                    final String laneTitle,
-                                   final DocRef replace,
-                                   final List<DocRef> older,
+                                   final boolean rewrite,
+                                   final List<DocRef> earlier,
                                    final ChartCheck.Result check,
                                    final boolean canCreateDashboard) {
         final StringBuilder sb = new StringBuilder("The user has been offered a 'Create Data Connection and "
                                                    + "dashboard…' button. Nothing is written until they click it; "
                                                    + "then Stroom, as the user, ");
-        sb.append(replace == null
-                        ? "writes Data Connection '" + name + "'"
-                        : "replaces Data Connection '" + replace.getName() + "' (an earlier timeline of "
-                          + snapshot.entity() + "), renamed '" + name + "',")
+        sb.append(rewrite
+                        ? "rewrites Data Connection '" + name + "' (written from this same build before)"
+                        : "writes Data Connection '" + name + "'")
                 .append(" in ").append(where).append(": the ").append(rows).append(" rows of ")
                 .append(TimelineDataConnection.file(table)).append(" as a CSV, a snapshot as built at ")
                 .append(snapshot.builtShown())
@@ -376,11 +350,18 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                         + "its columns in time order, which a click on a bar filters to the rows starting within the "
                         + "bar's interval; a click on the bar again, or on the chart's background, shows every row "
                         + "again.");
-        if (!older.isEmpty()) {
-            sb.append(" Data Connection ").append(older.stream().map(doc -> "'" + doc.getName() + "'")
+        if (!earlier.isEmpty()) {
+            final boolean one = earlier.size() == 1;
+            sb.append(one
+                            ? " Data Connection "
+                            : " Data Connections ").append(earlier.stream().map(doc -> "'" + doc.getName() + "'")
                             .collect(Collectors.joining(", ")))
-                    .append(" in that folder has the columns an older Stroom wrote, so it is left as it is for the "
-                            + "dashboards built on it.");
+                    .append(one
+                            ? " in that folder, of an earlier timeline of "
+                            : " in that folder, of earlier timelines of ").append(snapshot.entity())
+                    .append(one
+                            ? ", and its chart are"
+                            : ", and their charts are").append(" left as they are for the dashboards built on them.");
         }
         if (!canCreateDashboard) {
             sb.append(" The user can't create a dashboard in that folder: they choose another in the dialog.");
@@ -388,7 +369,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         sb.append("\nPrivacy: the Data Connection holds ").append(snapshot.entity())
                 .append("'s activity, with the folder's permissions: anyone who can view ").append(where)
                 .append(" can read it. Tell the user so, and that it isn't updated (building the timeline again "
-                        + "offers to replace it). Tell them about the button rather than saying it was written.");
+                        + "writes a new one beside it). Tell them about the button rather than saying it was written.");
         if (!check.warnings().isEmpty()) {
             sb.append("\nThe chart: ").append(String.join(" ", check.warnings()));
         }

@@ -642,6 +642,26 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                                                                        + "\"focus\"\nselect span, start"));
         assertThat(results(ql, TableResult.class).getRows()).isNotEmpty()
                 .allSatisfy(row -> assertThat(row.getValues().get(1)).endsWith("Z"));
+
+        // Another build's documents of the name (here the Data Connection described as another build's) are left
+        // for the dashboard built on them, and the button writes its own beside them, numbered (the headless round
+        // of 2026-11-30: a second build of the same period redrew the first's dashboard).
+        asUser(user, () -> dataConnectionStore.writeDocument(dataConnectionStore.readDocument(dataConnection).copy()
+                .description("A snapshot of another build.").build()));
+        final AiUserActionResult beside = asUser(user, () -> userActionService.doUserAction(chat.getId(),
+                proposed.getId(), button.id()));
+        assertThat(beside.isDone()).as(beside.getMessage()).isTrue();
+        final String numbered = "Timeline jsmith 2026-11-09 to 2026-11-13 (spans 2)";
+        assertThat(beside.getCreateDashboardName()).isEqualTo(numbered);
+        assertThat(asUser(user, () -> explorerNodeService.getChildren(folder.getDocRef())).stream()
+                .map(ExplorerNode::getDocRef).map(found -> found.getType() + " " + found.getName()).toList())
+                .containsExactlyInAnyOrder(DataConnectionDoc.TYPE + " " + name, VisualisationDoc.TYPE + " " + name,
+                        DashboardDoc.TYPE + " " + name, DataConnectionDoc.TYPE + " " + numbered,
+                        VisualisationDoc.TYPE + " " + numbered);
+        assertThat(asUser(user, () -> dataConnectionStore.readDocument(dataConnection)).getDescription())
+                .isEqualTo("A snapshot of another build.");
+        assertThat(((VisComponentSettings) component(asUser(user, () -> dashboardStore.readDocument(dashboard))
+                .getDashboardConfig(), "vis").getSettings()).getVisualisation()).isEqualTo(visualisation);
     }
 
     // ECharts, installed by an operator, which draws the timeline.

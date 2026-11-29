@@ -132,7 +132,7 @@ class TestTimelineDashboardConfig {
         final DashboardConfig config = TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION,
                 new TimelineDashboardPlan("jsmith", TimelineDataConnection.LEVELS, "/a.csv", "hash", 10, FROM,
                         TO, "A snapshot.", TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null,
-                        true), null, null));
+                        true), null));
 
         final ListInputComponentSettings input = (ListInputComponentSettings) component(config, "list-input")
                 .getSettings();
@@ -188,7 +188,7 @@ class TestTimelineDashboardConfig {
                 .isEqualTo("concat(${how}, ' · ', ${events}, ' event(s)')");
         assertThat(TimelineDashboardConfig.chartStyle(new TimelineDashboardPlan("jsmith",
                 TimelineDataConnection.LEVELS, "/a.csv", "hash", 1, FROM, TO, "A snapshot.",
-                TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true), null, null)))
+                TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true), null)))
                 .isEmpty();
     }
 
@@ -247,7 +247,7 @@ class TestTimelineDashboardConfig {
     private static TimelineDashboardPlan plan(final int rows) {
         return new TimelineDashboardPlan("jsmith", TimelineDataConnection.SPANS,
                 "/outputs/timelines/jsmith/spans.csv", "hash", rows, FROM, TO, "A snapshot.",
-                TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, null, true), null,
+                TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, null, true),
                 "Device host name (host.name)");
     }
 

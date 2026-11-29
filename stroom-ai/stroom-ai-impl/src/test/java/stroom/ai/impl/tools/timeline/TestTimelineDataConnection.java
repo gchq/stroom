@@ -88,9 +88,13 @@ class TestTimelineDataConnection {
     }
 
     @Test
-    void anEarlierRunsNameForTheSameEntityAndTableIsOneToReplace() {
+    void anEarlierBuildsNameForTheSameEntityAndTableNumberedOrNotIsFound() {
         assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 to 2026-09-07 (spans)", "sam.patel",
                 TimelineDataConnection.SPANS)).isTrue();
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 to 2026-09-07 (spans 3)",
+                "sam.patel", TimelineDataConnection.SPANS)).isTrue();
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (levels 2)", "sam.patel",
+                TimelineDataConnection.SPANS)).isFalse();
         assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (levels)", "sam.patel",
                 TimelineDataConnection.SPANS)).isFalse();
         // An older Stroom's levels table, named (activities), isn't this Stroom's levels: its dashboards keep it.
@@ -110,7 +114,24 @@ class TestTimelineDataConnection {
         assertThat(TimelineDataConnection.description(snapshot, TimelineDataConnection.SPANS))
                 .contains("A snapshot of sam.patel's activity timeline (the finest spans",
                         "for 2026-10-20 00:00 to 2026-10-27 00:00 (UTC)", "at 2026-11-24T10:15:00Z",
-                        "from Endpoint, Proxy", "isn't updated: run the timeline again to replace it");
+                        "from Endpoint, Proxy",
+                        "isn't updated: building the timeline again writes a new one beside it");
+    }
+
+    @Test
+    void aNameIsNumberedAfterItsTableAndNumberedAgainInPlaceOfItsNumber() {
+        final String name = "Timeline sam.patel 2026-10-20 to 2026-10-26 (spans)";
+
+        assertThat(TimelineDataConnection.numbered(name, 1)).isEqualTo(name);
+        assertThat(TimelineDataConnection.numbered(name, 2))
+                .isEqualTo("Timeline sam.patel 2026-10-20 to 2026-10-26 (spans 2)");
+        assertThat(TimelineDataConnection.numbered("Timeline sam.patel 2026-10-20 to 2026-10-26 (spans 2)", 3))
+                .isEqualTo("Timeline sam.patel 2026-10-20 to 2026-10-26 (spans 3)");
+        assertThat(TimelineDataConnection.numbered("Timeline sam.patel 2026-10-20 to 2026-10-26 (spans 2)", 1))
+                .isEqualTo(name);
+        // A name of no table's is numbered at its end; every name is one Stroom's explorer takes.
+        assertThat(TimelineDataConnection.numbered("Timeline", 2)).isEqualTo("Timeline 2");
+        assertThat(TimelineDataConnection.numbered(name, 12)).matches("[A-Za-z0-9_\\- .()]+");
     }
 
     @Test

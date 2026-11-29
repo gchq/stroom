@@ -418,7 +418,8 @@ public class UserActionService {
     /// chart's Visualisation, in the folder the user chose, as the user (Stroom checks their permission to create, or
     /// edit, each, and logs each as it logs any document written), then lets the browser open Stroom's New Dashboard
     /// dialog in that folder with the settings of a dashboard of them. The button stays usable, as the user may
-    /// cancel the dialog: a second click rewrites the same documents.
+    /// cancel the dialog: a second click rewrites the same documents. Each build gets its own (an earlier build's are
+    /// left for the dashboards built on them), numbered where its name is taken ([TimelineDashboards]).
     private AiUserActionResult createTimelineDashboard(final int chatId, final UserActionRecord action) {
         final String target = "the timeline in " + describeDoc(action);
         final TimelineDashboards.Written written;
@@ -430,9 +431,9 @@ public class UserActionService {
                     e.getMessage(), false);
             return new AiUserActionResult(false, e.getMessage(), null);
         }
-        final String wrote = (written.replaced() == null
+        final String wrote = (written.rewritten() == null
                 ? "Created"
-                : "Replaced") + " Data Connection '" + written.dataConnection().getName() + "' ("
+                : "Rewrote") + " Data Connection '" + written.dataConnection().getName() + "' ("
                              + written.dataConnection().getUuid() + ") and its timeline chart, Visualisation '"
                              + written.visualisation().getName() + "'";
         auditLog.processed(ToolSession.chat(chatId), written.dataConnection(), WRITE_TIMELINE_COMMAND, target,
@@ -442,7 +443,8 @@ public class UserActionService {
                                                                      + "timeline to " + describeDoc(action)
                                                                      + ": " + wrote + ". Stroom opened the New "
                                                                      + "Dashboard dialog for a dashboard of them.");
-        return AiUserActionResult.createDashboard(action.name(), written.config(), written.folder());
+        return AiUserActionResult.createDashboard(written.dataConnection().getName(), written.config(),
+                written.folder());
     }
 
     /// Lets the browser open Stroom's New Visualisation dialog with the suggested name in the dashboard's (or

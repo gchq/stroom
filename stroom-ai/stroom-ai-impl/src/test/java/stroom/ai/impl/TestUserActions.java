@@ -28,6 +28,7 @@ import stroom.processor.shared.ProcessorFilter;
 import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -593,7 +594,7 @@ class TestUserActions {
         create.put("action", "create_timeline_dashboard");
         create.put("doc", doc("Folder", OTHER_UUID, "Something else"));
         create.put("name", "Timeline jsmith 2026-11-09 to 2026-11-13 (spans)");
-        create.put("plan", timelinePlan(null).toJson());
+        create.put("plan", timelinePlan().toJson());
         create.put("summary", "2 spans of jsmith.");
 
         // From an MCP server, it is dropped, as other writes of documents are.
@@ -612,14 +613,14 @@ class TestUserActions {
             assertThat(action.details()).isEqualTo("2 spans of jsmith.");
         });
 
-        // An earlier run's, replaced, by the name Stroom has for it.
-        Mockito.when(lookup.find(earlier)).thenReturn(Optional.of(earlier));
+        // A button offered before each build got its own, naming an earlier build's to replace, writes its own.
         final Map<String, Object> replace = new HashMap<>(create);
-        replace.put("plan", timelinePlan(earlier).toJson());
+        replace.put("plan", timelinePlan().toJson().replaceFirst("^\\{", "{\"replace\":"
+                                                                         + JsonUtil.writeValueAsString(earlier, false)
+                                                                         + ","));
         assertThat(userActions.check(null, List.of(replace), NOW)).singleElement().satisfies(action ->
-                assertThat(action.label()).startsWith("Replace Data Connection 'Timeline jsmith 2026-10-01 to "
-                                                      + "2026-10-07 (spans)' with 'Timeline jsmith 2026-11-09 to "
-                                                      + "2026-11-13 (spans)'"));
+                assertThat(action.label()).startsWith("Write Data Connection 'Timeline jsmith 2026-11-09 to "
+                                                      + "2026-11-13 (spans)' and its timeline chart"));
 
         // Not for a plan that can't be read, nor for a document that isn't a folder.
         final Map<String, Object> badPlan = new HashMap<>(create);
@@ -632,9 +633,9 @@ class TestUserActions {
         assertThat(userActions.check(null, List.of(notAFolder), NOW)).isEmpty();
     }
 
-    private static TimelineDashboardPlan timelinePlan(final DocRef replace) {
+    private static TimelineDashboardPlan timelinePlan() {
         return new TimelineDashboardPlan("jsmith", "spans", "/outputs/timelines/jsmith/spans.csv", "abc", 2, 0L, 1L,
-                "A snapshot.", Map.of("start", "start", "end", "end", "label", "label"), replace, null);
+                "A snapshot.", Map.of("start", "start", "end", "end", "label", "label"), null);
     }
 
     @Test

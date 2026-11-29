@@ -838,14 +838,8 @@ public class UserActions {
         if (folder == null || !ExplorerConstants.FOLDER_TYPE.equals(folder.getType())) {
             return Optional.empty();
         }
-        final DocRef replaced = plan.replace() == null
-                ? null
-                : lookup.find(plan.replace()).orElse(null);
-        final String label = (replaced == null
-                ? "Write Data Connection '" + name + "'"
-                : "Replace Data Connection '" + replaced.getName() + "' with '" + name + "'")
-                             + " and its timeline chart in folder '" + folder.getName()
-                             + "', then create a dashboard of them";
+        final String label = "Write Data Connection '" + name + "' and its timeline chart in folder '"
+                             + folder.getName() + "', then create a dashboard of them";
         final String summary = NullSafe.get(string(map.get("summary")), String::strip);
         return Optional.of(UserActionRecord.builder()
                 .id(id)

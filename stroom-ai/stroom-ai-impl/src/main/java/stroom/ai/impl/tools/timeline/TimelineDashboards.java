@@ -30,6 +30,7 @@ import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.dashboard.impl.visualisation.VisualisationStore;
 import stroom.dashboard.shared.DashboardConfig;
+import stroom.dataconnection.shared.CsvSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
@@ -39,6 +40,8 @@ import stroom.explorer.shared.ExplorerNode;
 import stroom.explorer.shared.PermissionInheritance;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 import stroom.visualisation.shared.VisualisationDoc;
 
 import jakarta.inject.Inject;
@@ -52,13 +55,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /// Writes what a `create_timeline_dashboard` button offers ([ProposeTimelineDashboardTool]), when the user clicks
 /// it, as the user, in the folder they chose: the timeline's table as a CSV Data Connection ([TimelineDataConnection])
 /// and its timeline chart as a Visualisation drawn with ECharts, then gives the settings of the dashboard of them
 /// ([TimelineDashboardConfig]) for Stroom's New Dashboard dialog. The table must be as it was when the button was
-/// offered. Writing again (a second click, e.g. after the user cancelled the dialog) rewrites the same documents,
-/// found by name in the folder; a re-run's button rewrites the earlier run's Data Connection, and renames it.
+/// offered. Each build gets its own Data Connection and Visualisation (decided with the user 2026-11-30): a name
+/// another build's documents hold in the folder is numbered ([TimelineDataConnection#numbered]), and the earlier
+/// build's are left as they are for the dashboards built on them. Writing again (a second click, e.g. after the
+/// user cancelled the dialog) rewrites the same documents: a Data Connection of the name holding this build's table
+/// and description ([#isThisBuilds]).
 public class TimelineDashboards {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TimelineDashboards.class);
@@ -73,7 +80,7 @@ public class TimelineDashboards {
     /// @param workspace                   The chats' workspaces, holding the timeline's tables.
     /// @param documentAccess              Finds the folder's documents, and the Data Connection's handler.
     /// @param chartLibraries              Finds ECharts and puts Stroom's adapter beside it.
-    /// @param explorerServiceProvider     Creates and renames documents, as the user.
+    /// @param explorerServiceProvider     Creates documents, as the user.
     /// @param explorerNodeServiceProvider Finds the folder's node.
     /// @param visualisationStoreProvider  Writes the chart's Visualisation.
     @Inject
@@ -96,7 +103,8 @@ public class TimelineDashboards {
     ///
     /// @param chatId The chat whose workspace holds the table.
     /// @param folder The folder the user chose.
-    /// @param name   The Data Connection's name (the Visualisation's too).
+    /// @param name   The Data Connection's name (the Visualisation's too), as the button was offered; numbered if
+    ///               another build's documents have taken it since.
     /// @param plan   What the button writes.
     /// @return What was written, and the dashboard's settings.
     /// @throws IllegalStateException saying why nothing (or only part) could be written, e.g. the table has changed
@@ -119,22 +127,19 @@ public class TimelineDashboards {
         }
 
         final List<ExplorerNode> children = documentAccess.children(folder);
-        final DocRef replaced = plan.replace() == null
-                ? null
-                : documentAccess.node(plan.replace()).map(ExplorerNode::getDocRef).orElse(null);
-        final DocRef existing = replaced != null
-                ? replaced
-                : named(children, DataConnectionDoc.TYPE, name).orElse(null);
-        final DocRef dataConnection = writeDataConnection(folderNode, existing, name, plan, csv);
+        final Choice choice = choose(children, name, doc -> isThisBuilds(documentAccess, doc, plan.description(),
+                plan.hash()));
+        final DocRef existing = choice.own();
+        final DocRef dataConnection = writeDataConnection(folderNode, existing, choice.name(), plan, csv);
 
         final DocRef adapter = chartLibraries.ensureAdapter(echarts);
-        final DocRef existingChart = named(children, VisualisationDoc.TYPE, name)
-                .or(() -> replaced == null
-                        ? Optional.empty()
-                        : named(children, VisualisationDoc.TYPE, replaced.getName()))
-                .filter(chartLibraries::isGenerated)
-                .orElse(null);
-        final DocRef visualisation = writeVisualisation(folderNode, existingChart, name, plan, adapter,
+        // A name no other build's documents hold: only this build's own chart has it.
+        final DocRef existingChart = existing == null
+                ? null
+                : named(children, VisualisationDoc.TYPE, choice.name())
+                        .filter(chartLibraries::isGenerated)
+                        .orElse(null);
+        final DocRef visualisation = writeVisualisation(folderNode, existingChart, choice.name(), plan, adapter,
                 echarts.version());
 
         final DashboardConfig config = TimelineDashboardConfig.build(dataConnection, visualisation, plan);
@@ -170,7 +175,7 @@ public class TimelineDashboards {
         return csv;
     }
 
-    // Writes the Data Connection: rewriting (and renaming) the one given, or a new one, deleted again if it can't
+    // Writes the Data Connection: rewriting the one given (this build's), or a new one, deleted again if it can't
     // be filled.
     @SuppressWarnings({"unchecked", "rawtypes"})
     private DocRef writeDataConnection(final ExplorerNode folderNode,
@@ -193,10 +198,10 @@ public class TimelineDashboards {
             }
             throw new IllegalStateException("The Data Connection couldn't be written: " + message(e), e);
         }
-        return rename(target, name);
+        return target;
     }
 
-    // Writes the chart's Visualisation: rewriting (and renaming) the one Stroom AI generated earlier, or a new one.
+    // Writes the chart's Visualisation: rewriting the one Stroom AI generated earlier for this build, or a new one.
     private DocRef writeVisualisation(final ExplorerNode folderNode,
                                       final DocRef existing,
                                       final String name,
@@ -228,7 +233,7 @@ public class TimelineDashboards {
             throw new IllegalStateException("The timeline chart's Visualisation couldn't be written: " + message(e),
                     e);
         }
-        return rename(target, name);
+        return target;
     }
 
     // Creates a document in the folder, as the user: Stroom checks they may create it there, and logs it.
@@ -243,16 +248,6 @@ public class TimelineDashboards {
         }
     }
 
-    private DocRef rename(final DocRef doc, final String name) {
-        if (name.equals(doc.getName())) {
-            return doc;
-        }
-        final ExplorerNode node = explorerNodeServiceProvider.get().getNode(doc)
-                .orElseThrow(() -> new IllegalStateException(doc.getType() + " '" + doc.getName() + "' isn't in "
-                                                             + "the explorer tree, so it can't be renamed."));
-        return explorerServiceProvider.get().rename(node, name).getDocRef();
-    }
-
     private void deleteQuietly(final DocRef doc) {
         try {
             explorerNodeServiceProvider.get().getNode(doc)
@@ -260,6 +255,65 @@ public class TimelineDashboards {
         } catch (final RuntimeException e) {
             LOGGER.warn(() -> "Unable to delete the empty " + doc + " after failing to fill it", e);
         }
+    }
+
+    /// Chooses the name of a build's Data Connection and Visualisation in a folder: the first of the name and its
+    /// numbered names ([TimelineDataConnection#numbered]) that no Data Connection or Visualisation there holds, or
+    /// that a Data Connection of this build's holds (written by an earlier click, or offered again).
+    ///
+    /// @param children     The folder's documents.
+    /// @param name         The build's name ([TimelineDataConnection#name]).
+    /// @param isThisBuilds Says whether a Data Connection is this build's ([#isThisBuilds]).
+    /// @return The name, and this build's Data Connection that holds it, if one does.
+    static Choice choose(final List<ExplorerNode> children,
+                         final String name,
+                         final Predicate<DocRef> isThisBuilds) {
+        for (int number = 1; ; number++) {
+            final String candidate = TimelineDataConnection.numbered(name, number);
+            final List<DocRef> dataConnections = all(children, DataConnectionDoc.TYPE, candidate);
+            final Optional<DocRef> own = dataConnections.stream().filter(isThisBuilds).findFirst();
+            if (own.isPresent()) {
+                return new Choice(candidate, own.get());
+            }
+            if (dataConnections.isEmpty() && all(children, VisualisationDoc.TYPE, candidate).isEmpty()) {
+                return new Choice(candidate, null);
+            }
+        }
+    }
+
+    /// Says whether a Data Connection is a build's: it holds the build's table, as written, and its description
+    /// (which says when it was built), and the user may edit it.
+    ///
+    /// @param documentAccess Reads it and checks the user may edit it.
+    /// @param doc            The Data Connection.
+    /// @param description    The build's description ([TimelineDataConnection#description]).
+    /// @param hash           The SHA-256 of the build's table, as hex.
+    /// @return True if it is the build's; false if it isn't, or can't be read.
+    static boolean isThisBuilds(final DocumentAccess documentAccess,
+                                final DocRef doc,
+                                final String description,
+                                final String hash) {
+        try {
+            return documentAccess.canEdit(doc) && documentAccess.handler(DataConnectionDoc.TYPE)
+                    .map(handler -> handler.readDocument(doc))
+                    .filter(DataConnectionDoc.class::isInstance)
+                    .map(DataConnectionDoc.class::cast)
+                    .filter(read -> Objects.equals(description, read.getDescription()))
+                    .map(read -> NullSafe.get(read, DataConnectionDoc::getCsv, CsvSettings::getData))
+                    .filter(data -> hash.equals(ProposeCodeChangeTool.sha256(data)))
+                    .isPresent();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read Data Connection {}: {}", doc, e.getMessage()));
+            return false;
+        }
+    }
+
+    private static List<DocRef> all(final List<ExplorerNode> children, final String type, final String name) {
+        return children.stream()
+                .map(ExplorerNode::getDocRef)
+                .filter(Objects::nonNull)
+                .filter(doc -> type.equals(doc.getType()) && Objects.equals(name, doc.getName()))
+                .toList();
     }
 
     /// @param children A folder's documents.
@@ -286,14 +340,23 @@ public class TimelineDashboards {
     ///
     /// @param dataConnection The Data Connection.
     /// @param visualisation  The timeline chart's Visualisation.
-    /// @param replaced       The Data Connection rewritten (before any rename), or null if it was new.
+    /// @param rewritten      This build's Data Connection, rewritten (a second click), or null if it was new.
     /// @param config         The dashboard's settings.
     /// @param folder         The folder, as the explorer tree holds it, for the New Dashboard dialog.
     public record Written(DocRef dataConnection,
                           DocRef visualisation,
-                          DocRef replaced,
+                          DocRef rewritten,
                           DashboardConfig config,
                           ExplorerNode folder) {
+
+    }
+
+
+    /// A build's name in a folder.
+    ///
+    /// @param name The name of its Data Connection and Visualisation.
+    /// @param own  This build's Data Connection that holds it, or null for none (both are new).
+    record Choice(String name, DocRef own) {
 
     }
 }

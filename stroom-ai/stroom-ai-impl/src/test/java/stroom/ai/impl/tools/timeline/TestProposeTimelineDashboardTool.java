@@ -63,9 +63,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// propose_timeline_dashboard: the button it offers for a timeline the chat built (the table's hash, its rows, the
-/// chart's columns, the earlier run's Data Connection to replace), the folder asked (the attached dashboard's
+/// chart's columns, its name numbered past an earlier build's), the folder asked (the attached dashboard's
 /// suggested), and what it refuses: no timeline, an empty table, a folder the user can't create in, a Data
-/// Connection to replace they can't edit, no ECharts.
+/// Connection of no build of theirs to rewrite, no ECharts.
 @SuppressWarnings("unchecked")
 class TestProposeTimelineDashboardTool {
 
@@ -131,7 +131,6 @@ class TestProposeTimelineDashboardTool {
         assertThat(plan.fromMs()).isEqualTo(Instant.parse("2026-11-09T00:00:00Z").toEpochMilli());
         assertThat(plan.mappings()).containsEntry("lane", "lane").containsEntry("colour", "kind");
         assertThat(plan.description()).contains("A snapshot of jsmith's activity timeline", "from Endpoint, Proxy");
-        assertThat(plan.replace()).isNull();
     }
 
     @Test
@@ -200,70 +199,72 @@ class TestProposeTimelineDashboardTool {
     }
 
     @Test
-    void anEarlierRunsDataConnectionInTheFolderIsReplaced() {
+    void anEarlierBuildsDocumentsAreLeftAndANameTheyHoldIsNumbered() {
         timeline(CSV);
-        final DocRef earlier = new DocRef(DataConnectionDoc.TYPE, "dc-uuid",
+        // An earlier build of another period, one of the same period (its name the new one's), and one an older
+        // Stroom wrote with other columns: each left for the dashboards built on it.
+        final DocRef otherPeriod = new DocRef(DataConnectionDoc.TYPE, "dc-uuid",
                 "Timeline jsmith 2026-10-01 to 2026-10-07 (spans)");
+        final DocRef samePeriod = new DocRef(DataConnectionDoc.TYPE, "dc-same",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (spans)");
+        final DocRef older = new DocRef(DataConnectionDoc.TYPE, "dc-older",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (spans 2)");
         Mockito.when(documentAccess.children(FOLDER)).thenReturn(List.of(
                 ExplorerNode.builder().docRef(new DocRef(DataConnectionDoc.TYPE, "other-uuid",
                         "Timeline jsmith 2026-10-01 (activities)")).build(),
-                ExplorerNode.builder().docRef(earlier).build()));
-        Mockito.when(documentAccess.canEdit(earlier)).thenReturn(true);
-        dataConnections(Map.of(earlier, TimelineTables.SPAN_COLUMNS));
-
-        final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
-
-        assertThat(result.text()).contains("replaces Data Connection 'Timeline jsmith 2026-10-01 to 2026-10-07 "
-                                           + "(spans)' (an earlier timeline of jsmith), renamed 'Timeline jsmith "
-                                           + "2026-11-09 to 2026-11-13 (spans)'");
-        assertThat(result.text()).doesNotContain("an older Stroom");
-        final Map<String, Object> action = result.userActions().getFirst().toMap();
-        assertThat(TimelineDashboardPlan.fromJson((String) action.get("plan")).replace()).isEqualTo(earlier);
-    }
-
-    @Test
-    void anEarlierRunsDataConnectionOfTheOlderColumnsIsLeftForItsDashboards() {
-        timeline(CSV);
-        // Written before the levels were renamed: activity and activity_label where theme and theme_label are now.
-        final DocRef older = new DocRef(DataConnectionDoc.TYPE, "dc-uuid",
-                "Timeline jsmith 2026-10-01 to 2026-10-07 (spans)");
-        Mockito.when(documentAccess.children(FOLDER)).thenReturn(List.of(ExplorerNode.builder().docRef(older)
-                .build()));
-        Mockito.when(documentAccess.canEdit(older)).thenReturn(true);
-        dataConnections(Map.of(older, TimelineTables.SPAN_COLUMNS.stream()
-                .map(column -> switch (column) {
-                    case "theme" -> "activity";
-                    case "theme_label" -> "activity_label";
-                    default -> column;
-                })
-                .toList()));
+                ExplorerNode.builder().docRef(otherPeriod).build(), ExplorerNode.builder().docRef(samePeriod).build(),
+                ExplorerNode.builder().docRef(older).build()));
+        Mockito.when(documentAccess.canEdit(Mockito.any())).thenReturn(true);
+        dataConnections(Map.of(otherPeriod, TimelineTables.SPAN_COLUMNS, samePeriod, TimelineTables.SPAN_COLUMNS,
+                older, TimelineTables.SPAN_COLUMNS.stream()
+                        .map(column -> switch (column) {
+                            case "theme" -> "activity";
+                            case "theme_label" -> "activity_label";
+                            default -> column;
+                        })
+                        .toList()));
 
         final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
 
         assertThat(result.text()).contains("writes Data Connection 'Timeline jsmith 2026-11-09 to 2026-11-13 "
-                                           + "(spans)'", "Data Connection 'Timeline jsmith 2026-10-01 to "
-                                                         + "2026-10-07 (spans)' in that folder has the columns an "
-                                                         + "older Stroom wrote, so it is left as it is for the "
-                                                         + "dashboards built on it.");
-        assertThat(result.text()).doesNotContain("replaces Data Connection");
+                                           + "(spans 3)'", "Visualisation 'Timeline jsmith 2026-11-09 to "
+                                                           + "2026-11-13 (spans 3)'",
+                "Data Connections 'Timeline jsmith 2026-10-01 to 2026-10-07 (spans)', 'Timeline jsmith 2026-11-09 "
+                + "to 2026-11-13 (spans)', 'Timeline jsmith 2026-11-09 to 2026-11-13 (spans 2)' in that folder, of "
+                + "earlier timelines of jsmith, and their charts are left as they are for the dashboards built on "
+                + "them.", "building the timeline again writes a new one beside it");
+        assertThat(result.text()).doesNotContain("replace");
         final Map<String, Object> action = result.userActions().getFirst().toMap();
-        assertThat(TimelineDashboardPlan.fromJson((String) action.get("plan")).replace()).isNull();
-        assertThat(action).doesNotContainKey("replace");
+        assertThat(action).containsEntry("name", "Timeline jsmith 2026-11-09 to 2026-11-13 (spans 3)")
+                .doesNotContainKey("replace");
     }
 
     @Test
-    void anEarlierRunsDataConnectionTheUserCantEditOffersNothing() {
+    void theSameBuildOfferedAgainNamesItsOwnDocuments() {
         timeline(CSV);
-        final DocRef earlier = new DocRef(DataConnectionDoc.TYPE, "dc-uuid",
-                "Timeline jsmith 2026-10-01 to 2026-10-07 (spans)");
-        Mockito.when(documentAccess.children(FOLDER)).thenReturn(List.of(ExplorerNode.builder().docRef(earlier)
+        final DocRef own = new DocRef(DataConnectionDoc.TYPE, "dc-own",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (spans)");
+        Mockito.when(documentAccess.children(FOLDER)).thenReturn(List.of(ExplorerNode.builder().docRef(own)
                 .build()));
-        dataConnections(Map.of(earlier, TimelineTables.SPAN_COLUMNS));
+        Mockito.when(documentAccess.canEdit(own)).thenReturn(true);
+        final ToolResult first = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
+        final TimelineDashboardPlan plan = TimelineDashboardPlan.fromJson((String) first.userActions().getFirst()
+                .toMap().get("plan"));
+        final DocumentActionHandler handler = Mockito.mock(DocumentActionHandler.class);
+        Mockito.when(handler.readDocument(own)).thenReturn(DataConnectionDoc.builder().uuid(own.getUuid())
+                .name(own.getName()).description(plan.description()).csv(CsvSettings.builder().data(CSV).build())
+                .build());
+        Mockito.when(documentAccess.handler(DataConnectionDoc.TYPE)).thenReturn(Optional.of(handler));
 
-        final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
+        final ToolResult again = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
 
-        assertThat(result.text()).contains("you don't have permission to edit it");
-        assertThat(result.userActions()).isEmpty();
+        assertThat(first.userActions().getFirst().toMap()).containsEntry("name",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (spans 2)");
+        assertThat(again.text()).contains("rewrites Data Connection 'Timeline jsmith 2026-11-09 to 2026-11-13 "
+                                          + "(spans)' (written from this same build before)")
+                .doesNotContain("left as they are");
+        assertThat(again.userActions().getFirst().toMap()).containsEntry("name",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (spans)");
     }
 
     @Test
