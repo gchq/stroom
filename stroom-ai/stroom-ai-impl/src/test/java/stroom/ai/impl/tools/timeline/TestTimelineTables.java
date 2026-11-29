@@ -120,6 +120,52 @@ class TestTimelineTables {
                         org.assertj.core.groups.Tuple.tuple("2026-11-20", List.of("Messages")));
     }
 
+    @Test
+    void aRowAWeekIsCutAtMondaysMidnightOnlyAndOneContinuousLaneNowhere() {
+        // 2026-11-15 is a Sunday: an interval from 23:50 to 00:10 crosses into the Monday's week.
+        final Characterised overMonday = looseActivity("2026-11-15T23:50:00Z", "2026-11-16T00:10:00Z");
+        final Characterised overWednesday = looseActivity("2026-11-17T23:50:00Z", "2026-11-18T00:10:00Z");
+
+        assertThat(TimelineTables.rollUp(List.of(), overMonday, Map.of(), CAP_MS, ZoneOffset.UTC,
+                TimelineTables.Cut.WEEK)).extracting(row -> row.day().toString())
+                .containsExactly("2026-11-15", "2026-11-16");
+        assertThat(TimelineTables.rollUp(List.of(), overWednesday, Map.of(), CAP_MS, ZoneOffset.UTC,
+                TimelineTables.Cut.WEEK)).extracting(row -> row.day().toString()).containsExactly("2026-11-17");
+        assertThat(TimelineTables.rollUp(List.of(), overMonday, Map.of(), CAP_MS, ZoneOffset.UTC,
+                TimelineTables.Cut.NONE)).singleElement().satisfies(row -> {
+                    assertThat(row.start()).isEqualTo(Instant.parse("2026-11-15T23:50:00Z").toEpochMilli());
+                    assertThat(row.end()).isEqualTo(Instant.parse("2026-11-16T00:10:00Z").toEpochMilli());
+                });
+        assertThat(TimelineTables.rollUp(List.of(), overWednesday, Map.of(), CAP_MS, ZoneOffset.UTC,
+                TimelineTables.Cut.DAY)).hasSize(2);
+    }
+
+    @Test
+    void theCutFollowsTheLanes() {
+        final TimelineRun.Period week = new TimelineRun.Period(Instant.parse("2026-11-09T00:00:00Z").toEpochMilli(),
+                Instant.parse("2026-11-16T00:00:00Z").toEpochMilli(), null);
+        final TimelineRun.Period month = new TimelineRun.Period(Instant.parse("2026-11-01T00:00:00Z").toEpochMilli(),
+                Instant.parse("2026-11-16T00:00:00Z").toEpochMilli(), null);
+
+        assertThat(TimelineTables.Cut.of(null, week)).isEqualTo(TimelineTables.Cut.DAY);
+        assertThat(TimelineTables.Cut.of(null, month)).isEqualTo(TimelineTables.Cut.WEEK);
+        assertThat(TimelineTables.Cut.of("combined", month)).isEqualTo(TimelineTables.Cut.NONE);
+        assertThat(TimelineTables.Cut.of("combined", week)).isEqualTo(TimelineTables.Cut.NONE);
+        assertThat(TimelineTables.Cut.of("theme", week)).isEqualTo(TimelineTables.Cut.NONE);
+        // As an older Stroom named lanes by theme.
+        assertThat(TimelineTables.Cut.of("activity", week)).isEqualTo(TimelineTables.Cut.NONE);
+    }
+
+    // One theme of two loose items, at the times given.
+    private static Characterised looseActivity(final String first, final String second) {
+        final List<Item> items = List.of(new Item("e1", "late", Instant.parse(first).toEpochMilli(), "ws-01",
+                "Messages", null, null), new Item("e2", "later", Instant.parse(second).toEpochMilli(), "ws-01",
+                "Messages", null, null));
+        return new Characterised(List.of(activity("a1", List.of())), Map.of(), Map.of("e1",
+                new Placement("e1", "a1", "model", null, null), "e2", new Placement("e2", "a1", "model", null, null)),
+                items, Map.of(), 2, 1, 0, 0, List.of(), null);
+    }
+
     private static Activity activity(final String id, final List<String> artifacts) {
         return new Activity(id, id, artifacts, List.of(), List.of(), List.of(), 0, 0, 0, false, List.of());
     }

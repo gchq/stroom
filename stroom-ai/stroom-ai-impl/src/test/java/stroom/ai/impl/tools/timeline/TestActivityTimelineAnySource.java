@@ -2242,6 +2242,77 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void aThemeCrossingMidnightIsOneBarWhereTheLanesAreOneContinuousLane() {
+        // Cut at midnight in day lanes, a theme crossing it was two bars side by side in one continuous lane
+        // (decided by the user 2026-11-29: lanes combined are uncut; week rows are cut at Monday's midnight only).
+        final List<String> commands = List.of("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",
+                "Compress-Archive -Path C:\\Temp\\users.csv", "Copy-Item C:\\Temp\\users.zip");
+        // Two before midnight (UTC, a Tuesday's), two after it.
+        for (int i = 0; i < commands.size(); i++) {
+            codes.add(new LinkedHashMap<>(Map.of("@timestamp", at("23:56") + i * 2 * 60_000L, "user", "pat",
+                    "code", "process.start", "process.command_line", commands.get(i))));
+        }
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
+                "typeRoles", Map.of("process.start", "open"));
+        final String midnight = "2026-11-11T00:00:00Z";
+
+        // By day: the theme is two rows, cut at midnight.
+        json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "timeZone", "UTC")));
+        assertThat(themeRows()).as("day lanes").hasSize(2).anySatisfy(row -> assertThat(row)
+                .containsEntry("end", midnight));
+
+        // Lanes combined: one row, from the first command to the last.
+        json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "timeZone", "UTC",
+                "lanes", "combined")));
+        assertThat(themeRows()).as("lanes combined").singleElement().satisfies(row -> assertThat(row)
+                .containsEntry("start", "2026-11-10T23:56:00Z").doesNotContainEntry("end", midnight));
+
+        // A row a week (past 7 days): cut at Monday's midnight only, so not at Wednesday's.
+        json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-03", "timeTo", "2026-11-11",
+                "timeZone", "UTC")));
+        assertThat(themeRows()).as("week lanes").singleElement().satisfies(row -> assertThat(row)
+                .containsEntry("start", "2026-11-10T23:56:00Z").containsEntry("week", "Week of 2026-11-09"));
+    }
+
+    // The level-1 rows of the last run's levels table of its themes (`a1`...), not the periods' bands.
+    private List<Map<String, String>> themeRows() {
+        final String levels = files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE).orElseThrow();
+        return csv(levels).stream()
+                .filter(row -> "1".equals(row.get("level")) && row.get("theme").startsWith("a"))
+                .toList();
+    }
+
+    // A model placing every item it is asked about in one new theme.
+    private static ModelSideCalls oneThemeModel() {
+        return new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                final java.util.regex.Matcher items = java.util.regex.Pattern.compile("\"item\":\\s*\"([^\"]+)\"")
+                        .matcher(question.user());
+                final List<String> placed = new ArrayList<>();
+                while (items.find()) {
+                    placed.add("{\"item\": \"" + items.group(1) + "\", \"activity\": \"new\", \"name\": "
+                               + "\"AD user export\", \"confidence\": \"high\", \"reason\": \"exports users\"}");
+                }
+                return new Answer("[" + String.join(", ", placed) + "]", 1, 1);
+            }
+        };
+    }
+
+    @Test
     void aViewTooDenseForOneChartIsSaid() {
         for (int i = 0; i < 260; i++) {
             // A different site every 10 minutes: a period each.

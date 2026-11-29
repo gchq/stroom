@@ -38,10 +38,12 @@ import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.MermaidGantt;
 import stroom.util.shared.NullSafe;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -326,12 +328,15 @@ final class TimelineTables {
         final WorkspacePath spansPath = path(folder, ActivityTimelineTool.SPANS_FILE);
         writes.add(() -> ToolTables.write(workspace, spansPath, SPAN_COLUMNS, spanTable, sourceDoc));
 
+        // The level-1 rows are cut where the chart's lanes are: at midnight in day lanes, at Monday's in week
+        // lanes, nowhere in one continuous lane (combined, or by theme).
+        final Cut cut = Cut.of(run.lanes(), run.period());
         final List<ActivityRow> rolledUp = new ArrayList<>(characterised == null
                 ? List.of()
-                : rollUp(run.built().spans(), characterised, labels, run.capMs(), run.zone().zone()));
+                : rollUp(run.built().spans(), characterised, labels, run.capMs(), run.zone().zone(), cut));
         if (characterised != null) {
             // The periods as bands beside the themes, a lane and colour for each kind.
-            rolledUp.addAll(periodRows(NullSafe.list(run.periods()), run.zone().zone()));
+            rolledUp.addAll(periodRows(NullSafe.list(run.periods()), run.zone().zone(), cut));
             rolledUp.sort(Comparator.comparingLong(ActivityRow::start).thenComparing(ActivityRow::activity));
         }
         final List<List<String>> activityRows = new ArrayList<>();
@@ -427,9 +432,7 @@ final class TimelineTables {
                 : "");
     }
 
-    /// The activities rolled up from their spans: an activity's spans following each other within the idle cap,
-    /// across sources and hosts, merge into one interval, keeping its spans and evidence; an interval over midnight
-    /// (in the user's zone) is split at it, so a day's row holds that day's.
+    /// The activities rolled up from their spans, cut at midnight ([Cut#DAY]), as day lanes draw them.
     ///
     /// @param spans         The spans.
     /// @param characterised The characterisation.
@@ -442,6 +445,26 @@ final class TimelineTables {
                                     final Map<String, String> labels,
                                     final long capMs,
                                     final ZoneId zone) {
+        return rollUp(spans, characterised, labels, capMs, zone, Cut.DAY);
+    }
+
+    /// The activities rolled up from their spans: an activity's spans following each other within the idle cap,
+    /// across sources and hosts, merge into one interval, keeping its spans and evidence; an interval over a cut
+    /// (midnight, or Monday's, in the user's zone) is split at it, so a day's (or week's) row holds that day's.
+    ///
+    /// @param spans         The spans.
+    /// @param characterised The characterisation.
+    /// @param labels        Each activity's label.
+    /// @param capMs         The idle cap.
+    /// @param zone          The user's zone.
+    /// @param cut           Where an interval is cut.
+    /// @return The intervals, in time order.
+    static List<ActivityRow> rollUp(final List<Span> spans,
+                                    final Characterised characterised,
+                                    final Map<String, String> labels,
+                                    final long capMs,
+                                    final ZoneId zone,
+                                    final Cut cut) {
         final Map<String, List<Span>> byActivity = new LinkedHashMap<>();
         for (final Span span : spans) {
             ToolDeadline.checkStop();
@@ -466,17 +489,17 @@ final class TimelineTables {
                     current.add(span);
                 } else {
                     if (current != null) {
-                        rows.addAll(current.days(activity, labels, evidence, zone));
+                        rows.addAll(current.days(activity, labels, evidence, zone, cut));
                     }
                     current = new Interval(span);
                 }
             }
             if (current != null) {
-                rows.addAll(current.days(activity, labels, evidence, zone));
+                rows.addAll(current.days(activity, labels, evidence, zone, cut));
             }
         });
         rows.addAll(minorMarkers(byActivity, characterised, labels, zone));
-        rows.addAll(looseRows(byActivity.keySet(), characterised, labels, evidence, capMs, zone));
+        rows.addAll(looseRows(byActivity.keySet(), characterised, labels, evidence, capMs, zone, cut));
         rows.sort(Comparator.comparingLong(ActivityRow::start).thenComparing(ActivityRow::activity));
         return rows;
     }
@@ -484,13 +507,14 @@ final class TimelineTables {
     // The rows of each activity made of loose items alone (messages, commands: in no span of it), so it has a bar
     // and a level-1 row as one of spans has, its runs' parent (found building eval case 115, 2026-11-27): its items
     // following each other within the idle cap make one interval, from the first's time to the last's, split at
-    // midnight; its evidence the activity's, else its first items' text.
+    // the cut; its evidence the activity's, else its first items' text.
     private static List<ActivityRow> looseRows(final Set<String> withSpans,
                                                final Characterised characterised,
                                                final Map<String, String> labels,
                                                final Map<String, List<String>> evidence,
                                                final long capMs,
-                                               final ZoneId zone) {
+                                               final ZoneId zone,
+                                               final Cut cut) {
         final Map<String, List<Item>> byActivity = new LinkedHashMap<>();
         for (final Item item : characterised.allItems()) {
             final Placement placement = characterised.items().get(item.id());
@@ -509,22 +533,23 @@ final class TimelineTables {
             List<Item> run = new ArrayList<>();
             for (final Item item : items) {
                 if (!run.isEmpty() && item.time() - run.getLast().time() > capMs) {
-                    rows.addAll(looseDays(activity, labels, shown, run, zone));
+                    rows.addAll(looseDays(activity, labels, shown, run, zone, cut));
                     run = new ArrayList<>();
                 }
                 run.add(item);
             }
-            rows.addAll(looseDays(activity, labels, shown, run, zone));
+            rows.addAll(looseDays(activity, labels, shown, run, zone, cut));
         });
         return rows;
     }
 
-    // One interval of loose items, a row a day it covers.
+    // One interval of loose items, a row a day (or week) it covers, as the cut has it.
     private static List<ActivityRow> looseDays(final String activity,
                                                final Map<String, String> labels,
                                                final List<String> evidence,
                                                final List<Item> run,
-                                               final ZoneId zone) {
+                                               final ZoneId zone,
+                                               final Cut cut) {
         final long start = run.getFirst().time();
         final long end = run.getLast().time();
         final String label = labels.getOrDefault(activity, activity);
@@ -532,8 +557,7 @@ final class TimelineTables {
         long from = start;
         do {
             final LocalDate day = Instant.ofEpochMilli(from).atZone(zone).toLocalDate();
-            final long midnight = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-            final long to = Math.min(end, midnight);
+            final long to = Math.min(end, cut.next(from, zone));
             final long dayFrom = from;
             final List<String> lanes = run.stream()
                     .filter(item -> item.time() >= dayFrom && item.time() <= to)
@@ -1118,20 +1142,22 @@ final class TimelineTables {
         return Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().toString();
     }
 
-    /// The periods as rows of the activities' table: a band each, split at midnight in the user's zone as the
+    /// The periods as rows of the activities' table: a band each, split at the cut in the user's zone as the
     /// activities are, its lane and colour its kind's words, its bar labelled by its description.
     ///
     /// @param periods The periods.
     /// @param zone    The user's zone.
+    /// @param cut     Where a band is cut.
     /// @return Their rows, in time order.
-    static List<ActivityRow> periodRows(final List<TimelinePeriods.Period> periods, final ZoneId zone) {
+    static List<ActivityRow> periodRows(final List<TimelinePeriods.Period> periods,
+                                        final ZoneId zone,
+                                        final Cut cut) {
         final List<ActivityRow> rows = new ArrayList<>();
         for (final TimelinePeriods.Period period : periods) {
             long from = period.start();
             do {
                 final LocalDate day = Instant.ofEpochMilli(from).atZone(zone).toLocalDate();
-                final long midnight = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-                final long to = Math.min(period.end(), midnight);
+                final long to = Math.min(period.end(), cut.next(from, zone));
                 rows.add(new ActivityRow(period.id(), period.words(), day, from, to, to - from,
                         List.of(period.id()), Map.of(), period.hosts(), period.refs(), from == period.start()
                         ? period.startEvent()
@@ -1419,7 +1445,7 @@ final class TimelineTables {
     // --------------------------------------------------------------------------------
 
 
-    // The pieces each level-1 row of the activities' table is of an activity or period (split at midnight, or by
+    // The pieces each level-1 row of the activities' table is of an activity or period (split at a cut, or by
     // the idle cap): each an id of its own, the first the activity's (`a1`), the rest numbered after it in time order
     // (`a1_2`), and a minor part's marker its own (`a1_m1`); and the piece a finer row of the activity belongs to,
     // the one covering its start (found in chat 197, 2026-11-28: every child named the first piece, so the chat's
@@ -1501,13 +1527,13 @@ final class TimelineTables {
         List<ActivityRow> days(final String activity,
                                final Map<String, String> labels,
                                final Map<String, List<String>> evidence,
-                               final ZoneId zone) {
+                               final ZoneId zone,
+                               final Cut cut) {
             final List<ActivityRow> rows = new ArrayList<>();
             long from = start;
             do {
                 final LocalDate day = Instant.ofEpochMilli(from).atZone(zone).toLocalDate();
-                final long midnight = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-                final long to = Math.min(end, midnight);
+                final long to = Math.min(end, cut.next(from, zone));
                 final long dayFrom = from;
                 final List<Span> inDay = spans.stream()
                         .filter(span -> span.end() >= dayFrom && span.start() <= to)
@@ -1577,6 +1603,52 @@ final class TimelineTables {
                 reached = Math.max(reached, range[1]);
             }
             return total;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Where a level-1 row (a theme's interval, or a period's band) is cut, as the chart's lanes are: a row a day in
+    /// day lanes, a row a week in week lanes (Monday to Monday), uncut in one continuous lane (decided by the user
+    /// 2026-11-29 for lanes combined: a bar crossing midnight was drawn as two bars side by side; a lane a theme is
+    /// as continuous, so is uncut too).
+    enum Cut {
+        /// At midnight, in day lanes.
+        DAY,
+        /// At Monday's midnight, in week lanes.
+        WEEK,
+        /// Nowhere, in one continuous lane (lanes combined, or a lane a theme).
+        NONE;
+
+        /// The cut of a run's lanes: none where the lanes are combined or by theme, else by week where the levels
+        /// chart draws a row a week ([TimelineWindow#byWeek]), else by day.
+        ///
+        /// @param lanes  The lanes asked for, or null for the default (by day).
+        /// @param period The timeline's period.
+        /// @return The cut.
+        static Cut of(final String lanes, final TimelineRun.Period period) {
+            final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
+            if (choice != null && (choice.combined() || TimelineLanes.THEME.equals(choice.text()))) {
+                return NONE;
+            }
+            return period != null && TimelineWindow.byWeek(period)
+                    ? WEEK
+                    : DAY;
+        }
+
+        /// @param ms   A time.
+        /// @param zone The user's zone.
+        /// @return The first cut after it; [Long#MAX_VALUE] for none.
+        long next(final long ms, final ZoneId zone) {
+            final LocalDate day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate();
+            return switch (this) {
+                case DAY -> day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+                case WEEK -> day.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).atStartOfDay(zone).toInstant()
+                        .toEpochMilli();
+                case NONE -> Long.MAX_VALUE;
+            };
         }
     }
 }
