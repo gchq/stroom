@@ -1882,6 +1882,32 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **The levels tables' invariants (2026-11-30)**: `TimelineInvariants` states what levels.csv holds of events.csv and
+  spans.csv, and the timeline tests check every run's tables with it (and the e2e timeline test its run and redraw):
+  every row's parent is in the table, a level broader, holding its start and end, of its theme (the roots, by
+  design, the level-1 rows and the rows in no theme; a minor part's marker under its level-1 piece); every row's
+  `events` (a period's `events_during`) is what its events dialog lists for the id the chart gives it; what
+  events.csv names is in the table, a task's events of its theme; an activity's row is a span of spans.csv (or a
+  piece of one) with as many events. Fixed to hold:
+  * A bar's events dialog finds its row by the id the chart gives it (`GanttCharts.chartIds`: `73369:9` drawn
+    `t73369_9`, a second row of one id `_2`), so a run's event marker no longer opens an empty dialog; an event of a
+    run with no event in Stroom lists the run's event at its time.
+  * A theme's piece counts its theme's events in its time (events.csv's theme column, its loose items too, not
+    another theme's events in its spans), as its dialog lists them; the dialog's fallback (the theme's events in the
+    row's time) is for a theme's or period's pieces only: a task no event names lists none.
+  * A span belongs to one task, the first listing it; an event's task is the first holding it of its own theme
+    (else the first); a task's `events` are those naming it in events.csv. A task is clipped to its theme's piece.
+  * An instant at a cut (midnight, Monday's) is the later piece's, everywhere: the pieces' counts, `events_during`,
+    a child's parent piece and the dialog (half-open pieces, `SpanEvents.inPiece`).
+  * A redraw keeps every kept row's ancestors, so no row of `levels-only-*.csv` names a parent it hasn't.
+  * The dense hint counts what the levels chart draws: levels.csv's level-1 rows and lanes (themes.csv where there
+    are no levels).
+  * An activity crossing a cut in day (or week) rows is cut there in levels.csv (decided by the user 2026-11-30):
+    `s12` to midnight, `s12_2` from it, each listing the span's events (spans.csv unchanged); its first piece under
+    its task, the rest under their theme's piece; continuous lanes uncut.
+  * Eval cases 114 and 118 score the category's tasks together (`together: true`: a part a site's theme), and its reference
+    lists their events by `task in`. `runs_under_activity` and `children_at_least` check the parent holds the
+    child's start and end.
 * **Sources asked once a chat per person (2026-11-30, chat 202 asked twice)**: where the call names no sources, a
   chat asks which in a form once per person (person id or entity, in any case); the answer is kept in the chat's
   workspace (`/outputs/timelines/source-answers.json`) and reused for that person's later calls naming none: All
