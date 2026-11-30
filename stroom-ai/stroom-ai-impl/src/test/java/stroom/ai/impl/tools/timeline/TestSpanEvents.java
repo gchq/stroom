@@ -17,6 +17,8 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.shared.AiSpanEvent;
+import stroom.ai.shared.AiSpanEventColumn;
+import stroom.ai.shared.AiSpanEventField;
 import stroom.ai.shared.AiSpanEvents;
 
 import org.junit.jupiter.api.Test;
@@ -61,14 +63,14 @@ class TestSpanEvents {
         assertThat(events.getEvents()).extracting(AiSpanEvent::getTime).containsExactly(
                 "2026-10-23T01:10:00.000Z", "2026-10-23T01:20:00.000Z");
         final AiSpanEvent first = events.getEvents().getFirst();
-        assertThat(first.getLabel()).isEqualTo("View mail");
+        assertThat(first.get(AiSpanEventColumn.EVENT)).isEqualTo("View mail");
         // Its type where it has one, else its kind; its title, else its object.
-        assertThat(first.getType()).isEqualTo("Read-File");
-        assertThat(events.getEvents().get(1).getType()).isEqualTo("edit");
-        assertThat(first.getObject()).isEqualTo("\\\\fs01\\mail.pst");
-        assertThat(events.getEvents().get(1).getObject()).isEqualTo("Ledger.docx - Word");
-        assertThat(first.getHost()).isEqualTo("ws-1");
-        assertThat(first.getAccount()).isEqualTo("qq");
+        assertThat(first.get(AiSpanEventColumn.TYPE)).isEqualTo("Read-File");
+        assertThat(events.getEvents().get(1).get(AiSpanEventColumn.TYPE)).isEqualTo("edit");
+        assertThat(first.get(AiSpanEventColumn.OBJECT)).isEqualTo("\\\\fs01\\mail.pst");
+        assertThat(events.getEvents().get(1).get(AiSpanEventColumn.OBJECT)).isEqualTo("Ledger.docx - Word");
+        assertThat(first.get(AiSpanEventColumn.HOST)).isEqualTo("ws-1");
+        assertThat(first.get(AiSpanEventColumn.ACCOUNT)).isEqualTo("qq");
         assertThat(first.getStreamId()).isEqualTo("73369");
         assertThat(first.getEventId()).isEqualTo("8");
     }
@@ -79,10 +81,10 @@ class TestSpanEvents {
         assertThat(read("m1").getTotal()).isEqualTo(3);
         assertThat(read("pr1").getTotal()).isEqualTo(1);
         assertThat(read("73369:9").getEvents()).singleElement()
-                .satisfies(event -> assertThat(event.getLabel()).isEqualTo("Run build"));
+                .satisfies(event -> assertThat(event.get(AiSpanEventColumn.EVENT)).isEqualTo("Run build"));
         // A theme's piece: its theme's events in its time; the theme's first piece likewise.
         assertThat(read("a1_2").getEvents()).singleElement()
-                .satisfies(event -> assertThat(event.getLabel()).isEqualTo("View Ledger"));
+                .satisfies(event -> assertThat(event.get(AiSpanEventColumn.EVENT)).isEqualTo("View Ledger"));
         assertThat(read("a1").getTotal()).isEqualTo(3);
         // No StreamId or EventId: listed with none, so without a link.
         assertThat(read("a1_2").getEvents().getFirst().getStreamId()).isNull();
@@ -113,9 +115,9 @@ class TestSpanEvents {
         for (final String id : List.of("a1", "a1_2", "m1", "s1", "pr1")) {
             assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), id).getEvents())
                     .as(id)
-                    .extracting(AiSpanEvent::getTime, AiSpanEvent::getLabel)
+                    .extracting(AiSpanEvent::getTime, TestSpanEvents::label)
                     .isEqualTo(read(id).getEvents().stream()
-                            .map(event -> tuple(event.getTime(), event.getLabel()))
+                            .map(event -> tuple(event.getTime(), event.get(AiSpanEventColumn.EVENT)))
                             .toList());
         }
         assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1").getTotal())
@@ -125,7 +127,7 @@ class TestSpanEvents {
     @Test
     void aTasksEventsAreThoseNamingItInTheTaskColumn() throws IOException {
         // The four tiers (decided by the user 2026-11-29): a task's events name it in events.csv's task column.
-        assertThat(read("m1").getEvents()).extracting(AiSpanEvent::getLabel)
+        assertThat(read("m1").getEvents()).extracting(TestSpanEvents::label)
                 .containsExactly("View mail", "Edit Ledger", "Run build");
         // Read from an older Stroom's merged column too.
         assertThat(SpanEvents.read(new StringReader(LEVELS), new StringReader(EVENTS.replace("span,task,",
@@ -137,7 +139,7 @@ class TestSpanEvents {
         // The invariants audit (2026-11-30): a run's event row is `73369:9`, drawn as `t73369_9`, and its pinned
         // tooltip's "1 event" sent that, which no row had: the dialog was empty.
         assertThat(read("t73369_9").getEvents()).singleElement()
-                .satisfies(event -> assertThat(event.getLabel()).isEqualTo("Run build"));
+                .satisfies(event -> assertThat(event.get(AiSpanEventColumn.EVENT)).isEqualTo("Run build"));
         // An event of a run with no event in Stroom (its id the timeline's own): the run's event at its time.
         final String header = "id,level,parent,theme,start,end,kind\n";
         final String withKind = header + LEVELS.lines().skip(1).map(line -> line + ",").reduce("",
@@ -145,7 +147,7 @@ class TestSpanEvents {
                                 + "2026-10-24T01:00:00.000Z,event\n";
         final String events = EVENTS.replace("s5,,a1,", "s5,m2,a1,");
         assertThat(SpanEvents.read(new StringReader(withKind), new StringReader(events), "Codes_1_action")
-                .getEvents()).extracting(AiSpanEvent::getLabel).containsExactly("View Ledger");
+                .getEvents()).extracting(TestSpanEvents::label).containsExactly("View Ledger");
     }
 
     @Test
@@ -157,7 +159,7 @@ class TestSpanEvents {
                 a1,2026-10-24T00:00:00.000Z,2026-10-24T05:00:00.000Z
                 """;
         assertThat(SpanEvents.read(new StringReader(themes), new StringReader(EVENTS), "a1_2").getEvents())
-                .extracting(AiSpanEvent::getLabel).containsExactly("View Ledger");
+                .extracting(TestSpanEvents::label).containsExactly("View Ledger");
         assertThat(SpanEvents.read(new StringReader(themes), new StringReader(EVENTS), "a1").getTotal())
                 .isEqualTo(3);
     }
@@ -178,9 +180,9 @@ class TestSpanEvents {
                 2026-10-24T02:00:00.000Z,At the end,s1,,a1,
                 """;
         assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1").getEvents())
-                .extracting(AiSpanEvent::getLabel).containsExactly("Before");
+                .extracting(TestSpanEvents::label).containsExactly("Before");
         assertThat(SpanEvents.read(new StringReader(levels), new StringReader(events), "a1_2").getEvents())
-                .extracting(AiSpanEvent::getLabel).containsExactly("At midnight", "At the end");
+                .extracting(TestSpanEvents::label).containsExactly("At midnight", "At the end");
         assertThat(SpanEvents.inPiece(10, 0, 10, true)).isFalse();
         assertThat(SpanEvents.inPiece(10, 0, 10, false)).isTrue();
         assertThat(SpanEvents.inPiece(0, 0, 10, true)).isTrue();
@@ -198,7 +200,7 @@ class TestSpanEvents {
                 """;
         assertThat(SpanEvents.read(new StringReader(levels), new StringReader(EVENTS), "m9").getTotal()).isZero();
         assertThat(SpanEvents.read(new StringReader(levels), new StringReader(EVENTS), "s1_2").getEvents())
-                .extracting(AiSpanEvent::getLabel).containsExactly("View mail", "Edit Ledger");
+                .extracting(TestSpanEvents::label).containsExactly("View mail", "Edit Ledger");
         final String marker = """
                 id,level,parent,theme,start,end,kind,made_of
                 a1,1,,a1,2026-10-23T01:00:00.000Z,2026-10-23T23:59:59.000Z,theme,s1
@@ -221,7 +223,7 @@ class TestSpanEvents {
                 List.of("a1", "m1", "73369:9"),
                 List.of("a1_2"));
         for (final String id : List.of("a1", "a1_2", "m1", "s1", "73369:9")) {
-            final List<String> listed = read(id).getEvents().stream().map(AiSpanEvent::getLabel).sorted().toList();
+            final List<String> listed = read(id).getEvents().stream().map(TestSpanEvents::label).sorted().toList();
             final List<String> holding = new ArrayList<>();
             for (int i = 0; i < bars.events().size(); i++) {
                 if (bars.ids().get(i).contains(id)) {
@@ -230,6 +232,73 @@ class TestSpanEvents {
             }
             assertThat(holding.stream().sorted().toList()).as(id).isEqualTo(listed);
         }
+    }
+
+    @Test
+    void theTableHasTheDefaultColumnsThenEveryOtherColumnOfTheEventsTableEachEventsValueInEach()
+            throws IOException {
+        // Decided by the user 2026-11-30: every column of the events can be shown, the six by default.
+        final AiSpanEvents events = read("s1");
+
+        assertThat(events.getColumns()).extracting(AiSpanEventField::getId).containsExactly(
+                "TIME", "EVENT", "TYPE", "HOST", "ACCOUNT", "OBJECT",
+                // Those a default column falls back to (Type to kind, Object to object) are columns of their own;
+                // time, label, type, host, account and title, shown by a default column wherever set, aren't.
+                "source", "role", "kind", "process", "object", "StreamId", "EventId", "classified_by", "span",
+                "task", "theme", "periods");
+        assertThat(events.getColumns()).extracting(AiSpanEventField::getName).containsSubsequence(
+                "Time", "Event", "Type", "Host", "Account", "Object", "Source", "Stream Id", "Event Id",
+                "Classified by", "Periods");
+        final AiSpanEvent first = events.getEvents().getFirst();
+        assertThat(first.get("kind")).isEqualTo("view");
+        assertThat(first.get("process")).isEqualTo("winword.exe");
+        assertThat(first.get("periods")).isEqualTo("pr1");
+        assertThat(first.get("StreamId")).isEqualTo("73369");
+        // A blank value is none.
+        assertThat(events.getEvents().get(1).get("periods")).isNull();
+        assertThat(events.getEvents().get(1).getValues()).doesNotContainKey("object");
+    }
+
+    @Test
+    void aKeptFieldIsAColumnTooAndANameClashingWithADefaultColumnsIdIsMadeUnique() throws IOException {
+        final String events = """
+                time,label,host,span,TIME,EventSource.Device.IP,bytes_out,,label
+                2026-10-23T01:10:00.000Z,View mail,ws-1,s1,x,10.0.0.1,42,blank,again
+                """;
+
+        final AiSpanEvents read = SpanEvents.read(new StringReader(LEVELS), new StringReader(events), "s1");
+
+        // A blank name and a repeated one are no columns.
+        assertThat(read.getColumns()).extracting(AiSpanEventField::getId).endsWith(
+                "span", "TIME_", "EventSource.Device.IP", "bytes_out");
+        assertThat(read.getColumns()).extracting(AiSpanEventField::getName).endsWith(
+                "Span", "TIME", "EventSource.Device.IP", "Bytes out");
+        final AiSpanEvent event = read.getEvents().getFirst();
+        assertThat(event.getTime()).isEqualTo("2026-10-23T01:10:00.000Z");
+        assertThat(event.get("TIME_")).isEqualTo("x");
+        assertThat(event.get("EventSource.Device.IP")).isEqualTo("10.0.0.1");
+        assertThat(event.get("bytes_out")).isEqualTo("42");
+    }
+
+    @Test
+    void aColumnsHeadingIsItsNameMadeReadable() {
+        assertThat(SpanEvents.readable("classified_by")).isEqualTo("Classified by");
+        assertThat(SpanEvents.readable("StreamId")).isEqualTo("Stream Id");
+        assertThat(SpanEvents.readable("source")).isEqualTo("Source");
+        assertThat(SpanEvents.readable("Recipients.Name_count")).isEqualTo("Recipients.Name count");
+        assertThat(SpanEvents.readable("EventSource.Device.IP")).isEqualTo("EventSource.Device.IP");
+        assertThat(SpanEvents.readable("URL")).isEqualTo("URL");
+        assertThat(SpanEvents.readable("_")).isEqualTo("_");
+    }
+
+    @Test
+    void noBarHasNoColumnsOnlyItsReasonAndABarWithNoEventsHasTheTablesColumns() throws IOException {
+        assertThat(read(" ").getColumns()).isEmpty();
+        assertThat(read("nothing").getColumns()).hasSize(18);
+    }
+
+    private static String label(final AiSpanEvent event) {
+        return event.get(AiSpanEventColumn.EVENT);
     }
 
     private static AiSpanEvents read(final String id) throws IOException {

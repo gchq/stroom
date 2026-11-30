@@ -31,6 +31,9 @@ import stroom.ai.client.AiGanttPopupViewImpl;
 import stroom.ai.client.AiMemoryPresenter;
 import stroom.ai.client.AiMemoryPresenter.AiMemoryView;
 import stroom.ai.client.AiMemoryViewImpl;
+import stroom.ai.client.AiSpanEventColumnsPresenter;
+import stroom.ai.client.AiSpanEventColumnsPresenter.AiSpanEventColumnsView;
+import stroom.ai.client.AiSpanEventColumnsViewImpl;
 import stroom.ai.client.AiSpanEventsPresenter;
 import stroom.ai.client.AiSpanEventsPresenter.AiSpanEventsView;
 import stroom.ai.client.AiSpanEventsViewImpl;
@@ -98,6 +101,10 @@ public class AskStroomAIModule extends PluginModule {
                 AiSpanEventsPresenter.class,
                 AiSpanEventsView.class,
                 AiSpanEventsViewImpl.class);
+        bindPresenterWidget(
+                AiSpanEventColumnsPresenter.class,
+                AiSpanEventColumnsView.class,
+                AiSpanEventColumnsViewImpl.class);
         bindPresenterWidget(
                 DownloadChatPresenter.class,
                 DownloadChatView.class,

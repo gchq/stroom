@@ -45,7 +45,8 @@ import java.util.function.Predicate;
 /// A bar's events as the chat's table of them shows them (asked for by the user 2026-11-29: a paged, sortable,
 /// filterable grid, as a dashboard table's): their times in the chart's zone ([SpanEventZone]), filtered by each
 /// column's filter (the text its value contains, in any case, and the values ticked in its list of values), sorted
-/// by a column (time order where none is asked for, and among equal values), and a page of them; and a column's
+/// by a column (time order where none is asked for, and among equal values), and a page of them; any column of the
+/// table (decided by the user 2026-11-30: every column of the events), the time's sorted as times; and a column's
 /// distinct values for its filter's list, with how many events have each, those an event passing the other
 /// columns' filters has first (as a dashboard table's list puts its available values first), at most
 /// [#MAX_VALUES] of them.
@@ -91,8 +92,8 @@ public final class SpanEventsView {
         final List<AiSpanEvent> page = passing.subList(offset, Math.min(passing.size(), offset + length)).stream()
                 .map(Row::shown)
                 .toList();
-        return new AiSpanEvents(page, all.getTotal(), passing.size(), offset, zone.label(), zone.note(),
-                all.getMessage());
+        return new AiSpanEvents(all.getColumns(), page, all.getTotal(), passing.size(), offset, zone.label(),
+                zone.note(), all.getMessage());
     }
 
     /// @param all     The bar's events, in time order, their times as the events table holds them.
@@ -104,8 +105,8 @@ public final class SpanEventsView {
     public static ColumnValues values(final AiSpanEvents all,
                                       final GetAiSpanEventValuesRequest request,
                                       final SpanEventZone zone) {
-        final AiSpanEventColumn column = request.getColumn();
-        if (column == null) {
+        final String column = request.getColumn();
+        if (NullSafe.isBlankString(column)) {
             return ColumnValues.empty();
         }
         final List<AiSpanEventFilter> filters = NullSafe.getOrElse(request.getEvents(),
@@ -113,7 +114,7 @@ public final class SpanEventsView {
         final String nameFilter = lower(request.getNameFilter());
         final Map<String, Count> counts = new LinkedHashMap<>();
         for (final Row row : rows(all, zone)) {
-            final String value = NullSafe.string(column.of(row.shown()));
+            final String value = NullSafe.string(row.shown().get(column));
             if (nameFilter.isEmpty() || lower(value).contains(nameFilter)) {
                 final Count count = counts.computeIfAbsent(value, ignored -> new Count());
                 count.events++;
@@ -142,11 +143,12 @@ public final class SpanEventsView {
         return all.getEvents().stream()
                 .map(event -> {
                     final Instant time = instant(event.getTime());
-                    final String shown = time == null
-                            ? event.getTime()
-                            : TIME.format(time.atZone(zone.zone()));
-                    return new Row(time, new AiSpanEvent(shown, event.getLabel(), event.getType(), event.getHost(),
-                            event.getAccount(), event.getObject(), event.getStreamId(), event.getEventId()));
+                    if (time == null) {
+                        return new Row(null, event);
+                    }
+                    final Map<String, String> values = new LinkedHashMap<>(event.getValues());
+                    values.put(AiSpanEventColumn.TIME.getId(), TIME.format(time.atZone(zone.zone())));
+                    return new Row(time, new AiSpanEvent(values, event.getStreamId(), event.getEventId()));
                 })
                 .toList();
     }
@@ -155,16 +157,16 @@ public final class SpanEventsView {
     // is kept, as a dashboard table's list of values is of the values its text lets through.
     private static boolean passes(final AiSpanEvent event,
                                   final List<AiSpanEventFilter> filters,
-                                  final AiSpanEventColumn except) {
+                                  final String except) {
         for (final AiSpanEventFilter filter : NullSafe.list(filters)) {
-            if (filter == null || filter.getColumn() == null) {
+            if (filter == null || NullSafe.isBlankString(filter.getColumn())) {
                 continue;
             }
-            final String value = NullSafe.string(filter.getColumn().of(event));
+            final String value = NullSafe.string(event.get(filter.getColumn()));
             final String contains = lower(filter.getContains());
             if (!contains.isEmpty() && !lower(value).contains(contains)) {
                 return false;
-            } else if (filter.getColumn() != except && !ticked(filter.getSelection()).test(value)) {
+            } else if (!filter.getColumn().equals(except) && !ticked(filter.getSelection()).test(value)) {
                 return false;
             }
         }
@@ -180,12 +182,12 @@ public final class SpanEventsView {
     }
 
     // The order of the rows: by a column (its blank values last either way), then in time order; time order alone
-    // where none is asked for.
-    private static Comparator<Row> order(final AiSpanEventColumn column, final boolean descending) {
+    // where none is asked for. The time's column is sorted as times, the others as a dashboard table's values.
+    private static Comparator<Row> order(final String column, final boolean descending) {
         final Comparator<Row> byTime = Comparator.comparing(Row::time, Comparator.nullsLast(Comparator.naturalOrder()));
-        if (column == null) {
+        if (NullSafe.isBlankString(column)) {
             return byTime;
-        } else if (column == AiSpanEventColumn.TIME) {
+        } else if (AiSpanEventColumn.TIME.getId().equals(column)) {
             final Comparator<Instant> times = descending
                     ? Comparator.<Instant>reverseOrder()
                     : Comparator.<Instant>naturalOrder();
@@ -194,7 +196,7 @@ public final class SpanEventsView {
         final Comparator<String> values = descending
                 ? BY_VALUE.reversed()
                 : BY_VALUE;
-        return Comparator.comparing((Row row) -> blankAsNull(column.of(row.shown())), Comparator.nullsLast(values))
+        return Comparator.comparing((Row row) -> blankAsNull(row.shown().get(column)), Comparator.nullsLast(values))
                 .thenComparing(byTime);
     }
 

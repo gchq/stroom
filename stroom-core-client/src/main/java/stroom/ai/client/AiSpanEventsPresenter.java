@@ -18,7 +18,6 @@ package stroom.ai.client;
 
 import stroom.ai.client.AiSpanEventsPresenter.AiSpanEventsView;
 import stroom.ai.shared.AiSpanEvent;
-import stroom.ai.shared.AiSpanEventColumn;
 import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.GetAiSpanEventValuesRequest;
 import stroom.dashboard.client.table.ColumnValuesDataSupplier;
@@ -39,6 +38,7 @@ import stroom.svg.shared.SvgImage;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.PageResponse;
 import stroom.util.shared.ResultPage;
+import stroom.widget.button.client.InlineSvgButton;
 import stroom.widget.button.client.InlineSvgToggleButton;
 import stroom.widget.menu.client.presenter.HideMenuEvent;
 import stroom.widget.menu.client.presenter.IconMenuItem;
@@ -78,13 +78,14 @@ import java.util.function.Supplier;
 /// are (the text its values contain, typed below its name once the toolbar's filter button shows the filter row,
 /// and the values ticked in its list of values, Stroom's own [ColumnValuesFilterPresenter]), paged, sorted and
 /// filtered by the server; a note of how many there are and how many pass the filters; their times in the chart's
-/// zone. Each event opens in Stroom as the chart's markers do, the dialog kept open.
+/// zone. Each event opens in Stroom as the chart's markers do, the dialog kept open. Its columns are the user's
+/// choice of every column the events have (decided by the user 2026-11-30), from the Columns button beside the
+/// filter button ([AiSpanEventColumnsPresenter]), with the widths they gave them, remembered for every chat
+/// ([AiSpanEventColumnChoice]).
 public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
     private static final int INITIAL_WIDTH = 1100;
     private static final int INITIAL_HEIGHT = 600;
-    private static final int TIME_WIDTH = 170;
-    private static final int COLUMN_WIDTH = 150;
     private static final int OPEN_WIDTH = 110;
 
     private final AskStroomAiClient client;
@@ -92,8 +93,14 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     private final ColumnValuesFilterPresenter valuesFilterPresenter;
     private final MyDataGrid<AiSpanEvent> dataGrid;
     private final InlineSvgToggleButton filterButton = new InlineSvgToggleButton();
+    private final InlineSvgButton columnsButton = new InlineSvgButton();
+    private final AiSpanEventColumnsPresenter columnsPresenter;
+    private final AiSpanEventColumnChoice choice = new AiSpanEventColumnChoice(
+            new AiSpanEventColumnChoice.BrowserStore());
     private final Headings headings = new Headings();
-    private AiSpanEventsGrid grid = new AiSpanEventsGrid();
+    // The grid's columns as drawn, in its order, the events' links' last.
+    private final List<com.google.gwt.user.cellview.client.Column<AiSpanEvent, ?>> drawn = new ArrayList<>();
+    private AiSpanEventsGrid grid = new AiSpanEventsGrid(choice);
     private RestDataProvider<AiSpanEvent, ResultPage<AiSpanEvent>> dataProvider;
     private int chatId;
     private AiGanttInteraction.EventsOf of;
@@ -105,26 +112,33 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     /// @param client                The chat's REST client.
     /// @param pagerView             The grid's pager.
     /// @param valuesFilterPresenter A column's list of values, as a dashboard table's.
+    /// @param columnsPresenter      The Columns popup.
     @Inject
     public AiSpanEventsPresenter(final EventBus eventBus,
                                  final AiSpanEventsView view,
                                  final AskStroomAiClient client,
                                  final PagerView pagerView,
-                                 final ColumnValuesFilterPresenter valuesFilterPresenter) {
+                                 final ColumnValuesFilterPresenter valuesFilterPresenter,
+                                 final AiSpanEventColumnsPresenter columnsPresenter) {
         super(eventBus, view);
         this.client = client;
         this.pagerView = pagerView;
         this.valuesFilterPresenter = valuesFilterPresenter;
+        this.columnsPresenter = columnsPresenter;
         dataGrid = new MyDataGrid<>(this, AiSpanEventsGrid.PAGE_SIZE);
         dataGrid.addStyleName("ai-span-events-grid");
         dataGrid.setHeadingListener(headings);
         dataGrid.setAllowHeaderSelection(true);
         dataGrid.setAllowMove(false);
-        addColumns();
+        drawColumns();
         // The dashboard table's button showing or hiding the row of its columns' text filters, in the toolbar above
         // the grid (asked for by the user 2026-11-29: shown by default they crowded the headings).
         filterButton.setSvg(SvgImage.FILTER);
         pagerView.addButton(filterButton);
+        // Beside it, the button choosing the columns shown and their order (decided by the user 2026-11-30).
+        columnsButton.setSvg(SvgImage.TABLE);
+        columnsButton.setTitle(AiSpanEventsGrid.CHOOSE_COLUMNS);
+        pagerView.addButton(columnsButton);
         showFilters();
         pagerView.setDataWidget(dataGrid);
         view.setDataView(pagerView);
@@ -138,9 +152,12 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
             grid.toggleFilters();
             showFilters();
         }));
+        registerHandler(columnsButton.addClickHandler(event ->
+                columnsPresenter.toggle(columnsButton.getElement(), grid, this::onColumnsChosen)));
     }
 
-    /// Shows a bar's events, the first page in time order, none filtered, the filter row hidden.
+    /// Shows a bar's events, the first page in time order, none filtered, the filter row hidden, the columns the
+    /// user chose (the defaults until they do).
     ///
     /// @param chatId The chat the chart is in.
     /// @param of     The bar: its chart's table, id, name, count of events and the chart's zone.
@@ -149,9 +166,9 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         this.chatId = chatId;
         this.of = of;
         this.onLink = onLink;
-        grid = new AiSpanEventsGrid();
+        grid = new AiSpanEventsGrid(choice);
         showFilters();
-        dataGrid.redrawHeaders();
+        drawColumns();
         getView().setNote("");
         if (dataProvider == null) {
             dataProvider = new RestDataProvider<AiSpanEvent, ResultPage<AiSpanEvent>>(getEventBus()) {
@@ -170,7 +187,10 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
                 .popupType(PopupType.CLOSE_DIALOG)
                 .popupSize(PopupSize.resizable(INITIAL_WIDTH, INITIAL_HEIGHT))
                 .caption(caption(of))
-                .onHide(event -> valuesFilterPresenter.hide())
+                .onHide(event -> {
+                    valuesFilterPresenter.hide();
+                    columnsPresenter.hide();
+                })
                 .fire();
     }
 
@@ -191,7 +211,12 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         }
         client.getSpanEvents(grid.request(chatId, of, range.getStart(), range.getLength()), events -> {
             getView().setNote(AiSpanEventsGrid.note(events));
-            if (grid.zone(events.getZone())) {
+            final boolean zoned = grid.zone(events.getZone());
+            if (grid.setAvailable(events.getColumns())) {
+                // The events' columns, the user's choice applied to them (none filtered yet, so none cleared).
+                grid.takeCleared();
+                drawColumns();
+            } else if (zoned) {
                 dataGrid.redrawHeaders();
             }
             if (events.getOffset() != dataGrid.getPageStart()) {
@@ -228,21 +253,26 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         }
     }
 
-    private void addColumns() {
-        for (final AiSpanEventColumn field : AiSpanEventColumn.values()) {
+    // The grid's columns made again as the grid holds them: those shown, in order, at their widths, then the events'
+    // links.
+    private void drawColumns() {
+        for (final com.google.gwt.user.cellview.client.Column<AiSpanEvent, ?> column : drawn) {
+            dataGrid.removeColumn(column);
+        }
+        drawn.clear();
+        for (final String id : grid.shownIds()) {
             final com.google.gwt.user.cellview.client.Column<AiSpanEvent, String> column =
                     new com.google.gwt.user.cellview.client.Column<AiSpanEvent, String>(new TextCell()) {
                         @Override
                         public String getValue(final AiSpanEvent event) {
                             return event == null
                                     ? null
-                                    : field.of(event);
+                                    : event.get(id);
                         }
                     };
-            dataGrid.addResizableColumn(column, new AiSpanEventsHeader(() -> grid.column(field), headings),
-                    field == AiSpanEventColumn.TIME
-                            ? TIME_WIDTH
-                            : COLUMN_WIDTH);
+            dataGrid.addResizableColumn(column, new AiSpanEventsHeader(() -> grid.column(id), headings),
+                    grid.width(id));
+            drawn.add(column);
         }
         final com.google.gwt.user.cellview.client.Column<AiSpanEvent, AiSpanEvent> open =
                 new com.google.gwt.user.cellview.client.Column<AiSpanEvent, AiSpanEvent>(new LinkCell()) {
@@ -252,6 +282,18 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
                     }
                 };
         dataGrid.addResizableColumn(open, AiSpanEventsGrid.OPEN_HEADING, OPEN_WIDTH);
+        drawn.add(open);
+        dataGrid.redrawHeaders();
+        dataGrid.redraw();
+    }
+
+    // A change in the Columns popup: the grid drawn again; the first page again where hiding a column cleared its
+    // filters or sort.
+    private void onColumnsChosen() {
+        drawColumns();
+        if (grid.takeCleared()) {
+            firstPage();
+        }
     }
 
     // An event opened from the grid, the dialog kept open (decided by the user 2026-11-29: it closed, so each event
@@ -261,7 +303,7 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     }
 
     // The heading's menu: a sort option a direction, and none.
-    private List<Item> sortItems(final AiSpanEventColumn field) {
+    private List<Item> sortItems(final String field) {
         final Column column = grid.column(field);
         final List<Item> items = new ArrayList<>();
         items.add(sortItem(field, column, 0, SortIcon.SORT_ASCENDING_ICON, SortIcon.SORT_ASCENDING,
@@ -272,7 +314,7 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         return items;
     }
 
-    private Item sortItem(final AiSpanEventColumn field,
+    private Item sortItem(final String field,
                           final Column column,
                           final int priority,
                           final SvgImage icon,
@@ -356,11 +398,12 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         @Override
         public void onShowMenu(final NativeEvent event, final Supplier<Heading> headingSupplier) {
             final Heading heading = headingSupplier.get();
-            if (heading == null || heading.getColIndex() >= AiSpanEventColumn.values().length) {
+            final List<String> shown = grid.shownIds();
+            if (heading == null || heading.getColIndex() < 0 || heading.getColIndex() >= shown.size()) {
                 return;
             }
             final int index = heading.getColIndex();
-            final AiSpanEventColumn field = AiSpanEventColumn.values()[index];
+            final String field = shown.get(index);
             new Timer() {
                 @Override
                 public void run() {
@@ -372,7 +415,7 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         private void onHeading(final NativeEvent event,
                                final Element th,
                                final int index,
-                               final AiSpanEventColumn field) {
+                               final String field) {
             final Element target = event.getEventTarget().cast();
             final Element valuesButton = ElementUtil.findChild(th, "column-valueFilterIcon");
             final Element disableButton = ElementUtil.findChild(th, "dashboard-table-filter-cell-disable-button");
@@ -412,12 +455,16 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
         @Override
         public void resizeColumn(final int colIndex, final int size) {
-            // The grid keeps its own widths.
+            // Remembered for every chat, with the columns chosen (decided by the user 2026-11-30).
+            final List<String> shown = grid.shownIds();
+            if (colIndex >= 0 && colIndex < shown.size()) {
+                grid.resize(shown.get(colIndex), size);
+            }
         }
 
         @Override
         public void setColumnFilter(final Column column, final ColumnFilter columnFilter) {
-            final AiSpanEventColumn field = AiSpanEventsGrid.fieldOf(column);
+            final String field = AiSpanEventsGrid.fieldOf(column);
             if (field != null && grid.filter(field, columnFilter)) {
                 firstPage();
             }
@@ -425,7 +472,7 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
         @Override
         public void setValueSelection(final Column column, final ColumnValueSelection columnValueSelection) {
-            final AiSpanEventColumn field = AiSpanEventsGrid.fieldOf(column);
+            final String field = AiSpanEventsGrid.fieldOf(column);
             if (field != null && grid.select(field, columnValueSelection)) {
                 firstPage();
             }
@@ -439,9 +486,9 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     // A column's distinct values, read from the server for its list of values, with how many events have each.
     private final class ValuesSupplier extends ColumnValuesDataSupplier {
 
-        private final AiSpanEventColumn field;
+        private final String field;
 
-        private ValuesSupplier(final Column column, final AiSpanEventColumn field) {
+        private ValuesSupplier(final Column column, final String field) {
             super(column, null);
             this.field = field;
         }

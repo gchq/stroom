@@ -3101,6 +3101,48 @@ a.ai-stroom-link::after {
     white-space: nowrap;
 }
 
+/* The Columns popup of the events grid (AiSpanEventColumnsPresenter): a row a column, its tick and name, then up
+   and down for one shown; scrolled where there are many; "Reset to default" below. */
+.ai-span-event-columns {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    min-width: 220px;
+    max-width: 360px;
+    background-color: var(--page__background-color);
+    color: var(--control__text-color);
+}
+
+.ai-span-event-columns-list {
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.ai-span-event-columns-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+}
+
+.ai-span-event-columns-tick {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ai-span-event-columns-move {
+    flex: 0 0 auto;
+}
+
+.ai-span-event-columns-reset {
+    align-self: flex-start;
+}
+
 /* A bar's title, in a box its size (so cut to it); the pointer goes through it to the bar. */
 .ai-gantt-bar-label-box {
     overflow: hidden;

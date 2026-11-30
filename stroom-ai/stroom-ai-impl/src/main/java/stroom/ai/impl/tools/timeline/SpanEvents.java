@@ -18,6 +18,8 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.workspace.GanttCharts;
 import stroom.ai.shared.AiSpanEvent;
+import stroom.ai.shared.AiSpanEventColumn;
+import stroom.ai.shared.AiSpanEventField;
 import stroom.ai.shared.AiSpanEvents;
 import stroom.util.shared.NullSafe;
 
@@ -33,7 +35,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -48,7 +53,9 @@ import java.util.regex.Pattern;
 /// (`activity` in an older Stroom's tables), a period's in `periods`, and an event of a run is itself
 /// (`StreamId:EventId`). A theme or period drawn in pieces (a piece a day, `a1_2`) is made of its events in its
 /// piece's time, as the chart's table gives it, as is a task in no theme drawn in parts (`t5`, `t5_2`). In time
-/// order, all of them: the chat's table of them pages, sorts and filters them ([SpanEventsView]).
+/// order, all of them: the chat's table of them pages, sorts and filters them ([SpanEventsView]). Each event has a
+/// value in each column of the table ([#columns]): the default ones ([AiSpanEventColumn]), then every other
+/// column of the events table (decided by the user 2026-11-30).
 public final class SpanEvents {
 
     /// The events table beside a chart's table.
@@ -66,6 +73,10 @@ public final class SpanEvents {
     private static final String TASK_LEVEL = "2";
     // A piece's id: the whole's id, `_` and its number.
     private static final Pattern PIECE = Pattern.compile("(.+)_(\\d+)");
+    // The events table's columns a default column shows wherever they have a value, so not columns of their own: a
+    // default column falling back to another column (Type to kind, Object to object) leaves that one its own.
+    private static final Set<String> SHOWN_BY_DEFAULT_COLUMNS = Set.of("time", "label", "type", "host", "account",
+            "title");
 
     private SpanEvents() {
         // Static only.
@@ -86,16 +97,18 @@ public final class SpanEvents {
         if (wanted.isEmpty()) {
             return new AiSpanEvents(List.of(), 0, "No bar was given.");
         }
-        final List<Map<String, String>> rows = records(table);
+        final List<Map<String, String>> rows = records(table).rows();
         final Map<String, String> row = row(rows, wanted);
-        final Events all = new Events(records(events));
+        final Csv eventsCsv = records(events);
+        final Events all = new Events(eventsCsv.rows());
         final List<Integer> found = found(rows, row, row == null
                 ? wanted
                 : idOf(row), all);
+        final Map<String, String> others = otherColumns(eventsCsv.header());
         final List<AiSpanEvent> listed = found.stream()
-                .map(index -> event(all.rows().get(index)))
+                .map(index -> event(all.rows().get(index), others))
                 .toList();
-        return new AiSpanEvents(listed, found.size(), found.isEmpty()
+        return new AiSpanEvents(columns(others), listed, found.size(), found.isEmpty()
                 ? "No events of " + wanted + " are in the timeline's events table."
                 : null);
     }
@@ -109,8 +122,8 @@ public final class SpanEvents {
     /// @return The events, each by its columns, and each one's rows' ids.
     /// @throws IOException if either can't be read.
     public static Bars bars(final Reader table, final Reader events) throws IOException {
-        final List<Map<String, String>> rows = records(table);
-        final Events all = new Events(records(events));
+        final List<Map<String, String>> rows = records(table).rows();
+        final Events all = new Events(records(events).rows());
         final List<List<String>> ids = new ArrayList<>();
         all.rows().forEach(event -> ids.add(new ArrayList<>()));
         for (final Map<String, String> row : rows) {
@@ -309,11 +322,11 @@ public final class SpanEvents {
         return NullSafe.string(row.get(column)).strip();
     }
 
-    // A CSV table's rows, each by its header's columns.
-    private static List<Map<String, String>> records(final Reader reader) throws IOException {
+    // A CSV table: its header, and its rows, each by the header's columns.
+    private static Csv records(final Reader reader) throws IOException {
         final List<Map<String, String>> rows = new ArrayList<>();
+        List<String> header = null;
         try (final CSVParser parser = CSVParser.parse(reader, CSVFormat.DEFAULT)) {
-            List<String> header = null;
             for (final CSVRecord record : parser) {
                 if (header == null) {
                     header = record.toList().stream().map(String::strip).toList();
@@ -326,7 +339,62 @@ public final class SpanEvents {
                 rows.add(row);
             }
         }
-        return rows;
+        return new Csv(NullSafe.list(header), rows);
+    }
+
+    /// @param header The events table's header.
+    /// @return Its columns other than those a default column shows ([AiSpanEventColumn]), in its order, each by the
+    /// id the table of a bar's events gives it (its name, made unique where it is a default column's id or a blank
+    /// name, `_` added), to its name.
+    static Map<String, String> otherColumns(final List<String> header) {
+        final Set<String> ids = new LinkedHashSet<>();
+        for (final AiSpanEventColumn column : AiSpanEventColumn.values()) {
+            ids.add(column.getId());
+        }
+        final Map<String, String> others = new LinkedHashMap<>();
+        for (final String name : NullSafe.list(header)) {
+            if (NullSafe.isBlankString(name) || SHOWN_BY_DEFAULT_COLUMNS.contains(name) || others.containsValue(name)) {
+                continue;
+            }
+            String id = name;
+            while (ids.contains(id)) {
+                id = id + "_";
+            }
+            ids.add(id);
+            others.put(id, name);
+        }
+        return others;
+    }
+
+    // The columns of the table of a bar's events: the default ones, then the events table's others.
+    private static List<AiSpanEventField> columns(final Map<String, String> others) {
+        final List<AiSpanEventField> columns = new ArrayList<>();
+        for (final AiSpanEventColumn column : AiSpanEventColumn.values()) {
+            columns.add(new AiSpanEventField(column.getId(), column.getHeading()));
+        }
+        others.forEach((id, name) -> columns.add(new AiSpanEventField(id, readable(name))));
+        return columns;
+    }
+
+    /// @param name A column's name in the events table.
+    /// @return Its heading, made readable: `_` a space, a word in camel case split (`StreamId` `Stream Id`, not a
+    /// dotted field's path, `EventSource.Device.IP` kept), its first letter upper case (`classified_by`
+    /// `Classified by`).
+    static String readable(final String name) {
+        final String spaced = name.strip().replace('_', ' ').strip();
+        if (spaced.isEmpty()) {
+            return name;
+        }
+        final StringBuilder sb = new StringBuilder();
+        final boolean split = spaced.indexOf('.') < 0;
+        for (int i = 0; i < spaced.length(); i++) {
+            final char c = spaced.charAt(i);
+            if (split && i > 0 && Character.isUpperCase(c) && Character.isLowerCase(spaced.charAt(i - 1))) {
+                sb.append(' ');
+            }
+            sb.append(c);
+        }
+        return sb.substring(0, 1).toUpperCase(Locale.ROOT) + sb.substring(1);
     }
 
     // The events naming an id: in a membership column, or as the event itself.
@@ -371,12 +439,25 @@ public final class SpanEvents {
         }
     }
 
-    private static AiSpanEvent event(final Map<String, String> event) {
-        return new AiSpanEvent(blankAsNull(event.get("time")), blankAsNull(event.get("label")),
-                firstOf(event.get("type"), event.get("kind")),
-                blankAsNull(event.get("host")), blankAsNull(event.get("account")),
-                firstOf(event.get("title"), event.get("object")),
-                blankAsNull(event.get("StreamId")), blankAsNull(event.get("EventId")));
+    // An event as the table of a bar's events shows it: its value in each default column, then in each other
+    // column (by its id, to its name), a blank one left out.
+    private static AiSpanEvent event(final Map<String, String> event, final Map<String, String> others) {
+        final Map<String, String> values = new LinkedHashMap<>();
+        put(values, AiSpanEventColumn.TIME.getId(), event.get("time"));
+        put(values, AiSpanEventColumn.EVENT.getId(), event.get("label"));
+        put(values, AiSpanEventColumn.TYPE.getId(), firstOf(event.get("type"), event.get("kind")));
+        put(values, AiSpanEventColumn.HOST.getId(), event.get("host"));
+        put(values, AiSpanEventColumn.ACCOUNT.getId(), event.get("account"));
+        put(values, AiSpanEventColumn.OBJECT.getId(), firstOf(event.get("title"), event.get("object")));
+        others.forEach((id, name) -> put(values, id, event.get(name)));
+        return new AiSpanEvent(values, blankAsNull(event.get("StreamId")), blankAsNull(event.get("EventId")));
+    }
+
+    private static void put(final Map<String, String> values, final String id, final String value) {
+        final String stripped = blankAsNull(value);
+        if (stripped != null) {
+            values.put(id, stripped);
+        }
     }
 
     private static String firstOf(final String first, final String second) {
@@ -402,6 +483,12 @@ public final class SpanEvents {
     /// @param events The events, each by its columns, in the table's order.
     /// @param ids    For each event, the ids of the rows whose events it is.
     public record Bars(List<Map<String, String>> events, List<List<String>> ids) {
+
+    }
+
+
+    // A CSV table's header and rows.
+    private record Csv(List<String> header, List<Map<String, String>> rows) {
 
     }
 

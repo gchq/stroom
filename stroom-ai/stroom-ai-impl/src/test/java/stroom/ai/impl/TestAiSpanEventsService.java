@@ -75,8 +75,8 @@ class TestAiSpanEventsService {
         final AiSpanEvents events = service.getSpanEvents(new GetAiSpanEventsRequest(CHAT, TABLE.path(), "s1"));
 
         Mockito.verify(aiService).verifyOwnership(CHAT);
-        assertThat(events.getEvents()).singleElement().satisfies(event -> assertThat(event.getLabel())
-                .isEqualTo("View mail"));
+        assertThat(events.getEvents()).singleElement().satisfies(event -> assertThat(
+                event.get(AiSpanEventColumn.EVENT)).isEqualTo("View mail"));
     }
 
     @Test
@@ -116,7 +116,7 @@ class TestAiSpanEventsService {
                 new PageRequest(600, 100), null, null, null));
 
         assertThat(page.getEvents()).hasSize(20);
-        assertThat(page.getEvents().getFirst().getLabel()).isEqualTo("Event 600");
+        assertThat(page.getEvents().getFirst().get(AiSpanEventColumn.EVENT)).isEqualTo("Event 600");
         assertThat(page.getTotal()).isEqualTo(620);
         assertThat(page.getFiltered()).isEqualTo(620);
         assertThat(page.getOffset()).isEqualTo(600);
@@ -155,7 +155,7 @@ class TestAiSpanEventsService {
         file(EVENTS, "time,label,host,StreamId,EventId,span\n2026-10-23T01:00:00.000Z,View mail,ws-1,5,9,s1\n"
                      + "2026-10-23T02:00:00.000Z,Edit,ws-1,5,10,s1\n");
         final GetAiSpanEventValuesRequest values = new GetAiSpanEventValuesRequest(request("UTC"),
-                AiSpanEventColumn.HOST, null, null);
+                AiSpanEventColumn.HOST.getId(), null, null);
 
         assertThat(service.getSpanEventValues(values).getValues()).extracting(ColumnValue::getValue,
                 ColumnValue::getCount).containsExactly(tuple("ws-1", 2L));

@@ -34,19 +34,19 @@ public class GetAiSpanEventValuesRequest {
     @JsonProperty
     private final GetAiSpanEventsRequest events;
     @JsonProperty
-    private final AiSpanEventColumn column;
+    private final String column;
     @JsonProperty
     private final String nameFilter;
     @JsonProperty
     private final PageRequest pageRequest;
 
     /// @param events      The table's request: the chat, the chart's table, the bar, the zone and the filters.
-    /// @param column      The column whose values are listed.
+    /// @param column      The column whose values are listed, by its id ([AiSpanEventField#getId()]).
     /// @param nameFilter  The text the values listed contain, in any case, or null/blank for any.
     /// @param pageRequest The page of values, or null for the first page.
     @JsonCreator
     public GetAiSpanEventValuesRequest(@JsonProperty("events") final GetAiSpanEventsRequest events,
-                                       @JsonProperty("column") final AiSpanEventColumn column,
+                                       @JsonProperty("column") final String column,
                                        @JsonProperty("nameFilter") final String nameFilter,
                                        @JsonProperty("pageRequest") final PageRequest pageRequest) {
         this.events = events;
@@ -60,8 +60,8 @@ public class GetAiSpanEventValuesRequest {
         return events;
     }
 
-    /// @return The column whose values are listed.
-    public AiSpanEventColumn getColumn() {
+    /// @return The column whose values are listed, by its id.
+    public String getColumn() {
         return column;
     }
 

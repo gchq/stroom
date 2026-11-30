@@ -34,17 +34,17 @@ import java.util.Objects;
 public class AiSpanEventFilter {
 
     @JsonProperty
-    private final AiSpanEventColumn column;
+    private final String column;
     @JsonProperty
     private final String contains;
     @JsonProperty
     private final ColumnValueSelection selection;
 
-    /// @param column    The column filtered.
+    /// @param column    The column filtered, by its id ([AiSpanEventField#getId()]).
     /// @param contains  The text its values contain, in any case, or null/blank for any.
     /// @param selection The values ticked in its list of values, or null for every value.
     @JsonCreator
-    public AiSpanEventFilter(@JsonProperty("column") final AiSpanEventColumn column,
+    public AiSpanEventFilter(@JsonProperty("column") final String column,
                              @JsonProperty("contains") final String contains,
                              @JsonProperty("selection") final ColumnValueSelection selection) {
         this.column = column;
@@ -52,8 +52,8 @@ public class AiSpanEventFilter {
         this.selection = selection;
     }
 
-    /// @return The column filtered.
-    public AiSpanEventColumn getColumn() {
+    /// @return The column filtered, by its id.
+    public String getColumn() {
         return column;
     }
 
@@ -76,7 +76,7 @@ public class AiSpanEventFilter {
             return false;
         }
         final AiSpanEventFilter that = (AiSpanEventFilter) o;
-        return column == that.column
+        return Objects.equals(column, that.column)
                && Objects.equals(contains, that.contains)
                && Objects.equals(selection, that.selection);
     }
@@ -84,5 +84,10 @@ public class AiSpanEventFilter {
     @Override
     public int hashCode() {
         return Objects.hash(column, contains, selection);
+    }
+
+    @Override
+    public String toString() {
+        return column + " contains " + contains + " " + selection;
     }
 }

@@ -33,6 +33,7 @@ import stroom.ai.shared.AiChatRunStatus;
 import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiSpanEvent;
 import stroom.ai.shared.AiSpanEventColumn;
+import stroom.ai.shared.AiSpanEventField;
 import stroom.ai.shared.AiSpanEventFilter;
 import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.AiToolAccess;
@@ -293,7 +294,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
 
             // A page, last first, in the chart's zone (the user's, as it fits the chart's offsets).
             final AiSpanEvents first = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
-                    bar, zone, 0, AiSpanEventColumn.TIME, true, List.of())));
+                    bar, zone, 0, AiSpanEventColumn.TIME.getId(), true, List.of())));
             assertThat(first.getTotal()).isEqualTo(events);
             assertThat(first.getFiltered()).isEqualTo(events);
             assertThat(first.getEvents()).hasSize(5);
@@ -302,20 +303,31 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
             final List<String> times = first.getEvents().stream().map(AiSpanEvent::getTime).toList();
             assertThat(times).allMatch(time -> time.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"))
                     .isSortedAccordingTo(Comparator.reverseOrder());
+            // Every column of the events table, the six shown by default first (decided by the user 2026-11-30).
+            assertThat(first.getColumns()).extracting(AiSpanEventField::getId).startsWith("TIME", "EVENT", "TYPE",
+                    "HOST", "ACCOUNT", "OBJECT").contains("source", "StreamId", "EventId", "span");
+            assertThat(first.getEvents()).allSatisfy(event -> assertThat(event.get("source")).isNotBlank());
+            final String source = first.getEvents().getFirst().get("source");
+            final AiSpanEvents bySource = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
+                    bar, zone, 0, "source", false, List.of(new AiSpanEventFilter("source", null,
+                            ColumnValueSelection.builder().values(Set.of(source)).invert(false).build())))));
+            assertThat(bySource.getFiltered()).isPositive().isLessThanOrEqualTo(events);
+            assertThat(bySource.getEvents()).allSatisfy(event -> assertThat(event.get("source")).isEqualTo(source));
             final AiSpanEvents second = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
-                    bar, zone, 5, AiSpanEventColumn.TIME, true, List.of())));
+                    bar, zone, 5, AiSpanEventColumn.TIME.getId(), true, List.of())));
             assertThat(second.getOffset()).isEqualTo(5);
             assertThat(second.getEvents().getFirst().getTime()).isLessThanOrEqualTo(times.getLast());
 
             // A column's values, with their counts; a value ticked alone leaves its events.
             final ColumnValues labels = asUser(user, () -> askStroomAiResource.getSpanEventValues(
                     new GetAiSpanEventValuesRequest(request(chat, gantt, bar, zone, 0, null, false, List.of()),
-                            AiSpanEventColumn.EVENT, null, null)));
+                            AiSpanEventColumn.EVENT.getId(), null, null)));
             assertThat(labels.getValues()).isNotEmpty();
             assertThat(labels.getValues().stream().mapToLong(ColumnValue::getCount).sum()).isEqualTo(events);
             final ColumnValue value = labels.getValues().getFirst();
             final AiSpanEvents ticked = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,
-                    bar, zone, 0, null, false, List.of(new AiSpanEventFilter(AiSpanEventColumn.EVENT, null,
+                    bar, zone, 0, null, false, List.of(new AiSpanEventFilter(AiSpanEventColumn.EVENT.getId(),
+                            null,
                             ColumnValueSelection.builder().values(Set.of(value.getValue())).invert(false)
                                     .build())))));
             assertThat(ticked.getFiltered()).isEqualTo((int) (long) value.getCount());
@@ -328,7 +340,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                     .hasStackTraceContaining("does not belong to the current user");
             assertThatThrownBy(() -> asUser(other, () -> askStroomAiResource.getSpanEventValues(
                     new GetAiSpanEventValuesRequest(request(chat, gantt, bar, zone, 0, null, false, List.of()),
-                            AiSpanEventColumn.HOST, null, null))))
+                            AiSpanEventColumn.HOST.getId(), null, null))))
                     .hasStackTraceContaining("does not belong to the current user");
         } finally {
             asUser(user, () -> {
@@ -342,7 +354,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                                                   final MermaidGantt.Task bar,
                                                   final String zone,
                                                   final int offset,
-                                                  final AiSpanEventColumn sort,
+                                                  final String sort,
                                                   final boolean descending,
                                                   final List<AiSpanEventFilter> filters) {
         return new GetAiSpanEventsRequest(chat.getId(), gantt.getTable(), bar.id(), zone,

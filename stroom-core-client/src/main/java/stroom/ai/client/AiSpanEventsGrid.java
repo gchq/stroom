@@ -18,6 +18,7 @@ package stroom.ai.client;
 
 import stroom.ai.shared.AiSpanEvent;
 import stroom.ai.shared.AiSpanEventColumn;
+import stroom.ai.shared.AiSpanEventField;
 import stroom.ai.shared.AiSpanEventFilter;
 import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.GetAiSpanEventsRequest;
@@ -29,14 +30,19 @@ import stroom.query.api.Sort.SortDirection;
 import stroom.util.shared.PageRequest;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /// What the grid of a bar's events ([AiSpanEventsPresenter]) shows and asks for (asked for by the user 2026-11-29:
-/// a paged, sortable, filterable grid, as a dashboard table): a column an event's field ([AiSpanEventColumn]), each
-/// as a dashboard table's column (Stroom's own [Column], its sort, its text filter and its ticked values), one
+/// a paged, sortable, filterable grid, as a dashboard table): a column a column of the events ([AiSpanEventField]),
+/// each as a dashboard table's column (Stroom's own [Column], its sort, its text filter and its ticked values), one
 /// sorted at a time, the row of their text filters hidden until the filter button shows it; the request of a page
-/// of them, the note of how many there are, and each event's link. Plain Java, so it can be tested; the browser's
-/// side is the presenter's.
+/// of them, the note of how many there are, and each event's link. Every column of the events can be shown
+/// (decided by the user 2026-11-30), the user choosing which and their order with the Columns button, the six
+/// default ones ([AiSpanEventColumn]) until they do; their choice and the widths they give columns are remembered
+/// for every chat ([AiSpanEventColumnChoice]). A column hidden has its filters and sort cleared, so none applies
+/// unseen. Plain Java, so it can be tested; the browser's side is the presenter's.
 final class AiSpanEventsGrid {
 
     /// The events a page shows.
@@ -49,21 +55,70 @@ final class AiSpanEventsGrid {
     static final String SHOW_FILTERS = "Show Column Filters";
     /// The filter button's tooltip while the filter row is shown, as a dashboard table's.
     static final String HIDE_FILTERS = "Hide Column Filters";
+    /// The Columns button's tooltip.
+    static final String CHOOSE_COLUMNS = "Choose columns";
+    /// The default width of the time's column.
+    static final int TIME_WIDTH = 170;
+    /// The default width of any other column.
+    static final int COLUMN_WIDTH = 150;
 
     private static final String UTC = "UTC";
 
-    private final List<Column> columns = new ArrayList<>();
+    private final AiSpanEventColumnChoice choice;
+    // Every column the events have, by id, in the table's order.
+    private final Map<String, Column> columns = new LinkedHashMap<>();
+    private final List<AiSpanEventField> available = new ArrayList<>();
+    // The ids of those shown, in order.
+    private final List<String> shown = new ArrayList<>();
+    // The widths the user gave columns, by id.
+    private final Map<String, Integer> widths;
+    private String zone = UTC;
     private boolean showFilters;
+    // True once a hidden column's filters or sort were cleared, until told ([#takeCleared]).
+    private boolean cleared;
 
-    /// Makes the grid's columns, none sorted (time order) or filtered, the times' heading in UTC until a page says
-    /// its zone.
-    AiSpanEventsGrid() {
+    /// Makes the grid's columns, the default ones until a page gives the events' columns, the user's choice
+    /// applied; none sorted (time order) or filtered, the times' heading in UTC until a page says its zone.
+    ///
+    /// @param choice The user's choice of columns, as remembered.
+    AiSpanEventsGrid(final AiSpanEventColumnChoice choice) {
+        this.choice = choice;
+        this.widths = choice.widths();
+        final List<AiSpanEventField> defaults = new ArrayList<>();
         for (final AiSpanEventColumn column : AiSpanEventColumn.values()) {
-            columns.add(Column.builder()
-                    .id(column.name())
-                    .name(heading(column, UTC))
-                    .build());
+            defaults.add(new AiSpanEventField(column.getId(), column.getHeading()));
         }
+        setAvailable(defaults);
+    }
+
+    /// Takes the columns a page of the events gives: where they differ from the grid's, its columns become them
+    /// (those kept keep their sort and filters), the user's choice applied to them.
+    ///
+    /// @param fields The columns of the events, as a page gives them; none (a bar with none, for a reason) keeps
+    ///               the grid's.
+    /// @return True if the grid's columns changed, so it is to be drawn again.
+    boolean setAvailable(final List<AiSpanEventField> fields) {
+        if (fields == null || fields.isEmpty() || fields.equals(available)) {
+            return false;
+        }
+        final Map<String, Column> before = new LinkedHashMap<>(columns);
+        available.clear();
+        columns.clear();
+        for (final AiSpanEventField field : fields) {
+            if (field == null || field.getId() == null || columns.containsKey(field.getId())) {
+                continue;
+            }
+            available.add(field);
+            final Column kept = before.get(field.getId());
+            final String name = heading(field);
+            columns.put(field.getId(), kept == null
+                    ? Column.builder().id(field.getId()).name(name).build()
+                    : copy(kept).name(name).build());
+        }
+        shown.clear();
+        shown.addAll(choice.shown(ids()));
+        clearHidden();
+        return true;
     }
 
     /// Shows the row of the columns' text filters, or hides it, as a dashboard table's filter button does: hidden,
@@ -87,61 +142,168 @@ final class AiSpanEventsGrid {
                 : SHOW_FILTERS;
     }
 
-    /// @return The columns, in the grid's order.
+    /// @return The columns shown, in the grid's order.
     List<Column> columns() {
-        return columns;
+        final List<Column> list = new ArrayList<>();
+        for (final String id : shown) {
+            list.add(columns.get(id));
+        }
+        return list;
     }
 
-    /// @param column An event's field.
+    /// @return The ids of the columns shown, in the grid's order.
+    List<String> shownIds() {
+        return new ArrayList<>(shown);
+    }
+
+    /// @param id A column's id.
+    /// @return Its column as the grid holds it now, or null if the events have no such column.
+    Column column(final String id) {
+        return columns.get(id);
+    }
+
+    /// @param column A default column.
     /// @return Its column as the grid holds it now.
     Column column(final AiSpanEventColumn column) {
-        return columns.get(column.ordinal());
+        return columns.get(column.getId());
     }
 
     /// @param column A column of the grid.
-    /// @return The event's field it shows, or null if it isn't one of the grid's.
-    static AiSpanEventColumn fieldOf(final Column column) {
-        if (column == null) {
-            return null;
+    /// @return The id of the events' column it shows, or null if it is none.
+    static String fieldOf(final Column column) {
+        return column == null
+                ? null
+                : column.getId();
+    }
+
+    /// @return Every column the events have, for the Columns popup: those shown first, in order, then the others
+    /// in the table's order; each saying whether it may be hidden (not the last shown) or moved up or down.
+    List<ColumnOption> options() {
+        final List<ColumnOption> options = new ArrayList<>();
+        for (int i = 0; i < shown.size(); i++) {
+            final String id = shown.get(i);
+            options.add(new ColumnOption(id, nameOf(id), true, shown.size() > 1, i > 0, i < shown.size() - 1));
         }
-        for (final AiSpanEventColumn field : AiSpanEventColumn.values()) {
-            if (field.name().equals(column.getId())) {
-                return field;
+        for (final AiSpanEventField field : available) {
+            if (!shown.contains(field.getId())) {
+                options.add(new ColumnOption(field.getId(), field.getName(), false, false, false, false));
             }
         }
-        return null;
+        return options;
+    }
+
+    /// Shows a column (after those shown) or hides it, and saves the choice; the last column shown stays shown. A
+    /// column hidden has its filters and sort cleared.
+    ///
+    /// @param id   A column's id.
+    /// @param show True to show it, false to hide it.
+    /// @return True if the columns shown changed.
+    boolean show(final String id, final boolean show) {
+        if (!columns.containsKey(id) || show == shown.contains(id) || (!show && shown.size() <= 1)) {
+            return false;
+        }
+        if (show) {
+            shown.add(id);
+        } else {
+            shown.remove(id);
+            clearHidden();
+        }
+        save();
+        return true;
+    }
+
+    /// Moves a column shown up (earlier) or down (later) a place, and saves the choice.
+    ///
+    /// @param id A column's id.
+    /// @param by -1 to move it up, 1 down.
+    /// @return True if it moved.
+    boolean move(final String id, final int by) {
+        final int from = shown.indexOf(id);
+        final int to = from + by;
+        if (from < 0 || to < 0 || to >= shown.size()) {
+            return false;
+        }
+        shown.remove(from);
+        shown.add(to, id);
+        save();
+        return true;
+    }
+
+    /// Back to the default columns in their default order and widths, the choice forgotten (in every chat); the
+    /// columns hidden by it have their filters and sort cleared.
+    void reset() {
+        choice.reset();
+        widths.clear();
+        shown.clear();
+        shown.addAll(choice.shown(ids()));
+        clearHidden();
+    }
+
+    /// @return True if a column hidden since last asked had a filter or sort, now cleared, so the events are to be
+    /// read again.
+    boolean takeCleared() {
+        final boolean was = cleared;
+        cleared = false;
+        return was;
+    }
+
+    /// @param id A column's id.
+    /// @return Its width: the one the user gave it, else its default.
+    int width(final String id) {
+        final Integer width = widths.get(id);
+        if (width != null) {
+            return width;
+        }
+        return AiSpanEventColumn.TIME.getId().equals(id)
+                ? TIME_WIDTH
+                : COLUMN_WIDTH;
+    }
+
+    /// Remembers the width the user gave a column, and saves the choice.
+    ///
+    /// @param id    A column's id.
+    /// @param width Its width.
+    void resize(final String id, final int width) {
+        if (columns.containsKey(id) && width > 0) {
+            widths.put(id, width);
+            save();
+        }
     }
 
     /// Sorts by a column, in place of the one sorted by before; or by none (time order).
     ///
-    /// @param field     The column's field.
+    /// @param id        The column's id.
     /// @param direction The direction, or null for none.
     /// @return True if the sort changed.
-    boolean sort(final AiSpanEventColumn field, final SortDirection direction) {
-        final Sort before = column(field).getSort();
+    boolean sort(final String id, final SortDirection direction) {
+        final Column sorted = columns.get(id);
+        if (sorted == null) {
+            return false;
+        }
+        final Sort before = sorted.getSort();
         if (direction == null
                 ? before == null
                 : before != null && before.getDirection() == direction) {
             return false;
         }
-        for (int i = 0; i < columns.size(); i++) {
-            final Column column = columns.get(i);
-            final Sort sort = i == field.ordinal() && direction != null
+        for (final Map.Entry<String, Column> entry : columns.entrySet()) {
+            final Column column = entry.getValue();
+            final Sort sort = entry.getKey().equals(id) && direction != null
                     ? new Sort(0, direction)
                     : null;
             if (sort != null || column.getSort() != null) {
-                columns.set(i, copy(column).sort(sort).build());
+                entry.setValue(copy(column).sort(sort).build());
             }
         }
         return true;
     }
 
-    /// @param field  A column's field.
+    /// @param id     A column's id.
     /// @param filter Its text filter (as a dashboard table's filter cell gives it), or null for none.
     /// @return True if it changed.
-    boolean filter(final AiSpanEventColumn field, final ColumnFilter filter) {
-        final Column column = column(field);
-        if (same(column.getColumnFilter(), filter)) {
+    boolean filter(final String id, final ColumnFilter filter) {
+        final Column column = columns.get(id);
+        if (column == null || same(column.getColumnFilter(), filter)) {
             return false;
         }
         // In place, so the filter cell typed in isn't drawn again.
@@ -149,12 +311,12 @@ final class AiSpanEventsGrid {
         return true;
     }
 
-    /// @param field     A column's field.
+    /// @param id        A column's id.
     /// @param selection Its ticked values (as a dashboard table's list of values gives them), or null for all.
     /// @return True if they changed.
-    boolean select(final AiSpanEventColumn field, final ColumnValueSelection selection) {
-        final Column column = column(field);
-        if (same(column.getColumnValueSelection(), selection)) {
+    boolean select(final String id, final ColumnValueSelection selection) {
+        final Column column = columns.get(id);
+        if (column == null || same(column.getColumnValueSelection(), selection)) {
             return false;
         }
         column.setColumnValueSelection(selection);
@@ -164,20 +326,25 @@ final class AiSpanEventsGrid {
     /// @param zone The zone a page's times are in, as it says it (e.g. `GMT +11:00`), or null for UTC.
     /// @return True if the times' heading changed to name it.
     boolean zone(final String zone) {
-        final Column time = column(AiSpanEventColumn.TIME);
-        final String heading = heading(AiSpanEventColumn.TIME, zone == null
+        this.zone = zone == null
                 ? UTC
-                : zone);
+                : zone;
+        final String id = AiSpanEventColumn.TIME.getId();
+        final Column time = columns.get(id);
+        if (time == null) {
+            return false;
+        }
+        final String heading = heading(AiSpanEventColumn.TIME, this.zone);
         if (heading.equals(time.getName())) {
             return false;
         }
-        columns.set(AiSpanEventColumn.TIME.ordinal(), copy(time).name(heading).build());
+        columns.put(id, copy(time).name(heading).build());
         return true;
     }
 
-    /// @return The column sorted by, or null for none (time order).
-    AiSpanEventColumn sortColumn() {
-        for (final Column column : columns) {
+    /// @return The id of the column sorted by, or null for none (time order).
+    String sortColumn() {
+        for (final Column column : columns.values()) {
             if (column.getSort() != null) {
                 return fieldOf(column);
             }
@@ -187,15 +354,15 @@ final class AiSpanEventsGrid {
 
     /// @return True if the column sorted by is sorted last first.
     boolean sortDescending() {
-        final AiSpanEventColumn sorted = sortColumn();
-        return sorted != null && column(sorted).getSort().getDirection() == SortDirection.DESCENDING;
+        final String sorted = sortColumn();
+        return sorted != null && columns.get(sorted).getSort().getDirection() == SortDirection.DESCENDING;
     }
 
     /// @return The columns' filters that are on: a text filter that is enabled and not blank, and ticked values
     /// that leave some out.
     List<AiSpanEventFilter> filters() {
         final List<AiSpanEventFilter> filters = new ArrayList<>();
-        for (final Column column : columns) {
+        for (final Column column : columns.values()) {
             final ColumnFilter text = column.getColumnFilter();
             final String contains = text != null && text.isEnabled() && text.getFilter() != null
                                     && !text.getFilter().trim().isEmpty()
@@ -225,7 +392,7 @@ final class AiSpanEventsGrid {
                 sortColumn(), sortDescending(), filters());
     }
 
-    /// @param field A column's field.
+    /// @param field A default column.
     /// @param zone  The zone the times are in, as it is said.
     /// @return The column's heading: the times' with their zone, e.g. "Time (GMT +11:00)".
     static String heading(final AiSpanEventColumn field, final String zone) {
@@ -262,6 +429,47 @@ final class AiSpanEventsGrid {
                 : ChatLinks.openStreamLink(stream, record);
     }
 
+    // A column's heading: the time's with its zone.
+    private String heading(final AiSpanEventField field) {
+        return AiSpanEventColumn.TIME.getId().equals(field.getId())
+                ? heading(AiSpanEventColumn.TIME, zone)
+                : field.getName();
+    }
+
+    // A column's name as the popup lists it: its heading without the time's zone.
+    private String nameOf(final String id) {
+        for (final AiSpanEventField field : available) {
+            if (field.getId().equals(id)) {
+                return field.getName();
+            }
+        }
+        return id;
+    }
+
+    private List<String> ids() {
+        final List<String> ids = new ArrayList<>();
+        for (final AiSpanEventField field : available) {
+            ids.add(field.getId());
+        }
+        return ids;
+    }
+
+    // The filters and sort of the columns not shown cleared, so none applies unseen.
+    private void clearHidden() {
+        for (final Map.Entry<String, Column> entry : columns.entrySet()) {
+            final Column column = entry.getValue();
+            if (!shown.contains(entry.getKey()) && (column.getSort() != null || column.getColumnFilter() != null
+                                                    || column.getColumnValueSelection() != null)) {
+                entry.setValue(column.copy().sort(null).columnFilter(null).columnValueSelection(null).build());
+                cleared = true;
+            }
+        }
+    }
+
+    private void save() {
+        choice.save(shown, ids(), widths);
+    }
+
     // A column's copy, its filters (set in place) kept.
     private static Column.Builder copy(final Column column) {
         return column.copy()
@@ -283,5 +491,26 @@ final class AiSpanEventsGrid {
         return number > 0
                 ? number
                 : null;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A column as the Columns popup lists it.
+    ///
+    /// @param id          Its id.
+    /// @param name        Its name.
+    /// @param shown       True if it is shown.
+    /// @param canHide     True if it may be hidden (shown, and not the last shown).
+    /// @param canMoveUp   True if it may be moved up (shown, and not the first).
+    /// @param canMoveDown True if it may be moved down (shown, and not the last).
+    record ColumnOption(String id,
+                        String name,
+                        boolean shown,
+                        boolean canHide,
+                        boolean canMoveUp,
+                        boolean canMoveDown) {
+
     }
 }

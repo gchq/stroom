@@ -16,21 +16,23 @@
 
 package stroom.ai.shared;
 
-/// A column of the table of the events a bar of a chat's chart is made of ([AiSpanEvents]), by which it is sorted
-/// and filtered: each a field of an event ([AiSpanEvent]) as the table shows it.
+/// The columns of the table of the events a bar of a chat's chart is made of ([AiSpanEvents]) that it shows by
+/// default, in their default order: each a field of an event as the table shows it, by its id
+/// ([AiSpanEventField#getId()], the constant's name). The table has the events table's other columns too, hidden
+/// until the user shows them (decided by the user 2026-11-30).
 public enum AiSpanEventColumn {
 
     /// When it happened, in the zone the table's times are shown in ([AiSpanEvents#getZone()]).
     TIME("Time"),
     /// What was done: its label.
     EVENT("Event"),
-    /// Its type.
+    /// Its type (else its kind).
     TYPE("Type"),
     /// The host it was on.
     HOST("Host"),
     /// The account it was by.
     ACCOUNT("Account"),
-    /// What it acted on.
+    /// What it acted on (its title, else its object).
     OBJECT("Object");
 
     private final String heading;
@@ -44,16 +46,19 @@ public enum AiSpanEventColumn {
         return heading;
     }
 
-    /// @param event An event.
-    /// @return Its value in the column, as the table shows it, or null for none.
-    public String of(final AiSpanEvent event) {
-        return switch (this) {
-            case TIME -> event.getTime();
-            case EVENT -> event.getLabel();
-            case TYPE -> event.getType();
-            case HOST -> event.getHost();
-            case ACCOUNT -> event.getAccount();
-            case OBJECT -> event.getObject();
-        };
+    /// @return The column's id in the table ([AiSpanEventField#getId()]).
+    public String getId() {
+        return name();
+    }
+
+    /// @param id A column's id.
+    /// @return The default column of that id, or null where it is none of them.
+    public static AiSpanEventColumn of(final String id) {
+        for (final AiSpanEventColumn column : values()) {
+            if (column.name().equals(id)) {
+                return column;
+            }
+        }
+        return null;
     }
 }

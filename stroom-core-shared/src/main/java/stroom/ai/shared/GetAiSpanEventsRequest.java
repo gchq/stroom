@@ -48,7 +48,7 @@ public class GetAiSpanEventsRequest {
     @JsonProperty
     private final PageRequest pageRequest;
     @JsonProperty
-    private final AiSpanEventColumn sortColumn;
+    private final String sortColumn;
     @JsonProperty
     private final boolean sortDescending;
     @JsonProperty
@@ -67,7 +67,7 @@ public class GetAiSpanEventsRequest {
     /// @param zone           The zone the chart's times are in, as its title says it (`UTC`, `GMT +11:00`,
     ///                       `GMT +10:00 / +11:00`), or null where it doesn't say.
     /// @param pageRequest    The page wanted, or null for every event.
-    /// @param sortColumn     The column sorted by, or null for time order.
+    /// @param sortColumn     The column sorted by, by its id ([AiSpanEventField#getId()]), or null for time order.
     /// @param sortDescending True to sort it last first.
     /// @param filters        The columns' filters, or null for none.
     @JsonCreator
@@ -76,7 +76,7 @@ public class GetAiSpanEventsRequest {
                                   @JsonProperty("id") final String id,
                                   @JsonProperty("zone") final String zone,
                                   @JsonProperty("pageRequest") final PageRequest pageRequest,
-                                  @JsonProperty("sortColumn") final AiSpanEventColumn sortColumn,
+                                  @JsonProperty("sortColumn") final String sortColumn,
                                   @JsonProperty("sortDescending") final Boolean sortDescending,
                                   @JsonProperty("filters") final List<AiSpanEventFilter> filters) {
         this.chatId = Objects.requireNonNullElse(chatId, 0);
@@ -116,8 +116,8 @@ public class GetAiSpanEventsRequest {
         return pageRequest;
     }
 
-    /// @return The column sorted by, or null for time order.
-    public AiSpanEventColumn getSortColumn() {
+    /// @return The column sorted by, by its id, or null for time order.
+    public String getSortColumn() {
         return sortColumn;
     }
 

@@ -17,88 +17,66 @@
 package stroom.ai.shared;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 
-/// One event of a bar of a chat's chart, as its timeline's events table holds it.
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/// One event of a bar of a chat's chart, as its timeline's events table holds it: its value in each column of the
+/// table of them ([AiSpanEvents#getColumns()]), by the column's id, and its stream and event in Stroom.
 @JsonInclude(Include.NON_NULL)
 @JsonPropertyOrder(alphabetic = true)
 public class AiSpanEvent {
 
     @JsonProperty
-    private final String time;
-    @JsonProperty
-    private final String label;
-    @JsonProperty
-    private final String type;
-    @JsonProperty
-    private final String host;
-    @JsonProperty
-    private final String account;
-    @JsonProperty
-    private final String object;
+    private final Map<String, String> values;
     @JsonProperty
     private final String streamId;
     @JsonProperty
     private final String eventId;
 
-    /// @param time     When, as the table holds it (UTC, ISO 8601).
-    /// @param label    What was done, in the imperative (e.g. `View Q3 board report`).
-    /// @param type     Its type or kind.
-    /// @param host     Its host.
-    /// @param account  The account it was by, or null.
-    /// @param object   What it acted on (its title, else its object), or null.
+    /// @param values   Its value in each column, by the column's id ([AiSpanEventField#getId()]); a column it has
+    ///                 no value in left out.
     /// @param streamId Its stream in Stroom, or null.
     /// @param eventId  Its event in the stream, or null.
     @JsonCreator
-    public AiSpanEvent(@JsonProperty("time") final String time,
-                       @JsonProperty("label") final String label,
-                       @JsonProperty("type") final String type,
-                       @JsonProperty("host") final String host,
-                       @JsonProperty("account") final String account,
-                       @JsonProperty("object") final String object,
+    public AiSpanEvent(@JsonProperty("values") final Map<String, String> values,
                        @JsonProperty("streamId") final String streamId,
                        @JsonProperty("eventId") final String eventId) {
-        this.time = time;
-        this.label = label;
-        this.type = type;
-        this.host = host;
-        this.account = account;
-        this.object = object;
+        this.values = values == null
+                ? Collections.emptyMap()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(values));
         this.streamId = streamId;
         this.eventId = eventId;
     }
 
-    /// @return When.
+    /// @return Its value in each column, by the column's id.
+    public Map<String, String> getValues() {
+        return values;
+    }
+
+    /// @param columnId A column's id ([AiSpanEventField#getId()]).
+    /// @return Its value in the column, or null for none.
+    public String get(final String columnId) {
+        return values.get(columnId);
+    }
+
+    /// @param column A default column.
+    /// @return Its value in the column, or null for none.
+    public String get(final AiSpanEventColumn column) {
+        return values.get(column.getId());
+    }
+
+    /// @return When, as the table holds it ([AiSpanEventColumn#TIME]): in UTC (ISO 8601) as the events table holds
+    /// it, in the chart's zone as a page shows it.
+    @JsonIgnore
     public String getTime() {
-        return time;
-    }
-
-    /// @return What was done.
-    public String getLabel() {
-        return label;
-    }
-
-    /// @return Its type or kind.
-    public String getType() {
-        return type;
-    }
-
-    /// @return Its host.
-    public String getHost() {
-        return host;
-    }
-
-    /// @return The account it was by, or null.
-    public String getAccount() {
-        return account;
-    }
-
-    /// @return What it acted on, or null.
-    public String getObject() {
-        return object;
+        return get(AiSpanEventColumn.TIME);
     }
 
     /// @return Its stream, or null.
@@ -109,5 +87,10 @@ public class AiSpanEvent {
     /// @return Its event in the stream, or null.
     public String getEventId() {
         return eventId;
+    }
+
+    @Override
+    public String toString() {
+        return values + " " + streamId + ":" + eventId;
     }
 }

@@ -35,6 +35,8 @@ import java.util.Objects;
 public class AiSpanEvents {
 
     @JsonProperty
+    private final List<AiSpanEventField> columns;
+    @JsonProperty
     private final List<AiSpanEvent> events;
     @JsonProperty
     private final int total;
@@ -53,9 +55,23 @@ public class AiSpanEvents {
     /// @param total   How many it is made of in all.
     /// @param message Why there are none, where there are none for a reason (e.g. no events table), or null.
     public AiSpanEvents(final List<AiSpanEvent> events, final Integer total, final String message) {
-        this(events, total, total, 0, null, null, message);
+        this(List.of(), events, total, total, 0, null, null, message);
     }
 
+    /// @param columns The columns of the table of them, the default ones ([AiSpanEventColumn]) first.
+    /// @param events  The events, in time order.
+    /// @param total   How many it is made of in all.
+    /// @param message Why there are none, where there are none for a reason (e.g. no events table), or null.
+    public AiSpanEvents(final List<AiSpanEventField> columns,
+                        final List<AiSpanEvent> events,
+                        final Integer total,
+                        final String message) {
+        this(columns, events, total, total, 0, null, null, message);
+    }
+
+    /// @param columns  The columns of the table of them (decided by the user 2026-11-30: every column of the events
+    ///                 table): the default ones ([AiSpanEventColumn]) first, then the events table's others, each
+    ///                 event's values by their ids.
     /// @param events   The page of events, their times shown in the zone.
     /// @param total    How many the bar is made of in all.
     /// @param filtered How many of them pass the filters (the total where there are none).
@@ -66,13 +82,17 @@ public class AiSpanEvents {
     ///                 the chart's.
     /// @param message  Why there are none, where there are none for a reason (e.g. no events table), or null.
     @JsonCreator
-    public AiSpanEvents(@JsonProperty("events") final List<AiSpanEvent> events,
+    public AiSpanEvents(@JsonProperty("columns") final List<AiSpanEventField> columns,
+                        @JsonProperty("events") final List<AiSpanEvent> events,
                         @JsonProperty("total") final Integer total,
                         @JsonProperty("filtered") final Integer filtered,
                         @JsonProperty("offset") final Integer offset,
                         @JsonProperty("zone") final String zone,
                         @JsonProperty("zoneNote") final String zoneNote,
                         @JsonProperty("message") final String message) {
+        this.columns = columns == null
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(new ArrayList<>(columns));
         this.events = events == null
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(new ArrayList<>(events));
@@ -82,6 +102,12 @@ public class AiSpanEvents {
         this.zone = zone;
         this.zoneNote = zoneNote;
         this.message = message;
+    }
+
+    /// @return The columns of the table of them, the default ones first; none where there are no events for a
+    /// reason.
+    public List<AiSpanEventField> getColumns() {
+        return columns;
     }
 
     /// @return The page of events.
