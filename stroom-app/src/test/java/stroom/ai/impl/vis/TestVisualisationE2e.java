@@ -293,7 +293,8 @@ class TestVisualisationE2e extends AbstractAiIntegrationTest {
             assertThat(create.getFunctionName()).isEqualTo(EChartsTemplate.FUNCTION_NAME);
             assertThat(EChartsTemplate.defaults(create.getSettings()))
                     .containsEntry(EChartsTemplate.KIND_CONTROL, "timeline")
-                    .containsEntry(EChartsTemplate.FIELDS_CONTROL, "start,end,label,lane,colour,detail")
+                    .containsEntry(EChartsTemplate.FIELDS_CONTROL,
+                            "start,end,label,lane,colour,detail,id,parent,level,type,events,active")
                     .containsEntry("zoomSlider", "true");
             assertThat(scriptStore.readDocument(create.getScriptRef()).getData())
                     .contains("timeline: timelineModel");
