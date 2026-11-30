@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.AwkwardValues;
 import stroom.ai.impl.tools.sample.ToolJson;
 
 import org.junit.jupiter.api.Test;

@@ -59,6 +59,7 @@ dependencies {
     implementation libs.mcp.json.jackson3
     implementation libs.restygwt
 
+    testImplementation testFixtures(project(':stroom-ai:stroom-ai-impl'))
     testImplementation project(':stroom-ai:stroom-ai-impl-db')
     testImplementation project(':stroom-db-util')
     testImplementation project(':stroom-explorer:stroom-collection-api')

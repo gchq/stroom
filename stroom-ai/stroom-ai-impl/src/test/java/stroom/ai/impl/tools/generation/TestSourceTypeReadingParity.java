@@ -204,7 +204,7 @@ class TestSourceTypeReadingParity extends XsltRuns {
         final Map<String, String> byId = new LinkedHashMap<>();
         awkwardLines().stream().map(TestSourceTypeReadingParity::parsed)
                 .forEach(record -> byId.put(String.valueOf(record.get("id")), reading.valueOf(record)));
-        for (final AwkwardValues.Value value : AwkwardValues.ALL) {
+        for (final AwkwardValues.Value value : AwkwardValues.without(AwkwardValues.ALL, "nul")) {
             // Read whole, but for the control characters (which no source type group's XSLT can hold) and the white
             // space around it.
             final String read = value.text().replaceAll("[\\p{Cc}&&[^\\t\\n\\r]]", "").strip();
@@ -284,7 +284,9 @@ class TestSourceTypeReadingParity extends XsltRuns {
     // message longer than Stroom's jsonParser keeps of a string.
     static List<String> awkwardLines() {
         final List<String> lines = new ArrayList<>();
-        for (final AwkwardValues.Value value : AwkwardValues.ALL) {
+        // Not NUL, which no XML can hold and the held XML here would drop, written as if it were XML (the values were
+        // merged with the e2e suite's, 2026-11-30, which adds it).
+        for (final AwkwardValues.Value value : AwkwardValues.without(AwkwardValues.ALL, "nul")) {
             lines.add(line("json-" + value.name(), ToolJson.dumps(Map.of("logger_name", value.text(),
                     "msg", ToolJson.dumps(Map.of("logger_name", value.text()))))));
             lines.add(line("xml-" + value.name(), "<Log logger=\"" + heldXml(value.text())

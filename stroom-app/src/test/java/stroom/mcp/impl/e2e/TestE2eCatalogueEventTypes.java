@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.AwkwardValues;
 import stroom.mcp.impl.McpTestClient;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;

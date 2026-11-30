@@ -16,12 +16,13 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.AwkwardValues;
+import stroom.ai.impl.tools.AwkwardValues.Value;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.workspace.EventsFile;
 import stroom.docref.DocRef;
 import stroom.mcp.impl.McpTerminal;
 import stroom.mcp.impl.McpTestClient;
-import stroom.mcp.impl.e2e.AwkwardValues.Value;
 import stroom.search.elastic.ElasticTestNode;
 
 import com.google.inject.Injector;

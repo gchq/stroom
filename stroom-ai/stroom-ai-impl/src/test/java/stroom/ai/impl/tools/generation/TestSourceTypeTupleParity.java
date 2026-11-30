@@ -82,7 +82,9 @@ class TestSourceTypeTupleParity extends XsltRuns {
     @ValueSource(strings = {"system + event>logger_name", "system + event>logger_name | event>xml:@logger", "system"})
     void aGroupReadsAwkwardKeysAsTheToolsDo(final String spec) {
         final List<String> lines = new ArrayList<>();
-        for (final AwkwardValues.Value value : AwkwardValues.ALL) {
+        // Not the value longer than Stroom's jsonParser keeps of a string: processing cuts it, the tools read it whole
+        // (deliberate: TestConditionParity checks the cut).
+        for (final AwkwardValues.Value value : AwkwardValues.without(AwkwardValues.ALL, "long")) {
             lines.add(awkwardLine(value.text(), ToolJson.dumps(Map.of("logger_name", value.text()))));
             lines.add(awkwardLine("Teams", "{\"logger_name\": " + ToolJson.dumps(value.text()) + "}"));
         }

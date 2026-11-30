@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package stroom.mcp.impl.e2e;
+package stroom.ai.impl.tools;
 
 import stroom.ai.impl.tools.sample.ToolJson;
 
@@ -24,22 +24,27 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-/// Awkward values for the e2e suites' samples, each with why it is there: characters and shapes real sources send
-/// that no other sample held, so a tool reading them wrongly shows up in a test, not a chat. Seen in chat 181: a form
-/// feed in a Teams message, which Stroom writes as `&#xc;` in its XML 1.1 Events, made check_events refuse a stream
-/// Stroom had passed.
+/// Awkward values for the samples of the unit, parity and e2e tests (one copy, in stroom-ai-impl's test fixtures,
+/// since 2026-11-30: the unit and e2e copies had drifted apart), each with why it is there: characters and shapes
+/// real sources send that no other sample held, so a tool reading them wrongly shows up in a test, not a chat. Seen
+/// in chat 181: a form feed in a Teams message, which Stroom writes as `&#xc;` in its XML 1.1 Events, made
+/// check_events refuse a stream Stroom had passed.
 ///
 /// Each value is the text as the source meant it (decoded); [Value#json] is how a JSON source writes it, where that
 /// is not simply its escaped text. [#lineSafe] holds those a line-per-record text format can carry unquoted, and
 /// [#xmlSafe] those XML 1.1 can hold at all (NUL it cannot).
-final class AwkwardValues {
+public final class AwkwardValues {
+
+    /// The characters Stroom's jsonParser keeps of a string by default (its `stringTruncateLength`): it cuts a
+    /// longer one, logging a Warning.
+    public static final int JSON_PARSER_CUT = 10_000;
 
     /// Just over the 10,000 characters Stroom's jsonParser keeps of a string by default (its
     /// `stringTruncateLength`, which logs a Warning when it cuts one).
-    static final int LONG_LENGTH = 10_050;
+    public static final int LONG_LENGTH = JSON_PARSER_CUT + 50;
 
     /// Every value.
-    static final List<Value> ALL = List.of(
+    public static final List<Value> ALL = List.of(
             // C0 controls: XML 1.0 can't hold them; Stroom writes XML 1.1, where they are character references.
             value("form_feed", "page one\fpage two",
                     "a form feed, as in chat 181's Teams message: &#xc; in Stroom's XML 1.1 Events"),
@@ -66,6 +71,8 @@ final class AwkwardValues {
             value("combining", "cafe\u0301 n\u0303o", "combining marks: one character seen, two code points"),
             value("right_to_left", "\u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627 user=x",
                     "right-to-left Hebrew and Arabic beside left-to-right text"),
+            value("right_to_left_alone", "\u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627",
+                    "right-to-left Hebrew and Arabic alone"),
             value("zero_width", "zero\u200bwidth\u200cnon\u200djoin\u2060word",
                     "zero-width space, non-joiner, joiner and word joiner: invisible, but not equal"),
             value("tabs", "a\tb\t\tc", "tabs inside a value: a TSV's delimiter, white space to a trim"),
@@ -95,26 +102,26 @@ final class AwkwardValues {
 
     /// @param name A value's name.
     /// @return The value.
-    static Value named(final String name) {
+    public static Value named(final String name) {
         return ALL.stream().filter(value -> value.name().equals(name)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("No awkward value " + name));
     }
 
     /// @return The values a line-per-record text format (key=value, syslog, a CSV field unquoted) can carry: none
     /// holding a line end or a character a line reader may take for one.
-    static List<Value> lineSafe() {
+    public static List<Value> lineSafe() {
         return ALL.stream().filter(value -> !LINE_ENDS.contains(value.name())).toList();
     }
 
     /// @return The values XML 1.1 can hold (all but NUL).
-    static List<Value> xmlSafe() {
+    public static List<Value> xmlSafe() {
         return ALL.stream().filter(Predicate.not(value -> value.text().indexOf('\0') >= 0)).toList();
     }
 
     /// @param values The values.
     /// @param from   The value names to leave out.
     /// @return The values without them.
-    static List<Value> without(final List<Value> values, final String... from) {
+    public static List<Value> without(final List<Value> values, final String... from) {
         final List<String> out = List.of(from);
         return values.stream().filter(value -> !out.contains(value.name())).toList();
     }
@@ -124,7 +131,7 @@ final class AwkwardValues {
     ///
     /// @param user The record's user.
     /// @return The line's bytes, its new line ending it.
-    static byte[] notUtf8Line(final String user) {
+    public static byte[] notUtf8Line(final String user) {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(("ts=2026-11-18T10:59:00.000Z user=" + user + " msg=\"").getBytes(StandardCharsets.US_ASCII));
         // 0x93 and 0x94: Windows-1252's curly quotes; 0xE9: its é; 0x80 alone: a continuation byte with no lead; 0xC3
@@ -135,6 +142,33 @@ final class AwkwardValues {
         return out.toByteArray();
     }
 
+    /// @param text A text.
+    /// @return It as XML 1.1 text, as Stroom's XML writer writes it: the specials escaped, the C0 controls (but tab
+    /// and new line), CR, DEL, the C1 controls and U+2028 as character references, NUL dropped.
+    public static String xml11Text(final String text) {
+        final StringBuilder out = new StringBuilder();
+        text.codePoints().forEach(cp -> {
+            switch (cp) {
+                case 0 -> {
+                    // Stroom's XML writer drops NUL: no XML version can hold it.
+                }
+                case '&' -> out.append("&amp;");
+                case '<' -> out.append("&lt;");
+                case '>' -> out.append("&gt;");
+                case '"' -> out.append("&quot;");
+                default -> {
+                    if ((cp < 0x20 && cp != '\t' && cp != '\n') || (cp >= 0x7f && cp <= 0x9f) || cp == 0x2028) {
+                        out.append("&#x").append(Integer.toHexString(cp)).append(';');
+                    } else {
+                        out.appendCodePoint(cp);
+                    }
+                }
+            }
+        });
+        return out.toString();
+    }
+
+
     // A value whose JSON is simply its text escaped.
     private static Value value(final String name, final String text, final String why) {
         return new Value(name, text, null, why);
@@ -142,7 +176,7 @@ final class AwkwardValues {
 
     /// @param values The values.
     /// @return Their names.
-    static List<String> names(final List<Value> values) {
+    public static List<String> names(final List<Value> values) {
         final List<String> out = new ArrayList<>();
         values.forEach(value -> out.add(value.name()));
         return out;
@@ -159,10 +193,10 @@ final class AwkwardValues {
     /// @param rawJson A JSON object `{"v": ...}` writing it as a source would, where not simply its escaped text; null
     ///                otherwise.
     /// @param why    Why it's here.
-    record Value(String name, String text, String rawJson, String why) {
+    public record Value(String name, String text, String rawJson, String why) {
 
         /// @return The value as a JSON string literal, as a source writes it.
-        String json() {
+        public String json() {
             if (rawJson == null) {
                 return ToolJson.dumps(text);
             }
@@ -170,7 +204,7 @@ final class AwkwardValues {
         }
 
         /// @return The record's user: `aw-` and the value's name, with `_` as `-`.
-        String user() {
+        public String user() {
             return "aw-" + name.replace('_', '-');
         }
     }
