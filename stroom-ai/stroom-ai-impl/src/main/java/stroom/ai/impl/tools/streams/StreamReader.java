@@ -494,7 +494,8 @@ public class StreamReader {
         return new RawHead(text, truncated, (int) Math.min(Integer.MAX_VALUE, parts));
     }
 
-    /// The text of one part's child stream (its `Context`, say), decoded with its feed's encoding.
+    /// The text of one part's child stream (its `Context`, say), decoded with its feed's encoding; cut at a line end
+    /// when it is longer than `maxChars`, as [#readHead(long, int, int)] cuts a part's head.
     ///
     /// @param streamId  The stream.
     /// @param part      The zero-based index of the part.
@@ -537,9 +538,16 @@ public class StreamReader {
             text = text.substring(1);
         }
         final boolean truncated = moreBytes || text.length() > maxChars;
-        return Optional.of(new RawText(truncated
-                ? text.substring(0, Math.min(text.length(), maxChars))
-                : text, truncated));
+        if (truncated) {
+            // Cut at its last line end, as a part's head is (readHead): its last line, cut at the limit, was read
+            // as a whole one (stream-paths audit, 2026-11-30).
+            text = text.substring(0, Math.min(text.length(), maxChars));
+            final int lineEnd = text.lastIndexOf('\n');
+            if (lineEnd >= 0) {
+                text = text.substring(0, lineEnd + 1);
+            }
+        }
+        return Optional.of(new RawText(text, truncated));
     }
 
     /// The size of one part of a raw stream, in bytes as stored (before decoding), to tell how much of it a survey

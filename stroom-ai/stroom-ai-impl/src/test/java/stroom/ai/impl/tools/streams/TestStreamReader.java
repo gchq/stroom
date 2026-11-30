@@ -153,6 +153,24 @@ public class TestStreamReader {
     }
 
     @Test
+    void aChildStreamReadUpToALimitIsCutAtALineEnd() {
+        // As a part's head is cut (stream-paths audit, 2026-11-30): a context's last line, cut at the limit, was
+        // read as a whole one.
+        final String context = IntStream.range(0, 100).mapToObj(n -> "{\"host\": \"h" + n + "\"}\n")
+                .collect(Collectors.joining());
+        world.addRaw(7, "line\n");
+        world.contexts.put(7L, context);
+
+        final StreamReader.RawText cut = reader.childText(7, 0, StreamTypeNames.CONTEXT, 300).orElseThrow();
+
+        assertThat(cut.truncated()).isTrue();
+        assertThat(context).startsWith(cut.text());
+        assertThat(cut.text()).endsWith("\n").hasSizeLessThanOrEqualTo(300);
+        assertThat(reader.childText(7, 0, StreamTypeNames.CONTEXT, 10_000))
+                .contains(new StreamReader.RawText(context, false));
+    }
+
+    @Test
     void aSampleWithNoFinalNewlineKeepsItsLastLine() {
         // Seen: eval case 16's JSON array, cut back to its last line end, failed to parse.
         final String array = "[{\"a\": 1},\n {\"a\": 2}]";

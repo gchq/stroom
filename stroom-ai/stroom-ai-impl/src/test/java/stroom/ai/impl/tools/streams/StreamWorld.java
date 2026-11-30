@@ -75,6 +75,8 @@ public final class StreamWorld {
     public final Map<Long, byte[]> bytes = new HashMap<>();
     /// The bytes of each part of a raw stream of several parts, by stream id (else it has one part).
     public final Map<Long, List<byte[]>> parts = new HashMap<>();
+    /// The text of each stream's `Context` child stream (every part's alike), by id; a stream not here has none.
+    public final Map<Long, String> contexts = new HashMap<>();
     /// The errors the data viewer gives for a stream, by id.
     public final Map<Long, List<String>> errors = new HashMap<>();
     /// The receipt headers of each stream, by id.
@@ -232,6 +234,9 @@ public final class StreamWorld {
                     ? parts.get(id).get((int) part)
                     : bytes.getOrDefault(id, String.join("\n", records.getOrDefault(id, new ArrayList<>()))
                             .getBytes(StandardCharsets.UTF_8))));
+            Mockito.when(provider.get(StreamTypeNames.CONTEXT)).thenAnswer(get -> contexts.containsKey(id)
+                    ? new FakeSegmentInputStream(contexts.get(id).getBytes(StandardCharsets.UTF_8))
+                    : null);
             return provider;
         });
         return source;
