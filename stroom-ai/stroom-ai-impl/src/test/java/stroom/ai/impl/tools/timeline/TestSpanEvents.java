@@ -26,7 +26,10 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -260,6 +263,35 @@ class TestSpanEvents {
     }
 
     @Test
+    void anEventsTableColumnHeadedAsADefaultColumnIsToldApartFromItItsIdUnchanged() throws IOException {
+        // Seen 2026-12-01: the events table's object, kept as a column of its own, was headed Object as the default
+        // Object (its title else its object) is, so Object was listed twice in the Columns popup.
+        final AiSpanEvents events = read("s1");
+
+        assertThat(events.getColumns()).extracting(AiSpanEventField::getId, AiSpanEventField::getName)
+                .contains(tuple("OBJECT", "Object"), tuple("object", "Object (raw)"), tuple("kind", "Kind"));
+        assertThat(events.getColumns()).extracting(field -> field.getName().toLowerCase(Locale.ROOT))
+                .doesNotHaveDuplicates();
+    }
+
+    @Test
+    void everyHeadingSharedWithADefaultColumnIgnoringCaseIsToldApartAndNumberedWhereThatIsTaken() {
+        final Map<String, String> others = new LinkedHashMap<>();
+        others.put("host_", "HOST");
+        others.put("event", "event");
+        others.put("Event", "Event_");
+        others.put("bytes", "bytes");
+
+        assertThat(SpanEvents.columns(others)).extracting(AiSpanEventField::getId, AiSpanEventField::getName)
+                .containsExactly(tuple("TIME", "Time"), tuple("EVENT", "Event"), tuple("TYPE", "Type"),
+                        tuple("HOST", "Host"), tuple("ACCOUNT", "Account"), tuple("OBJECT", "Object"),
+                        tuple("host_", "HOST (raw)"), tuple("event", "Event (raw)"),
+                        tuple("Event", "Event (raw 2)"),
+                        tuple("bytes", "Bytes"));
+        assertThat(SpanEvents.columns(Map.of())).hasSize(AiSpanEventColumn.values().length);
+    }
+
+    @Test
     void aKeptFieldIsAColumnTooAndANameClashingWithADefaultColumnsIdIsMadeUnique() throws IOException {
         final String events = """
                 time,label,host,span,TIME,EventSource.Device.IP,bytes_out,,label
@@ -271,8 +303,9 @@ class TestSpanEvents {
         // A blank name and a repeated one are no columns.
         assertThat(read.getColumns()).extracting(AiSpanEventField::getId).endsWith(
                 "span", "TIME_", "EventSource.Device.IP", "bytes_out");
+        // TIME would read as the default Time, so is told apart from it.
         assertThat(read.getColumns()).extracting(AiSpanEventField::getName).endsWith(
-                "Span", "TIME", "EventSource.Device.IP", "Bytes out");
+                "Span", "TIME (raw)", "EventSource.Device.IP", "Bytes out");
         final AiSpanEvent event = read.getEvents().getFirst();
         assertThat(event.getTime()).isEqualTo("2026-10-23T01:10:00.000Z");
         assertThat(event.get("TIME_")).isEqualTo("x");

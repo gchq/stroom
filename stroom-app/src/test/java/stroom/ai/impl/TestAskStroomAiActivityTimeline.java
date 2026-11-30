@@ -128,6 +128,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -306,6 +307,9 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
             // Every column of the events table, the six shown by default first (decided by the user 2026-11-30).
             assertThat(first.getColumns()).extracting(AiSpanEventField::getId).startsWith("TIME", "EVENT", "TYPE",
                     "HOST", "ACCOUNT", "OBJECT").contains("source", "StreamId", "EventId", "span");
+            // No two headed alike (the events table's object beside the default Object was, 2026-12-01).
+            assertThat(first.getColumns()).extracting(field -> field.getName().toLowerCase(Locale.ROOT))
+                    .doesNotHaveDuplicates();
             assertThat(first.getEvents()).allSatisfy(event -> assertThat(event.get("source")).isNotBlank());
             final String source = first.getEvents().getFirst().get("source");
             final AiSpanEvents bySource = asUser(user, () -> askStroomAiResource.getSpanEvents(request(chat, gantt,

@@ -60,6 +60,8 @@ public final class SpanEvents {
 
     /// The events table beside a chart's table.
     public static final String EVENTS_FILE = ActivityTimelineTool.EVENTS_FILE;
+    /// What an events table's column's heading is told apart from a default column's by ([#distinctHeading]).
+    static final String RAW = "raw";
 
     private static final List<String> ID_COLUMNS = List.of("id", "span", "period", "theme", "activity");
     // The theme's column, and what an older Stroom's tables called it.
@@ -366,14 +368,47 @@ public final class SpanEvents {
         return others;
     }
 
-    // The columns of the table of a bar's events: the default ones, then the events table's others.
-    private static List<AiSpanEventField> columns(final Map<String, String> others) {
+    /// @param others The events table's other columns ([#otherColumns]), by id, to their names.
+    /// @return The columns of the table of a bar's events: the default ones, then the events table's others, each
+    /// headed by its name made readable ([#readable]), told apart from a default column it would share a heading
+    /// with ([#distinctHeading]), its id unchanged.
+    static List<AiSpanEventField> columns(final Map<String, String> others) {
         final List<AiSpanEventField> columns = new ArrayList<>();
+        final Set<String> defaultHeadings = new LinkedHashSet<>();
+        final Set<String> taken = new LinkedHashSet<>();
         for (final AiSpanEventColumn column : AiSpanEventColumn.values()) {
             columns.add(new AiSpanEventField(column.getId(), column.getHeading()));
+            defaultHeadings.add(column.getHeading().toLowerCase(Locale.ROOT));
         }
-        others.forEach((id, name) -> columns.add(new AiSpanEventField(id, readable(name))));
+        taken.addAll(defaultHeadings);
+        others.forEach((id, name) -> {
+            final String heading = distinctHeading(readable(name), defaultHeadings, taken);
+            taken.add(heading.toLowerCase(Locale.ROOT));
+            columns.add(new AiSpanEventField(id, heading));
+        });
         return columns;
+    }
+
+    /// @param heading         An events table's column's heading, made readable.
+    /// @param defaultHeadings The default columns' headings, lower case.
+    /// @param taken           The headings given so far, lower case.
+    /// @return The heading, or where it is a default column's (ignoring case), so the two would read as one (seen
+    /// 2026-12-01: the events table's `object` beside the default Object, its title else its object), the heading
+    /// with [#RAW] after it, e.g. `Object (raw)`: the value as the events table holds it, not as a default column
+    /// shows it; numbered where that too is taken, e.g. `Object (raw 2)`.
+    static String distinctHeading(final String heading,
+                                  final Set<String> defaultHeadings,
+                                  final Set<String> taken) {
+        if (!defaultHeadings.contains(heading.toLowerCase(Locale.ROOT))) {
+            return heading;
+        }
+        String distinct = heading + " (" + RAW + ")";
+        int number = 2;
+        while (taken.contains(distinct.toLowerCase(Locale.ROOT))) {
+            distinct = heading + " (" + RAW + " " + number + ")";
+            number++;
+        }
+        return distinct;
     }
 
     /// @param name A column's name in the events table.
