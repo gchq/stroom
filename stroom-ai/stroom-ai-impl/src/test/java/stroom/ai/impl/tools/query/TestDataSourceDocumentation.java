@@ -82,6 +82,32 @@ class TestDataSourceDocumentation {
     }
 
     @Test
+    void aStepOfTwoStarsMatchesOneOrMoreElements() {
+        assertThat(DataSourceDocumentation.sourceIs("EventDetail/Send/Payload/Email/Subject",
+                "EventDetail/*/**/Subject")).isTrue();
+        assertThat(DataSourceDocumentation.sourceIs("EventDetail/Send/Email/Subject", "EventDetail/*/**/Subject"))
+                .isTrue();
+        // One or more: not none.
+        assertThat(DataSourceDocumentation.sourceIs("EventDetail/Send/Subject", "EventDetail/*/**/Subject"))
+                .isFalse();
+        assertThat(DataSourceDocumentation.sourceIs("EventDetail/Send/Email/Subject/Id", "EventDetail/*/**/Subject"))
+                .isFalse();
+        assertThat(DataSourceDocumentation.sourceIs("EventDetail/Send/Email[1]/Subject", "EventDetail/*/**/Subject"))
+                .isFalse();
+    }
+
+    @Test
+    void anArrayOfObjectsItemsAreFoundOnlyWhereAsked() {
+        plan(List.of(Map.of("name", "folder", "type", "object", "source", "EventDetail/View/Folder", "items",
+                List.of(field("path", "Path")))));
+
+        assertThat(documentation.plansOf(List.of(PIPELINE)).plannedFrom("EventDetail/*/**/Path")).isEmpty();
+        assertThat(documentation.plansOf(List.of(PIPELINE)).plannedFrom("EventDetail/*/**/Path", true))
+                .extracting(planned -> planned.field().name())
+                .containsExactly("folder.path");
+    }
+
+    @Test
     void aSourceThatIsMoreThanThePathIsNeverGuessedFrom() {
         plan(List.of(
                 // A union, a stream id, a predicate, a transform, a constant and an array of objects.

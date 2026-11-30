@@ -79,12 +79,14 @@ public class TimelineFields {
     /// The event-logging paths of what is found, as the conventions map them.
     static final Map<String, String> CONVENTION_PATHS = InstructionRules.CONVENTION_PATHS;
     /// What else a timeline reads of an event, with no field convention: the event-logging paths an index plan (or
-    /// the From column of an index's documentation) may map, the most telling first. Only the schema's own names.
+    /// the From column of an index's documentation) may map, the most telling first, `**` for one or more elements
+    /// (seen in chat 205: a Subject at `EventDetail/Send/Payload/Email/Subject` not found by
+    /// `EventDetail/*/*/Subject`). Only the schema's own names.
     static final Map<String, List<String>> PLAN_PATHS = Map.of(
             InstructionRules.APPLICATION_FIELD, List.of("EventDetail/Process/Command"),
-            InstructionRules.OBJECT_FIELD, List.of("EventDetail/*/*/Subject", "EventDetail/*/*/URL",
-                    "EventDetail/*/*/Path", "EventDetail/*/URL", "EventDetail/*/Path"),
-            InstructionRules.TITLE_FIELD, List.of("EventDetail/*/*/Title"),
+            InstructionRules.OBJECT_FIELD, List.of("EventDetail/*/**/Subject", "EventDetail/*/**/URL",
+                    "EventDetail/*/**/Path", "EventDetail/*/URL", "EventDetail/*/Path"),
+            InstructionRules.TITLE_FIELD, List.of("EventDetail/*/**/Title"),
             InstructionRules.SESSION_FIELD, List.of("EventSource/SessionId"),
             PROCESS_ID, List.of("EventDetail/Process/ProcessId"),
             InstructionRules.RUN_AS_FIELD, List.of("EventSource/RunAs/Id"));
@@ -173,7 +175,8 @@ public class TimelineFields {
         if (!paths.isEmpty()) {
             final IndexReads reads = reads(session, index);
             for (final String one : paths) {
-                final Optional<Found> planned = planned(reads, one, has);
+                // What an event touched may be any one of an array of objects' items; a convention's key never.
+                final Optional<Found> planned = planned(reads, one, path == null, has);
                 if (planned.isPresent()) {
                     return planned;
                 }
@@ -202,8 +205,11 @@ public class TimelineFields {
     // The field whose source in the feeding pipelines' index plans is the path, of those the index has: every
     // pipeline's plan is read; where they agree, one field; where they differ, each pipeline's field, the first
     // pipeline's first. Empty where none is, or the plans can't be read.
-    private static Optional<Found> planned(final IndexReads reads, final String path, final Predicate<String> has) {
-        final List<Planned> usable = reads.plans().plannedFrom(path).stream()
+    private static Optional<Found> planned(final IndexReads reads,
+                                           final String path,
+                                           final boolean items,
+                                           final Predicate<String> has) {
+        final List<Planned> usable = reads.plans().plannedFrom(path, items).stream()
                 .filter(planned -> has.test(planned.field().name()))
                 .toList();
         if (usable.isEmpty()) {
@@ -218,6 +224,36 @@ public class TimelineFields {
                 byField.size() > 1
                         ? byField
                         : Map.of()));
+    }
+
+    /// Every field the plans of the pipelines feeding an index put a thing with no convention in (the object, the
+    /// title...), by each of its paths in turn, an array of objects' items included: where one index holds it at
+    /// several paths (seen in chat 205: a sent mail's subject and a moved mail's), each event takes the first of
+    /// them it has a value in.
+    ///
+    /// @param session The session.
+    /// @param index   The index.
+    /// @param what    What they hold: [InstructionRules#OBJECT_FIELD] and so on.
+    /// @param has     True for a field the index has.
+    /// @return The fields, the most telling path's first, each once; empty for a thing with a convention, or none.
+    public List<String> plannedFields(final ToolSession session,
+                                      final DocRef index,
+                                      final String what,
+                                      final Predicate<String> has) {
+        final List<String> out = new ArrayList<>();
+        if (CONVENTION_PATHS.containsKey(what)) {
+            return out;
+        }
+        final IndexReads reads = reads(session, index);
+        for (final String path : PLAN_PATHS.getOrDefault(what, List.of())) {
+            for (final Planned planned : reads.plans().plannedFrom(path, true)) {
+                final String name = planned.field().name();
+                if (has.test(name) && !out.contains(name)) {
+                    out.add(name);
+                }
+            }
+        }
+        return out;
     }
 
     // The field the index's documentation (its Field mapping table) says comes from the path, in its From column,

@@ -93,6 +93,8 @@ public class DataSourceDocumentation {
     static final int MAX_MENTIONING_DOCS = 3;
     // One step of a plain path: an element's name, with no predicate, axis or function.
     private static final Pattern ELEMENT_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_.\\-]*");
+    /// A path's step for one or more elements, however deep.
+    public static final String ANY_STEPS = "**";
     // An HTML comment, which may span lines; an unclosed one runs to the end.
     private static final Pattern COMMENT = Pattern.compile("<!--.*?(-->|\\z)", Pattern.DOTALL);
 
@@ -215,24 +217,36 @@ public class DataSourceDocumentation {
     }
 
     /// @param source A planned field's source, an XPath from the Event element.
-    /// @param path   An event-logging path, a step `*` matching any one element.
+    /// @param path   An event-logging path, a step `*` matching any one element and a step `**` one or more (e.g.
+    ///               `EventDetail/*/**/Subject`, a Subject however deep below the action element).
     /// @return True if the source is that path, step for step (a leading `./` or `/` and spaces aside).
     public static boolean sourceIs(final String source, final String path) {
         if (NullSafe.isBlankString(source) || NullSafe.isBlankString(path)) {
             return false;
         }
         final String[] given = plainPath(source).split("/", -1);
-        final String[] wanted = plainPath(path).split("/", -1);
-        if (given.length != wanted.length) {
-            return false;
-        }
-        for (int i = 0; i < given.length; i++) {
-            if (!ELEMENT_NAME.matcher(given[i]).matches()
-                || !("*".equals(wanted[i]) || wanted[i].equals(given[i]))) {
+        for (final String step : given) {
+            if (!ELEMENT_NAME.matcher(step).matches()) {
                 return false;
             }
         }
-        return true;
+        return stepsMatch(given, 0, plainPath(path).split("/", -1), 0);
+    }
+
+    // Whether the source's steps from one place are the path's from another, `*` any one and `**` one or more.
+    private static boolean stepsMatch(final String[] given, final int at, final String[] wanted, final int from) {
+        if (from == wanted.length) {
+            return at == given.length;
+        }
+        if (at == given.length) {
+            return false;
+        }
+        if (ANY_STEPS.equals(wanted[from])) {
+            // This step, then either the rest of the path or more steps of this one.
+            return stepsMatch(given, at + 1, wanted, from + 1) || stepsMatch(given, at + 1, wanted, from);
+        }
+        return ("*".equals(wanted[from]) || wanted[from].equals(given[at]))
+               && stepsMatch(given, at + 1, wanted, from + 1);
     }
 
     // A path without spaces round it or a leading ./ or /.
@@ -642,10 +656,23 @@ public class DataSourceDocumentation {
 
         /// As [DataSourceDocumentation#plannedFrom], over these plans.
         ///
-        /// @param path An event-logging path; a step `*` matches any one element.
+        /// @param path An event-logging path; a step `*` matches any one element, `**` one or more.
         /// @return Each field whose source is the path, with the pipeline whose plan it is in, in the pipelines'
         /// and plans' order; empty if none.
         public List<Planned> plannedFrom(final String path) {
+            return plannedFrom(path, false);
+        }
+
+        /// As [#plannedFrom(String)], with the fields of an array of objects too where asked: each item's field
+        /// (e.g. `folder.path`, from `EventDetail/View/Folder` and its item's `Path`), holding a value of each
+        /// item. For what an event touched, where any one of its items says; never for a key such as the user,
+        /// which an item's value isn't.
+        ///
+        /// @param path  An event-logging path; a step `*` matches any one element, `**` one or more.
+        /// @param items True to match the items' fields of an array of objects too.
+        /// @return Each field whose source is the path, with the pipeline whose plan it is in, in the pipelines'
+        /// and plans' order; empty if none.
+        public List<Planned> plannedFrom(final String path, final boolean items) {
             final List<Planned> out = new ArrayList<>();
             if (NullSafe.isBlankString(path)) {
                 return out;
@@ -653,9 +680,16 @@ public class DataSourceDocumentation {
             for (final DocRef pipeline : pipelines) {
                 for (final FieldPlan plan : plans.getOrDefault(pipeline, List.of())) {
                     for (final PlannedField field : NullSafe.list(plan.fields())) {
-                        if (field.items().isEmpty() && field.constant() == null && field.transform() == null
-                            && sourceIs(field.source(), path)) {
-                            out.add(new Planned(field, pipeline));
+                        final List<PlannedField> leaves = field.items().isEmpty()
+                                ? List.of(field)
+                                : items
+                                        ? field.leaves()
+                                        : List.of();
+                        for (final PlannedField leaf : leaves) {
+                            if (leaf.constant() == null && leaf.transform() == null
+                                && sourceIs(leaf.source(), path)) {
+                                out.add(new Planned(leaf, pipeline));
+                            }
                         }
                     }
                 }

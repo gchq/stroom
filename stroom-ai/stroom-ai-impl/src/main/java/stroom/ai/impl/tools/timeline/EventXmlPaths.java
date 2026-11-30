@@ -18,15 +18,16 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.generation.XmlElement;
 import stroom.ai.impl.tools.generation.XmlParser;
+import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.util.shared.NullSafe;
 
 import java.util.List;
 import java.util.Optional;
 
 /// Reads one value of an event from its Events XML by its event-logging path below `Event` (e.g.
-/// `EventSource/Device/HostName`, or `EventDetail/*/*/Subject` with `*` for any one element), as an index plan maps
-/// it: never by matching values. For a timeline reading a thing the feeding pipelines' plans put in different
-/// fields, where the event's own pipeline isn't known.
+/// `EventSource/Device/HostName`, or `EventDetail/*/**/Subject` with `*` for any one element and `**` for one or
+/// more), as an index plan maps it: never by matching values. For a timeline reading a thing the feeding pipelines'
+/// plans put in different fields, where the event's own pipeline isn't known.
 final class EventXmlPaths {
 
     private EventXmlPaths() {
@@ -73,7 +74,13 @@ final class EventXmlPaths {
                     : Optional.of(text);
         }
         for (final XmlElement child : element.childElements()) {
-            if ("*".equals(parts[from]) || parts[from].equals(child.localName())) {
+            if (DataSourceDocumentation.ANY_STEPS.equals(parts[from])) {
+                // One or more elements: this child, then the rest of the path or more of these.
+                final Optional<String> found = at(child, parts, from + 1).or(() -> at(child, parts, from));
+                if (found.isPresent()) {
+                    return found;
+                }
+            } else if ("*".equals(parts[from]) || parts[from].equals(child.localName())) {
                 final Optional<String> found = at(child, parts, from + 1);
                 if (found.isPresent()) {
                     return found;

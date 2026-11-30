@@ -17,6 +17,9 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.tools.sequence.JoinKeys;
+import stroom.docref.DocRef;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -59,5 +62,41 @@ class TestTimelineReader {
         assertThat(TimelineReader.all(nestedInOrdinary, "Folders.Path")).containsExactly("/a", "/b");
         assertThat(TimelineReader.all(fields, "missing")).isEmpty();
         assertThat(TimelineReader.all(fields, null)).isEmpty();
+    }
+
+    @Test
+    void anEventsObjectIsTheFirstOfItsFieldsItHasAValueIn() {
+        // As chat 204's index held them: a sent mail's subject, a moved mail's, a viewed folder's path.
+        final TimelineReader.Source source = source("send.subject", List.of("move.subject", "folder.path"));
+
+        assertThat(source.objectFields()).containsExactly("send.subject", "move.subject", "folder.path");
+        assertThat(source.fetched()).contains("send.subject", "move.subject", "folder.path");
+        assertThat(TimelineReader.firstOf(Map.of("move.subject", List.of("Q3"), "folder.path", List.of("/Inbox")),
+                source.objectFields())).isEqualTo("Q3");
+        assertThat(TimelineReader.firstOf(Map.of("send.subject", List.of(" "), "folder.path", List.of("/Inbox")),
+                source.objectFields())).isEqualTo("/Inbox");
+        assertThat(TimelineReader.firstOf(Map.of(), source.objectFields())).isNull();
+        // Kept when it is filtered on other values.
+        assertThat(source.withValues(List.of("ann")).objectFields()).isEqualTo(source.objectFields());
+    }
+
+    @Test
+    void theXmlIsReadForContentPathsOnlyWhereTheSourceHasNoFieldForThem() {
+        // Seen in chat 205: every content path named as unmapped, though the index held the subject.
+        assertThat(ActivityTimelineTool.unmappedContentPaths(source(null, List.of())))
+                .isEqualTo(ActivityTimelineTool.CONTENT_PATHS);
+        assertThat(ActivityTimelineTool.unmappedContentPaths(source(null, List.of("move.subject"))))
+                .containsExactly("EventDetail/*/**/Title", "EventDetail/Process/Command");
+        final TimelineReading.XmlPaths none = new TimelineReading.XmlPaths("Mail", "Mail index", List.of(), 3);
+        assertThat(TimelineReadNotes.xmlLine(none)).startsWith("- Events XML read for 3 event(s) of 'Mail index', "
+                                                               + "as the index's fields hold nothing of what they "
+                                                               + "touched")
+                .doesNotContain("doesn't map");
+    }
+
+    private static TimelineReader.Source source(final String objectField, final List<String> alsoObjectFields) {
+        return new TimelineReader.Source("Mail", new DocRef("ElasticIndex", "mail-uuid", "Mail"), "user.name",
+                JoinKeys.Kind.TEXT, List.of(), null, null, null, null, objectField, null, true, List.of(), true,
+                List.of(), List.of("bob"), PersonScope.By.LOGON, List.of(), Map.of(), null, alsoObjectFields);
     }
 }

@@ -144,6 +144,33 @@ class TestTimelineFields {
     }
 
     @Test
+    void whatAnEventTouchedIsFoundHoweverDeepAndInAnArrayOfObjects() {
+        // As chat 204's plan put them: a sent mail's subject a step deeper than EventDetail/*/*/Subject, a moved
+        // mail's and a viewed folder's path in arrays of objects (one object per item). Chat 205's timeline found
+        // none of them, so read the Events XML of 244 events for them.
+        plan("unused",
+                PlannedField.builder().name("move.source.email").type(PlannedField.OBJECT)
+                        .source("EventDetail/Move/Source/Email")
+                        .items(List.of(PlannedField.of("id", "keyword", "Id"),
+                                PlannedField.of("subject", "keyword", "Subject")))
+                        .build(),
+                PlannedField.of("send.payload.email.subject", "keyword", "EventDetail/Send/Payload/Email/Subject"),
+                PlannedField.builder().name("view.folder").type(PlannedField.OBJECT).source("EventDetail/View/Folder")
+                        .items(List.of(PlannedField.of("path", "keyword", "Path")))
+                        .build());
+        final Set<String> index = Set.of("move.source.email.id", "move.source.email.subject",
+                "send.payload.email.subject", "view.folder.path");
+
+        assertThat(fields.find(SESSION, PROXY, InstructionRules.OBJECT_FIELD, List.of(), index::contains))
+                .hasValueSatisfying(found -> assertThat(found.origin()).isEqualTo(Origin.PLAN));
+        // Each a field of the object, the subjects first.
+        assertThat(fields.plannedFields(SESSION, PROXY, InstructionRules.OBJECT_FIELD, index::contains))
+                .containsExactly("move.source.email.subject", "send.payload.email.subject", "view.folder.path");
+        // An item's value is never a key, such as the user.
+        assertThat(fields.plannedFields(SESSION, PROXY, InstructionRules.USER_FIELD, index::contains)).isEmpty();
+    }
+
+    @Test
     void noPlanOrOneThatCantBeReadFallsBackToTheConvention() {
         Mockito.when(documentation.feedingPlans(PROXY)).thenThrow(new IllegalStateException("no"));
 

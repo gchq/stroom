@@ -62,6 +62,11 @@ public final class TimelineReadNotes {
     /// @param paths The Events XML read of one source for what its index doesn't map.
     /// @return Its line in a run's result, read back by [#seen].
     static String xmlLine(final XmlPaths paths) {
+        if (paths.paths().isEmpty()) {
+            return "- Events XML read for " + paths.events() + " event(s) of '" + paths.index() + "', as the "
+                   + "index's fields hold nothing of what they touched, their title or application. "
+                   + paths.suggestion();
+        }
         return "- Events XML read for " + paths.events() + " event(s) of '" + paths.index() + "', as it doesn't map "
                + String.join(", ", paths.paths()) + ": " + paths.suggestion();
     }

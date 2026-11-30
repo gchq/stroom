@@ -356,8 +356,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final List<String> TYPE_PATHS = List.of("EventDetail/TypeId", "EventDetail/* (the element)",
             "EventDetail/*/Action");
     /// The paths read from the Events XML where an index doesn't hold an event's content.
-    static final List<String> CONTENT_PATHS = List.of("EventDetail/*/*/Subject", "EventDetail/*/*/URL",
-            "EventDetail/*/*/Path", "EventDetail/*/*/Title", "EventDetail/Process/Command");
+    static final List<String> CONTENT_PATHS = List.of("EventDetail/*/**/Subject", "EventDetail/*/**/URL",
+            "EventDetail/*/**/Path", "EventDetail/*/**/Title", "EventDetail/Process/Command");
     /// What every result says of the events.
     static final String CAVEAT = "The events come straight from Elasticsearch, as sequence_query's do: they may "
                                  + "include events of streams the user can't see or that have been deleted.";
@@ -1975,8 +1975,28 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         : PersonScope.By.LOGON, scope.usable()
                         ? scope.values()
                         : who.logons(), scope.leftOut(), List.copyOf(suggestions), mapped, hints,
-                accountField(context, doc, scope, givenUser, mapping));
+                accountField(context, doc, scope, givenUser, mapping), alsoObject(context, doc, mapped, mapping,
+                        types));
         return new Prepared(spec, null, automatic);
+    }
+
+    // The other fields the index plans put what an event touched in, where the object's field was found in a plan
+    // (not given by the call, a skill or an AGENTS doc, which name the one field): each event takes the first it has
+    // a value in (seen in chat 205: a sent mail's subject and a moved mail's in two fields, a folder's path in a
+    // third).
+    private List<String> alsoObject(final ToolCallContext context,
+                                    final DocRef doc,
+                                    final Map<String, Found> mapped,
+                                    final Map<String, ElasticEql.Field> mapping,
+                                    final Map<String, FieldType> types) {
+        final Found object = mapped.get(InstructionRules.OBJECT_FIELD);
+        if (object == null || object.origin() != TimelineFields.Origin.PLAN) {
+            return List.of();
+        }
+        return timelineFields.plannedFields(context.session(), doc, InstructionRules.OBJECT_FIELD,
+                        field -> has(field, mapping, types)).stream()
+                .filter(field -> !field.equals(object.field()))
+                .toList();
     }
 
     // Read by person id, the field holding the person's logon accounts (the call's or skill's user field, else one
@@ -2695,7 +2715,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         typeRead.forEach((i, count) -> paths.add(new XmlPaths(sources.get(i).name(), sources.get(i).doc().getName(),
                 unmappedTypePaths(fields.getOrDefault(i, Fields.NONE)), count)));
         contentRead.forEach((i, count) -> paths.add(new XmlPaths(sources.get(i).name(),
-                sources.get(i).doc().getName(), CONTENT_PATHS, count)));
+                sources.get(i).doc().getName(), unmappedContentPaths(sources.get(i)), count)));
         // The events whose XML was read for their fields, or an earlier run read, aren't read again.
         final XmlFactsRead xml = readThrough(context, config, reads, ids, xmlPaths, "", null);
         return new XmlOutcome(xml.facts(), new XmlRead(seen.size() + pastCap, xml.facts().size(),
@@ -2777,6 +2797,27 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // event code something gives a role.
     // The paths of an event's type the source's index doesn't map, to add to its plan so the timeline reads them
     // from the index: chat 197 named TypeId too, which its index held.
+    /// The content paths read from the Events XML that the source has no field for: those of what an event
+    /// touched where it has no object field, the title's where it has no title field, the command line's where it
+    /// has no application field (seen in chat 205: every path named as unmapped, though the index held the subject).
+    ///
+    /// @param source The source.
+    /// @return The paths; empty where it has a field for each, and its events simply hold none of them.
+    static List<String> unmappedContentPaths(final Source source) {
+        final List<String> unmapped = new ArrayList<>();
+        for (final String path : CONTENT_PATHS) {
+            final boolean mapped = path.endsWith("/Title")
+                    ? source.titleField() != null
+                    : path.equals("EventDetail/Process/Command")
+                            ? source.processField() != null
+                            : !source.objectFields().isEmpty();
+            if (!mapped) {
+                unmapped.add(path);
+            }
+        }
+        return List.copyOf(unmapped);
+    }
+
     static List<String> unmappedTypePaths(final Fields fields) {
         final List<String> unmapped = new ArrayList<>();
         if (fields.eventType() == null) {
@@ -4759,7 +4800,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                              List<String> suggestions,
                              Map<String, Found> mapped,
                              Map<String, List<String>> hints,
-                             String account) {
+                             String account,
+                             List<String> alsoObject) {
 
         Automatic withUser(final Found found) {
             final Map<String, Found> withIt = new LinkedHashMap<>(mapped);
@@ -4767,7 +4809,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final Map<String, List<String>> hinted = new LinkedHashMap<>(hints);
             hinted.remove(InstructionRules.USER_FIELD);
             return new Automatic(name, doc, mapping, types, found, host, element, action, eventType, object,
-                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted, account);
+                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted, account,
+                    alsoObject);
         }
 
         // It with the field the user gave for its event type.
@@ -4777,7 +4820,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final Map<String, List<String>> hinted = new LinkedHashMap<>(hints);
             hinted.remove(InstructionRules.EVENT_TYPE_FIELD);
             return new Automatic(name, doc, mapping, types, user, host, element, action, found.field(), object,
-                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted, account);
+                    described, transforms, by, values, leftOut, withSuggestion(found), withIt, hinted, account,
+                    alsoObject);
         }
 
         // The ## Fields lines to offer, with the one of a field found by a guess or given by the user.
@@ -4815,7 +4859,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             return new Source(name, doc, user.field(), JoinKeys.kind(mapping.get(user.field()).nativeType()),
                     sourceTransforms, host, described.process(), described.title(), described.window(), object,
                     described.text(), ids, List.of(new RoleRead(Role.ACTION, null, null)), true, fetched, values,
-                    by, otherUserFields(), varied, accountField);
+                    by, otherUserFields(), varied, accountField, alsoObject);
         }
 
         // The other fields the feeding pipelines' plans put the user in, as keys of the same kind.

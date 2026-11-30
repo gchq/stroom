@@ -70,7 +70,8 @@ record TimelineReading(int scans,
     ///
     /// @param source The source's name.
     /// @param index  Its index's name.
-    /// @param paths  The event-logging paths read from the XML, to add to the index plan.
+    /// @param paths  The event-logging paths read from the XML, to add to the index plan; empty where the index has
+    ///               a field for each, and the events hold none in them.
     /// @param events The events whose XML was read for them.
     record XmlPaths(String source, String index, List<String> paths, int events) {
 
@@ -81,6 +82,9 @@ record TimelineReading(int scans,
 
         /// @return What to do so the index maps them, for the result.
         String suggestion() {
+            if (paths.isEmpty()) {
+                return "Nothing to map: the index has a field for each, and these events hold none in them.";
+            }
             return "Map " + String.join(", ", paths) + " to fields in the index plan of the pipeline(s) feeding '"
                    + index + "' (save_xslt index_plan=), so the timeline reads them from the index, not the Events "
                    + "XML.";

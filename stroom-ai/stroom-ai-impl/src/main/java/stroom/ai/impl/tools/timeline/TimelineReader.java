@@ -267,8 +267,21 @@ final class TimelineReader {
                                                                          + role.tag(), role.role(), role.kind(),
                 first(fields, source.hostField()), first(fields, source.processField()),
                 first(fields, source.titleField()), first(fields, source.windowField()),
-                first(fields, source.objectField()), first(fields, source.textField()),
+                firstOf(fields, source.objectFields()), first(fields, source.textField()),
                 first(fields, EqlSequenceResults.STREAM_ID), first(fields, EqlSequenceResults.EVENT_ID));
+    }
+
+    /// @param fields The fields read of a document.
+    /// @param names  Fields holding one thing, the most telling first.
+    /// @return The first value of the first of them the document has one in, as [#first]; null for none.
+    static String firstOf(final Map<String, List<Object>> fields, final List<String> names) {
+        for (final String name : NullSafe.list(names)) {
+            final String value = first(fields, name);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     /// Every value of a field an event holds, as the index gives them (an ordinary multi-valued field's values
@@ -398,6 +411,9 @@ final class TimelineReader {
     ///                     person id, decided by the user 2026-11-28): fetched (in `extraFields`), so lanes by account
     ///                     show each event's account, not the person id; null where none is known, or read by logon
     ///                     id (`userField` holds the account then).
+    /// @param alsoObjectFields Other fields holding what an event touched, where its index holds it at several paths
+    ///                     (a sent mail's subject, a moved mail's): fetched, each event taking the first it has a
+    ///                     value in, `objectField` first.
     record Source(String name,
                   DocRef doc,
                   String userField,
@@ -417,7 +433,8 @@ final class TimelineReader {
                   PersonScope.By by,
                   List<String> alsoUserFields,
                   Map<String, Varied> varied,
-                  String accountField) {
+                  String accountField,
+                  List<String> alsoObjectFields) {
 
         /// Copies the collections.
         Source {
@@ -427,6 +444,54 @@ final class TimelineReader {
             values = List.copyOf(values);
             alsoUserFields = List.copyOf(NullSafe.list(alsoUserFields));
             varied = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(varied)));
+            alsoObjectFields = List.copyOf(NullSafe.list(alsoObjectFields));
+        }
+
+        /// A source with its object in one field at most.
+        ///
+        /// @param name           Its name in the result.
+        /// @param doc            Its Elastic Index.
+        /// @param userField      The field holding the user.
+        /// @param kind           How the user field's values compare.
+        /// @param transforms     What is done to the user's value before it is compared.
+        /// @param hostField      The host's field, or null.
+        /// @param processField   The application's field, or null.
+        /// @param titleField     The window title's field, or null.
+        /// @param windowField    The window id's field, or null.
+        /// @param objectField    The object's field, or null.
+        /// @param textField      The free text's field, or null.
+        /// @param hasStreamIds   True if the index has StreamId and EventId fields.
+        /// @param roles          Its roles.
+        /// @param automatic      True if its events are classified.
+        /// @param extraFields    More fields fetched.
+        /// @param values         The values its user field is filtered on.
+        /// @param by             Whether `userField` holds the person id or the logon id.
+        /// @param alsoUserFields Other fields holding the user.
+        /// @param varied         The things whose field the feeding pipelines differ on.
+        /// @param accountField   The logon account's field where read by person id, or null.
+        Source(final String name,
+               final DocRef doc,
+               final String userField,
+               final JoinKeys.Kind kind,
+               final List<Transform> transforms,
+               final String hostField,
+               final String processField,
+               final String titleField,
+               final String windowField,
+               final String objectField,
+               final String textField,
+               final boolean hasStreamIds,
+               final List<RoleRead> roles,
+               final boolean automatic,
+               final List<String> extraFields,
+               final List<String> values,
+               final PersonScope.By by,
+               final List<String> alsoUserFields,
+               final Map<String, Varied> varied,
+               final String accountField) {
+            this(name, doc, userField, kind, transforms, hostField, processField, titleField, windowField, objectField,
+                    textField, hasStreamIds, roles, automatic, extraFields, values, by, alsoUserFields, varied,
+                    accountField, List.of());
         }
 
         /// A source with no account field apart from its user field.
@@ -526,7 +591,7 @@ final class TimelineReader {
         Source withTransforms(final List<Transform> newTransforms) {
             return new Source(name, doc, userField, kind, newTransforms, hostField, processField, titleField,
                     windowField, objectField, textField, hasStreamIds, roles, automatic, extraFields, values, by,
-                    alsoUserFields, varied, accountField);
+                    alsoUserFields, varied, accountField, alsoObjectFields);
         }
 
         /// @param newValues The values its user field is filtered on, e.g. with the person's other accounts.
@@ -534,7 +599,7 @@ final class TimelineReader {
         Source withValues(final List<String> newValues) {
             return new Source(name, doc, userField, kind, transforms, hostField, processField, titleField,
                     windowField, objectField, textField, hasStreamIds, roles, automatic, extraFields, newValues, by,
-                    alsoUserFields, varied, accountField);
+                    alsoUserFields, varied, accountField, alsoObjectFields);
         }
 
         /// @param more Fields to fetch too (the fields kept with its events, [TimelineKeptFields]).
@@ -547,7 +612,15 @@ final class TimelineReader {
             more.stream().filter(field -> !fields.contains(field)).forEach(fields::add);
             return new Source(name, doc, userField, kind, transforms, hostField, processField, titleField,
                     windowField, objectField, textField, hasStreamIds, roles, automatic, fields, values, by,
-                    alsoUserFields, varied, accountField);
+                    alsoUserFields, varied, accountField, alsoObjectFields);
+        }
+
+        /// @return Every field holding what an event touched, `objectField` first; empty for none.
+        List<String> objectFields() {
+            final List<String> out = new ArrayList<>();
+            NullSafe.consume(objectField, out::add);
+            alsoObjectFields.stream().filter(field -> !out.contains(field)).forEach(out::add);
+            return out;
         }
 
         /// @return The fields a scan fetches for its events (without those its roles' conditions read).
@@ -559,6 +632,7 @@ final class TimelineReader {
                     fields.add(field);
                 }
             }
+            fields.addAll(alsoObjectFields);
             if (hasStreamIds) {
                 fields.add(EqlSequenceResults.STREAM_ID);
                 fields.add(EqlSequenceResults.EVENT_ID);

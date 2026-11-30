@@ -37,6 +37,15 @@ class TestEventXmlPaths {
     }
 
     @Test
+    void twoStarsAreOneOrMoreElements() {
+        assertThat(EventXmlPaths.value(EVENTS, List.of("EventDetail/*/**/Subject"))).contains("Q3");
+        assertThat(EventXmlPaths.value(EVENTS, List.of("EventDetail/*/**/Id"))).contains("bob");
+        // Not none: Send's own children aren't below one more element.
+        assertThat(EventXmlPaths.value(EVENTS, List.of("EventDetail/**/Payload/Subject"))).isEmpty();
+        assertThat(EventXmlPaths.value(EVENTS, List.of("EventDetail/**/Subject"))).contains("Q3");
+    }
+
+    @Test
     void nothingForAPathNotHeldAnEmptyElementOrXmlThatDoesntParse() {
         assertThat(EventXmlPaths.value(EVENTS, List.of("EventSource/Device/IPAddress"))).isEmpty();
         assertThat(EventXmlPaths.value(EVENTS, List.of("EventDetail/Send/Source"))).isEmpty();
