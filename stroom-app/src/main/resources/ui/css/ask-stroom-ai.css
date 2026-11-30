@@ -2808,8 +2808,8 @@ a.ai-stroom-link::after {
 }
 
 /* How a chart's spans nest (AiGanttHierarchy): the task in focus (pointed at, or pinned by a click) outlined, its
-   parent and children outlined dotted, the rest faded; connectors from each child to its parent dotted, in the
-   page's text colours so they show in both themes, never in the pointer's way. */
+   parent and children outlined dotted, the rest faded; connectors from each parent to its children (and between a
+   parent's markers in time order), never in the pointer's way. */
 .ai-gantt-task--faded {
     opacity: 0.25;
 }
@@ -2830,32 +2830,38 @@ a.ai-stroom-link::after {
 /* A parent's children in shades of its colour, taken in turn (AiGanttHierarchy#shadeOf), so they read as its own
    in both themes: lighter, darker, lighter still. */
 .ai-gantt-bar.ai-gantt-shade-1,
-.ai-gantt-marker.ai-gantt-shade-1 {
+.ai-gantt-marker.ai-gantt-shade-1,
+.ai-gantt-link.ai-gantt-shade-1 {
     filter: brightness(1.18) saturate(0.9);
 }
 
 .ai-gantt-bar.ai-gantt-shade-2,
-.ai-gantt-marker.ai-gantt-shade-2 {
+.ai-gantt-marker.ai-gantt-shade-2,
+.ai-gantt-link.ai-gantt-shade-2 {
     filter: brightness(0.82);
 }
 
 .ai-gantt-bar.ai-gantt-shade-3,
-.ai-gantt-marker.ai-gantt-shade-3 {
+.ai-gantt-marker.ai-gantt-shade-3,
+.ai-gantt-link.ai-gantt-shade-3 {
     filter: brightness(1.36) saturate(0.8);
 }
 
 .stroom-theme-dark .ai-gantt-bar.ai-gantt-shade-1,
-.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-1 {
+.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-1,
+.stroom-theme-dark .ai-gantt-link.ai-gantt-shade-1 {
     filter: brightness(1.25);
 }
 
 .stroom-theme-dark .ai-gantt-bar.ai-gantt-shade-2,
-.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-2 {
+.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-2,
+.stroom-theme-dark .ai-gantt-link.ai-gantt-shade-2 {
     filter: brightness(0.75);
 }
 
 .stroom-theme-dark .ai-gantt-bar.ai-gantt-shade-3,
-.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-3 {
+.stroom-theme-dark .ai-gantt-marker.ai-gantt-shade-3,
+.stroom-theme-dark .ai-gantt-link.ai-gantt-shade-3 {
     filter: brightness(1.5) saturate(0.85);
 }
 
@@ -2863,15 +2869,26 @@ a.ai-stroom-link::after {
     pointer-events: none;
 }
 
-.ai-gantt-link {
+/* A connector: solid, of the colour of the task it leads to (its colour class sets --ai-gantt-colour), with an
+   arrowhead of it there; thicker for the task in focus. */
+.ai-gantt-link-line {
     fill: none;
-    stroke: var(--control__text-color--disabled);
-    stroke-width: 1;
-    stroke-dasharray: 2 2;
+    stroke: var(--ai-gantt-colour, var(--control__text-color--disabled));
+    stroke-width: 1.5;
 }
 
-.ai-gantt-link--focus {
-    stroke: var(--control__text-color);
+.ai-gantt-link-arrow {
+    fill: var(--ai-gantt-colour, var(--control__text-color--disabled));
+    stroke: var(--ai-gantt-colour, var(--control__text-color--disabled));
+    stroke-width: 0.5;
+    stroke-linejoin: miter;
+}
+
+.ai-gantt-link--focus .ai-gantt-link-line {
+    stroke-width: 2.5;
+}
+
+.ai-gantt-link--focus .ai-gantt-link-arrow {
     stroke-width: 1.5;
 }
 
@@ -3096,75 +3113,93 @@ a.ai-stroom-link::after {
 }
 
 .ai-gantt-c1 {
-    fill: #2a78d6;
+    --ai-gantt-colour: #2a78d6;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-c2 {
-    fill: #eb6834;
+    --ai-gantt-colour: #eb6834;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-c3 {
-    fill: #1baf7a;
+    --ai-gantt-colour: #1baf7a;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-c4 {
-    fill: #eda100;
+    --ai-gantt-colour: #eda100;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-c5 {
-    fill: #e87ba4;
+    --ai-gantt-colour: #e87ba4;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-c6 {
-    fill: #008300;
+    --ai-gantt-colour: #008300;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-c7 {
-    fill: #6250d6;
+    --ai-gantt-colour: #6250d6;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-c8 {
-    fill: #e34948;
+    --ai-gantt-colour: #e34948;
+    fill: var(--ai-gantt-colour);
 }
 
 .ai-gantt-other {
-    fill: #8a8a85;
+    --ai-gantt-colour: #8a8a85;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c1 {
-    fill: #3987e5;
+    --ai-gantt-colour: #3987e5;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c2 {
-    fill: #d95926;
+    --ai-gantt-colour: #d95926;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c3 {
-    fill: #199e70;
+    --ai-gantt-colour: #199e70;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c4 {
-    fill: #c98500;
+    --ai-gantt-colour: #c98500;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c5 {
-    fill: #d55181;
+    --ai-gantt-colour: #d55181;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c6 {
-    fill: #0ca30c;
+    --ai-gantt-colour: #0ca30c;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c7 {
-    fill: #9085e9;
+    --ai-gantt-colour: #9085e9;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-c8 {
-    fill: #e66767;
+    --ai-gantt-colour: #e66767;
+    fill: var(--ai-gantt-colour);
 }
 
 .stroom-theme-dark .ai-gantt-other {
-    fill: #7a7a75;
+    --ai-gantt-colour: #7a7a75;
+    fill: var(--ai-gantt-colour);
 }
 
 /* Every connector is drawn, hidden until the links are shown (a class on the SVG) or it is of the task in focus:

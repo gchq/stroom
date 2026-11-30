@@ -33,6 +33,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 
 /// The chat's own drawing of a Mermaid gantt chart: its layout's maths (the axis, rows of tasks that don't
@@ -519,8 +520,8 @@ class TestAiGanttChart {
         assertThat(AiGanttChart.svg(MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n")))
                 .contains("<g class=\"ai-gantt-task\" data-task=\"0.0\">");
         // Every connector drawn, hidden: nothing in focus and the links not shown.
-        assertThat(svg).doesNotContain(AiGanttChart.LINK_FOCUS_CLASS, AiGanttChart.LINKS_SHOWN_CLASS)
-                .contains("<path class=\"" + AiGanttChart.LINK_CLASS + "\" data-child=\"m1\" data-parent=\"a1\"");
+        assertThat(svg).doesNotContain(AiGanttChart.LINK_FOCUS_CLASS, AiGanttChart.LINKS_SHOWN_CLASS);
+        assertThat(links(svg)).extracting(Link::ends).contains("m1 to a1");
     }
 
     @Test
@@ -538,9 +539,9 @@ class TestAiGanttChart {
                 "<g class=\"ai-gantt-task " + AiGanttChart.FADED_CLASS + "\" data-task=\"0.2\"",
                 "<g class=\"ai-gantt-task " + AiGanttChart.FADED_CLASS + "\" data-task=\"0.5\"");
         // A connector to its parent and from each child shown; the others drawn, hidden.
-        assertThat(count(svg, "<path class=\"" + AiGanttChart.LINK_CLASS + " " + AiGanttChart.LINK_FOCUS_CLASS
-                              + "\"")).isEqualTo(3);
-        assertThat(count(svg, "<path class=\"" + AiGanttChart.LINK_CLASS)).isEqualTo(5);
+        assertThat(links(svg)).filteredOn(Link::focus).extracting(Link::ends)
+                .containsExactly("m1 to a1", "s3 to m1", "s4 to m1");
+        assertThat(links(svg)).hasSize(5);
         // Drawn over the lanes, never in the pointer's way (the CSS says so of the group).
         assertThat(svg).contains("<g class=\"ai-gantt-links\">");
 
@@ -557,16 +558,16 @@ class TestAiGanttChart {
 
         // Five children, each with its parent drawn: shown by a class on the SVG.
         final String all = AiGanttChart.svg(gantt, null, AiGanttChart.WIDTH, null, true, null);
-        assertThat(count(all, "<path class=\"" + AiGanttChart.LINK_CLASS + "\"")).isEqualTo(5);
+        assertThat(links(all)).hasSize(5);
         assertThat(all).startsWith("<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ai-gantt-svg "
                                    + AiGanttChart.LINKS_SHOWN_CLASS + "\"");
         assertThat(all).doesNotContain(AiGanttChart.LINK_FOCUS_CLASS, AiGanttChart.FADED_CLASS);
         // At level 2, the two themes' links to the activity only.
-        assertThat(count(AiGanttChart.svg(gantt.atLevel(2), null, AiGanttChart.WIDTH, null, true, null),
-                "<path class=\"" + AiGanttChart.LINK_CLASS)).isEqualTo(2);
+        assertThat(links(AiGanttChart.svg(gantt.atLevel(2), null, AiGanttChart.WIDTH, null, true, null)))
+                .hasSize(2);
         // With one in focus too, its own are picked out among them.
         final String both = AiGanttChart.svg(gantt, null, AiGanttChart.WIDTH, null, true, "m2");
-        assertThat(count(both, "<path class=\"" + AiGanttChart.LINK_CLASS)).isEqualTo(5);
+        assertThat(links(both)).hasSize(5);
         assertThat(count(both, AiGanttChart.LINK_FOCUS_CLASS)).isEqualTo(2);
         // A chart without levels has none.
         assertThat(AiGanttChart.svg(MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n"), null,
@@ -574,22 +575,121 @@ class TestAiGanttChart {
     }
 
     @Test
-    void aConnectorRunsFromAChildsStartToItsParentsNearerEdge() {
+    void aConnectorRunsAtRightAnglesFromItsParentsNearerEdgeIntoTheChildsStart() {
         final Task child = task("c", 0, HOUR);
         final Task parent = task("p", 0, 2 * HOUR);
+        final AiGanttChart.Box span = new AiGanttChart.Box(child, 300, 400, 54, false, 0, false);
 
-        // The parent a row above: from the child's top, 3 pixels in, up to the parent's bottom.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
-                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M103,42 V40");
-        // Below it: from the child's bottom down to the parent's top.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
-                new AiGanttChart.Box(parent, 90, 300, 86, false, 0, false))).isEqualTo("M103,58 V78");
-        // A parent cut off by a zoom before the child's start: along its edge to where it ends.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 100, 200, 50, false, 0, false),
-                new AiGanttChart.Box(parent, 20, 60, 32, false, 0, false))).isEqualTo("M103,42 V40 H60");
-        // A marker's from its centre.
-        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 95, 105, 50, true, 0, false),
-                new AiGanttChart.Box(parent, 90, 300, 32, false, 0, false))).isEqualTo("M100,42 V40");
+        // The parent a row above: down from its bottom 10 pixels before the child's start to the child's row, then
+        // across into its start, the line stopping where the arrowhead starts.
+        final AiGanttChart.Box above = new AiGanttChart.Box(parent, 190, 500, 32, false, 0, false);
+        assertThat(AiGanttChart.connector(span, above)).isEqualTo("M290,40 V54 H294");
+        assertThat(AiGanttChart.arrowhead(span, above, 16, false)).isEqualTo("M300,54 L294,50.5 L294,57.5 Z");
+        // Below it: up from its top.
+        assertThat(AiGanttChart.connector(span, new AiGanttChart.Box(parent, 190, 500, 76, false, 0, false)))
+                .isEqualTo("M290,68 V54 H294");
+        // A child starting where its parent starts: along the gap above the child's row to before it.
+        assertThat(AiGanttChart.connector(new AiGanttChart.Box(child, 200, 300, 54, false, 0, false),
+                new AiGanttChart.Box(parent, 200, 500, 32, false, 0, false))).isEqualTo("M200,40 V43 H190 V54 H194");
+        // A parent cut off by a zoom before the child's start: from where it ends.
+        assertThat(AiGanttChart.connector(span, new AiGanttChart.Box(parent, 170, 250, 32, false, 0, false)))
+                .isEqualTo("M250,40 V43 H290 V54 H294");
+        // A marker's into its diamond's left point.
+        final AiGanttChart.Box marker = new AiGanttChart.Box(child, 295, 305, 54, true, 0, false);
+        assertThat(AiGanttChart.connector(marker, above)).isEqualTo("M285,40 V54 H289");
+        // In the parent's row, after it: straight across.
+        assertThat(AiGanttChart.connector(span, new AiGanttChart.Box(parent, 170, 250, 54, false, 0, false)))
+                .isEqualTo("M250,54 H294");
+        // A child cut off by a zoom at the plot's left, with no room before it: entered from above, 3 pixels in.
+        final AiGanttChart.Box cut = new AiGanttChart.Box(child, 162, 400, 54, false, 0, false);
+        final AiGanttChart.Box twoUp = new AiGanttChart.Box(parent, 162, 500, 10, false, 0, false);
+        assertThat(AiGanttChart.connector(cut, twoUp)).isEqualTo("M165,18 V40");
+        assertThat(AiGanttChart.arrowhead(cut, twoUp, 16, false)).isEqualTo("M165,46 L168.5,40 L161.5,40 Z");
+        // Taller bars (a lane shown alone): from and to their edges.
+        assertThat(AiGanttChart.connector(span, new AiGanttChart.Box(parent, 190, 500, 20, false, 0, false), 24))
+                .isEqualTo("M290,32 V54 H294");
+    }
+
+    @Test
+    void aMarkersConnectorToTheNextRunsAcrossThenDownToIt() {
+        final Task task = task("m", 0, 0);
+        final AiGanttChart.Box from = new AiGanttChart.Box(task, 295, 305, 54, true, 0, false);
+
+        // In one row: straight across, the arrowhead pointing at the next.
+        final AiGanttChart.Box beside = new AiGanttChart.Box(task, 335, 345, 54, true, 0, false);
+        assertThat(AiGanttChart.chainConnector(from, beside, 16)).isEqualTo("M305,54 H329");
+        assertThat(AiGanttChart.arrowhead(beside, from, 16, true)).isEqualTo("M335,54 L329,50.5 L329,57.5 Z");
+        // A row below: across to over it, then down to its top point.
+        final AiGanttChart.Box below = new AiGanttChart.Box(task, 335, 345, 76, true, 0, false);
+        assertThat(AiGanttChart.chainConnector(from, below, 16)).isEqualTo("M305,54 H340 V65");
+        assertThat(AiGanttChart.arrowhead(below, from, 16, true)).isEqualTo("M340,71 L343.5,65 L336.5,65 Z");
+        // A row above, at the same time: straight up.
+        assertThat(AiGanttChart.chainConnector(from, new AiGanttChart.Box(task, 295, 305, 32, true, 0, false), 16))
+                .isEqualTo("M300,49 V43");
+        // A row below, a moment later (overlapping it): down, along the gap above its row, then down to it.
+        assertThat(AiGanttChart.chainConnector(from, new AiGanttChart.Box(task, 297, 307, 76, true, 0, false), 16))
+                .isEqualTo("M300,59 V65 H302");
+    }
+
+    @Test
+    void aParentsMarkersAreChainedInTimeOrderAndEachLinkIsTheColourOfWhatItLeadsTo() {
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section Desk
+                    Run :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 |
+                    Paste :milestone, e3, 2026-11-23 11:00:00, 0d
+                    %% level 3 | a1
+                    Copy :milestone, e1, 2026-11-23 09:30:00, 0d
+                    %% level 3 | a1
+                    Open :milestone, e2, 2026-11-23 10:15:00, 0d
+                    %% level 3 | a1
+                    Edit :s4, 2026-11-23 09:40:00, 2026-11-23 10:40:00
+                    %% level 3 | a1
+                    section Laptop
+                    Run :a2, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 |
+                    Save :milestone, e5, 2026-11-23 09:45:00, 0d
+                    %% level 3 | a2
+                """);
+
+        for (final String scheme : List.of(AiGanttChart.BY_RELATION, AiGanttChart.BY_KIND)) {
+            final String svg = AiGanttChart.svg(gantt, settings(3, null, true, null, scheme));
+            final List<Link> links = links(svg);
+
+            // The span to its parent; the first marker in time to it, each then to the next; one lane's markers
+            // never chained to another's.
+            assertThat(links).extracting(Link::ends, Link::chain).containsExactly(
+                    tuple("s4 to a1", false),
+                    tuple("e1 to a1", false),
+                    tuple("e2 to a1", true),
+                    tuple("e3 to a1", true),
+                    tuple("e5 to a2", false));
+            for (final Link link : links) {
+                // Of its child's colour (and shade), as the child is drawn.
+                assertThat(link.classes()).as(scheme + ": " + link.ends())
+                        .startsWith(AiGanttChart.LINK_CLASS + " " + colourOf(svg, link.child()));
+                // Right angles only, solid (no dash anywhere), with an arrowhead at its end.
+                assertThat(link.line()).matches("M[0-9.]+,[0-9.]+( [HV][0-9.]+)+");
+                assertThat(link.arrow()).matches("M[0-9.]+,[0-9.]+ L[0-9.]+,[0-9.]+ L[0-9.]+,[0-9.]+ Z");
+            }
+            assertThat(svg).doesNotContain("dasharray");
+            // Each marker's link to the next from its right point (its diamond's centre and radius).
+            assertThat(startX(links.get(2).line())).isEqualTo(markerX(svg, "e1") + 5);
+            assertThat(startX(links.get(3).line())).isEqualTo(markerX(svg, "e2") + 5);
+        }
+
+        // The parent in focus: every link of its children, the chain's too; a marker in focus: the one to it.
+        assertThat(links(AiGanttChart.svg(gantt, settings(3, null, false, "a1", AiGanttChart.BY_RELATION))))
+                .filteredOn(Link::focus).extracting(Link::ends)
+                .containsExactly("s4 to a1", "e1 to a1", "e2 to a1", "e3 to a1");
+        assertThat(links(AiGanttChart.svg(gantt, settings(3, null, false, "e2", AiGanttChart.BY_RELATION))))
+                .filteredOn(Link::focus).extracting(Link::ends).containsExactly("e2 to a1");
+        // Dimmed with the rest where another series is picked out.
+        final String picked = AiGanttChart.svg(gantt, new AiGanttChart.Settings(3, null, 1000, "ai-gantt-c8", true,
+                null, AiGanttChart.BY_KIND, null));
+        assertThat(links(picked)).allSatisfy(link -> assertThat(link.classes()).contains(AiGanttChart.DIMMED_CLASS));
     }
 
     @Test
@@ -844,19 +944,19 @@ class TestAiGanttChart {
         final String svg = AiGanttChart.svg(gantt, settings(3, null, true, null, AiGanttChart.BY_RELATION));
 
         final List<int[]> lanes = lanes(svg);
-        final Matcher link = Pattern.compile("<path class=\"ai-gantt-link\" data-child=\"([^\"]*)\" "
-                                             + "data-parent=\"(a\\d+(?:_\\d+)?)\" d=\"M[0-9.]+,([0-9.]+) V([0-9.]+)")
-                .matcher(svg);
         int links = 0;
         final List<String> across = new ArrayList<>();
-        while (link.find()) {
-            final double from = Double.parseDouble(link.group(3));
-            final double to = Double.parseDouble(link.group(4));
+        for (final Link link : links(svg)) {
+            if (link.chain() || !link.parent().matches("a\\d+(?:_\\d+)?")) {
+                continue;
+            }
+            final double from = tipY(link.arrow());
+            final double to = startY(link.line());
             // Each to its activity's piece of the child's day: in the same lane, and above it.
             if (laneOf(lanes, from) == laneOf(lanes, to)) {
-                assertThat(to).as(link.group(1) + " to " + link.group(2)).isLessThan(from);
+                assertThat(to).as(link.ends()).isLessThan(from);
             } else {
-                across.add(link.group(1) + " to " + link.group(2));
+                across.add(link.ends());
             }
             links++;
         }
@@ -896,13 +996,14 @@ class TestAiGanttChart {
         for (int level = 2; level <= 3; level++) {
             final String svg = AiGanttChart.svg(gantt, settings(level, null, true, null, AiGanttChart.BY_RELATION));
             final List<int[]> lanes = lanes(svg);
-            final Matcher link = Pattern.compile("<path class=\"ai-gantt-link\"[^>]* d=\"M[0-9.]+,([0-9.]+) V([0-9.]+)")
-                    .matcher(svg);
-            while (link.find()) {
-                final double from = Double.parseDouble(link.group(1));
-                final double to = Double.parseDouble(link.group(2));
+            for (final Link link : links(svg)) {
+                if (link.chain()) {
+                    continue;
+                }
+                final double from = tipY(link.arrow());
+                final double to = startY(link.line());
                 if (laneOf(lanes, from) == laneOf(lanes, to)) {
-                    assertThat(to).as("level " + level + ": " + link.group()).isLessThan(from);
+                    assertThat(to).as("level " + level + ": " + link.ends()).isLessThan(from);
                 }
             }
         }
@@ -1221,7 +1322,7 @@ class TestAiGanttChart {
 
         final String svg = AiGanttChart.svg(gantt, settings(3, null, true, null, AiGanttChart.BY_RELATION));
 
-        assertThat(svg).contains("<path class=\"ai-gantt-link\" data-child=\"s78\" data-parent=\"a1\"");
+        assertThat(links(svg)).extracting(Link::ends).contains("s78 to a1");
         // Monday: the child's piece in its theme's piece's family, above the other theme.
         final List<String> monday = groups(svg, key(gantt, "s78"));
         assertThat(monday).hasSize(2);
@@ -1363,6 +1464,56 @@ class TestAiGanttChart {
         return labels;
     }
 
+    // Every connector drawn, in order.
+    private static List<Link> links(final String svg) {
+        final String attributes = "data-series=\"[^\"]*\" data-child=\"([^\"]*)\" data-parent=\"([^\"]*)\"";
+        final Matcher matcher = Pattern.compile("<g class=\"(" + AiGanttChart.LINK_CLASS + " [^\"]*)\" " + attributes
+                                                + "><path class=\"" + AiGanttChart.LINK_LINE_CLASS
+                                                + "\" d=\"([^\"]*)\"/><path class=\"" + AiGanttChart.LINK_ARROW_CLASS
+                                                + "\" d=\"([^\"]*)\"/></g>")
+                .matcher(svg);
+        final List<Link> links = new ArrayList<>();
+        while (matcher.find()) {
+            links.add(new Link(matcher.group(1), matcher.group(2), matcher.group(3), matcher.group(4),
+                    matcher.group(5)));
+        }
+        assertThat(count(svg, "<g class=\"" + AiGanttChart.LINK_CLASS + " ")).isEqualTo(links.size());
+        return links;
+    }
+
+    // A task's colour class (and shade) as its bar or marker is drawn.
+    private static String colourOf(final String svg, final String id) {
+        final Matcher matcher = Pattern.compile("data-task-id=\"" + id + "\"><(?:path class=\"ai-gantt-marker|rect "
+                                                + "class=\"ai-gantt-bar) ((?:ai-gantt-c\\d|ai-gantt-other)"
+                                                + "(?: ai-gantt-shade-\\d)?)").matcher(svg);
+        assertThat(matcher.find()).as(id).isTrue();
+        return matcher.group(1);
+    }
+
+    private static double startX(final String path) {
+        return Double.parseDouble(path.substring(1, path.indexOf(',')));
+    }
+
+    private static double startY(final String path) {
+        final int comma = path.indexOf(',');
+        final int space = path.indexOf(' ', comma);
+        return Double.parseDouble(path.substring(comma + 1, space < 0
+                ? path.length()
+                : space));
+    }
+
+    // The x of a marker's centre: its diamond's top point.
+    private static double markerX(final String svg, final String id) {
+        final Matcher matcher = Pattern.compile("data-task-id=\"" + id + "\"><path class=\"ai-gantt-marker[^>]* d=\""
+                                                + "M([0-9.]+),").matcher(svg);
+        assertThat(matcher.find()).as(id).isTrue();
+        return Double.parseDouble(matcher.group(1));
+    }
+
+    private static double tipY(final String arrow) {
+        return startY(arrow);
+    }
+
     private static int count(final String text, final String part) {
         int count = 0;
         int at = text.indexOf(part);
@@ -1371,5 +1522,25 @@ class TestAiGanttChart {
             at = text.indexOf(part, at + part.length());
         }
         return count;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A connector as drawn: its classes, its child's and parent's ids, its line and its arrowhead.
+    private record Link(String classes, String child, String parent, String line, String arrow) {
+
+        String ends() {
+            return child + " to " + parent;
+        }
+
+        boolean chain() {
+            return classes.contains(AiGanttChart.LINK_CHAIN_CLASS);
+        }
+
+        boolean focus() {
+            return classes.contains(AiGanttChart.LINK_FOCUS_CLASS);
+        }
     }
 }

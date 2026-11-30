@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -176,10 +177,17 @@ final class AiGanttChart {
     static final String SHADE_CLASS = "ai-gantt-shade-";
     /// The class of the other tasks while one is in focus.
     static final String FADED_CLASS = "ai-gantt-task--faded";
-    /// The class of a connector from a child to its parent, hidden unless the links are shown or it is in focus.
+    /// The class of a connector to a child from its parent (or from the marker before it, of the same parent), a
+    /// group of its line and arrowhead in the child's colour, hidden unless the links are shown or it is in focus.
     static final String LINK_CLASS = "ai-gantt-link";
     /// The class of a connector of the task in focus.
     static final String LINK_FOCUS_CLASS = "ai-gantt-link--focus";
+    /// The class of a connector from a marker to the next of the same parent in the same lane, in time order.
+    static final String LINK_CHAIN_CLASS = "ai-gantt-link--chain";
+    /// The class of a connector's line.
+    static final String LINK_LINE_CLASS = "ai-gantt-link-line";
+    /// The class of a connector's arrowhead, at the child's end.
+    static final String LINK_ARROW_CLASS = "ai-gantt-link-arrow";
     /// The attribute on a connector giving its child's id.
     static final String LINK_CHILD_ATTRIBUTE = "data-child";
     /// The attribute on a connector giving its parent's id.
@@ -244,6 +252,13 @@ final class AiGanttChart {
     private static final int LEGEND_GAP = 18;
     private static final int LEGEND_NAME_CHARS = 30;
     private static final int MARKER_RADIUS = 5;
+    // The gap between a bar and the next row's, either side of the middle between them.
+    private static final int LINK_GAP = (ROW_HEIGHT - BAR_HEIGHT) / 2;
+    // How far before a child's start a connector comes down (or up) to its row, and its arrowhead's length and half
+    // its width.
+    private static final int LINK_ELBOW = 10;
+    private static final double ARROW_LENGTH = 6;
+    private static final double ARROW_HALF_WIDTH = 3.5;
     // A bar's start and end markers, smaller than a milestone's.
     private static final int EDGE_RADIUS = 4;
     // A bar's title: its characters' width (at its font size, 12px, as the lane labels'), the room either side of it,
@@ -516,7 +531,7 @@ final class AiGanttChart {
                     shifts.get(laneIndex), alone >= 0), rows, drawing, drawnWidth);
             y += laneHeight;
         }
-        appendLinks(lanes, boxes, focus, barHeight);
+        appendLinks(lanes, drawing);
         if (sections.isEmpty()) {
             lanes.append("<text class=\"ai-gantt-empty\" x=\"").append(PLOT_LEFT).append("\" y=\"")
                     .append(y + 14).append("\">No tasks</text>");
@@ -1198,9 +1213,8 @@ final class AiGanttChart {
 
     /// @param child  Where a child is drawn.
     /// @param parent Where its parent is drawn.
-    /// @return The connector between them: from the child's start (its centre for a marker) straight up or down to
-    /// the parent's nearer edge, then along it to under that start where the parent doesn't reach it (a zoom cuts
-    /// it off), as an SVG path.
+    /// @return The connector from the parent to the child, as an SVG path of right angles only (`M`, `H`, `V`): see
+    /// [#connector(Box, Box, int)].
     static String connector(final Box child, final Box parent) {
         return connector(child, parent, BAR_HEIGHT);
     }
@@ -1208,22 +1222,173 @@ final class AiGanttChart {
     /// @param child     Where a child is drawn.
     /// @param parent    Where its parent is drawn.
     /// @param barHeight How tall the bars are drawn.
-    /// @return The connector between them, as [#connector(Box, Box)] gives it, for bars of that height.
+    /// @return The connector from the parent to the child, its line stopping short of the child by its arrowhead
+    /// ([#arrowhead]): from the parent's nearer edge down (or up) to the child's row, then across into the child's
+    /// start from before it; where the parent doesn't reach there (or the child starts at the parent's start), first
+    /// along the gap between the rows next to the child's to there. A child cut off by a zoom at the plot's left is
+    /// entered from above (or below) instead.
     static String connector(final Box child, final Box parent, final int barHeight) {
-        final double x = child.marker()
-                ? (child.left() + child.right()) / 2
-                : child.left() + Math.min(3, (child.right() - child.left()) / 2);
-        final boolean above = parent.centre() < child.centre();
-        final double fromY = child.centre() + (above
-                ? -barHeight / 2.0
-                : barHeight / 2.0);
-        final double toY = parent.centre() + (above
-                ? barHeight / 2.0
-                : -barHeight / 2.0);
-        final double toX = Math.max(parent.left(), Math.min(parent.right(), x));
-        return "M" + number(x) + "," + number(fromY) + " V" + number(toY) + (toX == x
-                ? ""
-                : " H" + number(toX));
+        return line(route(child, parent, barHeight));
+    }
+
+    /// @param from      Where a marker is drawn.
+    /// @param to        Where the next marker of the same parent in the same lane is drawn, in time order.
+    /// @param barHeight How tall the bars are drawn.
+    /// @return The connector from the one to the next, as [#connector(Box, Box, int)] gives it: in one row, straight
+    /// across; else across its row to over (or under) the next, then down (or up) to it.
+    static String chainConnector(final Box from, final Box to, final int barHeight) {
+        return line(chainRoute(from, to, barHeight));
+    }
+
+    // The corners of the connector from a parent to its child, ending where it meets the child.
+    private static List<double[]> route(final Box child, final Box parent, final int barHeight) {
+        final double childCentre = child.centre();
+        final boolean below = childCentre >= parent.centre();
+        final double sign = below
+                ? 1
+                : -1;
+        final double parentEdge = parent.centre() + sign * halfHeight(parent, barHeight);
+        // The side of the child's row it comes from: the parent's, or below for one in the parent's row.
+        final double side = childCentre == parent.centre()
+                ? -sign
+                : sign;
+        final double gap = childCentre - side * (barHeight / 2.0 + LINK_GAP);
+        final List<double[]> points = new ArrayList<>();
+        if (childCentre == parent.centre() && child.left() > parent.right()) {
+            // In the parent's row, after it: straight across.
+            points.add(new double[]{parent.right(), childCentre});
+            points.add(new double[]{child.left(), childCentre});
+            return points;
+        }
+        final double trunk = child.left() - LINK_ELBOW;
+        final boolean fromAbove = trunk < PLOT_LEFT;
+        // Entered from the side (before its start), or from above (or below) where there is no room before it.
+        final double entryX = fromAbove
+                ? entryOf(child)
+                : trunk;
+        final double startX = Math.max(parent.left(), Math.min(parent.right(), entryX));
+        points.add(new double[]{startX, parentEdge});
+        if (startX != entryX || childCentre == parent.centre()) {
+            points.add(new double[]{startX, gap});
+            points.add(new double[]{entryX, gap});
+        }
+        if (fromAbove) {
+            points.add(new double[]{entryX, childCentre - side * halfHeight(child, barHeight)});
+        } else {
+            points.add(new double[]{entryX, childCentre});
+            points.add(new double[]{child.left(), childCentre});
+        }
+        return points;
+    }
+
+    // The corners of the connector from a marker to the next, ending where it meets the next.
+    private static List<double[]> chainRoute(final Box from, final Box to, final int barHeight) {
+        final List<double[]> points = new ArrayList<>();
+        if (from.centre() == to.centre()) {
+            points.add(new double[]{from.right(), from.centre()});
+            points.add(new double[]{to.left(), to.centre()});
+            return points;
+        }
+        final double sign = to.centre() > from.centre()
+                ? 1
+                : -1;
+        final double fromX = (from.left() + from.right()) / 2;
+        final double toX = (to.left() + to.right()) / 2;
+        final double toEdge = to.centre() - sign * halfHeight(to, barHeight);
+        if (toX > from.right()) {
+            // Across its row, then down (or up) to the next.
+            points.add(new double[]{from.right(), from.centre()});
+            points.add(new double[]{toX, from.centre()});
+        } else {
+            // At about the same time: down (or up) from it, along the gap next to the next's row where they differ.
+            points.add(new double[]{fromX, from.centre() + sign * halfHeight(from, barHeight)});
+            if (toX != fromX) {
+                final double gap = to.centre() - sign * (barHeight / 2.0 + LINK_GAP);
+                points.add(new double[]{fromX, gap});
+                points.add(new double[]{toX, gap});
+            }
+        }
+        points.add(new double[]{toX, toEdge});
+        return points;
+    }
+
+    // Half a box's height: a marker's diamond's, else a bar's.
+    private static double halfHeight(final Box box, final int barHeight) {
+        return box.marker()
+                ? MARKER_RADIUS
+                : barHeight / 2.0;
+    }
+
+    // Where a connector entering a child from above (or below) meets it: a marker's centre, a bar's start 3 pixels
+    // in (less for a narrow one).
+    private static double entryOf(final Box box) {
+        return box.marker()
+                ? (box.left() + box.right()) / 2
+                : box.left() + Math.min(3, (box.right() - box.left()) / 2);
+    }
+
+    // A route's line, as an SVG path of right angles, its last segment stopping short of its end by the arrowhead's
+    // length (or the segment's, if shorter); corners where nothing turns left out.
+    private static String line(final List<double[]> points) {
+        final double[] base = arrowBase(points);
+        final StringBuilder sb = new StringBuilder();
+        double[] last = points.get(0);
+        sb.append('M').append(number(last[0])).append(',').append(number(last[1]));
+        for (int i = 1; i < points.size(); i++) {
+            final double[] point = i == points.size() - 1
+                    ? base
+                    : points.get(i);
+            if (point[0] != last[0]) {
+                sb.append(" H").append(number(point[0]));
+            } else if (point[1] != last[1]) {
+                sb.append(" V").append(number(point[1]));
+            }
+            last = point;
+        }
+        return sb.toString();
+    }
+
+    /// @param child     Where a child is drawn (or the next marker of a chain).
+    /// @param parent    Where its parent is drawn (or the marker before it).
+    /// @param barHeight How tall the bars are drawn.
+    /// @param chain     True for a connector between markers ([#chainConnector]), false for one from a parent
+    ///                  ([#connector(Box, Box, int)]).
+    /// @return The arrowhead at the connector's end, pointing the way its last segment runs, its tip where it meets
+    /// the child: a small triangle as an SVG path.
+    static String arrowhead(final Box child, final Box parent, final int barHeight, final boolean chain) {
+        return arrowhead(chain
+                ? chainRoute(parent, child, barHeight)
+                : route(child, parent, barHeight));
+    }
+
+    private static String arrowhead(final List<double[]> points) {
+        final double[] tip = points.get(points.size() - 1);
+        final double[] base = arrowBase(points);
+        final double length = Math.abs(tip[0] - base[0]) + Math.abs(tip[1] - base[1]);
+        if (length == 0) {
+            return "M" + number(tip[0]) + "," + number(tip[1]);
+        }
+        // Across the way it points, at the base.
+        final double acrossX = (tip[1] - base[1]) / length * ARROW_HALF_WIDTH;
+        final double acrossY = (base[0] - tip[0]) / length * ARROW_HALF_WIDTH;
+        return "M" + number(tip[0]) + "," + number(tip[1]) + " L" + number(base[0] + acrossX) + ","
+               + number(base[1] + acrossY) + " L" + number(base[0] - acrossX) + "," + number(base[1] - acrossY)
+               + " Z";
+    }
+
+    // Where a route's arrowhead starts: back from its end along its last segment by the arrowhead's length, no
+    // further than the segment's start.
+    private static double[] arrowBase(final List<double[]> points) {
+        final double[] tip = points.get(points.size() - 1);
+        final double[] before = points.size() > 1
+                ? points.get(points.size() - 2)
+                : tip;
+        final double length = Math.abs(tip[0] - before[0]) + Math.abs(tip[1] - before[1]);
+        if (length == 0) {
+            return tip;
+        }
+        final double back = Math.min(ARROW_LENGTH, length) / length;
+        return new double[]{tip[0] + (before[0] - tip[0]) * back, tip[1] + (before[1] - tip[1]) * back};
     }
 
     // A family's block: its head's row, then each child's family in the first rows below it where it fits.
@@ -1489,33 +1654,77 @@ final class AiGanttChart {
                 .append("\"/>");
     }
 
-    // Every connector from a child to its parent among the tasks drawn (from where the child starts, to its parent
-    // in the same lane where it is there), hidden unless the links are shown (a class on the SVG) or it is of the
+    // Every connector among the tasks drawn, each the colour of the task it leads to with an arrowhead there: from a
+    // parent to each span of it (in the same lane where it is there), and to the first of its markers in a lane,
+    // each marker then to the next in time; hidden unless the links are shown (a class on the SVG) or it is of the
     // task in focus; the browser changes which are in focus. Never in the pointer's way.
-    private static void appendLinks(final StringBuilder sb,
-                                    final List<Box> boxes,
-                                    final String focus,
-                                    final int barHeight) {
+    private static void appendLinks(final StringBuilder sb, final Drawing drawing) {
+        final List<Box> boxes = drawing.boxes();
         final StringBuilder paths = new StringBuilder();
+        final Map<String, List<Box>> markers = new LinkedHashMap<>();
         for (final Box child : boxes) {
             final String parentId = child.task().parent();
             if (parentId == null || child.continued()) {
                 continue;
             }
+            if (child.marker()) {
+                markers.computeIfAbsent(child.lane() + " " + parentId, key -> new ArrayList<>()).add(child);
+                continue;
+            }
             final Box parent = boxOf(boxes, parentId, child.lane());
             if (parent != null) {
-                final boolean ofFocus = isFocusLink(child.task().id(), parentId, focus);
-                paths.append("<path class=\"").append(LINK_CLASS).append(ofFocus
-                                ? " " + LINK_FOCUS_CLASS
-                                : "").append("\" ").append(LINK_CHILD_ATTRIBUTE).append("=\"")
-                        .append(AiChatOverview.escape(nullToEmpty(child.task().id()))).append("\" ")
-                        .append(LINK_PARENT_ATTRIBUTE).append("=\"").append(AiChatOverview.escape(parentId))
-                        .append("\" d=\"").append(connector(child, parent, barHeight)).append("\"/>");
+                appendLink(paths, child, parent, false, drawing);
+            }
+        }
+        for (final List<Box> chain : markers.values()) {
+            final Box first = chain.get(0);
+            final Box parent = boxOf(boxes, first.task().parent(), first.lane());
+            if (parent == null) {
+                continue;
+            }
+            // In time order, those at one time as drawn left to right.
+            chain.sort((a, b) -> a.task().start() == b.task().start()
+                    ? Double.compare(a.left(), b.left())
+                    : Long.compare(a.task().start(), b.task().start()));
+            appendLink(paths, chain.get(0), parent, false, drawing);
+            for (int i = 1; i < chain.size(); i++) {
+                appendLink(paths, chain.get(i), chain.get(i - 1), true, drawing);
             }
         }
         if (!paths.isEmpty()) {
             sb.append("<g class=\"ai-gantt-links\">").append(paths).append("</g>");
         }
+    }
+
+    // A connector to a child from its parent (or, in a chain, from the marker before it): its line and arrowhead in
+    // a group of the child's colour, saying whose it is (the child's own parent) for the task in focus.
+    private static void appendLink(final StringBuilder sb,
+                                   final Box child,
+                                   final Box from,
+                                   final boolean chain,
+                                   final Drawing drawing) {
+        final Task task = child.task();
+        final String parentId = task.parent();
+        final String series = drawing.colours().classOf(task);
+        final boolean ofFocus = isFocusLink(task.id(), parentId, drawing.focus());
+        final int barHeight = drawing.barHeight();
+        final String classes = LINK_CLASS + " " + series + shade(task, drawing) + dimmed(series, drawing.highlight())
+                               + (chain
+                ? " " + LINK_CHAIN_CLASS
+                : "")
+                               + (ofFocus
+                ? " " + LINK_FOCUS_CLASS
+                : "");
+        final String line = chain
+                ? chainConnector(from, child, barHeight)
+                : connector(child, from, barHeight);
+        sb.append("<g class=\"").append(classes).append("\" ").append(SERIES_ATTRIBUTE).append("=\"").append(series)
+                .append("\" ").append(LINK_CHILD_ATTRIBUTE).append("=\"")
+                .append(AiChatOverview.escape(nullToEmpty(task.id()))).append("\" ").append(LINK_PARENT_ATTRIBUTE)
+                .append("=\"").append(AiChatOverview.escape(parentId)).append("\"><path class=\"")
+                .append(LINK_LINE_CLASS).append("\" d=\"").append(line).append("\"/><path class=\"")
+                .append(LINK_ARROW_CLASS).append("\" d=\"").append(arrowhead(child, from, barHeight, chain))
+                .append("\"/></g>");
     }
 
     // Where the task of an id is drawn: in a lane, else the first of that id; null if it isn't.
