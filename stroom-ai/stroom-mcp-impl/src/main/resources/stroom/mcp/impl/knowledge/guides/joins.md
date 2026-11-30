@@ -157,11 +157,13 @@ for that user alone as the streaming join reads a side, and worked out in code.
   colours and events) for only those, from its saved tables, with no new scan or model calls: a follow-up such as
   "show only X" uses it, not gantt_chart over the CSVs. The result lists each theme's own figures (active minutes,
   spans, events, first and last); the active time by host and application is not by theme.
-- On a dashboard: a dashboard can't read the chat's workspace, so propose_timeline_dashboard writes spans.csv or
-  levels.csv, as it is, as a CSV Data Connection (typed, `start` its time field, a dated snapshot named for the
-  entity and period) with its timeline chart, in a folder the user chooses, then a dashboard of them. It holds the
-  user's activity with the folder's permissions; each build gets its own (an earlier build's are left for their
-  dashboards, a name they hold numbered).
+- On a dashboard: a dashboard can't read the chat's workspace, so propose_timeline_dashboard writes spans.csv, or
+  levels.csv down to a detail fixed when it is built (themes, tasks by default, or activities; asked unless
+  `detail` gives it), as a CSV Data Connection (typed, `start` its time field, a dated snapshot named for the entity,
+  period and detail) with its timeline chart and the timeline's events beside it (a bar's click lists its events),
+  in a folder the user chooses, then a dashboard of them. It holds the user's activity with the folder's
+  permissions; each build gets its own (an earlier build's are left for their dashboards, a name they hold
+  numbered).
 - With `skill`, the skill's Event chains are applied first, and what was learned (pairs inferred, the source's own
   `pairs` and `typeRoles`) is offered for them through propose_skill where the user may edit the skills doc.
 

@@ -3180,12 +3180,17 @@ offered in modes:
 
 ### Description
 
-Puts an activity timeline built in this session on a dashboard, when the user wants it there rather than in the chat: offers one button that writes its spans (activities) or levels table, as it is, as a CSV Data Connection (a dated snapshot, named for the entity and period) with its timeline chart in the folder the user chooses, then opens the New Dashboard dialog for a dashboard of a query, the chart and a table a bar's click filters. Each build gets its own (an earlier build's are left for their dashboards). It holds the user's activity: anyone who can view the folder can read it. Omit folder to ask the user (the attached dashboard's folder suggested).
+Puts an activity timeline built in this session on a dashboard, when the user wants it there rather than in the chat: offers one button that writes its spans (activities) or levels table (down to the detail chosen) as a CSV Data Connection (a dated snapshot, named for the entity and period) with its timeline chart and its events in the folder the user chooses, then opens the New Dashboard dialog for a dashboard of the chart and a table of the events a bar's click filters. Each build gets its own (an earlier build's are left for their dashboards). It holds the user's activity: anyone who can view the folder can read it. Omit folder (and detail) to ask the user (the attached dashboard's folder suggested).
 
 ### Parameters
 
 {
   "properties" : {
+    "detail" : {
+      "description" : "Optional, for levels: how deep the dashboard's timeline goes, fixed once built; omit to ask the user (tasks by default).",
+      "enum" : [ "themes", "tasks", "activities" ],
+      "type" : "string"
+    },
     "entity" : {
       "description" : "The user (or entity), as the timeline was built for.",
       "type" : "string"
@@ -3272,6 +3277,10 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
     "columns" : {
       "description" : "The table column for each of the chart kind's inputs, by input. list_visualisations gives each kind's inputs. Give the column names exactly as the table has them.",
       "properties" : {
+        "active" : {
+          "description" : "The column for active.",
+          "type" : "string"
+        },
         "category" : {
           "description" : "The column for category.",
           "type" : "string"
@@ -3292,12 +3301,24 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
           "description" : "The column for end.",
           "type" : "string"
         },
+        "events" : {
+          "description" : "The column for events.",
+          "type" : "string"
+        },
+        "id" : {
+          "description" : "The column for id.",
+          "type" : "string"
+        },
         "label" : {
           "description" : "The column for label.",
           "type" : "string"
         },
         "lane" : {
           "description" : "The column for lane.",
+          "type" : "string"
+        },
+        "level" : {
+          "description" : "The column for level.",
           "type" : "string"
         },
         "level2" : {
@@ -3322,6 +3343,10 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
         },
         "name" : {
           "description" : "The column for name.",
+          "type" : "string"
+        },
+        "parent" : {
+          "description" : "The column for parent.",
           "type" : "string"
         },
         "series" : {
@@ -3350,6 +3375,10 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
         },
         "targetGroup" : {
           "description" : "The column for targetGroup.",
+          "type" : "string"
+        },
+        "type" : {
+          "description" : "The column for type.",
           "type" : "string"
         },
         "value" : {

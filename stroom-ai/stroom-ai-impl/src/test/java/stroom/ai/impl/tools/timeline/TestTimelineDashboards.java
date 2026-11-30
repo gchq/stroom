@@ -66,6 +66,8 @@ class TestTimelineDashboards {
     private static final String NUMBERED_2 = "Timeline jsmith 2026-11-09 to 2026-11-13 (spans 2)";
     private static final String NUMBERED_3 = "Timeline jsmith 2026-11-09 to 2026-11-13 (spans 3)";
     private static final String SPANS = "/outputs/timelines/jsmith/spans.csv";
+    private static final String LEVELS = "/outputs/timelines/jsmith/levels.csv";
+    private static final String EVENTS = "/outputs/timelines/jsmith/events.csv";
     private static final String CSV = String.join(",", TimelineTables.SPAN_COLUMNS) + "\r\n"
                                       + "s1,2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,WINWORD.EXE,ws-01,focus,,,"
                                       + "ws-01,Endpoint,3,focus,,actor\r\n";
@@ -103,7 +105,10 @@ class TestTimelineDashboards {
         Mockito.when(explorerService.create(Mockito.anyString(), Mockito.anyString(), Mockito.eq(FOLDER_NODE),
                 Mockito.eq(PermissionInheritance.DESTINATION))).thenAnswer(invocation -> ExplorerNode.builder()
                 .docRef(new DocRef(invocation.getArgument(0), invocation.<String>getArgument(0).toLowerCase()
-                                                              + "-new", invocation.getArgument(1)))
+                                                              + (invocation.<String>getArgument(1)
+                                                                         .endsWith(", events)")
+                        ? "-events"
+                        : "-new"), invocation.getArgument(1)))
                 .build());
         Mockito.when(explorerService.rename(Mockito.any(), Mockito.anyString())).thenAnswer(invocation -> {
             final ExplorerNode node = invocation.getArgument(0);
@@ -251,6 +256,97 @@ class TestTimelineDashboards {
     }
 
     @Test
+    void theLevelsAreWrittenDownToTheDetailChosen() {
+        // Decided by the user 2026-11-30: the detail is fixed when the dashboard is built, its Data Connection
+        // holding the levels down to it (the tasks: the themes and the tasks).
+        final String levels = "id,level,parent,start,end\r\n"
+                              + "a1,1,,2026-11-10T09:00:00Z,2026-11-10T10:00:00Z\r\n"
+                              + "m1,2,a1,2026-11-10T09:00:00Z,2026-11-10T09:30:00Z\r\n"
+                              + "s1,3,m1,2026-11-10T09:00:00Z,2026-11-10T09:10:00Z\r\n";
+        final TimelineDashboardPlan plan = levelsPlan(levels, TimelineDataConnection.TASKS);
+
+        assertThat(TimelineDashboards.written(plan, levels)).isEqualTo("id,level,parent,start,end\r\n"
+                                                                       + "a1,1,,2026-11-10T09:00:00Z,"
+                                                                       + "2026-11-10T10:00:00Z\r\n"
+                                                                       + "m1,2,a1,2026-11-10T09:00:00Z,"
+                                                                       + "2026-11-10T09:30:00Z\r\n");
+        assertThat(TimelineDashboards.written(levelsPlan(levels, TimelineDataConnection.THEMES), levels).lines())
+                .containsExactly("id,level,parent,start,end", "a1,1,,2026-11-10T09:00:00Z,2026-11-10T10:00:00Z");
+        assertThat(TimelineDashboards.written(levelsPlan(levels, TimelineDataConnection.ACTIVITIES), levels))
+                .isEqualTo(levels);
+        // A button offered before the detail was chosen: the default (the tasks).
+        assertThat(TimelineDashboards.written(levelsPlan(levels, null), levels).lines()).hasSize(3);
+        // The spans as they are.
+        assertThat(TimelineDashboards.written(plan(CSV), CSV)).isEqualTo(CSV);
+    }
+
+    @Test
+    void theEventsAreWrittenBesideTheTableEachWithTheBarsItIsPartOf() {
+        final String events = "time,label,kind,host,account,title,object,source,StreamId,EventId,type,span,task,"
+                              + "theme,periods\r\n"
+                              + "2026-11-10T09:05:00Z,Edit Ledger,edit,ws-01,jsmith,Ledger.docx,,Endpoint,73369,7,,"
+                              + "s1,,,\r\n"
+                              + "2026-11-10T11:00:00Z,View mail,view,ws-01,jsmith,,mail.pst,Endpoint,73369,8,"
+                              + "Read-File,s9,,,\r\n";
+        new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(EVENTS), events, null);
+
+        final TimelineDashboards.Written written = dashboards.write(CHAT, FOLDER, NAME, withEvents(plan(CSV),
+                events));
+
+        final String eventsName = "Timeline jsmith 2026-11-09 to 2026-11-13 (spans, events)";
+        assertThat(written.events()).isEqualTo(new DocRef(DataConnectionDoc.TYPE, "dataconnection-events",
+                eventsName));
+        assertThat(written.eventsProblem()).isNull();
+        final ArgumentCaptor<DataConnectionDoc> docs = ArgumentCaptor.forClass(DataConnectionDoc.class);
+        Mockito.verify(handler, Mockito.times(2)).writeDocument(docs.capture());
+        final DataConnectionDoc eventsDoc = docs.getAllValues().getLast();
+        assertThat(eventsDoc.getTimeField()).isEqualTo("time");
+        assertThat(eventsDoc.getDescription()).startsWith("The events of Data Connection '" + NAME + "'")
+                .endsWith("A snapshot.");
+        // Each event once, its type else its kind, its title else its object, the bars it is part of between bars.
+        assertThat(eventsDoc.getCsv().getData().lines()).containsExactly(
+                String.join(",", TimelineDataConnection.EVENT_COLUMNS),
+                "2026-11-10T09:05:00Z,Edit Ledger,edit,ws-01,jsmith,Ledger.docx,Endpoint,73369,7,|s1|",
+                "2026-11-10T11:00:00Z,View mail,Read-File,ws-01,jsmith,mail.pst,Endpoint,73369,8,");
+        // The dashboard's table lists a clicked bar's events.
+        assertThat(written.config().getComponents()).extracting(component -> component.getId())
+                .contains(TimelineDashboardConfig.EVENTS_QUERY_ID);
+    }
+
+    @Test
+    void eventsThatCantBeWrittenLeaveTheDashboardsTableTheTimelinesOwnRows() {
+        final String events = "time,label,span\r\n2026-11-10T09:05:00Z,Edit Ledger,s1\r\n";
+        new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(EVENTS), events, null);
+        Mockito.when(handler.writeDocument(Mockito.argThat(doc -> doc instanceof final DataConnectionDoc dc
+                                                                   && "time".equals(dc.getTimeField()))))
+                .thenThrow(new RuntimeException("The CSV is 9 MiB, more than the limit"));
+
+        final TimelineDashboards.Written written = dashboards.write(CHAT, FOLDER, NAME, withEvents(plan(CSV),
+                events));
+
+        assertThat(written.events()).isNull();
+        assertThat(written.eventsProblem()).isEqualTo("The Data Connection of the timeline's events couldn't be "
+                                                      + "written: The CSV is 9 MiB, more than the limit");
+        assertThat(written.dataConnection().getName()).isEqualTo(NAME);
+        assertThat(written.config().getComponents()).extracting(component -> component.getId())
+                .doesNotContain(TimelineDashboardConfig.EVENTS_QUERY_ID);
+        // The new one, empty, deleted again.
+        Mockito.verify(explorerService).delete(Mockito.argThat(nodes -> nodes.size() == 1
+                                                                        && "dataconnection-events".equals(
+                nodes.getFirst().getDocRef().getUuid())));
+    }
+
+    @Test
+    void anEventsTableChangedSinceTheButtonWasOfferedWritesNothing() {
+        new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(EVENTS), "time,label\r\n", null);
+
+        assertThatThrownBy(() -> dashboards.write(CHAT, FOLDER, NAME, withEvents(plan(CSV), "time,other\r\n")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("its events have changed");
+        Mockito.verifyNoInteractions(explorerService, handler, visualisationStore);
+    }
+
+    @Test
     void theUserMustBeAbleToUseECharts() {
         Mockito.when(chartLibraries.currentUserCanUse(SCRIPT)).thenReturn(false);
 
@@ -263,6 +359,19 @@ class TestTimelineDashboards {
     private void builtFrom(final DocRef doc, final String description, final String csv) {
         Mockito.when(handler.readDocument(doc)).thenReturn(DataConnectionDoc.builder().uuid(doc.getUuid())
                 .name(doc.getName()).description(description).csv(CsvSettings.builder().data(csv).build()).build());
+    }
+
+    private TimelineDashboardPlan levelsPlan(final String csv, final String detail) {
+        return new TimelineDashboardPlan("jsmith", TimelineDataConnection.LEVELS, LEVELS,
+                ProposeCodeChangeTool.sha256(csv), 1, 0L, 1L, "A snapshot.",
+                TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, false), null, List.of(), detail,
+                "UTC", null, null);
+    }
+
+    private static TimelineDashboardPlan withEvents(final TimelineDashboardPlan plan, final String events) {
+        return new TimelineDashboardPlan(plan.entity(), plan.table(), plan.path(), plan.hash(), plan.rows(),
+                plan.fromMs(), plan.toMs(), plan.description(), plan.mappings(), plan.laneTitle(), plan.incomplete(),
+                plan.detail(), plan.zone(), EVENTS, ProposeCodeChangeTool.sha256(events));
     }
 
     private static TimelineDashboardPlan plan(final String csv) {

@@ -56,6 +56,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /// Writes what a `create_timeline_dashboard` button offers ([ProposeTimelineDashboardTool]), when the user clicks
 /// it, as the user, in the folder they chose: the timeline's table as a CSV Data Connection ([TimelineDataConnection])
@@ -115,7 +116,10 @@ public class TimelineDashboards {
                          final TimelineDashboardPlan plan) {
         final ExplorerNode folderNode = explorerNodeServiceProvider.get().getNode(folder)
                 .orElseThrow(() -> new IllegalStateException("The folder no longer exists, or you can't see it."));
-        final String csv = table(chatId, plan);
+        final String csv = written(plan, table(chatId, plan));
+        final String eventsCsv = plan.eventsWritten()
+                ? events(chatId, plan)
+                : null;
         final EChartsInstall echarts = chartLibraries.findECharts()
                 .orElseThrow(() -> new IllegalStateException(ChartLibrary.ECHARTS.displayName() + " is no longer "
                                                              + "installed as a Script doc, so the timeline can't "
@@ -128,9 +132,31 @@ public class TimelineDashboards {
 
         final List<ExplorerNode> children = documentAccess.children(folder);
         final Choice choice = choose(children, name, doc -> isThisBuilds(documentAccess, doc, plan.description(),
-                plan.hash()));
+                ProposeCodeChangeTool.sha256(csv)));
         final DocRef existing = choice.own();
-        final DocRef dataConnection = writeDataConnection(folderNode, existing, choice.name(), plan, csv);
+        final DocRef dataConnection = writeDataConnection(folderNode, existing, choice.name(),
+                builder -> TimelineDataConnection.apply(builder, plan.table(), csv, plan.description()), "");
+
+        // The events beside it, for the dashboard's table to list a clicked bar's; the timeline's own rows where
+        // they can't be written (e.g. more than a Data Connection may hold).
+        DocRef events = null;
+        String eventsProblem = null;
+        if (eventsCsv != null) {
+            final String eventsName = TimelineDataConnection.eventsName(choice.name());
+            final DocRef existingEvents = existing == null
+                    ? null
+                    : named(children, DataConnectionDoc.TYPE, eventsName).orElse(null);
+            try {
+                final String table = TimelineDataConnection.eventsTable(csv, eventsCsv);
+                events = writeDataConnection(folderNode, existingEvents, eventsName,
+                        builder -> TimelineDataConnection.applyEvents(builder, table,
+                                TimelineDataConnection.eventsDescription(plan.description(), choice.name())),
+                        " of the timeline's events");
+            } catch (final IllegalStateException | UncheckedIOException e) {
+                eventsProblem = e.getMessage();
+                LOGGER.debug(() -> LogUtil.message("The timeline's events weren't written: {}", e.getMessage()));
+            }
+        }
 
         final DocRef adapter = chartLibraries.ensureAdapter(echarts);
         // A name no other build's documents hold: only this build's own chart has it.
@@ -142,25 +168,52 @@ public class TimelineDashboards {
         final DocRef visualisation = writeVisualisation(folderNode, existingChart, choice.name(), plan, adapter,
                 echarts.version());
 
-        final DashboardConfig config = TimelineDashboardConfig.build(dataConnection, visualisation, plan);
+        final DashboardConfig config = TimelineDashboardConfig.build(dataConnection, visualisation, events, plan);
         return new Written(dataConnection, visualisation, existing, config,
-                VisualisationActions.inExplorerTree(folderNode));
+                VisualisationActions.inExplorerTree(folderNode), events, eventsProblem);
+    }
+
+    /// The table as its Data Connection holds it: the levels at the plan's detail
+    /// ([TimelineDataConnection#atDetail]), the spans as they are.
+    ///
+    /// @param plan What the button writes.
+    /// @param csv  The table, as written to the workspace.
+    /// @return The table to write.
+    static String written(final TimelineDashboardPlan plan, final String csv) {
+        return plan.levelsTable()
+                ? TimelineDataConnection.atDetail(csv, plan.levelDetail())
+                : csv;
+    }
+
+    // The timeline's events table, as it was when the button was offered.
+    private String events(final int chatId, final TimelineDashboardPlan plan) {
+        final String csv = read(chatId, plan.eventsPath());
+        if (!plan.eventsHash().equals(ProposeCodeChangeTool.sha256(csv))) {
+            throw new IllegalStateException("The timeline has been built again since this button was offered, so "
+                                            + "its events have changed: ask for the dashboard again, to write the "
+                                            + "new one.");
+        }
+        return csv;
+    }
+
+    // A file of the chat's workspace.
+    private String read(final int chatId, final String file) {
+        final SessionWorkspace session = new SessionWorkspace(workspace, chatId);
+        final WorkspacePath path = WorkspacePath.parse(file);
+        if (session.find(path).isEmpty()) {
+            throw new IllegalStateException("The timeline's table " + file + " is no longer in the chat's "
+                                            + "workspace: ask for the timeline again.");
+        }
+        try {
+            return Files.readString(session.localFile(path), StandardCharsets.UTF_8);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     // The table's CSV, as it was when the button was offered.
     private String table(final int chatId, final TimelineDashboardPlan plan) {
-        final SessionWorkspace session = new SessionWorkspace(workspace, chatId);
-        final WorkspacePath path = WorkspacePath.parse(plan.path());
-        if (session.find(path).isEmpty()) {
-            throw new IllegalStateException("The timeline's table " + plan.path() + " is no longer in the chat's "
-                                            + "workspace: ask for the timeline again.");
-        }
-        final String csv;
-        try {
-            csv = Files.readString(session.localFile(path), StandardCharsets.UTF_8);
-        } catch (final IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        final String csv = read(chatId, plan.path());
         if (!plan.hash().equals(ProposeCodeChangeTool.sha256(csv))) {
             throw new IllegalStateException("The timeline has been built again since this button was offered, so "
                                             + "its table has changed: ask for the dashboard again, to write the "
@@ -175,14 +228,14 @@ public class TimelineDashboards {
         return csv;
     }
 
-    // Writes the Data Connection: rewriting the one given (this build's), or a new one, deleted again if it can't
-    // be filled.
+    // Writes a Data Connection: rewriting the one given (this build's), or a new one, deleted again if it can't
+    // be filled; what it is (e.g. " of the timeline's events") said if it can't.
     @SuppressWarnings({"unchecked", "rawtypes"})
     private DocRef writeDataConnection(final ExplorerNode folderNode,
                                        final DocRef existing,
                                        final String name,
-                                       final TimelineDashboardPlan plan,
-                                       final String csv) {
+                                       final UnaryOperator<DataConnectionDoc.Builder> settings,
+                                       final String what) {
         final DocumentActionHandler handler = documentAccess.handler(DataConnectionDoc.TYPE)
                 .orElseThrow(() -> new IllegalStateException("This Stroom has no Data Connections."));
         final DocRef target = existing != null
@@ -190,13 +243,12 @@ public class TimelineDashboards {
                 : create(DataConnectionDoc.TYPE, name, folderNode);
         try {
             final DataConnectionDoc doc = (DataConnectionDoc) handler.readDocument(target);
-            handler.writeDocument(TimelineDataConnection.apply(doc.copy(), plan.table(), csv, plan.description())
-                    .build());
+            handler.writeDocument(settings.apply(doc.copy()).build());
         } catch (final RuntimeException e) {
             if (existing == null) {
                 deleteQuietly(target);
             }
-            throw new IllegalStateException("The Data Connection couldn't be written: " + message(e), e);
+            throw new IllegalStateException("The Data Connection" + what + " couldn't be written: " + message(e), e);
         }
         return target;
     }
@@ -275,7 +327,9 @@ public class TimelineDashboards {
             if (own.isPresent()) {
                 return new Choice(candidate, own.get());
             }
-            if (dataConnections.isEmpty() && all(children, VisualisationDoc.TYPE, candidate).isEmpty()) {
+            // Its events' Data Connection's name too ([TimelineDataConnection#eventsName]).
+            if (dataConnections.isEmpty() && all(children, VisualisationDoc.TYPE, candidate).isEmpty()
+                && all(children, DataConnectionDoc.TYPE, TimelineDataConnection.eventsName(candidate)).isEmpty()) {
                 return new Choice(candidate, null);
             }
         }
@@ -343,11 +397,17 @@ public class TimelineDashboards {
     /// @param rewritten      This build's Data Connection, rewritten (a second click), or null if it was new.
     /// @param config         The dashboard's settings.
     /// @param folder         The folder, as the explorer tree holds it, for the New Dashboard dialog.
+    /// @param events         The Data Connection of the timeline's events, whose table lists a clicked bar's; null
+    ///                       where none was written.
+    /// @param eventsProblem  Why the events couldn't be written (the dashboard's table is then the timeline's own
+    ///                       rows); null where they were, or weren't to be.
     public record Written(DocRef dataConnection,
                           DocRef visualisation,
                           DocRef rewritten,
                           DashboardConfig config,
-                          ExplorerNode folder) {
+                          ExplorerNode folder,
+                          DocRef events,
+                          String eventsProblem) {
 
     }
 

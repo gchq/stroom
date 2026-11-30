@@ -302,7 +302,8 @@ class TestUserActionService {
         Mockito.when(timelineDashboards.write(CHAT, folder, "Timeline jsmith (spans)", plan)).thenReturn(
                 // Numbered: another build's documents took the name after the button was offered.
                 new TimelineDashboards.Written(new DocRef("DataConnection", "dc", "Timeline jsmith (spans 2)"),
-                        new DocRef("Visualisation", "vis", "Timeline jsmith (spans 2)"), null, config, node));
+                        new DocRef("Visualisation", "vis", "Timeline jsmith (spans 2)"), null, config, node, null,
+                        null));
         storeResult(timelineDashboard(folder, plan));
 
         final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "t1");

@@ -838,8 +838,10 @@ public class UserActions {
         if (folder == null || !ExplorerConstants.FOLDER_TYPE.equals(folder.getType())) {
             return Optional.empty();
         }
-        final String label = "Write Data Connection '" + name + "' and its timeline chart in folder '"
-                             + folder.getName() + "', then create a dashboard of them";
+        final String label = "Write Data Connection '" + name + "'" + (plan.levelsTable()
+                ? " (the levels down to the " + plan.levelDetail() + ")"
+                : "") + " and its timeline chart in folder '" + folder.getName() + "', then create a dashboard of "
+                             + "them";
         final String summary = NullSafe.get(string(map.get("summary")), String::strip);
         return Optional.of(UserActionRecord.builder()
                 .id(id)

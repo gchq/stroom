@@ -82,6 +82,13 @@ class TestUserActionsUi {
         assertThat(UserActionsUi.buttonText(UserActionsUi.CREATE_DASHBOARD)).isEqualTo("Create dashboard…");
         assertThat(UserActionsUi.buttonText(UserActionsUi.CREATE_TIMELINE_DASHBOARD))
                 .isEqualTo("Create Data Connection and dashboard…");
+        // A timeline's levels say the detail they are written at (fixed once the dashboard is built).
+        assertThat(UserActionsUi.buttonText(UserActionsUi.CREATE_TIMELINE_DASHBOARD,
+                "{\"entity\":\"jsmith\",\"table\":\"levels\",\"detail\":\"tasks\"}"))
+                .isEqualTo("Create Data Connection and dashboard (Tasks)…");
+        assertThat(UserActionsUi.buttonText(UserActionsUi.CREATE_TIMELINE_DASHBOARD,
+                "{\"entity\":\"jsmith\",\"table\":\"spans\"}"))
+                .isEqualTo("Create Data Connection and dashboard…");
         assertThat(UserActionsUi.buttonText(UserActionsUi.APPLY_CODE_CHANGE)).isEqualTo("Review and apply…");
         assertThat(UserActionsUi.buttonText("something_else")).isEqualTo("Do it");
     }

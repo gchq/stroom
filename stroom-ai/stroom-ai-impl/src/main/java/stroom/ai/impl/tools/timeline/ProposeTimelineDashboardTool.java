@@ -95,8 +95,15 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
     static final String ENTITY_ARG = ActivityTimelineTool.ENTITY_ARG;
     static final String TABLE_ARG = "table";
     static final String FOLDER_ARG = "folder";
-    /// The folder form's key.
+    static final String DETAIL_ARG = "detail";
+    /// The folder form's key (the detail asked in it too where both are).
     static final String FOLDER_FORM = "timeline-dashboard-folder";
+    /// The detail form's key, where only the detail is asked.
+    static final String DETAIL_FORM = "timeline-dashboard-detail";
+    /// The question asked for the folder.
+    static final String FOLDER_QUESTION = "Which folder should the timeline's Data Connection and chart go in?";
+    /// The question asked for the levels' detail.
+    static final String DETAIL_QUESTION = "Which level of detail should the dashboard's timeline show?";
     /// The most rows of the table the chart check reads.
     static final int SAMPLE_ROWS = 2_000;
 
@@ -161,13 +168,13 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 .description(ToolDescription.builder()
                         .general("Puts an activity timeline built in this session on a dashboard, when the user "
                                  + "wants it there rather than in the chat: offers one button that writes its spans "
-                                 + "(activities) or levels table, as it is, as a CSV Data Connection (a dated "
-                                 + "snapshot, named for the entity and period) with its timeline chart in the "
-                                 + "folder the user chooses, then opens the New Dashboard dialog for a dashboard "
-                                 + "of a query, the chart and a table a bar's click filters. Each build gets its own "
-                                 + "(an earlier build's are left for their dashboards). It holds the "
-                                 + "user's activity: anyone who can view the folder can read it. Omit folder to "
-                                 + "ask the user")
+                                 + "(activities) or levels table (down to the detail chosen) as a CSV Data "
+                                 + "Connection (a dated snapshot, named for the entity and period) with its "
+                                 + "timeline chart and its events in the folder the user chooses, then opens the "
+                                 + "New Dashboard dialog for a dashboard of the chart and a table of the events a "
+                                 + "bar's click filters. Each build gets its own (an earlier build's are left for "
+                                 + "their dashboards). It holds the user's activity: anyone who can view the folder "
+                                 + "can read it. Omit folder (and detail) to ask the user")
                         .chatOnly(" (the attached dashboard's folder suggested)")
                         .general(".")
                         .build())
@@ -179,6 +186,11 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                                                                                     + "activities).")
                         .addStringProperty(FOLDER_ARG, "Optional: the folder, by UUID or Explorer path, as the "
                                                        + "user chose it.")
+                        .addEnumProperty(DETAIL_ARG, TimelineDataConnection.DETAILS, "Optional, for levels: how "
+                                                                                     + "deep the dashboard's "
+                                                                                     + "timeline goes, fixed once "
+                                                                                     + "built; omit to ask the "
+                                                                                     + "user (tasks by default).")
                         .required(ENTITY_ARG, TABLE_ARG)
                         .build())
                 .build();
@@ -208,34 +220,61 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
             return ToolResult.text("Error: this chat has no timeline of " + entity + " yet (or it was built before "
                                    + "Stroom wrote what a dashboard needs): build it with activity_timeline first.");
         }
+        final boolean levels = TimelineDataConnection.LEVELS.equals(table);
+        final String givenDetail = levels
+                ? stringArg(request, DETAIL_ARG)
+                : null;
+        if (givenDetail != null && !TimelineDataConnection.isDetail(givenDetail)) {
+            throw new WorkspaceException("Give " + DETAIL_ARG + " as " + String.join(", ",
+                    TimelineDataConnection.DETAILS) + ", or leave it out to ask the user.");
+        }
         final WorkspacePath path = WorkspacePath.parse(timelineFolder + TimelineDataConnection.file(table));
-        final Table rows = read(workspace, path).orElse(null);
-        if (rows == null) {
+        final Table whole = read(workspace, path).orElse(null);
+        if (whole == null) {
             return ToolResult.text("Error: the timeline of " + entity + " has no " + path + ": build it again with "
                                    + "activity_timeline.");
         }
         final Optional<String> headerProblem = TimelineDataConnection.headerProblem(table, String.join(",",
-                rows.header()));
+                whole.header()));
         if (headerProblem.isPresent()) {
             return ToolResult.text("Error: " + path + " can't be written as a Data Connection: "
                                    + headerProblem.get() + ". Build the timeline again with activity_timeline.");
         }
-        if (rows.count() == 0) {
+        if (whole.count() == 0) {
             return ToolResult.text("Error: " + path + " has no rows, so there is nothing to put on a dashboard"
-                                   + (TimelineDataConnection.LEVELS.equals(table)
+                                   + (levels
                     ? ": the themes are found only with view levels (or both, or characterise)."
                     : "."));
         }
-        if (rows.count() > DataConnectionDoc.DEFAULT_MAX_ROWS) {
-            return ToolResult.text("Error: " + path + " has " + rows.count() + " rows, more than a Data Connection "
-                                   + "reads (" + DataConnectionDoc.DEFAULT_MAX_ROWS + "): build the timeline for a "
-                                   + "shorter period.");
-        }
 
-        final DocRef folder = folder(request, context).orElse(null);
-        if (folder == null) {
-            return ToolResult.text("No button was offered: the user didn't choose a folder for the Data "
-                                   + "Connection. Ask which, or give " + FOLDER_ARG + ".");
+        final Choices chosen = choose(request, context, levels && givenDetail == null).orElse(null);
+        if (chosen == null) {
+            return ToolResult.text("No button was offered: the user didn't choose "
+                                   + (stringArg(request, FOLDER_ARG) == null
+                    ? "a folder for the Data Connection. Ask which, or give " + FOLDER_ARG + "."
+                    : "the level of detail. Ask which, or give " + DETAIL_ARG + "."));
+        }
+        final DocRef folder = chosen.folder();
+        // The levels at the detail chosen (fixed once the dashboard is built), the spans as they are.
+        final String detail = levels
+                ? TimelineDataConnection.detail(givenDetail != null
+                ? givenDetail
+                : chosen.detail())
+                : null;
+        final Table rows = levels
+                ? parse(TimelineDataConnection.atDetail(whole.csv(), detail), path)
+                : whole;
+        if (rows.count() == 0) {
+            return ToolResult.text("Error: " + path + " has no rows at the " + detail + " detail, so there is "
+                                   + "nothing to put on a dashboard: choose more detail.");
+        }
+        if (rows.count() > DataConnectionDoc.DEFAULT_MAX_ROWS) {
+            return ToolResult.text("Error: " + path + " has " + rows.count() + " rows" + (levels
+                    ? " at the " + detail + " detail"
+                    : "") + ", more than a Data Connection reads (" + DataConnectionDoc.DEFAULT_MAX_ROWS + "): "
+                                   + "build the timeline for a shorter period" + (levels
+                    ? ", or choose less detail."
+                    : "."));
         }
         final String where = "folder '" + folderPath(folder) + "'";
         final List<String> cannot = new ArrayList<>();
@@ -273,12 +312,16 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         }
 
         final List<ExplorerNode> children = documentAccess.children(folder);
-        final String description = TimelineDataConnection.description(snapshot, table);
-        final String hash = ProposeCodeChangeTool.sha256(rows.csv());
+        final String description = TimelineDataConnection.description(snapshot, table, detail);
+        final String hash = ProposeCodeChangeTool.sha256(whole.csv());
+        final String writtenHash = ProposeCodeChangeTool.sha256(rows.csv());
         final TimelineDashboards.Choice choice = TimelineDashboards.choose(children, TimelineDataConnection.name(
                         snapshot.entity(), snapshot.fromMs(), snapshot.toMs(),
-                        TimelineDataConnection.zone(snapshot.zone()), table),
-                doc -> TimelineDashboards.isThisBuilds(documentAccess, doc, description, hash));
+                        TimelineDataConnection.zone(snapshot.zone()), table, detail),
+                doc -> TimelineDashboards.isThisBuilds(documentAccess, doc, description, writtenHash));
+        // The events beside the table, for the dashboard's table to list a clicked bar's.
+        final WorkspacePath eventsPath = WorkspacePath.parse(timelineFolder + ActivityTimelineTool.EVENTS_FILE);
+        final String eventsHash = eventsHash(workspace, eventsPath);
         final String name = choice.name();
         // Earlier builds' are left for the dashboards built on them.
         final List<DocRef> earlier = children.stream()
@@ -289,22 +332,62 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 .toList();
         final TimelineDashboardPlan plan = new TimelineDashboardPlan(snapshot.entity(), table, path.toString(),
                 hash, rows.count(), snapshot.fromMs(), snapshot.toMs(), description, mappings, laneTitle,
-                snapshot.incomplete());
+                snapshot.incomplete(), detail, snapshot.zone(), eventsHash == null
+                ? null
+                : eventsPath.toString(), eventsHash);
 
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("doc", ProposeCodeChangeTool.docRefMap(folder));
         arguments.put("name", name);
         arguments.put("plan", plan.toJson());
-        arguments.put("summary", rows.count() + " " + (TimelineDataConnection.SPANS.equals(table)
-                ? "spans"
-                : "level rows") + " of " + snapshot.entity() + ", as built at " + snapshot.builtShown() + ".");
+        arguments.put("summary", rows.count() + " " + (levels
+                ? "level rows down to the " + detail
+                : "spans") + " of " + snapshot.entity() + ", as built at " + snapshot.builtShown() + ".");
         final ToolUserAction action = new ToolUserAction("create-timeline-dashboard-" + SEQUENCE.incrementAndGet(),
                 UserActions.CREATE_TIMELINE_DASHBOARD, arguments);
         documentAccess.logView(context.session(), folder, "Folder for a timeline's Data Connection, offered by "
                                                           + NAME);
-        return ToolResult.text(describe(name, where, snapshot, table, rows.count(), mappings, laneTitle,
-                choice.own() != null, earlier, check, documentAccess.canCreate(folder, DashboardDoc.TYPE)))
-                .withUserAction(action);
+        final StringBuilder text = new StringBuilder(describe(name, where, snapshot, table, rows.count(), mappings,
+                laneTitle, choice.own() != null, earlier, check, documentAccess.canCreate(folder, DashboardDoc.TYPE),
+                eventsHash != null, detail));
+        if (levels) {
+            text.append("\nDetail: the timeline shows the ").append(detail).append(" (")
+                    .append(switch (TimelineDataConnection.finestLevel(detail)) {
+                        case 1 -> "the themes only";
+                        case 2 -> "the themes and their tasks";
+                        default -> "every level, down to the activities";
+                    })
+                    .append("), ").append(givenDetail != null
+                            ? "as the call gave it"
+                            : chosen.asked()
+                                    ? "as the user chose it"
+                                    : "the default, as no form could be shown to ask")
+                    .append("; fixed once the dashboard is built (offer the button again for another).");
+        }
+        return ToolResult.text(text.toString()).withUserAction(action);
+    }
+
+    // The SHA-256 of the timeline's events table, or null where it has none.
+    private static String eventsHash(final SessionWorkspace workspace, final WorkspacePath path) {
+        if (workspace.find(path).isEmpty()) {
+            return null;
+        }
+        try {
+            return ProposeCodeChangeTool.sha256(Files.readString(workspace.localFile(path), StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /// What the button says, as the chat shows it (`UserActionsUi#buttonText`): for the levels, the detail it
+    /// writes them at.
+    ///
+    /// @param detail The levels' detail ([TimelineDataConnection#DETAILS]), or null for the spans.
+    /// @return The button's text, e.g. `Create Data Connection and dashboard (Tasks)…`.
+    static String buttonText(final String detail) {
+        return detail == null
+                ? "Create Data Connection and dashboard…"
+                : "Create Data Connection and dashboard (" + TimelineDataConnection.detailName(detail) + ")…";
     }
 
     // What the lanes are: the levels' worked out again from the period (a snapshot built before the levels were
@@ -328,10 +411,12 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                                    final boolean rewrite,
                                    final List<DocRef> earlier,
                                    final ChartCheck.Result check,
-                                   final boolean canCreateDashboard) {
-        final StringBuilder sb = new StringBuilder("The user has been offered a 'Create Data Connection and "
-                                                   + "dashboard…' button. Nothing is written until they click it; "
-                                                   + "then Stroom, as the user, ");
+                                   final boolean canCreateDashboard,
+                                   final boolean events,
+                                   final String detail) {
+        final StringBuilder sb = new StringBuilder("The user has been offered a '" + buttonText(detail)
+                                                   + "' button. Nothing is written until they click it; then Stroom, "
+                                                   + "as the user, ");
         sb.append(rewrite
                         ? "rewrites Data Connection '" + name + "' (written from this same build before)"
                         : "writes Data Connection '" + name + "'")
@@ -344,12 +429,23 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 .append(NullSafe.getOrElse(mappings.get("lane"), lane -> ", lane " + lane, ", one lane"))
                 .append(NullSafe.getOrElse(laneTitle, title -> " (titled '" + title + "')", ""))
                 .append(", colour ").append(mappings.get("colour"))
-                .append(", each bar's tooltip saying what happened. Then Stroom's New Dashboard dialog opens in "
-                        + "that folder for a dashboard of a query of the Data Connection over the timeline's period, "
-                        + "the chart (drawn from its own unfiltered table, in a hidden tab behind it), and a table of "
-                        + "its columns in time order, which a click on a bar filters to the rows starting within the "
-                        + "bar's interval; a click on the bar again, or on the chart's background, shows every row "
-                        + "again.");
+                .append(", each bar's label drawn in it and its tooltip saying when, how long, how many events "
+                        + "and what happened");
+        if (events) {
+            sb.append("; and Data Connection '").append(TimelineDataConnection.eventsName(name))
+                    .append("' of the timeline's events, each with the bars it is part of. Then Stroom's New "
+                            + "Dashboard dialog opens in that folder for a dashboard of a query of each over the "
+                            + "timeline's period, the chart (drawn from its own unfiltered table, in a hidden tab "
+                            + "behind it), and a table of the events in time order (with StreamId and EventId, so "
+                            + "each opens), which a click on a bar filters to that bar's events; a click on the bar "
+                            + "again, or on the chart's background, shows every event again.");
+        } else {
+            sb.append(". Then Stroom's New Dashboard dialog opens in that folder for a dashboard of a query of the "
+                      + "Data Connection over the timeline's period, the chart (drawn from its own unfiltered table, "
+                      + "in a hidden tab behind it), and a table of its columns in time order, which a click on a "
+                      + "bar filters to the rows starting within the bar's interval; a click on the bar again, or "
+                      + "on the chart's background, shows every row again.");
+        }
         if (!earlier.isEmpty()) {
             final boolean one = earlier.size() == 1;
             sb.append(one
@@ -376,51 +472,94 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         return sb.toString();
     }
 
-    // The folder: the call's; else asked in a form, the attached dashboard's folder suggested.
-    private Optional<DocRef> folder(final ToolCall request, final ToolCallContext context) {
+    // The folder (the call's; else asked, the attached dashboard's folder suggested) and, where it is wanted and
+    // not given, the levels' detail (asked in the same form, Tasks recommended; the default where no form can be
+    // shown). Empty if the user declined.
+    private Optional<Choices> choose(final ToolCall request,
+                                     final ToolCallContext context,
+                                     final boolean detailWanted) {
         final String given = stringArg(request, FOLDER_ARG);
+        DocRef folder = null;
         if (given != null) {
-            final DocRef folder = documentAccess.findFolder(given).orElse(null);
+            folder = documentAccess.findFolder(given).orElse(null);
             if (folder == null || !ExplorerConstants.FOLDER_TYPE.equals(folder.getType())) {
                 throw new WorkspaceException("No folder '" + given + "' that you can see. Give a folder's UUID or "
                                              + "Explorer path.");
             }
-            return Optional.of(folder);
         }
-        if (!context.userQuestions().canAsk()) {
+        final boolean canAsk = context.userQuestions().canAsk();
+        if (folder == null && !canAsk) {
             throw new WorkspaceException("Give " + FOLDER_ARG + ": the folder the user chose for the Data "
                                          + "Connection.");
         }
-        final String suggested = dashboardFolder(context).orElse(null);
-        final Map<String, Object> field = new LinkedHashMap<>();
-        field.put("type", "string");
-        field.put("title", "Folder");
-        field.put("description", "An Explorer path, e.g. /Investigations/Case 12. The timeline goes there with "
-                                 + "its permissions: anyone who can view the folder can read it.");
-        if (suggested != null) {
-            field.put("default", suggested);
+        final boolean askDetail = detailWanted && canAsk;
+        if (folder != null && !askDetail) {
+            return Optional.of(new Choices(folder, null, false));
+        }
+
+        final Map<String, Object> properties = new LinkedHashMap<>();
+        if (folder == null) {
+            final String suggested = dashboardFolder(context).orElse(null);
+            final Map<String, Object> field = new LinkedHashMap<>();
+            field.put("type", "string");
+            field.put("title", "Folder");
+            field.put("description", "An Explorer path, e.g. /Investigations/Case 12. The timeline goes there with "
+                                     + "its permissions: anyone who can view the folder can read it.");
+            if (suggested != null) {
+                field.put("default", suggested);
+            }
+            properties.put(FOLDER_ARG, field);
+        }
+        if (askDetail) {
+            properties.put(DETAIL_ARG, detailField());
         }
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
-        form.put("properties", Map.of(FOLDER_ARG, field));
-        form.put("required", List.of(FOLDER_ARG));
+        form.put("properties", properties);
+        form.put("required", List.copyOf(properties.keySet()));
+        final String question = folder == null
+                ? (askDetail
+                ? FOLDER_QUESTION + " " + DETAIL_QUESTION
+                : FOLDER_QUESTION)
+                : DETAIL_QUESTION;
         final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
-                FOLDER_FORM), "Which folder should the timeline's Data Connection and chart go in?", form);
-        McpElicitations.unlessSentInstead(answer, "Which folder should the timeline's Data Connection and chart go in?",
-                NAME, "");
+                folder == null
+                        ? FOLDER_FORM
+                        : DETAIL_FORM), question, form);
+        McpElicitations.unlessSentInstead(answer, question, NAME, "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return Optional.empty();
         }
-        final Object value = NullSafe.map(answer.content()).get(FOLDER_ARG);
-        final String chosen = value == null
-                ? ""
-                : String.valueOf(value).strip();
-        final DocRef folder = documentAccess.findFolder(chosen).orElse(null);
-        if (folder == null || !ExplorerConstants.FOLDER_TYPE.equals(folder.getType())) {
-            throw new WorkspaceException("No folder '" + chosen + "' that you can see: ask the user again for a "
-                                         + "folder's Explorer path.");
+        final Map<String, Object> content = NullSafe.map(answer.content());
+        if (folder == null) {
+            final Object value = content.get(FOLDER_ARG);
+            final String chosen = value == null
+                    ? ""
+                    : String.valueOf(value).strip();
+            folder = documentAccess.findFolder(chosen).orElse(null);
+            if (folder == null || !ExplorerConstants.FOLDER_TYPE.equals(folder.getType())) {
+                throw new WorkspaceException("No folder '" + chosen + "' that you can see: ask the user again for a "
+                                             + "folder's Explorer path.");
+            }
         }
-        return Optional.of(folder);
+        final Object detail = content.get(DETAIL_ARG);
+        return Optional.of(new Choices(folder, askDetail && detail != null
+                ? TimelineDataConnection.detail(String.valueOf(detail))
+                : null, askDetail));
+    }
+
+    // The detail's field: the chat's chart's levels, Tasks recommended (the chart opens there).
+    private static Map<String, Object> detailField() {
+        final Map<String, Object> field = new LinkedHashMap<>();
+        field.put("type", "string");
+        field.put("title", "Level of detail");
+        field.put("description", "Fixed once the dashboard is built: its Data Connection holds only these levels.");
+        field.put("oneOf", List.of(
+                Map.of("const", TimelineDataConnection.THEMES, "title", "Themes"),
+                Map.of("const", TimelineDataConnection.TASKS, "title", "Tasks (recommended)"),
+                Map.of("const", TimelineDataConnection.ACTIVITIES, "title", "Activities (all levels)")));
+        field.put("default", TimelineDataConnection.DEFAULT_DETAIL);
+        return field;
     }
 
     // A folder's own Explorer path, e.g. /Investigations/Case 12 (DocumentAccess#path gives the folder holding it).
@@ -457,12 +596,15 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         if (workspace.find(path).isEmpty()) {
             return Optional.empty();
         }
-        final String csv;
         try {
-            csv = Files.readString(workspace.localFile(path), StandardCharsets.UTF_8);
+            return Optional.of(parse(Files.readString(workspace.localFile(path), StandardCharsets.UTF_8), path));
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    // A table's CSV: its header, its rows' count and a sample of them.
+    private static Table parse(final String csv, final WorkspacePath path) {
         final List<String> header = new ArrayList<>();
         final List<List<String>> sample = new ArrayList<>();
         int count = 0;
@@ -480,7 +622,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         } catch (final IOException | UncheckedIOException | IllegalStateException e) {
             throw new WorkspaceException(path + " can't be read as CSV: " + e.getMessage());
         }
-        return Optional.of(new Table(csv, header, count, sample));
+        return new Table(csv, header, count, sample);
     }
 
 
@@ -489,6 +631,13 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
 
     // A table read from the workspace.
     private record Table(String csv, List<String> header, int count, List<List<String>> sample) {
+
+    }
+
+
+    // What the user chose (or the call gave): the folder, and the levels' detail where it was asked (else null);
+    // asked if a form was shown.
+    private record Choices(DocRef folder, String detail, boolean asked) {
 
     }
 }

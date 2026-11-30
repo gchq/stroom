@@ -51,6 +51,7 @@ import stroom.dashboard.impl.script.ScriptStore;
 import stroom.dashboard.shared.ColumnValue;
 import stroom.dashboard.shared.ColumnValues;
 import stroom.dashboard.shared.ComponentConfig;
+import stroom.dashboard.shared.ComponentResultRequest;
 import stroom.dashboard.shared.DashboardConfig;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.DashboardSearchRequest;
@@ -72,10 +73,13 @@ import stroom.explorer.api.ExplorerService;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.explorer.shared.PermissionInheritance;
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.query.api.Column;
 import stroom.query.api.ColumnValueSelection;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.OffsetRange;
-import stroom.query.api.Param;
 import stroom.query.api.Result;
 import stroom.query.api.ResultRequest.Fetch;
 import stroom.query.api.Row;
@@ -463,7 +467,9 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     }
 
     @Test
-    void theActivitiesDashboardDrawsALevelOfDetailAtATimeByItsLevelInputFromTheBroadest() {
+    void theLevelsDashboardHoldsTheLevelsDownToTheDetailChosenAndItsTableListsAClickedBarsEvents() {
+        // Decided by the user 2026-11-30: the detail is chosen when the dashboard is built (here given, as a form
+        // would wait for the user), its Data Connection holding only those levels; the timeline's events beside it.
         final DocRef modelRef = asUser(user, this::fakeModel);
         asUser(user, this::installECharts);
         final ExplorerNode folder = asUser(user, () -> explorerService.ensureFolderPath(DocPath.fromParts(
@@ -474,7 +480,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 .callTool("activate_timelines", "{}")
                 .callTool("activity_timeline", JsonUtil.writeValueAsString(timeline(), false))
                 .callTool("propose_timeline_dashboard", JsonUtil.writeValueAsString(Map.of("entity", "jsmith",
-                        "table", "levels", "folder", folderPath), false))
+                        "table", "levels", "folder", folderPath, "detail", "tasks"), false))
                 .answer("Here is a button that puts jsmith's activities on a dashboard.");
 
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
@@ -485,37 +491,61 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         final AiChatMessage proposed = resultMessage(messages, "propose_timeline_dashboard");
         final ToolResultRecord proposal = JsonUtil.readValue(proposed.getMessage(), ToolResultRecord.class);
         assertThat(proposal.error()).as(proposal.text()).isFalse();
+        assertThat(proposal.text()).contains("'Create Data Connection and dashboard (Tasks)…' button",
+                "Detail: the timeline shows the tasks");
         final UserActionRecord button = proposal.userActions().getFirst();
+        assertThat(button.name()).endsWith(" (tasks)");
         final AiUserActionResult clicked = asUser(user, () -> userActionService.doUserAction(chat.getId(),
                 proposed.getId(), button.id()));
         assertThat(clicked.isDone()).as(clicked.getMessage()).isTrue();
-        final DocRef dataConnection = asUser(user, () -> explorerNodeService.getChildren(folder.getDocRef())
-                .stream().map(ExplorerNode::getDocRef)
-                .filter(doc -> DataConnectionDoc.TYPE.equals(doc.getType())).findFirst().orElseThrow());
+        final List<DocRef> written = asUser(user, () -> explorerNodeService.getChildren(folder.getDocRef())
+                .stream().map(ExplorerNode::getDocRef).toList());
+        final DocRef dataConnection = written.stream()
+                .filter(doc -> DataConnectionDoc.TYPE.equals(doc.getType()) && doc.getName().equals(button.name()))
+                .findFirst().orElseThrow();
+        final DocRef events = written.stream()
+                .filter(doc -> DataConnectionDoc.TYPE.equals(doc.getType())
+                               && doc.getName().equals(TimelineDataConnection.eventsName(button.name())))
+                .findFirst().orElseThrow();
         final DataConnectionDoc doc = asUser(user, () -> dataConnectionStore.readDocument(dataConnection));
-        final List<String> lines = doc.getCsv().getData().lines().toList();
-        final int level = List.of(lines.getFirst().split(",")).indexOf("level");
-        final long broadest = lines.stream().skip(1).filter(line -> line.split(",")[level].equals("1")).count();
-        assertThat(broadest).isPositive().isLessThan(lines.size() - 1);
+        assertThat(doc.getDescription()).contains("its levels down to the tasks");
 
+        // No level input: the chart draws every row the Data Connection holds (the themes and tasks), titled by its
+        // detail.
         final DashboardConfig config = clicked.getCreateDashboardConfig();
-        final QueryComponentSettings query = (QueryComponentSettings) component(config, "query").getSettings();
-        final TableComponentSettings table = (TableComponentSettings) component(config, "table").getSettings();
+        assertThat(config.getComponents()).extracting(ComponentConfig::getType).doesNotContain("list-input");
+        assertThat(component(config, "vis").getName()).startsWith("Timeline: Tasks, ");
+        final QueryComponentSettings query = (QueryComponentSettings) componentById(config,
+                TimelineDashboardConfig.QUERY_ID).getSettings();
         final VisComponentSettings chart = (VisComponentSettings) component(config, "vis").getSettings();
-        final TableComponentSettings chartTable = (TableComponentSettings) config.getComponents().stream()
-                .filter(component -> TimelineDashboardConfig.CHART_TABLE_ID.equals(component.getId()))
-                .findFirst().orElseThrow().getSettings();
-        final TableSettings tableSettings = TableSettings.builder().columns(table.getColumns())
-                .maxResults(table.getMaxResults()).build();
-        final TableSettings chartSettings = TableSettings.builder().columns(chartTable.getColumns())
-                .maxResults(chartTable.getMaxResults()).build();
-        // The level input's first value opens it at the broadest; the finest shows every row.
-        final TableResult atOne = results(asUser(user, () -> dashboardSearch(config, query, tableSettings, chart,
-                chartSettings, List.of(new Param(TimelineDashboardConfig.LEVEL_PARAM, "1")))), TableResult.class);
-        final TableResult atThree = results(asUser(user, () -> dashboardSearch(config, query, tableSettings, chart,
-                chartSettings, List.of(new Param(TimelineDashboardConfig.LEVEL_PARAM, "3")))), TableResult.class);
-        assertThat(atOne.getTotalResults()).isEqualTo(broadest);
-        assertThat(atThree.getTotalResults()).isEqualTo((long) lines.size() - 1);
+        final TableComponentSettings chartTable = (TableComponentSettings) componentById(config,
+                TimelineDashboardConfig.CHART_TABLE_ID).getSettings();
+        final DashboardSearchResponse response = asUser(user, () -> search(config, query, List.of(
+                tableRequest(TimelineDashboardConfig.CHART_TABLE_ID, chartTable), visRequest(chart, chartTable))));
+        final List<String> header = chartTable.getColumns().stream().map(Column::getName).toList();
+        final List<List<String>> rows = results(response, TableResult.class).getRows().stream()
+                .map(Row::getValues).toList();
+        final int level = header.indexOf("level");
+        assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row.get(level)).isIn("1", "2"));
+        assertThat(rows).anySatisfy(row -> assertThat(row.get(level)).isEqualTo("1"));
+        assertThat(rows).hasSize((int) doc.getCsv().getData().lines().count() - 1);
+        final VisResult bars = results(response, VisResult.class);
+        assertThat((List<?>) JsonUtil.readValue(bars.getJsonData(), Map.class).get("values")).hasSize(rows.size());
+
+        // The table lists the events of the bar clicked: a theme's piece's, as many as its events column says.
+        final QueryComponentSettings eventsQuery = (QueryComponentSettings) componentById(config,
+                TimelineDashboardConfig.EVENTS_QUERY_ID).getSettings();
+        assertThat(eventsQuery.getDataSource()).isEqualTo(events);
+        final TableComponentSettings table = (TableComponentSettings) componentById(config,
+                TimelineDashboardConfig.TABLE_ID).getSettings();
+        assertThat(table.getQueryId()).isEqualTo(TimelineDashboardConfig.EVENTS_QUERY_ID);
+        final int idColumn = header.indexOf("id");
+        final int eventsColumn = header.indexOf("events");
+        final List<String> theme = rows.stream()
+                .filter(row -> row.get(level).equals("1") && Long.parseLong(row.get(eventsColumn)) > 0)
+                .findFirst().orElseThrow();
+        assertThat(clickedBarsEvents(config, eventsQuery, table, theme.get(idColumn)))
+                .isEqualTo(Long.parseLong(theme.get(eventsColumn)));
     }
 
     @Test
@@ -565,7 +595,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         final List<DocRef> written = asUser(user, () -> explorerNodeService.getChildren(folder.getDocRef())
                 .stream().map(ExplorerNode::getDocRef).toList());
         final DocRef dataConnection = written.stream()
-                .filter(doc -> DataConnectionDoc.TYPE.equals(doc.getType())).findFirst().orElseThrow();
+                .filter(doc -> DataConnectionDoc.TYPE.equals(doc.getType()) && doc.getName().equals(name))
+                .findFirst().orElseThrow();
         final DocRef visualisation = written.stream()
                 .filter(doc -> VisualisationDoc.TYPE.equals(doc.getType())).findFirst().orElseThrow();
         assertThat(dataConnection.getName()).isEqualTo(name);
@@ -583,7 +614,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         final AiUserActionResult again = asUser(user, () -> userActionService.doUserAction(chat.getId(),
                 proposed.getId(), button.id()));
         assertThat(again.isDone()).as(again.getMessage()).isTrue();
-        assertThat(asUser(user, () -> explorerNodeService.getChildren(folder.getDocRef()))).hasSize(2);
+        // The Data Connection, its chart and the timeline's events.
+        assertThat(asUser(user, () -> explorerNodeService.getChildren(folder.getDocRef()))).hasSize(3);
 
         // The browser creates the dashboard in the dialog, with the settings given.
         final DashboardConfig config = clicked.getCreateDashboardConfig();
@@ -592,10 +624,12 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         asUser(user, () -> dashboardStore.writeDocument(dashboardStore.readDocument(dashboard).copy()
                 .dashboardConfig(config).build()));
 
-        // The dashboard's table queries the Data Connection: every span, its times dates.
+        // The dashboard's chart queries the Data Connection: every span, its times dates.
         final DashboardConfig saved = asUser(user, () -> dashboardStore.readDocument(dashboard)).getDashboardConfig();
-        final QueryComponentSettings query = (QueryComponentSettings) component(saved, "query").getSettings();
-        final TableComponentSettings table = (TableComponentSettings) component(saved, "table").getSettings();
+        final QueryComponentSettings query = (QueryComponentSettings) componentById(saved,
+                TimelineDashboardConfig.QUERY_ID).getSettings();
+        final TableComponentSettings table = (TableComponentSettings) componentById(saved,
+                TimelineDashboardConfig.TABLE_ID).getSettings();
         final VisComponentSettings chart = (VisComponentSettings) component(saved, "vis").getSettings();
         assertThat(query.getDataSource()).isEqualTo(dataConnection);
         assertThat(chart.getVisualisation()).isEqualTo(visualisation);
@@ -606,20 +640,11 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 .findFirst().orElseThrow().getSettings();
         assertThat(chartTable.getSelectionFilter()).isNullOrEmpty();
         assertThat(table.getSelectionFilter()).isNotEmpty();
-        final TableSettings tableSettings = TableSettings.builder()
-                .columns(table.getColumns())
-                .maxResults(table.getMaxResults())
-                .build();
-        final TableSettings chartSettings = TableSettings.builder()
-                .columns(chartTable.getColumns())
-                .maxResults(chartTable.getMaxResults())
-                .build();
-        final DashboardSearchResponse response = asUser(user, () -> dashboardSearch(saved, query, tableSettings,
-                chart, chartSettings));
+        final DashboardSearchResponse response = asUser(user, () -> search(saved, query, List.of(
+                tableRequest(TimelineDashboardConfig.CHART_TABLE_ID, chartTable), visRequest(chart, chartTable))));
         final TableResult rows = results(response, TableResult.class);
         assertThat(rows.getTotalResults()).isEqualTo((long) spans);
-        final List<String> columns = TimelineDataConnection.columns(TimelineDataConnection.SPANS).stream()
-                .map(DataColumn::getName).toList();
+        final List<String> columns = chartTable.getColumns().stream().map(Column::getName).toList();
         final int start = columns.indexOf("start");
         assertThat(rows.getRows()).allSatisfy(row -> assertThat(row.getValues().get(start))
                 .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z"));
@@ -630,9 +655,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         assertThat((List<?>) data.get("values")).hasSize(spans);
         assertThat(((List<?>) data.get("types")).subList(0, 4)).isEqualTo(List.of("DATE_TIME", "DATE_TIME", "TEXT",
                 "TEXT"));
-        assertThat(JsonUtil.writeValueAsString(data.get("values"), false)).contains(" event(s)");
         assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).containsEntry("detail",
-                TimelineDashboardConfig.DETAIL).containsKey("yAxisName");
+                TimelineDashboardConfig.DETAIL).containsEntry("id", "span").containsKey("yAxisName");
         // The chart's check passes on the table's rows as the dashboard gives them.
         final List<List<String>> sample = rows.getRows().stream().map(Row::getValues).toList();
         final ChartCheck.Result check = ChartCheck.check(ChartKind.TIMELINE,
@@ -640,6 +664,26 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 TimelineDashboardConfig.chartColumns(TimelineDataConnection.SPANS),
                 new ChartCheck.Sample(columns, sample));
         assertThat(check.problems()).isEmpty();
+
+        // The table lists the timeline's events, each once, and a click on a bar keeps that bar's: as many as its
+        // events column says.
+        final QueryComponentSettings eventsQuery = (QueryComponentSettings) componentById(saved,
+                TimelineDashboardConfig.EVENTS_QUERY_ID).getSettings();
+        final DocRef events = written.stream()
+                .filter(found -> DataConnectionDoc.TYPE.equals(found.getType())
+                                 && found.getName().equals(TimelineDataConnection.eventsName(name)))
+                .findFirst().orElseThrow();
+        assertThat(eventsQuery.getDataSource()).isEqualTo(events);
+        final DataConnectionDoc eventsDoc = asUser(user, () -> dataConnectionStore.readDocument(events));
+        assertThat(eventsDoc.getTimeField()).isEqualTo("time");
+        final long allEvents = eventsDoc.getCsv().getData().lines().count() - 1;
+        assertThat(clickedBarsEvents(saved, eventsQuery, table, null)).isEqualTo(allEvents);
+        final List<String> busiest = sample.stream()
+                .max(Comparator.comparingLong(row -> Long.parseLong(row.get(columns.indexOf("events")))))
+                .orElseThrow();
+        assertThat(clickedBarsEvents(saved, eventsQuery, table, busiest.get(columns.indexOf("span"))))
+                .isEqualTo(Long.parseLong(busiest.get(columns.indexOf("events"))))
+                .isLessThan(allEvents);
 
         // And StroomQL reads it too, by name, the column types the Data Connection's.
         final DashboardSearchResponse ql = asUser(user, () -> stroomQl("from \"" + name + "\"\nwhere kind = "
@@ -660,8 +704,10 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         assertThat(asUser(user, () -> explorerNodeService.getChildren(folder.getDocRef())).stream()
                 .map(ExplorerNode::getDocRef).map(found -> found.getType() + " " + found.getName()).toList())
                 .containsExactlyInAnyOrder(DataConnectionDoc.TYPE + " " + name, VisualisationDoc.TYPE + " " + name,
+                        DataConnectionDoc.TYPE + " " + TimelineDataConnection.eventsName(name),
                         DashboardDoc.TYPE + " " + name, DataConnectionDoc.TYPE + " " + numbered,
-                        VisualisationDoc.TYPE + " " + numbered);
+                        VisualisationDoc.TYPE + " " + numbered,
+                        DataConnectionDoc.TYPE + " " + TimelineDataConnection.eventsName(numbered));
         assertThat(asUser(user, () -> dataConnectionStore.readDocument(dataConnection)).getDescription())
                 .isEqualTo("A snapshot of another build.");
         assertThat(((VisComponentSettings) component(asUser(user, () -> dashboardStore.readDocument(dashboard))
@@ -677,45 +723,77 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         scriptStore.writeDocument(scriptStore.readDocument(echarts).copy().data(ECHARTS).build());
     }
 
-    private DashboardSearchResponse dashboardSearch(final DashboardConfig config,
-                                                    final QueryComponentSettings query,
-                                                    final TableSettings table,
-                                                    final VisComponentSettings chart,
-                                                    final TableSettings chartTable) {
-        return dashboardSearch(config, query, table, chart, chartTable, List.of());
+    // How many of the timeline's events the dashboard's table lists for a click on the bar of the id (as its
+    // selection filter puts the chart's selection in its terms); every event for none.
+    private long clickedBarsEvents(final DashboardConfig config,
+                                   final QueryComponentSettings eventsQuery,
+                                   final TableComponentSettings table,
+                                   final String barId) {
+        final TableComponentSettings filtered = barId == null
+                ? table
+                : table.copy().selectionFilter(List.of()).build();
+        final TableSettings settings = TableSettings.builder()
+                .columns(filtered.getColumns())
+                .maxResults(filtered.getMaxResults())
+                .aggregateFilter(barId == null
+                        ? null
+                        : ExpressionOperator.builder()
+                                .addTerm(ExpressionTerm.builder()
+                                        .field(TimelineDataConnection.BARS_FIELD)
+                                        .condition(Condition.CONTAINS)
+                                        .value(((ExpressionTerm) table.getSelectionFilter().getFirst().getExpression()
+                                                .getChildren().getFirst()).getValue()
+                                                .replace("${component." + TimelineDashboardConfig.CHART_ID
+                                                         + ".selection.id}", barId))
+                                        .build())
+                                .build())
+                .build();
+        final TableResult result = results(asUser(user, () -> search(config, eventsQuery, List.of(
+                TableResultRequest.builder()
+                        .componentId(TimelineDashboardConfig.TABLE_ID)
+                        .tableSettings(settings)
+                        .requestedRange(new OffsetRange(0L, 10_000L))
+                        .fetch(Fetch.ALL)
+                        .build()))), TableResult.class);
+        return result.getTotalResults();
     }
 
-    // The dashboard's search with its inputs' parameters, as the browser sends them.
-    private DashboardSearchResponse dashboardSearch(final DashboardConfig config,
-                                                    final QueryComponentSettings query,
-                                                    final TableSettings table,
-                                                    final VisComponentSettings chart,
-                                                    final TableSettings chartTable,
-                                                    final List<Param> params) {
+    private static TableResultRequest tableRequest(final String componentId, final TableComponentSettings table) {
+        return TableResultRequest.builder()
+                .componentId(componentId)
+                .tableSettings(TableSettings.builder().columns(table.getColumns()).maxResults(table.getMaxResults())
+                        .build())
+                .requestedRange(new OffsetRange(0L, 10_000L))
+                .fetch(Fetch.ALL)
+                .build();
+    }
+
+    private static VisResultRequest visRequest(final VisComponentSettings chart,
+                                               final TableComponentSettings chartTable) {
+        return VisResultRequest.builder()
+                .componentId(TimelineDashboardConfig.CHART_ID)
+                .visualisation(chart.getVisualisation())
+                .json(chart.getJson())
+                .tableSettings(TableSettings.builder().columns(chartTable.getColumns())
+                        .maxResults(chartTable.getMaxResults()).build())
+                .requestedRange(new OffsetRange(0L, 10_000L))
+                .fetch(Fetch.ALL)
+                .build();
+    }
+
+    // A dashboard query's search, as the browser sends it, for its components' results.
+    private DashboardSearchResponse search(final DashboardConfig config,
+                                           final QueryComponentSettings query,
+                                           final List<ComponentResultRequest> requests) {
         final DashboardSearchRequest request = DashboardSearchRequest.builder()
                 .searchRequestSource(SearchRequestSource.builder().sourceType(SourceType.API).build())
                 .search(Search.builder()
                         .dataSourceRef(query.getDataSource())
                         .expression(query.getExpression())
-                        .params(params)
                         .timeRange(config.getTimeRange())
                         .incremental(false)
                         .build())
-                .componentResultRequests(List.of(
-                        TableResultRequest.builder()
-                                .componentId(TimelineDashboardConfig.TABLE_ID)
-                                .tableSettings(table)
-                                .requestedRange(new OffsetRange(0L, 10_000L))
-                                .fetch(Fetch.ALL)
-                                .build(),
-                        VisResultRequest.builder()
-                                .componentId(TimelineDashboardConfig.CHART_ID)
-                                .visualisation(chart.getVisualisation())
-                                .json(chart.getJson())
-                                .tableSettings(chartTable)
-                                .requestedRange(new OffsetRange(0L, 10_000L))
-                                .fetch(Fetch.ALL)
-                                .build()))
+                .componentResultRequests(requests)
                 .dateTimeSettings(DateTimeSettings.builder().build())
                 .timeout(30_000L)
                 .storeHistory(false)
@@ -758,6 +836,13 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 .map(type::cast)
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("No " + type.getSimpleName() + " in " + response));
+    }
+
+    private static ComponentConfig componentById(final DashboardConfig config, final String id) {
+        return config.getComponents().stream()
+                .filter(component -> id.equals(component.getId()))
+                .findFirst()
+                .orElseThrow();
     }
 
     private static ComponentConfig component(final DashboardConfig config, final String type) {

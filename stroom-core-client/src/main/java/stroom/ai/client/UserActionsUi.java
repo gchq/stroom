@@ -174,11 +174,21 @@ final class UserActionsUi {
 
     /// @param action  An action.
     /// @param request Its request (for a chart, its plan as JSON), or null.
-    /// @return What its button says: for a chart that replaces one, that it updates it.
+    /// @return What its button says: for a chart that replaces one, that it updates it; for a timeline's levels on
+    /// a dashboard, the detail it writes them at (as `ProposeTimelineDashboardTool#buttonText` says it).
     static String buttonText(final String action, final String request) {
         // A plan's JSON leaves out what it doesn't have, so only a replacement's names the chart it replaces.
         if (CREATE_VISUALISATION.equals(action) && request != null && request.contains("\"replace\":{")) {
             return "Update visualisation…";
+        }
+        if (CREATE_TIMELINE_DASHBOARD.equals(action) && request != null) {
+            // The details a timeline's levels are put on a dashboard at, as its plan names them.
+            for (final String detail : new String[]{"themes", "tasks", "activities"}) {
+                if (request.contains("\"detail\":\"" + detail + "\"")) {
+                    return "Create Data Connection and dashboard (" + detail.substring(0, 1).toUpperCase()
+                           + detail.substring(1) + ")…";
+                }
+            }
         }
         return buttonText(action);
     }

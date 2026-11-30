@@ -36,6 +36,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -86,63 +88,97 @@ public final class SpanEvents {
         }
         final List<Map<String, String>> rows = records(table);
         final Map<String, String> row = row(rows, wanted);
-        final String rowId = row == null
+        final Events all = new Events(records(events));
+        final List<Integer> found = found(rows, row, row == null
                 ? wanted
-                : idOf(row);
-        final List<Map<String, String>> all = records(events);
-        final List<Map<String, String>> found = new ArrayList<>(all.stream()
-                .filter(event -> isOf(event, rowId))
-                .toList());
+                : idOf(row), all);
+        final List<AiSpanEvent> listed = found.stream()
+                .map(index -> event(all.rows().get(index)))
+                .toList();
+        return new AiSpanEvents(listed, found.size(), found.isEmpty()
+                ? "No events of " + wanted + " are in the timeline's events table."
+                : null);
+    }
+
+    /// Every bar's events at once ([#read], for each of the table's rows): for each event of the events table, in
+    /// its order, the ids of the table's rows whose events it is, as each row's events dialog lists them. A row
+    /// holds its id once, however many of its id the table has.
+    ///
+    /// @param table  The chart's table (a timeline's `levels.csv` or `spans.csv`, or a part of either).
+    /// @param events Its timeline's `events.csv`.
+    /// @return The events, each by its columns, and each one's rows' ids.
+    /// @throws IOException if either can't be read.
+    public static Bars bars(final Reader table, final Reader events) throws IOException {
+        final List<Map<String, String>> rows = records(table);
+        final Events all = new Events(records(events));
+        final List<List<String>> ids = new ArrayList<>();
+        all.rows().forEach(event -> ids.add(new ArrayList<>()));
+        for (final Map<String, String> row : rows) {
+            final String rowId = idOf(row);
+            if (rowId.isEmpty()) {
+                continue;
+            }
+            for (final int index : found(rows, row, rowId, all)) {
+                final List<String> of = ids.get(index);
+                if (!of.contains(rowId)) {
+                    of.add(rowId);
+                }
+            }
+        }
+        return new Bars(all.rows(), ids.stream().map(List::copyOf).toList());
+    }
+
+    // A row's events, by their indexes in the events table, in time order (then the table's order): those naming
+    // its id, as a row of each kind is made of them; the row may be null (an id the table doesn't hold).
+    private static List<Integer> found(final List<Map<String, String>> rows,
+                                       final Map<String, String> row,
+                                       final String rowId,
+                                       final Events all) {
+        final List<Integer> found = new ArrayList<>(all.of(rowId));
         final String task = row == null
                 ? null
                 : partedTask(row, rows);
         if (task != null) {
             // A part of a task in no theme cut at midnight (`t5`, `t5_2`): its task's events in its time.
             found.clear();
-            all.stream()
-                    .filter(event -> isOf(event, task) && inPart(event, row, rows, task))
+            all.of(task).stream()
+                    .filter(index -> inPart(all.rows().get(index), row, rows, task))
                     .forEach(found::add);
         } else if (row != null) {
             final String theme = themeOf(row);
             if (!found.isEmpty()) {
                 // A theme's (or period's) first piece, named by its events: those in its time.
                 if (rowId.equals(theme)) {
-                    found.removeIf(event -> !inPiece(event, row, rows));
+                    found.removeIf(index -> !inPiece(all.rows().get(index), row, rows));
                 }
             } else if (MINOR_PART.equals(cell(row, "kind"))) {
                 // A minor part's marker: its span's events.
                 final List<String> madeOf = Arrays.asList(cell(row, "made_of").split(";\\s*"));
-                all.stream()
-                        .filter(event -> words(event.get("span")).stream().anyMatch(madeOf::contains))
-                        .forEach(found::add);
+                final Set<Integer> inSpans = new TreeSet<>();
+                madeOf.forEach(span -> inSpans.addAll(all.inSpan(span)));
+                found.addAll(inSpans);
             } else if (isPiece(row, theme)) {
                 // A piece of a theme or period (named by none): its theme's events in its time.
-                all.stream()
-                        .filter(event -> isOf(event, theme) && inPiece(event, row, rows))
+                all.of(theme).stream()
+                        .filter(index -> inPiece(all.rows().get(index), row, rows))
                         .forEach(found::add);
             } else if (EVENT_KIND.equals(cell(row, "kind"))) {
                 // An event of a run with no event in Stroom: the run's event at its time.
                 final String parent = cell(row, "parent");
-                all.stream()
-                        .filter(event -> parent.equals(firstColumn(event, TASK_COLUMNS))
-                                         && cell(event, "time").equals(cell(row, "start")))
+                all.ofTask(parent).stream()
+                        .filter(index -> cell(all.rows().get(index), "time").equals(cell(row, "start")))
                         .forEach(found::add);
             } else {
                 // A piece of an activity cut at midnight (`s12_2`): its span's events.
                 final Map<String, String> whole = wholeOf(row, rows);
                 if (whole != null) {
-                    final String wholeId = idOf(whole);
-                    all.stream().filter(event -> isOf(event, wholeId)).forEach(found::add);
+                    found.addAll(all.of(idOf(whole)));
                 }
             }
         }
-        found.sort(Comparator.comparing(event -> NullSafe.string(event.get("time"))));
-        final List<AiSpanEvent> listed = found.stream()
-                .map(SpanEvents::event)
-                .toList();
-        return new AiSpanEvents(listed, found.size(), found.isEmpty()
-                ? "No events of " + wanted + " are in the timeline's events table."
-                : null);
+        found.sort(Comparator.<Integer, String>comparing(index -> NullSafe.string(all.rows().get(index).get("time")))
+                .thenComparingInt(index -> index));
+        return found;
     }
 
     /// @param time     A time.
@@ -293,14 +329,14 @@ public final class SpanEvents {
         return rows;
     }
 
-    // True if an event is of the id: named in a membership column, or it is the event.
-    private static boolean isOf(final Map<String, String> event, final String id) {
-        return words(event.get("span")).contains(id)
-               || id.equals(firstColumn(event, TASK_COLUMNS))
-               || id.equals(themeOf(event))
-               || words(event.get("periods")).contains(id)
-               || id.equals(NullSafe.string(event.get("StreamId")).strip() + ":"
-                            + NullSafe.string(event.get("EventId")).strip());
+    // The events naming an id: in a membership column, or as the event itself.
+    private static List<String> namesOf(final Map<String, String> event) {
+        final List<String> names = new ArrayList<>(words(event.get("span")));
+        names.add(firstColumn(event, TASK_COLUMNS));
+        names.add(themeOf(event));
+        names.addAll(words(event.get("periods")));
+        names.add(NullSafe.string(event.get("StreamId")).strip() + ":" + NullSafe.string(event.get("EventId")).strip());
+        return names;
     }
 
     // A row's theme: its theme column's, or the one an older Stroom's table named activity; empty for none.
@@ -354,5 +390,72 @@ public final class SpanEvents {
         return NullSafe.isBlankString(value)
                 ? null
                 : value.strip();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The events of a timeline's events table and the rows of a chart's table whose events each is
+    /// ([SpanEvents#bars]).
+    ///
+    /// @param events The events, each by its columns, in the table's order.
+    /// @param ids    For each event, the ids of the rows whose events it is.
+    public record Bars(List<Map<String, String>> events, List<List<String>> ids) {
+
+    }
+
+
+    // The events table, indexed by the ids its membership columns name (as [#namesOf] gives them), the indexes of
+    // each id's events in the table's order.
+    private static final class Events {
+
+        private final List<Map<String, String>> rows;
+        private final Map<String, List<Integer>> byName = new HashMap<>();
+        private final Map<String, List<Integer>> bySpan = new HashMap<>();
+        private final Map<String, List<Integer>> byTask = new HashMap<>();
+
+        private Events(final List<Map<String, String>> rows) {
+            this.rows = rows;
+            for (int i = 0; i < rows.size(); i++) {
+                final Map<String, String> event = rows.get(i);
+                for (final String name : namesOf(event)) {
+                    add(byName, name, i);
+                }
+                for (final String span : words(event.get("span"))) {
+                    add(bySpan, span, i);
+                }
+                add(byTask, firstColumn(event, TASK_COLUMNS), i);
+            }
+        }
+
+        private static void add(final Map<String, List<Integer>> index, final String name, final int event) {
+            if (name.isEmpty()) {
+                return;
+            }
+            final List<Integer> events = index.computeIfAbsent(name, key -> new ArrayList<>());
+            if (events.isEmpty() || events.getLast() != event) {
+                events.add(event);
+            }
+        }
+
+        private List<Map<String, String>> rows() {
+            return rows;
+        }
+
+        // The events naming an id, in the table's order.
+        private List<Integer> of(final String id) {
+            return byName.getOrDefault(id, List.of());
+        }
+
+        // The events of a finest span.
+        private List<Integer> inSpan(final String span) {
+            return bySpan.getOrDefault(span, List.of());
+        }
+
+        // The events of a task.
+        private List<Integer> ofTask(final String task) {
+            return byTask.getOrDefault(task, List.of());
+        }
     }
 }

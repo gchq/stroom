@@ -21,7 +21,6 @@ import stroom.ai.impl.vis.ChartKind;
 import stroom.dashboard.shared.ComponentConfig;
 import stroom.dashboard.shared.ComponentSelectionHandler;
 import stroom.dashboard.shared.DashboardConfig;
-import stroom.dashboard.shared.ListInputComponentSettings;
 import stroom.dashboard.shared.QueryComponentSettings;
 import stroom.dashboard.shared.SplitLayoutConfig;
 import stroom.dashboard.shared.TabConfig;
@@ -63,7 +62,7 @@ class TestTimelineDashboardConfig {
     void theSpansAreLanedByHostOrSourceAndColouredByActivityWhereFound() {
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, null, true))
                 .isEqualTo(Map.of("start", "start", "end", "end", "label", "label", "lane", "lane",
-                        "colour", "theme_label"));
+                        "colour", "theme_label", "id", "span", "type", "kind", "events", "events"));
         // The lane column holds each span's lane as the run chose it (by source here).
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS, "source", false))
                 .containsEntry("lane", "lane").containsEntry("colour", "kind");
@@ -71,9 +70,13 @@ class TestTimelineDashboardConfig {
 
     @Test
     void theLevelsAreLanedByDayOrTheme() {
+        // Each bar's children below it (id, parent, level), its kind, events and active time in its tooltip.
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true))
-                .isEqualTo(Map.of("start", "start", "end", "end", "label", "bar_label", "lane", "day",
-                        "colour", "theme_label"));
+                .isEqualTo(Map.ofEntries(Map.entry("start", "start"), Map.entry("end", "end"),
+                        Map.entry("label", "bar_label"), Map.entry("lane", "day"), Map.entry("colour", "theme_label"),
+                        Map.entry("id", "id"), Map.entry("parent", "parent"), Map.entry("level", "level"),
+                        Map.entry("type", "kind"), Map.entry("events", "events"),
+                        Map.entry("active", "active_minutes")));
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "theme", true))
                 .containsEntry("lane", "theme_label");
         // A run an older Stroom snapshotted with its lanes by activity: by theme.
@@ -85,7 +88,7 @@ class TestTimelineDashboardConfig {
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "theme", true, true))
                 .containsEntry("lane", "theme_label");
         assertThat(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, "combined", false, true))
-                .isEqualTo(Map.of("start", "start", "end", "end", "label", "bar_label", "colour", "theme_label"));
+                .doesNotContainKey("lane").containsEntry("label", "bar_label").containsEntry("colour", "theme_label");
     }
 
     @Test
@@ -128,24 +131,61 @@ class TestTimelineDashboardConfig {
     }
 
     @Test
-    void theActivitiesHaveALevelInputTheQueryFiltersByOpeningAtTheBroadest() {
+    void theLevelsHaveNoLevelInputTheirDetailFixedWhenBuiltAndNamedInTheChartsTitle() {
+        // Decided by the user 2026-11-30: the detail is chosen when the dashboard is built, its Data Connection
+        // holding only those levels.
         final DashboardConfig config = TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION,
-                new TimelineDashboardPlan("jsmith", TimelineDataConnection.LEVELS, "/a.csv", "hash", 10, FROM,
-                        TO, "A snapshot.", TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null,
-                        true), null));
+                levelsPlan(TimelineDataConnection.TASKS));
 
-        final ListInputComponentSettings input = (ListInputComponentSettings) component(config, "list-input")
-                .getSettings();
-        assertThat(input.getKey()).isEqualTo(TimelineDashboardConfig.LEVEL_PARAM);
-        assertThat(input.getValues()).containsExactly("1", "2", "3");
-        assertThat(input.getValue()).isEqualTo("1");
-        final QueryComponentSettings query = (QueryComponentSettings) component(config, "query").getSettings();
-        assertThat(query.getExpression().getChildren()).singleElement().isEqualTo(ExpressionTerm.builder()
-                .field("level").condition(Condition.LESS_THAN_OR_EQUAL_TO).value("${level}").build());
-        // The spans have neither.
-        assertThat(build().getComponents()).extracting(ComponentConfig::getType).doesNotContain("list-input");
-        assertThat(((QueryComponentSettings) component(build(), "query").getSettings()).getExpression()
+        assertThat(config.getComponents()).extracting(ComponentConfig::getType).doesNotContain("list-input");
+        assertThat(((QueryComponentSettings) component(config, "query").getSettings()).getExpression()
                 .getChildren()).isNullOrEmpty();
+        assertThat(component(config, "vis").getName()).isEqualTo("Timeline: Tasks, 2026-11-09 to 2026-11-14 "
+                                                                 + "(Australia/Sydney)");
+        assertThat(component(build(), "vis").getName()).isEqualTo("Timeline: Spans, 2026-11-09 to 2026-11-13 (UTC)");
+        // A button offered before the detail was chosen: the default.
+        assertThat(component(TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION, levelsPlan(null)),
+                "vis").getName()).startsWith("Timeline: Tasks,");
+    }
+
+    @Test
+    void withItsEventsBesideItTheTableListsAClickedBarsEventsThatOpen() {
+        final DocRef events = new DocRef(DataConnectionDoc.TYPE, "ev-uuid",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (tasks, events)");
+
+        final DashboardConfig config = TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION, events,
+                levelsPlan(TimelineDataConnection.TASKS));
+
+        assertThat(config.getComponents()).extracting(ComponentConfig::getType, ComponentConfig::getId)
+                .containsExactly(tuple("query", TimelineDashboardConfig.QUERY_ID),
+                        tuple("query", TimelineDashboardConfig.EVENTS_QUERY_ID),
+                        tuple("vis", TimelineDashboardConfig.CHART_ID),
+                        tuple("table", TimelineDashboardConfig.TABLE_ID),
+                        tuple("table", TimelineDashboardConfig.CHART_TABLE_ID));
+        final QueryComponentSettings eventsQuery = (QueryComponentSettings) config.getComponents().get(1)
+                .getSettings();
+        assertThat(eventsQuery.getDataSource()).isEqualTo(events);
+        assertThat(eventsQuery.getAutomate().isOpen()).isTrue();
+        final TableComponentSettings table = (TableComponentSettings) component(config, "table").getSettings();
+        assertThat(table.getQueryId()).isEqualTo(TimelineDashboardConfig.EVENTS_QUERY_ID);
+        assertThat(table.getDataSourceRef()).isEqualTo(events);
+        // Each event with its stream and event in Stroom, so it opens; the bars it is part of hidden.
+        assertThat(table.getColumns()).extracting(Column::getName)
+                .containsExactlyElementsOf(TimelineDataConnection.EVENT_COLUMNS);
+        assertThat(table.getColumns()).filteredOn(column -> !column.isVisible()).extracting(Column::getName)
+                .containsExactly(TimelineDataConnection.BARS_FIELD);
+        assertThat(table.getColumns().getFirst().getSort().getDirection()).isEqualTo(SortDirection.ASCENDING);
+        assertThat(table.getSelectionFilter()).singleElement().satisfies(filter -> {
+            assertThat(filter.getComponentId()).isEqualTo(TimelineDashboardConfig.CHART_ID);
+            assertThat(filter.getExpression().getChildren()).singleElement().isEqualTo(ExpressionTerm.builder()
+                    .field("bars").condition(Condition.CONTAINS).value("|${component.vis-1.selection.id}|")
+                    .build());
+        });
+        // Both queries share the pane above the chart.
+        final TabLayoutConfig queries = (TabLayoutConfig) ((SplitLayoutConfig) config.getLayout()).getChildren()
+                .getFirst();
+        assertThat(queries.getTabs()).extracting(TabConfig::getId).containsExactly(TimelineDashboardConfig.QUERY_ID,
+                TimelineDashboardConfig.EVENTS_QUERY_ID);
     }
 
     @Test
@@ -156,9 +196,11 @@ class TestTimelineDashboardConfig {
         // Chat 195: drawn from the filtered table, a click narrowed the chart's own data and its axis.
         assertThat(chart.getTableId()).isEqualTo(TimelineDashboardConfig.CHART_TABLE_ID);
         assertThat(chart.getVisualisation()).isEqualTo(VISUALISATION);
-        assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).isEqualTo(Map.of("start", "start",
-                "end", "end", "label", "label", "lane", "lane", "colour", "theme_label", "detail", "detail",
-                "yAxisName", "Device host name (host.name)"));
+        assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).isEqualTo(Map.ofEntries(Map.entry("start",
+                        "start"), Map.entry("end", "end"), Map.entry("label", "label"), Map.entry("lane", "lane"),
+                Map.entry("colour", "theme_label"), Map.entry("detail", "detail"), Map.entry("id", "span"),
+                Map.entry("type", "kind"), Map.entry("events", "events"),
+                Map.entry("yAxisName", "Device host name (host.name)")));
 
         final TableComponentSettings own = (TableComponentSettings) config.getComponents().stream()
                 .filter(component -> TimelineDashboardConfig.CHART_TABLE_ID.equals(component.getId()))
@@ -168,10 +210,11 @@ class TestTimelineDashboardConfig {
         assertThat(own.getQueryId()).isEqualTo(TimelineDashboardConfig.QUERY_ID);
         assertThat(own.getDataSourceRef()).isEqualTo(DATA_CONNECTION);
         assertThat(own.getSelectionFilter()).isNullOrEmpty();
+        // Its kind and action too, which its Colour can be set to in its settings.
         assertThat(own.getColumns()).extracting(Column::getName)
-                .containsExactly("start", "end", "label", "lane", "theme_label", "detail");
-        assertThat(own.getColumns().getLast().getExpression())
-                .isEqualTo("concat(${action}, ' · ', ${events}, ' event(s)')");
+                .containsExactly("span", "start", "end", "label", "action", "lane", "kind", "theme_label", "events",
+                        "detail");
+        assertThat(own.getColumns().getLast().getExpression()).isEqualTo("${action}");
 
         // In a hidden tab behind the chart.
         final TabLayoutConfig chartPane = (TabLayoutConfig) ((SplitLayoutConfig) config.getLayout()).getChildren()
@@ -183,9 +226,9 @@ class TestTimelineDashboardConfig {
     }
 
     @Test
-    void theActivitiesChartsTooltipGivesTheirActionsAndActiveTime() {
+    void theLevelsChartsTooltipDetailIsEachRowsDescription() {
         assertThat(TimelineDashboardConfig.detailExpression(TimelineDataConnection.LEVELS))
-                .isEqualTo("concat(${how}, ' · ', ${events}, ' event(s)')");
+                .isEqualTo("${description}");
         assertThat(TimelineDashboardConfig.chartStyle(new TimelineDashboardPlan("jsmith",
                 TimelineDataConnection.LEVELS, "/a.csv", "hash", 1, FROM, TO, "A snapshot.",
                 TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true), null)))
@@ -242,6 +285,12 @@ class TestTimelineDashboardConfig {
 
     private static DashboardConfig build() {
         return TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION, plan(2));
+    }
+
+    private static TimelineDashboardPlan levelsPlan(final String detail) {
+        return new TimelineDashboardPlan("jsmith", TimelineDataConnection.LEVELS, "/a.csv", "hash", 10, FROM, TO,
+                "A snapshot.", TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true), null,
+                List.of(), detail, "Australia/Sydney", null, null);
     }
 
     private static TimelineDashboardPlan plan(final int rows) {

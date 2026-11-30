@@ -55,12 +55,13 @@ class TestTimelineDataConnection {
     void theLevelsDayStaysTextAsItIsALanesName() {
         final List<DataColumn> columns = TimelineDataConnection.columns(TimelineDataConnection.LEVELS);
 
-        // Every level (themes, activities, actions), its level a number the dashboard's level input filters by.
+        // Every level (themes, tasks, activities), its level a number.
         assertThat(columns).extracting(DataColumn::getName).isEqualTo(TimelineTables.LEVEL_COLUMNS);
         assertThat(columns).filteredOn(column -> column.getType() != DataColumnType.TEXT)
                 .extracting(DataColumn::getName, DataColumn::getType)
                 .containsExactly(tuple("level", DataColumnType.LONG), tuple("start", DataColumnType.DATE),
-                        tuple("end", DataColumnType.DATE), tuple("events", DataColumnType.LONG));
+                        tuple("end", DataColumnType.DATE), tuple("events", DataColumnType.LONG),
+                        tuple("active_minutes", DataColumnType.DOUBLE));
         assertThat(TimelineDataConnection.file(TimelineDataConnection.LEVELS))
                 .isEqualTo(ActivityTimelineTool.LEVELS_FILE);
     }
@@ -85,6 +86,66 @@ class TestTimelineDataConnection {
         // A character a document's name can't hold is made _.
         assertThat(TimelineDataConnection.name("CORP\\sam@x", FROM, TO, UTC, TimelineDataConnection.SPANS))
                 .isEqualTo("Timeline CORP_sam_x 2026-10-20 to 2026-10-26 (spans)");
+    }
+
+    @Test
+    void theLevelsAreNamedByTheirDetailEveryLevelAsBefore() {
+        assertThat(TimelineDataConnection.name("sam.patel", FROM, TO, UTC, TimelineDataConnection.LEVELS,
+                TimelineDataConnection.TASKS)).isEqualTo("Timeline sam.patel 2026-10-20 to 2026-10-26 (tasks)");
+        assertThat(TimelineDataConnection.name("sam.patel", FROM, TO, UTC, TimelineDataConnection.LEVELS,
+                TimelineDataConnection.THEMES)).endsWith(" (themes)");
+        assertThat(TimelineDataConnection.name("sam.patel", FROM, TO, UTC, TimelineDataConnection.LEVELS,
+                TimelineDataConnection.ACTIVITIES)).endsWith(" (levels)");
+        assertThat(TimelineDataConnection.name("sam.patel", FROM, TO, UTC, TimelineDataConnection.SPANS,
+                TimelineDataConnection.THEMES)).endsWith(" (spans)");
+        // Each detail's earlier builds are the levels'.
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (tasks 2)", "sam.patel",
+                TimelineDataConnection.LEVELS)).isTrue();
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (themes)", "sam.patel",
+                TimelineDataConnection.LEVELS)).isTrue();
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (tasks)", "sam.patel",
+                TimelineDataConnection.SPANS)).isFalse();
+        // The events beside a table are named after it.
+        assertThat(TimelineDataConnection.eventsName("Timeline sam.patel 2026-09-01 (tasks 2)"))
+                .isEqualTo("Timeline sam.patel 2026-09-01 (tasks 2, events)");
+        assertThat(TimelineDataConnection.isFor("Timeline sam.patel 2026-09-01 (tasks, events)", "sam.patel",
+                TimelineDataConnection.LEVELS)).isFalse();
+    }
+
+    @Test
+    void theLevelsAtADetailAreTheRowsOfItsLevelAndBroaderInTheirOrder() {
+        final String levels = "id,level,parent\r\na1,1,\r\nm1,2,a1\r\ns1,3,m1\r\nx1,,\r\na2,1,\r\n";
+
+        assertThat(TimelineDataConnection.atDetail(levels, TimelineDataConnection.THEMES))
+                .isEqualTo("id,level,parent\r\na1,1,\r\na2,1,\r\n");
+        assertThat(TimelineDataConnection.atDetail(levels, TimelineDataConnection.TASKS))
+                .isEqualTo("id,level,parent\r\na1,1,\r\nm1,2,a1\r\na2,1,\r\n");
+        // Every level, a row of none too.
+        assertThat(TimelineDataConnection.atDetail(levels, TimelineDataConnection.ACTIVITIES)).isEqualTo(levels);
+        assertThat(TimelineDataConnection.detail(" Themes ")).isEqualTo(TimelineDataConnection.THEMES);
+        assertThat(TimelineDataConnection.detail(null)).isEqualTo(TimelineDataConnection.TASKS);
+        assertThat(TimelineDataConnection.isDetail("pieces")).isFalse();
+        assertThat(TimelineDataConnection.detailName(TimelineDataConnection.ACTIVITIES)).isEqualTo("Activities");
+    }
+
+    @Test
+    void theEventsAreEachOnceInTimeOrderWithTheBarsTheyArePartOf() {
+        final String levels = "id,level,parent,theme,start,end\r\n"
+                              + "a1,1,,a1,2026-10-23T01:00:00.000Z,2026-10-23T05:00:00.000Z\r\n"
+                              + "m1,2,a1,a1,2026-10-23T01:00:00.000Z,2026-10-23T02:00:00.000Z\r\n";
+        final String events = "time,label,kind,type,host,account,title,object,source,StreamId,EventId,span,task,"
+                              + "theme,periods\r\n"
+                              + "2026-10-23T03:00:00.000Z,Run build,run,,ws-1,qq,,,Endpoint,73369,9,,,a1,\r\n"
+                              + "2026-10-23T01:10:00.000Z,\"View mail, quickly\",view,Read-File,ws-1,qq,,mail.pst,"
+                              + "Endpoint,73369,8,s1,m1,a1,\r\n";
+
+        assertThat(TimelineDataConnection.eventsTable(levels, events).lines()).containsExactly(
+                String.join(",", TimelineDataConnection.EVENT_COLUMNS),
+                "2026-10-23T01:10:00.000Z,\"View mail, quickly\",Read-File,ws-1,qq,mail.pst,Endpoint,73369,8,|a1|m1|",
+                "2026-10-23T03:00:00.000Z,Run build,run,ws-1,qq,,Endpoint,73369,9,|a1|");
+        assertThat(TimelineDataConnection.eventColumns()).filteredOn(column -> column.getType()
+                                                                              != DataColumnType.TEXT)
+                .extracting(DataColumn::getName).containsExactly("time");
     }
 
     @Test

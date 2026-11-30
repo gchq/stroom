@@ -55,16 +55,19 @@ Connection and its chart), not `propose_visualisation`: a dashboard can't read t
 | chord | **source**, **target**, weight, level3 to level6 | Who links to whom round a circle; reads better than a network graph for a few dozen nodes |
 | sunburst | **name**, level2 to level6, value | A whole split by levels, as rings, e.g. events by region, then host, then process; a click selects a segment's path (its name and each level out to it) |
 | gauge | **value**, name | A value against its range, e.g. the latest or the maximum; a gauge per name when a name column is mapped, else the first row's value |
-| timeline | **start**, **end**, **label**, lane, colour | Spans of time, e.g. `activity_timeline`'s spans.csv (start, end, label, lane, colour theme_label); start and end Date Time |
+| timeline | **start**, **end**, **label**, lane, colour, detail, id, parent, level, type, events, active | Spans of time, e.g. `activity_timeline`'s spans.csv (start, end, label, lane, colour theme_label); start and end Date Time |
 
 A histogram counts rows itself, so its table should have one row per event (not grouped), and clicking its bars
 selects nothing (they are ranges). A Sankey diagram's or chord diagram's links are added up per pair.
 
-A timeline draws a bar per row, coloured by `colour` (by `label` if not mapped; the colours with the most time,
-up to `maxCategories`, each their own, the rest grey), in a lane per `lane` value; bars overlapping in a lane are
-drawn one under another, and a row ending as it starts is a diamond marker. Rows ending before they start, or
-without a label, are left out and counted in the render report. It zooms along its time axis (a slider by
-default). A click on a bar selects its `label`, `lane`, `start` and `end`, and its time as from and to.
+A timeline draws a bar per row, its label in it cut to fit (`showLabels`, on by default), coloured by `colour` (by
+`label` if not mapped; the colours with the most time, up to `maxCategories`, each their own, the rest grey), in a
+lane per `lane` value; bars overlapping in a lane are drawn one under another (with `id` and `parent`, each bar
+directly above its children, the broadest `level` first), and a row ending as it starts is a diamond marker. Its
+tooltip gives the whole label, from, to and duration (with `active` minutes), `events`, `type` and `detail`. Rows
+ending before they start, or without a label, are left out and counted in the render report. It zooms along its
+time axis (a slider by default). A click on a bar selects its `label`, `lane`, `id`, `start` and `end`, and its
+time as from and to.
 
 A Sankey diagram, network graph or chord diagram can follow more than two columns: map level3 (then level4 to
 level6) to the columns after target, e.g. source IP, destination IP, then port. Each row links each column to the

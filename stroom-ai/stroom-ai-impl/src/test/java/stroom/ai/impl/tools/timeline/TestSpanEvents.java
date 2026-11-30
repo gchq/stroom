@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -205,6 +206,30 @@ class TestSpanEvents {
                 """;
         assertThat(SpanEvents.read(new StringReader(marker), new StringReader(EVENTS), "a1_m1").getTotal())
                 .isEqualTo(2);
+    }
+
+    @Test
+    void everyBarsEventsAtOnceAreThoseItsDialogLists() throws IOException {
+        // The dashboard's events table lists a clicked bar's events by the ids each event holds (2026-11-30).
+        final SpanEvents.Bars bars = SpanEvents.bars(new StringReader(LEVELS), new StringReader(EVENTS));
+
+        assertThat(bars.events()).extracting(event -> event.get("label"))
+                .containsExactly("Edit Ledger", "View mail", "Run build", "View Ledger");
+        assertThat(bars.ids()).containsExactly(
+                List.of("a1", "m1", "s1"),
+                List.of("a1", "m1", "s1"),
+                List.of("a1", "m1", "73369:9"),
+                List.of("a1_2"));
+        for (final String id : List.of("a1", "a1_2", "m1", "s1", "73369:9")) {
+            final List<String> listed = read(id).getEvents().stream().map(AiSpanEvent::getLabel).sorted().toList();
+            final List<String> holding = new ArrayList<>();
+            for (int i = 0; i < bars.events().size(); i++) {
+                if (bars.ids().get(i).contains(id)) {
+                    holding.add(bars.events().get(i).get("label"));
+                }
+            }
+            assertThat(holding.stream().sorted().toList()).as(id).isEqualTo(listed);
+        }
     }
 
     private static AiSpanEvents read(final String id) throws IOException {

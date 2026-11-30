@@ -53,6 +53,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -76,10 +80,10 @@ class TestProposeTimelineDashboardTool {
     private static final DocRef SCRIPT = new DocRef(ScriptDoc.TYPE, "echarts-uuid", "ECharts");
     private static final String SPANS = "/outputs/timelines/jsmith/spans.csv";
     private static final String CSV = String.join(",", TimelineTables.SPAN_COLUMNS) + "\r\n"
-                                      + "s1,2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,WINWORD.EXE,ws-01,focus,,,"
-                                      + "ws-01,Endpoint,3,focus,,actor\r\n"
-                                      + "a1,2026-11-10T09:25:00Z,2026-11-10T09:27:00Z,research.example.org,ws-01,"
-                                      + "activity,,,ws-01,Proxy,2,time,\r\n";
+                                      + "s1,2026-11-10T09:00:00Z,2026-11-10T09:20:00Z,WINWORD.EXE,Focus,ws-01,focus,"
+                                      + ",,ws-01,Endpoint,3,focus,,actor\r\n"
+                                      + "a1,2026-11-10T09:25:00Z,2026-11-10T09:27:00Z,research.example.org,View,"
+                                      + "ws-01,activity,,,ws-01,Proxy,2,time,\r\n";
 
     @TempDir
     Path tempDir;
@@ -382,6 +386,84 @@ class TestProposeTimelineDashboardTool {
         assertThat(plan.description()).contains("a row per stretch of a theme");
     }
 
+    @Test
+    void theLevelsDetailIsAskedTasksRecommendedAndTheDataConnectionHoldsTheLevelsDownToIt() {
+        // Decided by the user 2026-11-30: the detail is fixed once the dashboard is built.
+        levelsOfThree();
+
+        final ToolResult result = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH),
+                answering(Map.of("detail", "themes")));
+
+        assertThat(forms).singleElement().satisfies(form -> {
+            final Map<String, Object> properties = (Map<String, Object>) form.get("properties");
+            assertThat(properties).containsOnlyKeys("detail");
+            final Map<String, Object> detail = (Map<String, Object>) properties.get("detail");
+            assertThat(detail).containsEntry("default", "tasks").containsEntry("title", "Level of detail");
+            assertThat((List<Map<String, Object>>) detail.get("oneOf")).extracting(option -> option.get("title"))
+                    .containsExactly("Themes", "Tasks (recommended)", "Activities (all levels)");
+        });
+        final TimelineDashboardPlan plan = plan(result);
+        assertThat(plan.detail()).isEqualTo("themes");
+        assertThat(plan.rows()).isEqualTo(1);
+        assertThat(plan.description()).contains("its levels down to the themes");
+        assertThat(result.userActions().getFirst().toMap()).containsEntry("name",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (themes)");
+        assertThat(result.text()).contains("'Create Data Connection and dashboard (Themes)…' button",
+                "Detail: the timeline shows the themes (the themes only), as the user chose it; fixed once the "
+                + "dashboard is built");
+    }
+
+    @Test
+    void withNoFolderNorDetailOneFormAsksBoth() {
+        levelsOfThree();
+
+        final ToolResult result = run(Map.of("entity", "jsmith", "table", "levels"),
+                answering(Map.of("folder", FOLDER_PATH, "detail", "activities")));
+
+        assertThat(forms).singleElement().satisfies(form -> assertThat((Map<String, Object>) form.get(
+                "properties")).containsOnlyKeys("folder", "detail"));
+        assertThat(plan(result).detail()).isEqualTo("activities");
+        assertThat(plan(result).rows()).isEqualTo(3);
+    }
+
+    @Test
+    void aDetailGivenAsksNothingAndWithNoFormTheDefaultIsSaid() {
+        levelsOfThree();
+
+        final ToolResult given = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH, "detail",
+                "Activities"), answering(Map.of()));
+        assertThat(forms).isEmpty();
+        assertThat(plan(given).detail()).isEqualTo("activities");
+        assertThat(given.text()).contains("as the call gave it");
+
+        final ToolResult unasked = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH));
+        assertThat(plan(unasked).detail()).isEqualTo("tasks");
+        assertThat(plan(unasked).rows()).isEqualTo(2);
+        assertThat(unasked.text()).contains("the default, as no form could be shown to ask");
+        assertThat(unasked.userActions().getFirst().toMap()).containsEntry("name",
+                "Timeline jsmith 2026-11-09 to 2026-11-13 (tasks)");
+
+        assertThat(run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH, "detail", "pieces"))
+                .text()).startsWith("Error: Give detail as themes, tasks, activities");
+    }
+
+    @Test
+    void theTimelinesEventsAreWrittenBesideItForTheDashboardToListABarsEvents() {
+        timeline(CSV);
+        final String events = "time,label,span\r\n2026-11-10T09:05:00Z,Edit Ledger,s1\r\n";
+        workspace.write(WorkspacePath.parse("/outputs/timelines/jsmith/events.csv"), events, null);
+
+        final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans", "folder", FOLDER_PATH));
+
+        final TimelineDashboardPlan plan = plan(result);
+        assertThat(plan.eventsPath()).isEqualTo("/outputs/timelines/jsmith/events.csv");
+        assertThat(plan.eventsHash()).isEqualTo(ProposeCodeChangeTool.sha256(events));
+        assertThat(result.text()).contains("Data Connection 'Timeline jsmith 2026-11-09 to 2026-11-13 (spans, "
+                                           + "events)' of the timeline's events",
+                "a table of the events in time order (with StreamId and EventId, so each opens), which a click on "
+                + "a bar filters to that bar's events");
+    }
+
     private static TimelineDashboardPlan plan(final ToolResult result) {
         assertThat(result.userActions()).as(result.text()).hasSize(1);
         return TimelineDashboardPlan.fromJson((String) result.userActions().getFirst().toMap().get("plan"));
@@ -404,6 +486,31 @@ class TestProposeTimelineDashboardTool {
                 Instant.parse("2026-11-14T00:00:00Z").toEpochMilli(), "UTC", "levels", lanes, List.of("Endpoint"),
                 true, Instant.parse("2026-11-24T10:00:00Z").toEpochMilli(), Map.of())
                 .write(workspace, "/outputs/timelines/jsmith/");
+    }
+
+    // A timeline of jsmith's levels: a theme, its task and its activity.
+    private void levelsOfThree() {
+        levelsTimeline("2026-11-09T00:00:00Z", null);
+        final WorkspacePath path = WorkspacePath.parse("/outputs/timelines/jsmith/levels.csv");
+        final String csv;
+        try {
+            csv = Files.readString(workspace.localFile(path), StandardCharsets.UTF_8);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final int columns = TimelineTables.LEVEL_COLUMNS.size();
+        workspace.write(path, csv + row(columns, Map.of(0, "m1", 1, "2", 2, "a1", 6, "2026-11-10T09:00:00Z", 7,
+                "2026-11-10T09:20:00Z", 8, "Draft")) + row(columns, Map.of(0, "s1", 1, "3", 2, "m1", 6,
+                "2026-11-10T09:00:00Z", 7, "2026-11-10T09:10:00Z", 8, "Word")), null);
+    }
+
+    // A row of the levels: the values given by their column's index, the rest empty.
+    private static String row(final int columns, final Map<Integer, String> values) {
+        final List<String> cells = new ArrayList<>();
+        for (int i = 0; i < columns; i++) {
+            cells.add(values.getOrDefault(i, ""));
+        }
+        return String.join(",", cells) + "\r\n";
     }
 
     // The Data Connections in the folder, each holding the columns given.

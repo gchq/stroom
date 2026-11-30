@@ -435,7 +435,15 @@ public class UserActionService {
                 ? "Created"
                 : "Rewrote") + " Data Connection '" + written.dataConnection().getName() + "' ("
                              + written.dataConnection().getUuid() + ") and its timeline chart, Visualisation '"
-                             + written.visualisation().getName() + "'";
+                             + written.visualisation().getName() + "'"
+                             + (written.events() != null
+                ? ", with Data Connection '" + written.events().getName() + "' of its events, which the dashboard's "
+                  + "table lists a clicked bar's from"
+                : "")
+                             + (written.eventsProblem() != null
+                ? " (its events couldn't be written beside it, so the dashboard's table lists the timeline's own "
+                  + "rows: " + written.eventsProblem() + ")"
+                : "");
         auditLog.processed(ToolSession.chat(chatId), written.dataConnection(), WRITE_TIMELINE_COMMAND, target,
                 wrote, true);
         // So the model knows on its next turn (or now, if it is working).

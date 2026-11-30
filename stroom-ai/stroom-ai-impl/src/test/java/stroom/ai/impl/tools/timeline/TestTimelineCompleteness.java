@@ -97,9 +97,10 @@ class TestTimelineCompleteness {
         assertThat(TimelineCompleteness.title("jsmith: spans by host", List.of())).isEqualTo("jsmith: spans by host");
         assertThat(TimelineCompleteness.title(null, List.of("x"))).isNull();
         assertThat(new TimelineDashboardPlan("jsmith", TimelineDataConnection.SPANS, "/p", "h", 1, 0, 1, "d",
-                Map.of("label", "label"), null, List.of("x")).chartTitle()).isEqualTo("Timeline (incomplete)");
+                Map.of("label", "label"), null, List.of("x")).chartTitle())
+                .isEqualTo("Timeline: Spans, 1970-01-01 (UTC) (incomplete)");
         assertThat(new TimelineDashboardPlan("jsmith", TimelineDataConnection.SPANS, "/p", "h", 1, 0, 1, "d",
-                Map.of("label", "label"), null).chartTitle()).isEqualTo("Timeline");
+                Map.of("label", "label"), null).chartTitle()).isEqualTo("Timeline: Spans, 1970-01-01 (UTC)");
     }
 
     @Test
