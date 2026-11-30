@@ -2904,10 +2904,10 @@ a.ai-stroom-link::after {
     max-width: 360px;
 }
 
+/* The name in a line of text, its swatch before it and (pinned) its copy button just after its last word,
+   wrapping with it (asked for by the user 2026-11-30). */
 .ai-gantt-tooltip-name {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    display: block;
     padding: 0 var(--row__padding--horizontal) 4px;
     white-space: normal;
 }
@@ -2919,7 +2919,8 @@ a.ai-stroom-link::after {
 }
 
 .ai-gantt-tooltip-swatch {
-    flex: none;
+    margin-right: 6px;
+    vertical-align: baseline;
 }
 
 .ai-gantt-tooltip td {
@@ -2975,7 +2976,7 @@ a.ai-stroom-link::after {
     opacity: 1;
 }
 
-/* The pinned tooltip's button copying its name, beside it. */
+/* A pinned tooltip's buttons copying its name, and its times in UTC, each just after its text. */
 .ai-gantt-tooltip-copy {
     flex: none;
     display: inline-flex;
@@ -2984,7 +2985,8 @@ a.ai-stroom-link::after {
     width: 18px;
     height: 18px;
     padding: 0;
-    margin-left: auto;
+    margin-left: 4px;
+    vertical-align: middle;
     color: var(--control__text-color--disabled);
     background: none;
     border: 1px solid transparent;

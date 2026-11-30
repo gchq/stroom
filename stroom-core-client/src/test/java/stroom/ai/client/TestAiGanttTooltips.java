@@ -294,6 +294,71 @@ class TestAiGanttTooltips {
     }
 
     @Test
+    void aPinnedTooltipsTimesEachHaveAButtonCopyingThemInUtcInStroomsOwnFormat() {
+        // Asked for by the user 2026-11-30: to paste into a dashboard's expression filter.
+        final AiGanttTooltips.Offsets sydney = new AiGanttTooltips.Offsets() {
+            @Override
+            public String ofZone(final String zoneId, final long wallClock) {
+                return null;
+            }
+
+            @Override
+            public String ofUser(final long wallClock) {
+                return wallClock < MermaidGantt.wallClock(2026, 4, 5, 2, 0, 0, 0)
+                        ? "+11:00"
+                        : "+10:00";
+            }
+        };
+        // Stroom's DateUtil.createNormalDateTimeString: milliseconds and Z, in UTC.
+        assertThat(AiGanttTooltips.utcCopy(MermaidGantt.wallClock(2026, 11, 12, 14, 3, 22, 7), "GMT +11:00",
+                sydney)).isEqualTo("2026-11-12T03:03:22.007Z");
+        assertThat(AiGanttTooltips.utcCopy(MermaidGantt.wallClock(2026, 11, 12, 14, 3, 22, 0), "UTC", sydney))
+                .isEqualTo("2026-11-12T14:03:22.000Z");
+        assertThat(AiGanttTooltips.utcCopy(MermaidGantt.wallClock(2026, 1, 1, 1, 0, 0, 0), "GMT -05:30", sydney))
+                .isEqualTo("2026-01-01T06:30:00.000Z");
+        // Across a change of clocks: each by its own offset; a day back over midnight.
+        assertThat(AiGanttTooltips.utcCopy(MermaidGantt.wallClock(2026, 4, 5, 1, 30, 0, 0), "GMT +11:00 / +10:00",
+                sydney)).isEqualTo("2026-04-04T14:30:00.000Z");
+        assertThat(AiGanttTooltips.utcCopy(MermaidGantt.wallClock(2026, 4, 5, 3, 30, 0, 0), "GMT +11:00 / +10:00",
+                sydney)).isEqualTo("2026-04-04T17:30:00.000Z");
+        // Its offset not known: none.
+        assertThat(AiGanttTooltips.utcCopy(0, "GMT +11:00 / +10:00", AiGanttTooltips.NO_OFFSETS)).isNull();
+        assertThat(AiGanttTooltips.utcCopy(0, "Mars/Olympus", sydney)).isNull();
+        assertThat(AiGanttTooltips.utcCopy(0, null, sydney)).isNull();
+
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    title Night shift (2026-04-05 00:00 \u2013 2026-04-05 06:00 (GMT +11:00 / +10:00))
+                    Copying :a1, 2026-04-05 01:30:00, 2026-04-05 03:30:00
+                    Paste :milestone, 2026-04-05 03:40:00, 0d
+                """);
+        final Task bar = gantt.getSections().getFirst().tasks().get(0);
+        final Task marker = gantt.getSections().getFirst().tasks().get(1);
+        final String button = "<button type=\"button\" class=\"" + AiGanttTooltips.COPY_CLASS + "\" "
+                              + AiGanttTooltips.COPY_TEXT_ATTRIBUTE + "=\"";
+        final String label = "\" title=\"" + AiGanttTooltips.COPY_UTC_LABEL + "\" aria-label=\""
+                             + AiGanttTooltips.COPY_UTC_LABEL + "\"";
+        // Pinned: the time shown in the chart's zone, its button just after it, copying it in UTC.
+        final String pinned = AiGanttTooltips.pinned(bar, gantt, "ai-gantt-c1", sydney).asString();
+        assertThat(pinned).contains(
+                "Sun 05 Apr 2026 01:30:00 GMT+11:00&#8288;" + button + "2026-04-04T14:30:00.000Z" + label,
+                "Sun 05 Apr 2026 03:30:00 GMT+10:00&#8288;" + button + "2026-04-04T17:30:00.000Z" + label);
+        // The name's own button too, with no links, so the tooltip takes the focus for Tab to reach them.
+        assertThat(pinned).contains("<b>Copying</b>&#8288;" + button + "Copying\" title=\""
+                                    + AiGanttTooltips.COPY_LABEL + "\"", "tabindex=\"-1\"");
+        assertThat(AiGanttTooltips.pinned(marker, gantt, "ai-gantt-c1", sydney).asString())
+                .contains("Sun 05 Apr 2026 03:40:00 GMT+10:00&#8288;" + button + "2026-04-04T17:40:00.000Z");
+        // Hovered: none.
+        assertThat(AiGanttTooltips.task(bar, gantt, "ai-gantt-c1", sydney).asString())
+                .doesNotContain(AiGanttTooltips.COPY_CLASS, "<button");
+        // Where the offset isn't known: the time without a button.
+        assertThat(AiGanttTooltips.pinned(bar, gantt, "ai-gantt-c1", AiGanttTooltips.NO_OFFSETS).asString())
+                .doesNotContain(AiGanttTooltips.COPY_UTC_LABEL);
+        assertThat(AiGanttTooltips.copies(task("s7"), GANTT, sydney)).isEmpty();
+    }
+
+    @Test
     void aDetailSaysTheEventsItStartsAndEndsAtAndWhatTheyWereOf() {
         assertThat(AiGanttTooltips.lines(task("s6"), GANTT)).containsExactly(
                 new Line("From", "Mon 23 Nov 2026 09:20:00"),

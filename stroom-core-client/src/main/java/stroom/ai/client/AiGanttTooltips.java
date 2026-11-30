@@ -29,7 +29,9 @@ import com.google.gwt.safehtml.shared.SafeHtml;
 import com.google.gwt.safehtml.shared.SafeHtmlUtils;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /// The HTML of the tooltips of the chat's charts ([AiGanttChart]), shown in Stroom's own tooltip
@@ -63,6 +65,12 @@ final class AiGanttTooltips {
     static final String COPY_CLASS = "ai-gantt-tooltip-copy";
     /// The attribute holding the text the copy button copies.
     static final String COPY_TEXT_ATTRIBUTE = "data-copy-text";
+    /// The title of the button copying a pinned tooltip's name.
+    static final String COPY_LABEL = "Copy label";
+    /// The title of a button copying one of a pinned tooltip's times.
+    static final String COPY_UTC_LABEL = "Copy as UTC, Stroom's date format";
+    // Keeps a copy button on the line of the word before it.
+    private static final String WORD_JOINER = "&#8288;";
     /// The class of a hover tooltip's content (not pinned): see-through, letting the pointer through.
     static final String HOVER_CLASS = "ai-gantt-tooltip--hover";
     /// The room between a bar and its tooltip, above or below it, in pixels.
@@ -147,7 +155,32 @@ final class AiGanttTooltips {
             links.add(events);
         }
         return html(pinnedTitle(task), colour, lines(task, gantt, true, offsets), contained(task, gantt, true), null,
-                links, false);
+                links, false, copies(task, gantt, offsets));
+    }
+
+    /// @param task    A task pinned.
+    /// @param gantt   The whole chart it is in, for its zone.
+    /// @param offsets The browser's knowledge of zones.
+    /// @return What its pinned tooltip's From and To (a marker's At) copy, by their labels: each time in UTC in
+    /// Stroom's own format ([#utcCopy]); none where its offset isn't known.
+    static Map<String, String> copies(final Task task, final MermaidGantt gantt, final Offsets offsets) {
+        final String zone = gantt == null
+                ? null
+                : AiGanttChart.zoneOf(gantt.getTitle());
+        final Map<String, String> copies = new HashMap<>();
+        putCopy(copies, task.isMarker()
+                ? "At"
+                : "From", utcCopy(task.start(), zone, offsets));
+        if (!task.isMarker()) {
+            putCopy(copies, "To", utcCopy(task.end(), zone, offsets));
+        }
+        return copies;
+    }
+
+    private static void putCopy(final Map<String, String> copies, final String label, final String text) {
+        if (text != null) {
+            copies.put(label, text);
+        }
     }
 
     /// @param task A task pinned.
@@ -516,30 +549,94 @@ final class AiGanttTooltips {
     /// the chart says none.
     static String zoned(final long wallClock, final String chartZone, final Offsets offsets) {
         final String time = AiGanttChart.format(wallClock, TIME_FORMAT);
-        final String zone = chartZone == null
-                ? ""
-                : chartZone.strip();
+        final String zone = zoneText(chartZone);
         if (zone.isEmpty()) {
             return time;
         } else if (UTC.equalsIgnoreCase(zone)) {
             return time + " " + UTC;
-        } else if (!zone.startsWith(GMT + " ")) {
-            final String offset = offsets.ofZone(zone, wallClock);
-            return time + " " + (offset == null
-                    ? zone
-                    : GMT + offset);
         }
+        final String offset = offsetOf(wallClock, zone, offsets);
+        if (offset != null) {
+            return time + " " + GMT + offset;
+        }
+        // Not known: an older chart's zone id as it is, or the chart's offsets.
+        return time + " " + (zone.startsWith(GMT + " ")
+                ? GMT + String.join("/", namedOffsets(zone))
+                : zone);
+    }
+
+    /// @param wallClock A time of the chart, on its clock.
+    /// @param chartZone The zone its times are in, as [#zoned] takes it.
+    /// @param offsets   The browser's knowledge of zones.
+    /// @return The time in UTC in Stroom's own date-time format (as `DateUtil.createNormalDateTimeString` gives it,
+    /// e.g. `2026-11-12T03:03:22.000Z`), for pasting into a dashboard's expression (asked for by the user
+    /// 2026-11-30); null where its offset isn't known ([#zoned] doesn't say one), the chart saying no zone among
+    /// them.
+    static String utcCopy(final long wallClock, final String chartZone, final Offsets offsets) {
+        final String zone = zoneText(chartZone);
+        final String offset = zone.isEmpty()
+                ? null
+                : UTC.equalsIgnoreCase(zone)
+                        ? "+00:00"
+                        : offsetOf(wallClock, zone, offsets);
+        final int minutes = minutesOf(offset);
+        if (offset == null || minutes == Integer.MIN_VALUE) {
+            return null;
+        }
+        final int[] fields = MermaidGantt.fieldsOf(wallClock - minutes * 60_000L);
+        return fields[0] + "-" + pad(fields[1], 2) + "-" + pad(fields[2], 2) + "T" + pad(fields[3], 2) + ":"
+               + pad(fields[4], 2) + ":" + pad(fields[5], 2) + "." + pad(fields[6], 3) + "Z";
+    }
+
+    // A chart's zone as its notes say it, stripped; empty for none.
+    private static String zoneText(final String chartZone) {
+        return chartZone == null
+                ? ""
+                : chartZone.strip();
+    }
+
+    // A time's offset in a chart's zone (not UTC), e.g. "+11:00": its one offset; across a change of clocks, the
+    // user's own zone's then where it is one of them; an older chart's zone id's; null where it isn't known.
+    private static String offsetOf(final long wallClock, final String zone, final Offsets offsets) {
+        if (!zone.startsWith(GMT + " ")) {
+            return offsets.ofZone(zone, wallClock);
+        }
+        final List<String> named = namedOffsets(zone);
+        if (named.size() == 1) {
+            return named.get(0);
+        }
+        final String own = offsets.ofUser(wallClock);
+        return own != null && named.contains(own)
+                ? own
+                : null;
+    }
+
+    // The offsets a chart's zone names after its GMT, e.g. ["+10:00", "+11:00"].
+    private static List<String> namedOffsets(final String zone) {
         final List<String> named = new ArrayList<>();
         for (final String part : zone.substring(GMT.length() + 1).split("/")) {
             named.add(part.strip());
         }
-        if (named.size() == 1) {
-            return time + " " + GMT + named.get(0);
+        return named;
+    }
+
+    // An offset (`+HH:MM`) in minutes; Integer.MIN_VALUE for null or one that isn't.
+    private static int minutesOf(final String offset) {
+        if (offset == null || !offset.matches("[+-]\\d{2}:\\d{2}")) {
+            return Integer.MIN_VALUE;
         }
-        final String own = offsets.ofUser(wallClock);
-        return time + " " + GMT + (own != null && named.contains(own)
-                ? own
-                : String.join("/", named));
+        final int minutes = Integer.parseInt(offset.substring(1, 3)) * 60 + Integer.parseInt(offset.substring(4));
+        return offset.charAt(0) == '-'
+                ? -minutes
+                : minutes;
+    }
+
+    private static String pad(final int value, final int digits) {
+        final StringBuilder sb = new StringBuilder(String.valueOf(value));
+        while (sb.length() < digits) {
+            sb.insert(0, '0');
+        }
+        return sb.toString();
     }
 
     /// Where a tooltip of a bar or a marker goes, hovered or pinned by a click (asked for by the user 2026-11-29: it
@@ -617,8 +714,21 @@ final class AiGanttTooltips {
                                  final String hint,
                                  final List<EventLink> links,
                                  final boolean hover) {
+        return html(name, colour, lines, contained, hint, links, hover, Map.of());
+    }
+
+    // The tooltip, as above, the lines labelled in copies (a pinned one's times) each with a button copying its
+    // text.
+    private static SafeHtml html(final String name,
+                                 final String colour,
+                                 final List<Line> lines,
+                                 final List<Contained> contained,
+                                 final String hint,
+                                 final List<EventLink> links,
+                                 final boolean hover,
+                                 final Map<String, String> copies) {
         final HtmlBuilder html = new HtmlBuilder();
-        final boolean linked = !links.isEmpty() || isLinked(contained);
+        final boolean linked = !links.isEmpty() || isLinked(contained) || !copies.isEmpty();
         final Attribute className = Attribute.className("infoTable " + TOOLTIP_CLASS + (hover
                 ? " " + HOVER_CLASS
                 : ""));
@@ -632,19 +742,21 @@ final class AiGanttTooltips {
                 }
                 title.bold(name);
                 if (linked) {
-                    // Its whole name copied (to paste into a question): Stroom's copy icon, a button for the keyboard.
-                    title.appendTrustedString("<button type=\"button\" class=\"" + COPY_CLASS + "\" "
-                                              + COPY_TEXT_ATTRIBUTE + "=\"" + SafeHtmlUtils.htmlEscape(name)
-                                              + "\" title=\"Copy label\" aria-label=\"Copy label\"><div "
-                                              + "class=\"svgIcon " + SvgImage.COPY.getClassName() + "\">"
-                                              + SvgImage.COPY.getSvg() + "</div></button>");
+                    // Its whole name copied (to paste into a question): Stroom's copy icon, a button for the keyboard,
+                    // just after its last word (asked for by the user 2026-11-30).
+                    title.appendTrustedString(copyButton(name, COPY_LABEL));
                 }
             }, Attribute.className("ai-gantt-tooltip-name"));
             if (!lines.isEmpty() || !contained.isEmpty()) {
                 final TableBuilder table = new TableBuilder();
                 for (final Line line : lines) {
+                    final String copy = copies.get(line.label());
+                    final SafeHtml value = copy == null
+                            ? SafeHtmlUtils.fromString(line.value())
+                            : SafeHtmlUtils.fromTrustedString(SafeHtmlUtils.htmlEscape(line.value())
+                                                              + copyButton(copy, COPY_UTC_LABEL));
                     table.row(TableCell.builder().value(line.label()).addClass(LABEL_CLASS).build(),
-                            TableCell.builder().value(line.value()).addClass(TableCell.WRAP_CLASS).build());
+                            TableCell.builder().value(value).addClass(TableCell.WRAP_CLASS).build());
                 }
                 if (!contained.isEmpty()) {
                     table.row(TableCell.builder().value(CONTAINS).addClass(LABEL_CLASS).build(),
@@ -676,6 +788,14 @@ final class AiGanttTooltips {
         return html.toSafeHtml();
     }
 
+
+    // A button copying a text: Stroom's copy icon, kept on the line of the word before it (a word joiner).
+    private static String copyButton(final String text, final String label) {
+        return WORD_JOINER + "<button type=\"button\" class=\"" + COPY_CLASS + "\" " + COPY_TEXT_ATTRIBUTE + "=\""
+               + SafeHtmlUtils.htmlEscape(text) + "\" title=\"" + label + "\" aria-label=\"" + label + "\"><div "
+               + "class=\"svgIcon " + SvgImage.COPY.getClassName() + "\">" + SvgImage.COPY.getSvg()
+               + "</div></button>";
+    }
 
     // True if any child's count of events is a link.
     private static boolean isLinked(final List<Contained> contained) {
