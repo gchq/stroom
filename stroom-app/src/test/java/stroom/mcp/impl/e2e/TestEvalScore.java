@@ -2887,6 +2887,32 @@ class TestEvalScore {
     }
 
     @Test
+    void aSkillsFindingsFileMustLeaveOutWhatTheCaseSaysItMustnt() {
+        final String path = "/outputs/skill-runs/removable-media-20261130-101500/skill-findings.csv";
+        final String findings = """
+                indicator,person,time,end,source,evidence,why,confidence,skill
+                removable_media_write,P20003,2026-09-16T11:40:00Z,2026-09-16T11:40:20Z,Insider events,1:7;1:8,\
+                a file written to SanDisk Ultra 128GB,medium,Removable media
+                """;
+        // Read back by read_file, as a run_skill's gathered file is.
+        final List<EvalScore.SkillCall> calls = List.of(new EvalScore.SkillCall("read_file", Map.of("path", path),
+                false, "1\tindicator,..."));
+        final EvalScore score = new EvalScore("t");
+        score.scoreFindingsFile(skillCase(Map.of("findings_file", Map.of("contains", List.of("P20003"),
+                "not_contains", List.of("P20005")))), calls, file -> path.equals(file)
+                ? findings
+                : null);
+        assertThat(score.passed()).as(score.summary()).isTrue();
+
+        // The decoy flagged.
+        final EvalScore flagged = new EvalScore("t");
+        flagged.scoreFindingsFile(skillCase(Map.of("findings_file", Map.of("not_contains", List.of("sandisk")))),
+                calls, file -> findings);
+        assertThat(flagged.passed()).isFalse();
+        assertThat(flagged.summary()).contains(path + " holds 'sandisk', which it mustn't");
+    }
+
+    @Test
     void aTimelinesTablesAreReadWithTheirQuotedValuesWhole() {
         assertThat(EvalTimelineScore.csv("a,b,c\n1,\"x, \"\"y\"\"\",\n")).containsExactly(Map.of("a", "1", "b",
                 "x, \"y\"", "c", ""));

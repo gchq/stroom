@@ -83,7 +83,8 @@ class TestEvalCases {
                 .toList();
         final Map<String, Object> handWritten = EvalCases.load("97_json_hand_written_add_source_ip");
 
-        assertThat(skills).hasSize(12).allSatisfy(id -> assertThat(id).matches("(8[89]|9[0-6]|12[239])_skill_.*"));
+        assertThat(skills).hasSize(15).allSatisfy(id -> assertThat(id)
+                .matches("(8[89]|9[0-6]|12[239]|13[0-2])_skill_.*"));
         assertThat(instructions).hasSize(4).allSatisfy(id -> assertThat(id).matches("(98|99|100|101)_agents_.*"));
         // The cases run in Stroom's chat: the timeline cases whose tool asks the user in its forms, or the chat's model
         // in side calls, and those following the chat's earlier turn (evidence added to a case, a finding explained).

@@ -93,7 +93,10 @@ final class EvalCases {
             "124_accounts_admin_account_by_rule", "125_accounts_identity_source_from_agents",
             "126_annotation_add_timeline_evidence", "127_timeline_lanes_by_account",
             "128_compare_explain_flagged",
-            "129_skill_how_to_find_and_run");
+            "129_skill_how_to_find_and_run",
+            "130_skill_removable_media_new_device",
+            "131_skill_external_email_personal_domain",
+            "132_skill_print_volume_out_of_hours");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");

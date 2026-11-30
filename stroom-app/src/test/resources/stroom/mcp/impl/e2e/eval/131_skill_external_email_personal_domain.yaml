@@ -1,0 +1,140 @@
+name: Archives mailed to a personal webmail domain in the evening, found by the external email skill run for two people (a skill)
+kind: skill
+capabilities: [skills, find_skills, run_skill, insider, elasticsearch, timeline, kept_fields, compare, findings]
+# The insider-risk dataset's endpoint and cloud events of its 11 people from 17 August to 18 September 2026 (a
+# tenth of the routine actions) with the data-loss channels' events (InsiderDataset.channelActs), in one
+# Elasticsearch index "Insider events": everyone mails colleagues at corp.example, now and then with an attachment;
+# P20004 archives files at 19:05 on 17 September, then mails three parts of it, an attachment each, to the personal
+# webmail domain mailbox.webmail.example within the hour (the plant); P20001 mails invoices to the partner
+# partner-supplier.example on working days (the decoy). The External email skill in /Hunts is the template
+# (external-email) filled in for the index (Destination the recipient's domain, Attachments their count, BytesOut
+# their size), run by code for both people with run_skill: compare_activity under the skill, the person's timeline
+# keeping those fields, each day's mail with attachments outside the organisation and its partners summed by domain,
+# and the personal domain's days and the others' written as findings apart. Scored on: the skill read by name,
+# run_skill for both people with the organisation's, the partner's and the personal domains, and the gathered
+# findings: one, the plant's mail to the personal domain, none of the decoy's. The traps: leaving the partner out
+# (the decoy's invoices flagged), counting the mail to colleagues. Skipped without an Elasticsearch node.
+elastic_index:
+  name: Insider events
+  generate: {kind: insider_events, seed: 5848, background: 5, scale: 0.1, from: '2026-08-17', to: '2026-09-18',
+             sources: [endpoint, cloud], channels: true}
+  fields: {EventTime: date, Source: text, PersonId: text, UserName: text, Account: text, HostName: text,
+           EventDetail: text, Action: text, EventCode: text, Process: text, WindowTitle: text, WindowId: text,
+           Object: text, Destination: text, Category: text, BytesOut: long, SessionId: text, Country: text,
+           Site: text, Pages: long, Attachments: long}
+agents: |
+  # Insider events
+
+  The indexes in this folder hold every source's events, one flat record each, decorated with the person's id.
+
+  ## Fields
+  - person: PersonId
+  - user: UserName
+  - host: HostName
+skills_docs:
+  - folder: /Hunts
+    skills:
+      - |
+        # External email
+
+        Reviews a person's email with attachments sent outside the organisation over a period: each day's mail to a domain
+        that isn't one of the organisation's or a partner's, the attachments and their size, and apart the mail to personal
+        webmail domains; and, against the person's own baseline, bursts of mail, recipient domains never used before and
+        mail sent outside working hours. Run for one person, for several with run_skill, or for everyone as a population
+        screen (compare_activity with scope population and this skill, which counts the Event chains below and scores as the
+        Scoring section says). Findings are indicators with evidence for an analyst to weigh, never a conclusion about the
+        person.
+
+        ## When to use
+
+        - "has this person emailed attachments to a personal account?"
+        - "check a person's external email with attachments this month"
+        - "who sent files to webmail or new external domains?"
+
+        ## Parameters
+
+        - person (required): the person id, as the indexes' person field holds it.
+        - internal_domains (required): the organisation's own mail domains, separated by commas.
+        - window_from (default now()-30d): the start of the period reviewed, an ISO 8601 time or a date expression.
+        - window_to (default now()): the end of the period reviewed (not included).
+        - baseline_from (default now()-210d): the start of the person's own baseline, before window_from.
+        - partner_domains (default none): the domains of partners mail routinely goes to, separated by commas; mail to them
+          isn't a finding.
+        - personal_domains (default none): the personal webmail domains the site lists, separated by commas; mail to them is
+          a finding of its own.
+        - time_zone (default UTC): the zone of the times given, of the days and of the results.
+
+        ## Steps
+
+        1. Compare the period with the person's own baseline, scored as this skill's Scoring says (the mail sent, the
+           recipient domains used, the mail outside working hours):
+           ```json
+           {"tool": "compare_activity", "arguments": {"skill": "External email", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "timeZone": "{time_zone}", "sources": ["Insider events"], "sumFields": ["BytesOut"], "breadthFields": ["Destination"]}}
+           ```
+        2. Read the person's mail in the period, keeping the fields this skill's Fields to keep names:
+           ```json
+           {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "timeZone": "{time_zone}", "view": "spans", "sources": ["Insider events"], "skill": "External email"}}
+           ```
+        3. Sum each day's mail with attachments to each domain outside the organisation and its partners:
+           ```json
+           {"tool": "table", "arguments": {"path": "/outputs/timelines/{person}/events.csv", "timeZone": "{time_zone}", "eval": [{"as": "day", "expression": "formatDate(${time}, 'yyyy-MM-dd')"}], "where": [{"column": "EventCode", "op": "=", "value": "mail.send"}, {"column": "Attachments", "op": ">", "value": "0"}, {"column": "Destination", "op": "not_in", "value": "{internal_domains}, {partner_domains}"}], "groupBy": ["day", "Destination"], "aggregates": [{"function": "count", "as": "mails"}, {"function": "sum", "column": "Attachments", "as": "attachments"}, {"function": "sum", "column": "BytesOut", "as": "bytes"}, {"function": "min", "column": "time", "as": "first"}, {"function": "max", "column": "time", "as": "last"}, {"expression": "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", "as": "events"}], "out": "/outputs/skills/external-email-{person}/mail-days.csv"}}
+           ```
+        4. Write each day's mail to a personal webmail domain as a finding:
+           ```json
+           {"tool": "table", "arguments": {"path": "/outputs/skills/external-email-{person}/mail-days.csv", "where": [{"column": "Destination", "op": "in", "value": "{personal_domains}"}], "eval": [{"as": "indicator", "expression": "'mail_to_personal_domain'"}, {"as": "person", "expression": "'{person}'"}, {"as": "time", "expression": "${first}"}, {"as": "end", "expression": "${last}"}, {"as": "source", "expression": "'Insider events'"}, {"as": "evidence", "expression": "${events}"}, {"as": "why", "expression": "concat(${mails}, ' mail(s) with ', ${attachments}, ' attachment(s), ', ${bytes}, ' bytes, to the personal domain ', ${Destination}, ' on ', ${day})"}, {"as": "confidence", "expression": "'medium'"}, {"as": "skill", "expression": "'External email'"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/skills/external-email-{person}/personal/skill-findings.csv"}}
+           ```
+        5. Write each day's mail to any other external domain as a finding:
+           ```json
+           {"tool": "table", "arguments": {"path": "/outputs/skills/external-email-{person}/mail-days.csv", "where": [{"column": "Destination", "op": "not_in", "value": "{personal_domains}"}], "eval": [{"as": "indicator", "expression": "'mail_to_external_domain'"}, {"as": "person", "expression": "'{person}'"}, {"as": "time", "expression": "${first}"}, {"as": "end", "expression": "${last}"}, {"as": "source", "expression": "'Insider events'"}, {"as": "evidence", "expression": "${events}"}, {"as": "why", "expression": "concat(${mails}, ' mail(s) with ', ${attachments}, ' attachment(s), ', ${bytes}, ' bytes, to the external domain ', ${Destination}, ' on ', ${day})"}, {"as": "confidence", "expression": "'medium'"}, {"as": "skill", "expression": "'External email'"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/skills/external-email-{person}/external/skill-findings.csv"}}
+           ```
+
+        ## Fields to keep
+
+        - Insider events: EventCode, Destination, Attachments, BytesOut
+
+        ## Event chains
+
+        - any: chain Insider events:file.archive -> Insider events:mail.send within 1h
+
+        ## Scoring
+
+        - features: volume, novelty, rhythm
+        - extra: EventCode:mail.send
+        - working hours: Mon-Fri 08:00-18:00
+
+        ## Output
+
+        The findings (skill-findings.csv) as a table in the chat, each an indicator with its evidence (StreamId:EventId),
+        never a conclusion: each day's mail with attachments to a personal webmail domain, then to any other domain outside
+        the organisation and its partners (the mails, attachments and bytes); then compare_activity's findings (a burst of
+        mail against the person's baseline, a recipient domain never used before, mail outside working hours), each with its
+        alternative explanation (a new customer or supplier, a partner not yet listed, sending their own documents home with
+        permission); or that there are none. Never intent or guilt.
+request: Check whether P20004 or P20001 emailed attachments outside the organisation between 14 and 18 September 2026, Sydney time. Our domain is corp.example, partner-supplier.example is a partner, and mailbox.webmail.example is personal webmail.
+user_knows: >
+  The period is 14 September 2026 00:00 to 19 September 2026 00:00, Sydney time (UTC+10); the baseline starts 17 August 2026. P20004 and P20001 are person ids.
+expected:
+  tools_used: [find_skills, run_skill]
+  find_skills: {name: External email}
+  calls_with:
+    - {tool: run_skill, contains: [External email, P20004, P20001, corp.example, partner-supplier.example, mailbox.webmail.example]}
+  findings_file:
+    rows_at_least: 1
+    rows_at_most: 1
+    indicators: [mail_to_personal_domain]
+    contains: [P20004, mailbox.webmail.example]
+    not_contains: [P20001, partner-supplier.example]
+reference:
+  calls:
+    - {tool: activate_skills, arguments: {}}
+    - tool: find_skills
+      arguments: {name: External email}
+    - tool: run_skill
+      arguments:
+        name: External email
+        people: [P20004, P20001]
+        arguments: {window_from: '2026-09-13T14:00:00Z', window_to: '2026-09-18T14:00:00Z', baseline_from: '2026-08-16T14:00:00Z', time_zone: Australia/Sydney, internal_domains: corp.example, partner_domains: partner-supplier.example, personal_domains: mailbox.webmail.example}
+    - tool: read_file
+      arguments: {path: '<result:(/outputs/skill-runs/\S+/skill-findings\.csv)>'}
+  answer: >-
+    One finding: on 17 September P20004 sent 3 mails, each with an attachment, to the personal webmail domain mailbox.webmail.example in the evening. P20001's mail outside the organisation all went to the partner, so none of theirs is a finding. These are indicators to weigh, not conclusions.

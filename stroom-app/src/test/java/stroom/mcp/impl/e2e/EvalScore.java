@@ -1995,7 +1995,8 @@ final class EvalScore {
     /// latest accepted call wrote to a path named so (`out` of `table`, `path` of `write_file`), keeping to the
     /// convention ([Findings#checkCsv]), with at least `rows_at_least` rows (default 1) and at most `rows_at_most`
     /// (where given), each indicator of
-    /// `indicators` in its `indicator` column, and each text of `contains` in it (any case).
+    /// `indicators` in its `indicator` column, each text of `contains` in it and none of `not_contains` (any case:
+    /// e.g. a decoy's person id, so a decoy flagged fails).
     ///
     /// @param evalCase The case.
     /// @param calls    The chat's calls, in order.
@@ -2053,6 +2054,10 @@ final class EvalScore {
         for (final String wanted : strings(expected.get("contains"))) {
             questionCheck("findings hold " + wanted, text.toLowerCase(Locale.ROOT).contains(wanted.toLowerCase(
                     Locale.ROOT)), path + " doesn't hold '" + wanted + "'");
+        }
+        for (final String unwanted : strings(expected.get("not_contains"))) {
+            questionCheck("findings leave out " + unwanted, !text.toLowerCase(Locale.ROOT).contains(
+                    unwanted.toLowerCase(Locale.ROOT)), path + " holds '" + unwanted + "', which it mustn't");
         }
     }
 
