@@ -1883,6 +1883,28 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Stream text readers agree (an audit of every path from stream text to records, decided by the user
+  2026-11-30)**: stream text and model text are told apart by type (`SampleTexts.ReadTexts`), so stream text never
+  reaches a model-text repair or check. A blank stream part is left out of a sample, said `stream N part P: no text
+  (blank), left out of the sample`; a sample of no text is refused. A model's sample that looks escaped twice (one
+  line, two or more literal `\n`, not JSON, whose restored lines are records alike: all JSON, all XML, all `key=`
+  lines, all time-led lines, or one delimiter the same count on each) is refused with what to send instead, never
+  repaired (the repair, from the port, could not tell a model's escaping from the data's own); one-line data whose
+  backslashes are its own (Windows paths) is read as it is. JSON array items and wrapped records are kept as the
+  stream holds them, not rewritten with `ToolJson.dumps` (fetch_events, scoped texts, survey examples); survey
+  examples are told apart by their JSON value, so examples kept before are not counted twice, and shape signatures
+  are unchanged. Texts of different formats are drafted together as before, the draft's first note naming each
+  text's format; a model's JSON sample keeps its first record past a byte order mark; a context lookup's part read
+  to its limit leaves out its cut last record. `AwkwardValues` is one copy in stroom-ai-impl's test fixtures
+  (`java-test-fixtures`), used by stroom-ai-impl, stroom-mcp-impl and stroom-app; `TestStreamTextParity`
+  (stroom-mcp-impl, no database) writes each value as a three-record and a one-record part in seven shapes (JSON
+  lines, compact array, held JSON, translation-input dump, key=value, CSV, XML 1.1), each also with a BOM and CRLF,
+  and checks the survey's split, sample stream texts, the draft, the catalogue's sample, the mapping check,
+  fetch_events' split and the profiler agree on records, format and values (the 10,000-character string cut and C0
+  controls removed as Stroom's parsers do, asserted). Found and left: fetch_events writes an XML record again
+  (`XmlTree.toText`), so character references come back as raw characters; every reader strips a CSV field's and an
+  XML element's edge spaces (processing not checked); the draft and `LocalCheck.jsonRecords` don't apply
+  `StroomInput.asParsed`; propose_context_lookup's `childText` isn't cut back to a line end.
 * **By action, levels by host, view default (decided by the user 2026-11-30)**: when the naming side call names a
   theme or a task it also picks that row's action from the actions its events have (each named entry is given
   `actions`, its events' actions as their labels give them, most first with counts, at most 10; the answer is
