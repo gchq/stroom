@@ -135,12 +135,29 @@ public final class SampleTexts {
                + "file's whole text as a single JSON string (newlines escaped as \\n, quotes as \\\"), not an object.";
     }
 
-    // A text sent with its newlines escaped twice (literal \n, no line breaks) has them restored.
+    // A text sent with its newlines escaped twice (literal \n, no line breaks) has them restored; not one that
+    // parses as JSON as it is, whose \n and \" are its own strings' escapes (seen in user testing, 2026-11-30: a
+    // JSON line holding JSON text with an escaped stack trace, broken by unescaping). With no line break in it, such
+    // a text is one JSON line or none, so it is parsed whole.
     private static String unescape(final String text) {
-        if (!ToolText.strip(text).contains("\n") && ToolText.count(text, "\\n") >= 2) {
+        if (!ToolText.strip(text).contains("\n") && ToolText.count(text, "\\n") >= 2 && !parsesAsJson(text)) {
             return text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"");
         }
         return text;
+    }
+
+    // True if the text is one JSON document as it is.
+    private static boolean parsesAsJson(final String text) {
+        final String stripped = ToolText.strip(text);
+        if (!stripped.startsWith("{") && !stripped.startsWith("[")) {
+            return false;
+        }
+        try {
+            ToolJson.loads(stripped);
+            return true;
+        } catch (final ToolJson.JsonDecodeException e) {
+            return false;
+        }
     }
 
     // (name, text) from {name: ..., text: ...}, the shape models give one file; null for {file name: text}.
@@ -165,11 +182,16 @@ public final class SampleTexts {
     /// Samples as name to text, from a map by file name, a list of texts or `{name: text}` objects, or one text;
     /// each checked. An object that is one file's text cut into pieces is refused with what to send instead.
     ///
-    /// @param samples The samples argument as the call gave it: a [Map], a [List], a [String] or null.
+    /// @param samples The samples argument as the call gave it: a [Map], a [List], a [String] or null; or texts read
+    ///                already ([#asRead(Map)]), taken exactly as they are.
     /// @param single  A single sample given apart (named `sample` unless the samples have one so named), or null.
-    /// @return The samples by name, their doubly escaped newlines restored.
+    /// @return The samples by name, their doubly escaped newlines restored (never those read already).
     /// @throws ToolRefusal if they arrived broken, or one isn't sample data.
     public static Map<String, String> asNamedSamples(final Object samples, final String single) {
+        if (samples instanceof final ReadTexts read) {
+            // Read already (Stroom's own text, or taken from the call before): never unescaped or checked again.
+            return new LinkedHashMap<>(read.texts());
+        }
         final Map<String, Object> named = new LinkedHashMap<>();
         if (samples instanceof final Map<?, ?> map) {
             map.forEach((k, v) -> named.put(String.valueOf(k), v));
@@ -223,6 +245,17 @@ public final class SampleTexts {
         };
     }
 
+    /// Texts read already, to be taken as samples exactly as they are: read from Stroom's streams, whose escapes are
+    /// the data's own, never a model's (seen in user testing, 2026-11-30: a stream's one-line part, a JSON record
+    /// holding an escaped stack trace, was unescaped as a model's text and refused as not JSON); or a call's samples
+    /// already taken by [#asNamedSamples(Object, String)].
+    ///
+    /// @param texts The texts by name (e.g. `stream 7 part 2`).
+    /// @return The samples, as [#asNamedSamples(Object, String)] and the drafts reading samples take them.
+    public static ReadTexts asRead(final Map<String, String> texts) {
+        return new ReadTexts(new LinkedHashMap<>(texts));
+    }
+
     /// @param named Samples by name.
     /// @return A note for next time when the texts sent were far more than profiling needs, or null.
     public static String longSamplesNote(final Map<String, String> named) {
@@ -246,6 +279,13 @@ public final class SampleTexts {
 
     // One file's name ("" for none) and text, as a model gave them.
     private record OneFile(String name, Object text) {
+
+    }
+
+    /// Texts read already, by name: taken as they are ([#asRead(Map)]).
+    ///
+    /// @param texts The texts by name.
+    public record ReadTexts(Map<String, String> texts) {
 
     }
 }

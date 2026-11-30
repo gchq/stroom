@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.draft.PairMatches;
 import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.processing.TranslationInputText;
+import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.SurveyDoc;
@@ -149,8 +150,10 @@ class CatalogueReading {
         // listed with their held fields are each read from the same texts (seen in eval case 36 on Haiku: 60 pair
         // regexes over 1,000 records three times, some 70% of a call).
         final PairMatches matches = PairMatches.create();
-        final Map<String, Object> draft = DraftMapping.draft(sampleTexts, calling.source(), null, null, null, null,
-                splitter, null, matches);
+        // The streams' texts as they are, by name (seen in user testing, 2026-11-30: taken for a model's, a JSON
+        // line holding an escaped stack trace was unescaped and refused as not JSON, naming no stream).
+        final Map<String, Object> draft = DraftMapping.draft(SampleTexts.asRead(samples), calling.source(), null, null,
+                null, null, splitter, null, matches);
         final Map<String, Object> mapping = NullSafe.map(JsonValues.map(draft.get("mapping")));
         final Optional<Map<String, Object>> reading = readingOf(calling, mapping);
         final List<Map<String, Object>> raw = DraftMapping.records(samples, splitter).records();

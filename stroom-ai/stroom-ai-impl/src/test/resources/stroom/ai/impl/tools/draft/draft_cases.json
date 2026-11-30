@@ -12012,7 +12012,7 @@
   "source_name": "40_json_cloudtrail_records",
   "splitter": null,
   "result": {
-   "error": "ToolRefusal: This starts as JSON but isn't valid JSON: Expecting property name enclosed in double quotes at character 1, near '{'. Pass the source's text exactly as it is, not retyped (an escape such as \\+ isn't JSON). A file on the user's disk isn't passed through you: upload_sample files= sends it whole, and the server reads it from the stream."
+   "error": "ToolRefusal: sample 1: This starts as JSON but isn't valid JSON: Expecting property name enclosed in double quotes at character 1 of line 1, near '{'. Pass the source's text exactly as it is, not retyped (an escape such as \\+ isn't JSON). A file on the user's disk isn't passed through you: upload_sample files= sends it whole, and the server reads it from the stream."
   }
  },
  {

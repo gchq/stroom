@@ -446,7 +446,8 @@ public final class DraftMapping {
         }
         final Map<String, Object> info = named.size() > 1
                 ? SampleProfiler.profileMany(named, SampleProfiler.MAX_RECORDS)
-                : SampleProfiler.profile(named.values().iterator().next());
+                : SampleProfiler.profileNamed(named.keySet().iterator().next(), named.values().iterator().next(),
+                        SampleProfiler.MAX_RECORDS);
         final String fmt = (String) info.get("format");
         final List<Map<String, Object>> records = new ArrayList<>();
         final Set<String> repeated = new LinkedHashSet<>();

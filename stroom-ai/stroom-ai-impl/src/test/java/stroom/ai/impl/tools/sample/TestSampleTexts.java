@@ -35,6 +35,9 @@ class TestSampleTexts {
                                           + "dstip=203.0.113.5 dstport=443 action=\"accept\"\n"
                                           + "date=2026-10-01 time=10:00:05 devname=\"fw01\" srcip=10.0.0.2 "
                                           + "dstip=203.0.113.6 dstport=80 action=\"deny\"\n";
+    // A JSON line whose `event` holds JSON text with an escaped stack trace (two escaped newlines).
+    private static final String ESCAPED_STACK = "{\"h\":\"x\",\"event\":\"{\\\"app\\\":\\\"A\\\",\\\"stack\\\":"
+                                                + "\\\"a\\\\nb\\\\nc\\\"}\"}";
 
     private static Map<String, Object> named(final Object... keysAndValues) {
         return SampleProfiler.map(keysAndValues);
@@ -129,5 +132,38 @@ class TestSampleTexts {
                                    + "records a file is enough; for files on the user's disk give their paths "
                                    + "(start_onboarding files=), so the text never passes through you.");
         assertThat(SampleTexts.SAMPLE_GUIDE).startsWith("about 10 records and at most 8,000 characters a file");
+    }
+
+    @Test
+    void aJsonLineHoldingAnEscapedStackTraceIsLeftAsItIs() {
+        // Seen in user testing (2026-11-30): a JSON-lines export whose record held JSON text with an escaped stack
+        // trace, one record to a part; its quotes were unescaped with its newlines, and the line no longer parsed.
+        assertThat(SampleTexts.asNamedSamples(List.of(ESCAPED_STACK), null)).isEqualTo(Map.of("sample 1",
+                ESCAPED_STACK));
+        // A scope's one-record text ends with its line's newline.
+        assertThat(SampleTexts.asNamedSamples(named("stream 7", ESCAPED_STACK + "\n"), null))
+                .isEqualTo(Map.of("stream 7", ESCAPED_STACK + "\n"));
+        assertThat(SampleProfiler.profile(SampleTexts.asNamedSamples(List.of(ESCAPED_STACK), null).get("sample 1")))
+                .containsEntry("format", "json lines");
+    }
+
+    @Test
+    void aModelsDoublyEscapedJsonLinesAreStillRestored() {
+        final String escaped = "{\\\"a\\\": \\\"1\\\"}\\n{\\\"a\\\": \\\"2\\\"}\\n{\\\"a\\\": \\\"3\\\"}";
+
+        assertThat(SampleTexts.asNamedSamples(List.of(escaped), null))
+                .isEqualTo(Map.of("sample 1", "{\"a\": \"1\"}\n{\"a\": \"2\"}\n{\"a\": \"3\"}"));
+    }
+
+    @Test
+    void textsReadFromStreamsAreNeverUnescaped() {
+        // Key=value text whose value holds escaped quotes and newlines, as a stream holds it: not the model's
+        // escaping, so kept exactly.
+        final String text = "app=a msg=\"x \\\"y\\\" a\\nb\\nc\" level=1";
+        final Map<String, String> read = Map.of("stream 7 part 2", text);
+
+        assertThat(SampleTexts.asNamedSamples(SampleTexts.asRead(read), null)).isEqualTo(read);
+        // Sent by a model, the same text is taken for one escaped twice.
+        assertThat(SampleTexts.asNamedSamples(List.of(text), null).get("sample 1")).isNotEqualTo(text);
     }
 }

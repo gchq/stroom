@@ -106,6 +106,22 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aStreamsJsonLineHoldingAnEscapedStackTraceIsReadAsItIs() {
+        // Seen in user testing (2026-11-30): every call refused "This starts as JSON but isn't valid JSON" over a
+        // JSON-lines feed whose part held one record, its JSON text holding an escaped stack trace, which survey_feed
+        // and fetch_events read fine: the stream's text was unescaped as if a model had escaped it twice.
+        final String line = "{\"host\":\"vmss000009\",\"action\":\"login\",\"event\":\"{\\\"app\\\":"
+                            + "\\\"APP:02.08.01\\\",\\\"stack\\\":\\\"app.a\\\\n\\\\tat b\\\\n\\\\tat "
+                            + "c\\\"}\"}";
+        Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 8 part 3", line), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(8)), plain());
+
+        assertThat(listed).containsEntry("status", "listed");
+    }
+
+    @Test
     void aBuildCataloguesOnceItsSamplesAreSurveyed() {
         facts.ownRaw = List.of(7L);
         facts.docs.add(FakeBuildFacts.doc("Feed", "f", "ACME-OWN"));

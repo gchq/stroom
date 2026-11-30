@@ -562,8 +562,10 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                         final Function<String, String> detailCheck,
                                         final SplitterSpec splitter,
                                         final String forEach) {
-        return new LinkedHashMap<>(DraftMapping.draft(samples, NullSafe.string(rawArg(call, SOURCE_NAME_ARG)),
-                systemName, environment, sourceNotes, detailCheck, splitter, forEach));
+        final String sourceName = NullSafe.string(rawArg(call, SOURCE_NAME_ARG));
+        // Read already (from their streams, or taken from the call): never unescaped again.
+        return new LinkedHashMap<>(DraftMapping.draft(SampleTexts.asRead(samples), sourceName, systemName,
+                environment, sourceNotes, detailCheck, splitter, forEach));
     }
 
     // A build the user chose to start from an existing pipeline (copied, or described in place) is never drafted

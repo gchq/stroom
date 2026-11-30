@@ -736,9 +736,10 @@ public final class SampleProfiler {
     /// @param maxRecords The most records profiled a file.
     /// @return `files` (each one's format and counts), `format` (or `mixed`), `records`, `fields`, `differences`,
     /// the first file's setup (parser, text converter...) and a `hint`.
+    /// @throws ToolRefusal if a text can't be profiled, naming it.
     public static Map<String, Object> profileMany(final Map<String, String> samples, final int maxRecords) {
         final Map<String, Map<String, Object>> profiles = new LinkedHashMap<>();
-        samples.forEach((name, text) -> profiles.put(name, profile(text, maxRecords)));
+        samples.forEach((name, text) -> profiles.put(name, profileNamed(name, text, maxRecords)));
         final Set<Object> formats = new LinkedHashSet<>();
         profiles.values().forEach(p -> formats.add(p.get("format")));
         final Map<String, Map<String, Object>> merged = new LinkedHashMap<>();
@@ -897,7 +898,8 @@ public final class SampleProfiler {
     /// agent with `tz=\"\+1000\"` (`\+` is no JSON escape), profiled as key=value from its records' body field,
     /// with a key=value template proposed for a JSON file.
     private static ToolRefusal notJson(final String text) {
-        final String first = text.stripLeading().startsWith("[")
+        final boolean array = text.stripLeading().startsWith("[");
+        final String first = array
                 ? text
                 : ToolText.splitlines(text).getFirst();
         try {
@@ -910,11 +912,15 @@ public final class SampleProfiler {
                 return cutInFirstRecord(first);
             }
             final String near = first.substring(Math.max(0, e.pos() - 40), Math.min(first.length(), e.pos() + 40));
+            // Read a line at a time, its first line is the one parsed: said, as the character is counted in it.
+            final String line = array
+                    ? ""
+                    : " of line 1";
             return new ToolRefusal("This starts as JSON but isn't valid JSON: " + e.msg() + " at character "
-                                   + e.pos() + ", near " + ToolText.repr(near) + ". Pass the source's text exactly as "
-                                   + "it is, not retyped (an escape such as \\+ isn't JSON). A file on the user's "
-                                   + "disk isn't passed through you: upload_sample files= sends it whole, and the "
-                                   + "server reads it from the stream.");
+                                   + e.pos() + line + ", near " + ToolText.repr(near) + ". Pass the source's text "
+                                   + "exactly as it is, not retyped (an escape such as \\+ isn't JSON). A file on the "
+                                   + "user's disk isn't passed through you: upload_sample files= sends it whole, and "
+                                   + "the server reads it from the stream.");
         }
     }
 
@@ -1330,6 +1336,23 @@ public final class SampleProfiler {
     /// @throws ToolRefusal if it starts as JSON and isn't JSON.
     public static Map<String, Object> profile(final String sample) {
         return profile(sample, MAX_RECORDS);
+    }
+
+    /// [#profile(String, int)] of a named text (a stream's part, say), a refusal saying which text it is of (seen
+    /// in user testing, 2026-11-30: "This starts as JSON but isn't valid JSON" over several streams' parts, naming
+    /// none).
+    ///
+    /// @param name       The text's name, e.g. `stream 7 part 2`.
+    /// @param sample     The text.
+    /// @param maxRecords The most records to profile.
+    /// @return The profile.
+    /// @throws ToolRefusal if it can't be profiled, its message headed by the text's name.
+    public static Map<String, Object> profileNamed(final String name, final String sample, final int maxRecords) {
+        try {
+            return profile(sample, maxRecords);
+        } catch (final ToolRefusal e) {
+            throw new ToolRefusal(name + ": " + e.getMessage());
+        }
     }
 
     /// Profiles a sample.

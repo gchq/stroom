@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.PairMatches;
 import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.sample.HeldText;
+import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -59,7 +60,7 @@ final class HeldKindRecords {
         }
         try {
             final PairMatches matches = PairMatches.create();
-            final Map<String, Object> draft = DraftMapping.draft(List.copyOf(samples.values()), source, null, null,
+            final Map<String, Object> draft = DraftMapping.draft(SampleTexts.asRead(samples), source, null, null,
                     null, null, splitter, null, matches);
             @SuppressWarnings("unchecked") final Map<String, Object> mapping = (Map<String, Object>) draft.get(
                     "mapping");

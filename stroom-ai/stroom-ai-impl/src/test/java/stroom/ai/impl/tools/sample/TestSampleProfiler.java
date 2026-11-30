@@ -194,6 +194,20 @@ class TestSampleProfiler {
     }
 
     @Test
+    void textThatDoesNotParseIsNamedAmongSeveral() {
+        // Seen in user testing (2026-11-30): catalogue_event_types refused "This starts as JSON but isn't valid
+        // JSON" over several streams' parts, naming none of them.
+        final Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("stream 7", "{\"a\": \"1\"}\n{\"a\": \"2\"}\n");
+        texts.put("stream 8 part 2", "{\"a\": \"1\" \"b\": 2}\n");
+
+        assertThatThrownBy(() -> SampleProfiler.profileMany(texts, SampleProfiler.MAX_RECORDS))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageStartingWith("stream 8 part 2: This starts as JSON but isn't valid JSON: ")
+                .hasMessageContaining(" of line 1, near ");
+    }
+
+    @Test
     void textThatStartsAsJsonAndDoesNotParseIsSaidSo() {
         // Seen: a FortiOS JSON file retyped by the agent with \+ in it, profiled as key=value from its records'
         // body.
