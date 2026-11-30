@@ -531,6 +531,15 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         assertThat(rows).hasSize((int) doc.getCsv().getData().lines().count() - 1);
         final VisResult bars = results(response, VisResult.class);
         assertThat((List<?>) JsonUtil.readValue(bars.getJsonData(), Map.class).get("values")).hasSize(rows.size());
+        // Its lanes are days, each drawn over its own day by time of day, as the chat's chart draws them (decided by
+        // the user 2026-11-30); the check finds every lane a day.
+        final Map<String, Object> chartSettings = JsonUtil.readValue(chart.getJson(), Map.class);
+        assertThat(chartSettings).containsEntry("lane", "day").containsEntry("timeOfDay", "true");
+        final Map<String, String> mappings = TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null,
+                false, true);
+        assertThat(ChartCheck.check(ChartKind.TIMELINE, mappings, TimelineDashboardConfig.chartStyle(mappings, null),
+                TimelineDashboardConfig.chartColumns(TimelineDataConnection.LEVELS),
+                new ChartCheck.Sample(header, rows)).warnings()).noneMatch(warning -> warning.contains("Time of Day"));
 
         // The table lists the events of the bar clicked: a theme's piece's, as many as its events column says.
         final QueryComponentSettings eventsQuery = (QueryComponentSettings) componentById(config,
@@ -655,8 +664,10 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         assertThat((List<?>) data.get("values")).hasSize(spans);
         assertThat(((List<?>) data.get("types")).subList(0, 4)).isEqualTo(List.of("DATE_TIME", "DATE_TIME", "TEXT",
                 "TEXT"));
+        // Laned by host, on the period's time.
         assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).containsEntry("detail",
-                TimelineDashboardConfig.DETAIL).containsEntry("id", "span").containsKey("yAxisName");
+                TimelineDashboardConfig.DETAIL).containsEntry("id", "span").containsKey("yAxisName")
+                .doesNotContainKey("timeOfDay");
         // The chart's check passes on the table's rows as the dashboard gives them.
         final List<List<String>> sample = rows.getRows().stream().map(Row::getValues).toList();
         final ChartCheck.Result check = ChartCheck.check(ChartKind.TIMELINE,
