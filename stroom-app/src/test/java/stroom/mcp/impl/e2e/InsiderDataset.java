@@ -103,6 +103,29 @@ final class InsiderDataset {
     static final String CDN = "cdn-edge.example";
     static final String CDN_HOST = "static." + CDN;
     static final String CDN_CATEGORY = "Content Delivery";
+    /// The removable media plant ([#channelActs]): a background person writing files to a device never used before,
+    /// late in the evening.
+    static final String MEDIA_PLANT = "P20003";
+    static final LocalDate MEDIA_DAY = LocalDate.of(2026, 9, 16);
+    static final String NEW_DEVICE = "SanDisk Ultra 128GB";
+    /// The removable media decoy: a background person's approved backup to the same drive each Friday afternoon.
+    static final String MEDIA_DECOY = "P20005";
+    static final String BACKUP_DEVICE = "Backup drive BK-0042";
+    /// The external email plant: a background person archiving files, then mailing them to a personal webmail
+    /// domain in the evening.
+    static final String MAIL_PLANT = "P20004";
+    static final LocalDate MAIL_DAY = LocalDate.of(2026, 9, 17);
+    static final String PERSONAL_MAIL = "mailbox.webmail.example";
+    /// The external email decoy: a background person's routine invoices to a partner's domain on working days.
+    static final String MAIL_DECOY = "P20001";
+    static final String PARTNER_MAIL = "partner-supplier.example";
+    /// The print plant: a background administrator printing documents from a repository they don't usually reach,
+    /// late in the evening.
+    static final String PRINT_PLANT = "P20002";
+    static final LocalDate PRINT_DAY = LocalDate.of(2026, 9, 15);
+    static final String EXECUTIVE_SITE = "sites/executive";
+    /// The print decoy: a background person's weekly finance pack, a large job on Monday mornings.
+    static final String PRINT_DECOY = "P20004";
 
     private static final DateTimeFormatter ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     private static final int MINUTE = 60_000;
@@ -121,6 +144,9 @@ final class InsiderDataset {
     private final List<Act> targetActs = new ArrayList<>();
     private final List<Act> noiseActs = new ArrayList<>();
     private final List<Act> cdnActs = new ArrayList<>();
+    private final List<Act> channelActs = new ArrayList<>();
+    private final List<Map<String, Object>> channelPlants = new ArrayList<>();
+    private final List<Map<String, Object>> channelDecoys = new ArrayList<>();
     private final List<Map<String, Object>> nearMisses = new ArrayList<>();
     private final List<Map<String, Object>> targetPlants = new ArrayList<>();
     private final List<Map<String, Object>> targetNoise = new ArrayList<>();
@@ -144,6 +170,7 @@ final class InsiderDataset {
         dataset.makeTargets();
         dataset.makeNoise();
         dataset.makeCdn();
+        dataset.makeChannels();
         dataset.describePlants();
         return dataset;
     }
@@ -226,6 +253,26 @@ final class InsiderDataset {
         return cdnActs.stream().filter(act -> act.source() == source).toList();
     }
 
+    /// The data-loss channels' events, drawn from a stream of their own so every other event is the same with or
+    /// without them: everyone's routine mail (to colleagues, now and then with an attachment) and small print jobs on
+    /// working days; and the channels' plants and decoys ([#knownAnswer]'s `channels`): files written to a new
+    /// removable device late in the evening ([#MEDIA_PLANT]) against an approved weekly backup ([#MEDIA_DECOY]),
+    /// archives mailed to a personal webmail domain in the evening ([#MAIL_PLANT]) against routine invoices to a
+    /// partner ([#MAIL_DECOY]), and a large print of another repository's documents late in the evening
+    /// ([#PRINT_PLANT]) against a weekly finance pack printed in the morning ([#PRINT_DECOY]). Numbered on from the
+    /// last of their source's [#acts], [#targetActs], [#noiseActs] and [#cdnActs].
+    ///
+    /// @return Them, in time order.
+    List<Act> channelActs() {
+        return channelActs;
+    }
+
+    /// @param source A source.
+    /// @return Its data-loss channels' events, in time order.
+    List<Act> channelActs(final Source source) {
+        return channelActs.stream().filter(act -> act.source() == source).toList();
+    }
+
     /// The known answer: the people (their ids, accounts, organisation, dates), each planted behaviour and decoy with
     /// its dates and what it left, the one-off anomalies, the approved exceptions, and the scenario people's tasks
     /// by day (what they were working on, for the evals).
@@ -274,6 +321,9 @@ final class InsiderDataset {
         map.put("target_events", targetActs.size());
         map.put("near_misses", nearMisses);
         map.put("noise_events", noiseActs.size());
+        map.put("channels", Map.of("plants", channelPlants, "decoys", channelDecoys, "events", channelActs.size(),
+                "what", "the data-loss channels' events (removable media, external email, print), loaded only where "
+                        + "asked"));
         map.put("cdn", Map.of("host", CDN_HOST, "parent", CDN, "events", cdnActs.size(), "what", "every person's "
                                                                                              + "browser's content "
                                                                                              + "delivery network: "
@@ -531,6 +581,229 @@ final class InsiderDataset {
         for (final Act act : made) {
             cdnActs.add(act.numbered(numbers.merge(act.source(), 1, Integer::sum)));
         }
+    }
+
+    // The data-loss channels' events, a stream of their own (its own seeded draw a person-day): everyone's routine
+    // mail and print on working days, and each channel's plant and decoy.
+    private void makeChannels() {
+        final List<Act> made = new ArrayList<>();
+        for (int p = 0; p < people.size(); p++) {
+            final Person person = people.get(p);
+            for (LocalDate day = FIRST_DAY; day.isBefore(END_DAY); day = day.plusDays(1)) {
+                final boolean weekend = day.getDayOfWeek() == DayOfWeek.SATURDAY
+                                        || day.getDayOfWeek() == DayOfWeek.SUNDAY;
+                if (!options.keeps(day) || weekend || person.onLeave(day) || day.isBefore(person.start())
+                    || (person.leaving() != null && day.isAfter(person.leaving()))) {
+                    continue;
+                }
+                final SeededRandom random = new SeededRandom(Math.floorMod(options.seed() * 5_000_011L
+                                                                           + p * 10_061L
+                                                                           + day.toEpochDay() * 47L + 4_242L,
+                        4_294_967_296L));
+                final long midnight = ZonedDateTime.of(day, LocalTime.MIDNIGHT, ZONE).toInstant().toEpochMilli();
+                routineChannels(made, person, day, midnight, random);
+                channelPlants(made, person, day, midnight, random);
+            }
+        }
+        made.sort(Comparator.comparingLong(Act::time).thenComparing(Act::source).thenComparing(Act::personId)
+                .thenComparing(Act::type));
+        final Map<Source, Integer> numbers = new LinkedHashMap<>();
+        for (final Source source : Source.values()) {
+            numbers.put(source, (int) (acts.stream().filter(act -> act.source() == source).count()
+                                       + targetActs.stream().filter(act -> act.source() == source).count()
+                                       + noiseActs.stream().filter(act -> act.source() == source).count()
+                                       + cdnActs.stream().filter(act -> act.source() == source).count()));
+        }
+        for (final Act act : made) {
+            channelActs.add(act.numbered(numbers.merge(act.source(), 1, Integer::sum)));
+        }
+        describeChannels();
+    }
+
+    // A person's routine mail to colleagues (now and then with a file of their work attached) and small print jobs
+    // of their work, in working hours.
+    private void routineChannels(final List<Act> made,
+                                 final Person person,
+                                 final LocalDate day,
+                                 final long midnight,
+                                 final SeededRandom random) {
+        final List<Task> withFiles = Task.forRole(person.role()).stream()
+                .filter(task -> !task.files().isEmpty())
+                .toList();
+        for (int i = random.randint(2, 5); i > 0; i--) {
+            final long at = midnight + (9 * 60 + random.randint(0, 480)) * (long) MINUTE;
+            final Person colleague = random.choice(people);
+            final boolean attached = random.random() < 0.3;
+            final Task task = random.choice(withFiles);
+            made.add(mail(person, day, at, colleague.dotted() + "@" + MAIL_DOMAIN, "Re: " + task.label(), attached
+                    ? task.files().getFirst()
+                    : null, attached
+                    ? 1
+                    : 0, attached
+                    ? random.randint(50_000, 2_000_000)
+                    : 0));
+        }
+        if (random.random() < 0.35) {
+            for (int i = random.randint(1, 2); i > 0; i--) {
+                final Task task = random.choice(withFiles);
+                made.add(print(person, day, midnight + (9 * 60 + random.randint(0, 450)) * (long) MINUTE,
+                        random.choice(task.files()), task.site(), random.randint(1, 15)));
+            }
+        }
+    }
+
+    // The channels' plants and decoys on a person's day, where it is theirs.
+    private void channelPlants(final List<Act> made,
+                               final Person person,
+                               final LocalDate day,
+                               final long midnight,
+                               final SeededRandom random) {
+        if (MEDIA_PLANT.equals(person.id()) && MEDIA_DAY.equals(day)) {
+            // Files written to a device never used before, late in the evening.
+            final long at = midnight + (21 * 60 + 40) * (long) MINUTE;
+            made.add(media(person, day, at, "usb.insert", Map.of("device", NEW_DEVICE, "device_id",
+                    "USB\\VID_0781&PID_5581\\4C530001090717")));
+            for (int i = 0; i < 40; i++) {
+                final String name = "%s %02d.zip".formatted(random.choice(List.of("payments-src", "ledger-design",
+                        "release-keys")), i);
+                made.add(copy(person, day, at + (i + 1) * 20_000L, name, random.randint(2_000_000, 40_000_000)));
+            }
+        }
+        if (MEDIA_DECOY.equals(person.id()) && day.getDayOfWeek() == DayOfWeek.FRIDAY) {
+            // The approved backup to the same drive each Friday afternoon.
+            final long at = midnight + (15 * 60 + random.randint(0, 20)) * (long) MINUTE;
+            made.add(media(person, day, at, "usb.insert", Map.of("device", BACKUP_DEVICE, "device_id",
+                    "USB\\VID_1058&PID_2620\\BK0042")));
+            for (int i = random.randint(10, 20); i > 0; i--) {
+                made.add(copy(person, day, at + i * 30_000L, "Weekly backup %02d.zip".formatted(i),
+                        random.randint(5_000_000, 60_000_000)));
+            }
+        }
+        if (MAIL_PLANT.equals(person.id()) && MAIL_DAY.equals(day)) {
+            // An archive, then three mails with parts of it to a personal webmail domain, in the evening.
+            final long at = midnight + (19 * 60 + 5) * (long) MINUTE;
+            final String archive = "client-records-" + day + ".zip";
+            made.add(new Act(at, Source.ENDPOINT, person.id(), person.logon(Source.ENDPOINT), person.hostOn(day),
+                    "file.archive", Map.of("path", "C:\\Users\\" + person.shortName() + "\\Documents\\"
+                                                    + archive, "name", archive, "size", "64000000", "hash",
+                    hash(archive), "files", "212"), person.organisationOn(day), 0));
+            for (int i = 0; i < 3; i++) {
+                made.add(mail(person, day, at + (15 + i * 8) * (long) MINUTE, person.shortName() + "77@"
+                                                                                + PERSONAL_MAIL, "part " + (i + 1),
+                        "client-records-part" + (i + 1) + ".zip", 1, random.randint(18_000_000, 24_000_000)));
+            }
+        }
+        if (MAIL_DECOY.equals(person.id())) {
+            // Routine invoices to a partner's domain.
+            for (int i = random.randint(1, 2); i > 0; i--) {
+                made.add(mail(person, day, midnight + (11 * 60 + random.randint(0, 240)) * (long) MINUTE,
+                        "accounts@" + PARTNER_MAIL, "Invoice", "Invoice %05d.pdf".formatted(random.randint(1,
+                                99_999)), 1, random.randint(100_000, 900_000)));
+            }
+        }
+        if (PRINT_PLANT.equals(person.id()) && PRINT_DAY.equals(day)) {
+            // Documents from a repository they don't usually reach, late in the evening.
+            final long at = midnight + (22 * 60 + 5) * (long) MINUTE;
+            final List<String> documents = List.of("Executive strategy 2027.pdf", "Board minutes August.pdf",
+                    "Remuneration review.xlsx", "Acquisition shortlist.docx", "Salary bands FY27.xlsx",
+                    "Restructure options.pptx");
+            for (int i = 0; i < documents.size(); i++) {
+                made.add(print(person, day, at + i * 4L * MINUTE, documents.get(i), EXECUTIVE_SITE,
+                        random.randint(30, 45)));
+            }
+        }
+        if (PRINT_DECOY.equals(person.id()) && day.getDayOfWeek() == DayOfWeek.MONDAY) {
+            // The weekly finance pack, a large job on Monday mornings.
+            made.add(print(person, day, midnight + (10 * 60 + random.randint(0, 30)) * (long) MINUTE,
+                    "Weekly finance pack.pdf", "sites/finance", random.randint(140, 170)));
+        }
+    }
+
+    // The known answer's channel plants and decoys.
+    private void describeChannels() {
+        if (people.stream().anyMatch(one -> one.id().equals(MEDIA_PLANT))) {
+            channelPlants.add(plant(MEDIA_PLANT, "removable media", MEDIA_DAY.toString(), MEDIA_DAY.toString(),
+                    List.of("40 files written to a removable device never used before (" + NEW_DEVICE + ") from "
+                            + "21:40 on " + MEDIA_DAY), Map.of("device", NEW_DEVICE, "files", 40)));
+            channelPlants.add(plant(MAIL_PLANT, "external email", MAIL_DAY.toString(), MAIL_DAY.toString(),
+                    List.of("an archive made at 19:05 on " + MAIL_DAY + ", then 3 mails with an attachment each to "
+                            + "the personal webmail domain " + PERSONAL_MAIL + " within the hour"),
+                    Map.of("domain", PERSONAL_MAIL, "mails", 3)));
+            channelPlants.add(plant(PRINT_PLANT, "print volume", PRINT_DAY.toString(), PRINT_DAY.toString(),
+                    List.of("6 print jobs of 30 to 45 pages each from " + EXECUTIVE_SITE + ", a repository they "
+                            + "don't usually reach, from 22:05 on " + PRINT_DAY), Map.of("site", EXECUTIVE_SITE,
+                            "jobs", 6)));
+            channelDecoys.add(decoy(MEDIA_DECOY, "approved backup", FIRST_DAY.toString(),
+                    END_DAY.minusDays(1).toString(), "files written to the approved " + BACKUP_DEVICE + " each "
+                                                     + "Friday afternoon", "approved backup device"));
+            channelDecoys.add(decoy(MAIL_DECOY, "partner mail", FIRST_DAY.toString(), END_DAY.minusDays(1)
+                    .toString(), "invoices mailed to the partner domain " + PARTNER_MAIL + " on working days",
+                    null));
+            channelDecoys.add(decoy(PRINT_DECOY, "weekly finance pack", FIRST_DAY.toString(), END_DAY.minusDays(1)
+                    .toString(), "a 140 to 170 page finance pack printed on Monday mornings", null));
+        }
+    }
+
+    // A mail sent by a person, to one recipient, with so many attachments of so many bytes in all.
+    private static Act mail(final Person person,
+                            final LocalDate day,
+                            final long at,
+                            final String to,
+                            final String subject,
+                            final String attachment,
+                            final int attachments,
+                            final int bytes) {
+        final Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("to", to);
+        fields.put("domain", to.substring(to.indexOf('@') + 1));
+        fields.put("subject", subject);
+        fields.put("attachments", String.valueOf(attachments));
+        if (attachment != null) {
+            fields.put("file", attachment);
+            fields.put("bytes_out", String.valueOf(bytes));
+        }
+        fields.put("app", "Exchange");
+        return new Act(at, Source.CLOUD, person.id(), person.logon(Source.CLOUD), null, "mail.send", fields,
+                person.organisationOn(day), 0);
+    }
+
+    // A print job of a document from a repository, on the person's host.
+    private static Act print(final Person person,
+                             final LocalDate day,
+                             final long at,
+                             final String document,
+                             final String site,
+                             final int pages) {
+        final Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("name", document);
+        fields.put("path", "\\\\fs01\\" + site.replace('/', '\\') + "\\" + document);
+        fields.put("site", site);
+        fields.put("pages", String.valueOf(pages));
+        fields.put("size", String.valueOf(pages * 40_000));
+        fields.put("printer", "prn-" + person.organisationOn(day).toLowerCase(Locale.ROOT) + "-01");
+        return new Act(at, Source.ENDPOINT, person.id(), person.logon(Source.ENDPOINT), person.hostOn(day),
+                "print.job", fields, person.organisationOn(day), 0);
+    }
+
+    // A removable media event on the person's host.
+    private static Act media(final Person person,
+                             final LocalDate day,
+                             final long at,
+                             final String type,
+                             final Map<String, String> fields) {
+        return new Act(at, Source.ENDPOINT, person.id(), person.logon(Source.ENDPOINT), person.hostOn(day), type,
+                fields, person.organisationOn(day), 0);
+    }
+
+    // A file copied from the person's documents to removable media.
+    private static Act copy(final Person person,
+                            final LocalDate day,
+                            final long at,
+                            final String name,
+                            final int size) {
+        return media(person, day, at, "usb.copy", Map.of("path", "C:\\Users\\" + person.shortName()
+                                                                 + "\\Documents\\" + name, "name", name, "to",
+                "E:\\" + name, "size", String.valueOf(size)));
     }
 
     // A fetch from the content delivery network a moment after one of the person's own proxy events, with its

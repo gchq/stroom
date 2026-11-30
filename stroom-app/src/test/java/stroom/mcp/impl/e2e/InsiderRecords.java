@@ -60,7 +60,8 @@ final class InsiderRecords {
             "text", "UserName", "text", "Account", "text", "HostName", "text", "EventDetail", "text", "Action",
             "text", "EventCode", "text", "Process", "text", "WindowTitle", "text", "WindowId", "text", "Object",
             "text", "Destination", "text", "Category", "text", "BytesOut", "long", "SessionId", "text", "Country",
-            "text", "Site", "text", "TargetPersonId", "text", "TargetUserName", "text");
+            "text", "Site", "text", "TargetPersonId", "text", "TargetUserName", "text", "Pages", "long",
+            "Attachments", "long");
 
     /// The fields every source's documents have, by their Elasticsearch type.
     private static final Map<String, String> COMMON = linked(
@@ -76,7 +77,8 @@ final class InsiderRecords {
     private static final Map<Source, Map<String, String>> FIELDS = Map.of(
             Source.ENDPOINT, linked("process.pid", "long", "process.command_line", "keyword", "process.name",
                     "keyword", "window.title", "keyword", "window.id", "keyword", "file.path", "keyword", "file.name",
-                    "keyword", "file.size", "long", "file.hash.sha256", "keyword", "device.name", "keyword"),
+                    "keyword", "file.size", "long", "file.hash.sha256", "keyword", "device.name", "keyword",
+                    "file.directory", "keyword", "print.pages", "long", "printer.name", "keyword"),
             Source.PROXY, linked("destination.domain", "keyword", "destination.ip", "ip", "url.original", "keyword",
                     "url.category", "keyword", "http.request.method", "keyword", "source.bytes", "long",
                     "destination.bytes", "long", "process.name", "keyword", "network.access", "keyword"),
@@ -84,7 +86,9 @@ final class InsiderRecords {
                     "source.bytes", "long", "destination.bytes", "long"),
             Source.CLOUD, linked("source.ip", "ip", "source.geo.country_iso_code", "keyword", "file.name", "keyword",
                     "file.size", "long", "cloud.site", "keyword", "record.id", "keyword", "cloud.app", "keyword",
-                    "user.target.id", "keyword", "user.target.name", "keyword", "group.name", "keyword"),
+                    "user.target.id", "keyword", "user.target.name", "keyword", "group.name", "keyword",
+                    "email.to.address", "keyword", "email.to.domain", "keyword", "email.subject", "keyword",
+                    "email.attachments.count", "long", "email.attachments.file.size", "long"),
             Source.PAM, linked("session.id", "keyword", "destination.domain", "keyword", "network.protocol",
                     "keyword", "secret.name", "keyword"));
     private static final DateTimeFormatter NETSCALER = DateTimeFormatter.ofPattern("MM/dd/yyyy:HH:mm:ss 'GMT'")
@@ -166,6 +170,9 @@ final class InsiderRecords {
                 putLong(doc, "file.size", act.field("size"));
                 put(doc, "file.hash.sha256", act.field("hash"));
                 put(doc, "device.name", act.field("device"));
+                put(doc, "file.directory", act.field("site"));
+                putLong(doc, "print.pages", act.field("pages"));
+                put(doc, "printer.name", act.field("printer"));
             }
             case PROXY -> {
                 put(doc, "destination.domain", act.field("domain"));
@@ -199,6 +206,13 @@ final class InsiderRecords {
                     doc.put("user.target.name", normalised(act.field("target_account")));
                 }
                 put(doc, "group.name", act.field("group"));
+                put(doc, "email.to.address", act.field("to"));
+                put(doc, "email.to.domain", act.field("domain"));
+                put(doc, "email.subject", act.field("subject"));
+                putLong(doc, "email.attachments.count", act.field("attachments"));
+                putLong(doc, "email.attachments.file.size", "mail.send".equals(act.type())
+                        ? act.field("bytes_out")
+                        : null);
             }
             case PAM -> {
                 put(doc, "session.id", act.field("session"));
@@ -258,6 +272,8 @@ final class InsiderRecords {
         putText(record, "TargetUserName", act.field("target_account") == null
                 ? null
                 : normalised(act.field("target_account")));
+        putText(record, "Pages", act.field("pages"));
+        putText(record, "Attachments", act.field("attachments"));
         return record;
     }
 
@@ -276,6 +292,8 @@ final class InsiderRecords {
             case "log.clear" -> "Delete";
             case "web" -> "Network";
             case "download" -> "Export";
+            case "print.job" -> "Print";
+            case "mail.send" -> "Send";
             default -> "View";
         };
     }
@@ -364,6 +382,18 @@ final class InsiderRecords {
                                 + data(act, List.of("app")) + "</Authorise>";
             case "mfa.add" -> "<Update><After>" + targetUser(act) + "</After>" + data(act, List.of("device", "app"))
                               + "</Update>";
+            case "print.job" -> "<Print><Action>CreateJob</Action><PrintJob><Document><Title>"
+                                + escape(act.field("name")) + "</Title><Path>" + escape(act.field("path"))
+                                + "</Path></Document><Pages>" + act.field("pages") + "</Pages><Size>"
+                                + act.field("size") + "</Size></PrintJob><Printer><Name>"
+                                + escape(act.field("printer")) + "</Name></Printer>" + data(act, List.of("site"))
+                                + "</Print>";
+            case "mail.send" -> "<Send><Source><User><Id>" + escape(act.account()) + "</Id></User></Source>"
+                                + "<Destination><User><EmailAddress>" + escape(act.field("to"))
+                                + "</EmailAddress></User></Destination><Payload><Email><To><EmailAddress>"
+                                + escape(act.field("to")) + "</EmailAddress></To><Subject>"
+                                + escape(act.field("subject")) + "</Subject></Email></Payload>"
+                                + data(act, List.of("attachments", "file", "bytes_out", "app")) + "</Send>";
             default -> throw new IllegalArgumentException("No XML for " + act.type());
         };
     }
@@ -762,6 +792,8 @@ final class InsiderRecords {
             case "password.reset" -> "ResetPassword";
             case "group.add" -> "AddGroup";
             case "mfa.add" -> "AddMfaDevice";
+            case "print.job" -> "Print";
+            case "mail.send" -> "Send";
             default -> act.type();
         };
     }

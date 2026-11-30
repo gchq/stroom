@@ -71,6 +71,18 @@ abstract class AbstractInsiderE2eTest extends AbstractE2eTest {
     /// @param cdn     True to load the content delivery network's fetches too.
     /// @return The dataset and where each source went.
     Loaded load(final Options options, final boolean cdn) {
+        return load(options, cdn, false);
+    }
+
+    /// Loads the dataset into the test node and Stroom, with everyone's content delivery network fetches
+    /// ([InsiderDataset#cdnActs]) and the data-loss channels' events ([InsiderDataset#channelActs]) after the events
+    /// done to people, each numbered on from those before it, where asked.
+    ///
+    /// @param options  What to generate.
+    /// @param cdn      True to load the content delivery network's fetches too.
+    /// @param channels True to load the data-loss channels' events too (removable media, mail, print).
+    /// @return The dataset and where each source went.
+    Loaded load(final Options options, final boolean cdn, final boolean channels) {
         node = ElasticTestNode.getOrSkip();
         final InsiderDataset dataset = InsiderDataset.generate(options);
         final DocRef cluster = liveElasticCluster(node, "E2E insider cluster " + System.nanoTime());
@@ -86,6 +98,14 @@ abstract class AbstractInsiderE2eTest extends AbstractE2eTest {
                 final List<Act> fetches = dataset.cdnActs(source);
                 for (int i = 0; i < fetches.size(); i++) {
                     acts.add(fetches.get(i).numbered(from + i + 1));
+                }
+            }
+            if (channels) {
+                // Numbered on from the rest, so each event's place in the stream is its EventId.
+                final int from = acts.size();
+                final List<Act> channelEvents = dataset.channelActs(source);
+                for (int i = 0; i < channelEvents.size(); i++) {
+                    acts.add(channelEvents.get(i).numbered(from + i + 1));
                 }
             }
             if (acts.isEmpty()) {

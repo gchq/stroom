@@ -103,7 +103,9 @@ final class EvalQuestionRecords {
     ///               `targets: true`, the events done to people by others too ([InsiderDataset#targetActs], with
     ///               `TargetPersonId` and `TargetUserName`), after the rest; with `noise: true`, the background
     ///               people's archives and personal cloud use ([InsiderDataset#noiseActs]), after those; with
-    ///               `cdn: true`, everyone's content delivery network fetches ([InsiderDataset#cdnActs]), last.
+    ///               `cdn: true`, everyone's content delivery network fetches ([InsiderDataset#cdnActs]), after
+    ///               those; with `channels: true`, the data-loss channels' events ([InsiderDataset#channelActs]:
+    ///               removable media, mail and print, with `Pages` and `Attachments`), last.
     ///             * `timeline_scenes`: the records of one of the timeline cases' `scene`s ([EvalTimelineScenes]),
     ///               jittered by the `seed`.
     /// @return The records, each its values by column.
@@ -161,6 +163,9 @@ final class EvalQuestionRecords {
         }
         if (Boolean.TRUE.equals(spec.get("cdn"))) {
             acts.addAll(dataset.cdnActs());
+        }
+        if (Boolean.TRUE.equals(spec.get("channels"))) {
+            acts.addAll(dataset.channelActs());
         }
         return acts.stream()
                 .filter(act -> sources.isEmpty() || sources.contains(act.source().key()))

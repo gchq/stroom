@@ -29,6 +29,7 @@ import org.xml.sax.InputSource;
 
 import java.io.StringReader;
 import java.nio.file.Path;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
@@ -368,6 +369,108 @@ class TestInsiderDataset {
         assertThat(reduced.cdnActs(Source.PROXY)).extracting(Act::number).first().isEqualTo((int) proxy + 1);
         assertThat((Map<String, Object>) everyDay.knownAnswer().get("cdn")).containsEntry("parent",
                 InsiderDataset.CDN).containsEntry("events", everyDay.cdnActs().size());
+        // And the other events are the same with or without them: the acts' fingerprint is unchanged.
+        assertThat(fingerprint(reduced.acts())).isEqualTo("de49b640/21100");
+    }
+
+    @Test
+    void theDataLossChannelsAreAStreamOfTheirOwnWithTheirPlantsAndDecoys() throws Exception {
+        final InsiderDataset reduced = InsiderDataset.generate(Options.reduced());
+        // The reduced days hold every day's.
+        assertThat(reduced.channelActs().stream().map(TestInsiderDataset::withoutNumber).toList())
+                .isEqualTo(everyDay.channelActs().stream()
+                        .filter(act -> Options.reduced().keeps(day(act)))
+                        .map(TestInsiderDataset::withoutNumber)
+                        .toList());
+        assertThat(everyDay.channelActs()).isNotEmpty().allSatisfy(act ->
+                assertThat(act.type()).isIn("usb.insert", "usb.copy", "file.archive", "mail.send", "print.job"));
+        // Numbered on after their source's own, done-to-them, noise and content delivery network events.
+        for (final Source source : List.of(Source.ENDPOINT, Source.CLOUD)) {
+            final long before = reduced.acts(source).size() + reduced.targetActs(source).size()
+                                + reduced.noiseActs(source).size() + reduced.cdnActs(source).size();
+            assertThat(reduced.channelActs(source)).extracting(Act::number).first().isEqualTo((int) before + 1);
+        }
+
+        // Removable media: 40 files to a device never used before, late in the evening; the decoy's approved drive
+        // each Friday afternoon, and no one else's device.
+        final List<Act> media = everyDay.channelActs().stream().filter(act -> act.type().startsWith("usb.")).toList();
+        assertThat(media).filteredOn(act -> InsiderDataset.MEDIA_PLANT.equals(act.personId())).allSatisfy(act -> {
+            assertThat(day(act)).isEqualTo(InsiderDataset.MEDIA_DAY);
+            assertThat(local(act).getHour()).isEqualTo(21);
+        }).extracting(Act::type).containsOnlyOnce("usb.insert").filteredOn("usb.copy"::equals).hasSize(40);
+        assertThat(media).filteredOn(act -> "usb.insert".equals(act.type())).extracting(act -> act.field("device"))
+                .containsOnly(InsiderDataset.NEW_DEVICE, InsiderDataset.BACKUP_DEVICE).containsOnlyOnce(
+                        InsiderDataset.NEW_DEVICE);
+        assertThat(media).filteredOn(act -> InsiderDataset.BACKUP_DEVICE.equals(act.field("device")))
+                .allSatisfy(act -> {
+                    assertThat(act.personId()).isEqualTo(InsiderDataset.MEDIA_DECOY);
+                    assertThat(day(act).getDayOfWeek()).isEqualTo(DayOfWeek.FRIDAY);
+                    assertThat(local(act).getHour()).isEqualTo(15);
+                }).hasSizeGreaterThan(40);
+        assertThat(media).extracting(Act::personId).containsOnly(InsiderDataset.MEDIA_PLANT,
+                InsiderDataset.MEDIA_DECOY);
+
+        // External email: routine mail stays in the organisation; the partner's invoices are the decoy's; the plant's
+        // archive is mailed in three parts to a personal domain within the hour, in the evening.
+        final List<Act> mail = everyDay.channelActs().stream().filter(act -> "mail.send".equals(act.type())).toList();
+        assertThat(mail).extracting(act -> act.field("domain")).containsOnly(InsiderDataset.MAIL_DOMAIN,
+                InsiderDataset.PARTNER_MAIL, InsiderDataset.PERSONAL_MAIL);
+        assertThat(mail).filteredOn(act -> InsiderDataset.PARTNER_MAIL.equals(act.field("domain")))
+                .extracting(Act::personId).containsOnly(InsiderDataset.MAIL_DECOY);
+        final List<Act> personal = mail.stream()
+                .filter(act -> InsiderDataset.PERSONAL_MAIL.equals(act.field("domain")))
+                .toList();
+        assertThat(personal).hasSize(3).allSatisfy(act -> {
+            assertThat(act.personId()).isEqualTo(InsiderDataset.MAIL_PLANT);
+            assertThat(day(act)).isEqualTo(InsiderDataset.MAIL_DAY);
+            assertThat(act.field("attachments")).isEqualTo("1");
+            assertThat(Long.parseLong(act.field("bytes_out"))).isGreaterThan(10_000_000L);
+        });
+        final List<Act> archives = everyDay.channelActs().stream().filter(act -> "file.archive".equals(act.type()))
+                .toList();
+        assertThat(archives).singleElement().extracting(Act::personId).isEqualTo(InsiderDataset.MAIL_PLANT);
+        final Act archive = archives.getFirst();
+        assertThat(personal.getFirst().time() - archive.time()).isBetween(0L, 60 * 60_000L);
+
+        // Print: the plant's six jobs from the executive repository late in the evening; the decoy's large weekly
+        // pack on Monday mornings; everyone else's jobs small and in working hours.
+        final List<Act> print = everyDay.channelActs().stream().filter(act -> "print.job".equals(act.type())).toList();
+        assertThat(print).filteredOn(act -> InsiderDataset.EXECUTIVE_SITE.equals(act.field("site"))).hasSize(6)
+                .allSatisfy(act -> {
+                    assertThat(act.personId()).isEqualTo(InsiderDataset.PRINT_PLANT);
+                    assertThat(day(act)).isEqualTo(InsiderDataset.PRINT_DAY);
+                    assertThat(local(act).getHour()).isEqualTo(22);
+                });
+        assertThat(print).filteredOn(act -> Integer.parseInt(act.field("pages")) > 100).allSatisfy(act -> {
+            assertThat(act.personId()).isEqualTo(InsiderDataset.PRINT_DECOY);
+            assertThat(day(act).getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY);
+            assertThat(local(act).getHour()).isEqualTo(10);
+        }).isNotEmpty();
+        assertThat(print).filteredOn(act -> !InsiderDataset.EXECUTIVE_SITE.equals(act.field("site")))
+                .allSatisfy(act -> assertThat(local(act).getHour()).isBetween(9, 17));
+
+        // The known answer names them; every render works.
+        final Map<String, Object> channels = (Map<String, Object>) everyDay.knownAnswer().get("channels");
+        assertThat((List<Map<String, Object>>) channels.get("plants")).extracting(plant -> plant.get("person_id"))
+                .containsExactly(InsiderDataset.MEDIA_PLANT, InsiderDataset.MAIL_PLANT, InsiderDataset.PRINT_PLANT);
+        assertThat((List<Map<String, Object>>) channels.get("decoys")).extracting(decoy -> decoy.get("person_id"))
+                .containsExactly(InsiderDataset.MEDIA_DECOY, InsiderDataset.MAIL_DECOY, InsiderDataset.PRINT_DECOY);
+        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        for (final Act act : reduced.channelActs()) {
+            factory.newDocumentBuilder().parse(new InputSource(new StringReader(InsiderRecords.eventXml(act))));
+            final Map<String, Object> doc = InsiderRecords.document(act, 7);
+            assertThat(InsiderRecords.mapping(act.source())).containsKeys(doc.keySet().stream()
+                    .filter(key -> !"_id".equals(key)).toArray(String[]::new));
+            assertThat(InsiderRecords.FLAT_COLUMNS).containsKeys(InsiderRecords.flat(act).keySet()
+                    .toArray(String[]::new));
+        }
+        final Act sent = personal.getFirst();
+        assertThat(InsiderRecords.document(sent, 7)).containsEntry("email.to.domain", InsiderDataset.PERSONAL_MAIL)
+                .containsEntry("email.attachments.count", 1L).containsEntry("event.action", "Send");
+        assertThat(InsiderRecords.flat(sent)).containsEntry("Destination", InsiderDataset.PERSONAL_MAIL)
+                .containsEntry("Attachments", "1").containsEntry("EventDetail", "Send");
+        assertThat(InsiderRecords.flat(print.getFirst())).containsKeys("Pages", "Site").containsEntry("EventDetail",
+                "Print");
         // And the other events are the same with or without them: the acts' fingerprint is unchanged.
         assertThat(fingerprint(reduced.acts())).isEqualTo("de49b640/21100");
     }
