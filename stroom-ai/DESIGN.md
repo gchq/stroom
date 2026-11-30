@@ -1883,6 +1883,13 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Dashboard day lanes and colours (decided by the user 2026-11-30)**: day lanes are drawn as the chat's are: the
+  `timeline` kind's `timeOfDay` setting (on where the levels are laned by `day`; not for weeks, themes, hosts or
+  combined) draws each lane over 00:00 to 24:00 of its own day in the dashboard's time zone, each bar at its time of
+  day, a bar past midnight cut there and continued in the next day's lane; tooltips and a click keep the bar's real
+  start and end; no range tool then; lanes that aren't days fall back to the period's time, the render report and the
+  chart check saying so (a bar outside its lane's day in the viewer's zone is left out and counted). The chart colours
+  8 values before Other (`maxCategories`, set by TimelineDashboardConfig), as the chat's legend shows.
 * **Chats 204 and 205 fixes (decided by the user 2026-11-30)**: (1) a catch-all no sample record reaches gets no
   section in the field mapping documentation: one sentence under the event types says its records are written as
   EventDetail/Unknown, their fields as Data. (2) `esql_query`: a refusal is quoted where its `line L:C` points, in the
@@ -1939,7 +1946,8 @@ is the user's choice.
   (`RecordSplitter.xmlRecord`; context lookups' record fields). An XML element's leading and trailing spaces are kept
   by every reader, as Stroom's XML parser keeps them; a CSV field's are trimmed, as the Data Splitter trims them
   (`DS3Parser.normaliseBuffer`; both asserted in TestE2eAwkwardCharacters and the parity test); held XML inside a JSON
-  field (`LocalCheck.addXmlFields`) still strips them. The draft and `LocalCheck`'s JSON path read the text through
+  field (`LocalCheck.addXmlFields`) keeps a leaf's too, as `mcp:parse-xml()` reads it (a blank leaf an empty
+  value; TestConditionParity). The draft and `LocalCheck`'s JSON path read the text through
   `StroomInput.asParsed` as the other readers do. A child stream's text (propose_context_lookup's Context) read to
   its limit is cut back to a line end, as a part's head is.
 * **By action, levels by host, view default (decided by the user 2026-11-30)**: when the naming side call names a
