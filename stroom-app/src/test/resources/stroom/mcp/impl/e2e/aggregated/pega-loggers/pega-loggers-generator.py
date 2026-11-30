@@ -200,7 +200,8 @@ for i in range(600):
                              "fields": {"orig_rt": orig_ns, "collector": r.choice(["fwd-01", "fwd-02"]),
                                         "env": "prod"},
                              "event": json.dumps(inner)}))
-# Three App records after the rest, written without the seeded randomness so the records before them don't change:
+# Three App records in a file of their own (pega-loggers-multiline.log; pega-loggers.log's bytes are pinned for eval
+# case 66), written after the rest without the seeded randomness:
 # each holds a value over several lines, escaped inside `event` (seen in user testing, 2026-11-30: a one-record part
 # whose record held an escaped stack trace was unescaped as a model's text and refused as not JSON). Two Java stack
 # traces, and a SOAP XML fragment logged with its line breaks.
@@ -217,6 +218,7 @@ MULTI_LINE = [
     (DB, "INFO", FRAGMENT, {}),
     (EXEC, "ERROR", "Activity ResolveCase failed", {"stackTrace": TRACE.replace("W-1042", "W-1077")}),
 ]
+multi_line = []
 for n, (logger, level, message, more) in enumerate(MULTI_LINE):
     t += dt.timedelta(seconds=2)
     stamp = t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
@@ -227,9 +229,11 @@ for n, (logger, level, message, more) in enumerate(MULTI_LINE):
              "RequestorId": "H" + format(n + 1, "032X"), "userid": users[n],
              "CorrelationId": str(uuid.UUID(int=n + 1)), "message": message}
     inner.update(more)
-    lines.append(json.dumps({"time": int(t.timestamp() * 1000), "host": node, "service": "pega-platform",
+    multi_line.append(json.dumps({"time": int(t.timestamp() * 1000), "host": node, "service": "pega-platform",
                              "fields": {"orig_rt": int(t.timestamp()) * 1_000_000_000, "collector": "fwd-01",
                                         "env": "prod"},
                              "event": json.dumps(inner)}))
 with open(f"{out}/pega-loggers.log", "w") as f:
     f.write("\n".join(lines) + "\n")
+with open(f"{out}/pega-loggers-multiline.log", "w") as f:
+    f.write("\n".join(multi_line) + "\n")

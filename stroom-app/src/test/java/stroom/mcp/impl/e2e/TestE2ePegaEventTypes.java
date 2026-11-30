@@ -52,6 +52,9 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
     private static final String READING = "event>log_type";
     private static final List<String> SCOPE = List.of("Integration", "Security");
     private static final String SAMPLE = "aggregated/pega-loggers/pega-loggers.log";
+    /// Records whose event holds a value over several lines, escaped (made by the same generator, apart: the sample's
+    /// bytes are pinned for eval case 66).
+    private static final String MULTI_LINE_SAMPLE = "aggregated/pega-loggers/pega-loggers-multiline.log";
     private static final String LOGGER = "event.logger_name";
     private static final String MESSAGE = "event.message";
     private static final String EVENT_TYPE = "event.eventType";
@@ -191,7 +194,7 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
         // Seen in user testing (2026-11-30): a shipper's JSON lines, a stream's part of one record whose event held
         // an escaped stack trace; survey_feed and fetch_events read it, and every catalogue_event_types call refused
         // "This starts as JSON but isn't valid JSON", the stream's text unescaped as if a model had sent it.
-        final String text = textResource(SAMPLE);
+        final String text = textResource(MULTI_LINE_SAMPLE);
         int n = 0;
         // The record holding a stack trace, and the one holding a SOAP XML fragment logged with its line breaks.
         for (final String marker : List.of("W-1042", "C-50211</clm:CaseId>\\\\n")) {
