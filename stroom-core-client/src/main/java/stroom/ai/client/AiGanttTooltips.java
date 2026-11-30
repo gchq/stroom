@@ -75,7 +75,7 @@ final class AiGanttTooltips {
     /// The title of the button copying a pinned tooltip's name.
     static final String COPY_LABEL = "Copy label";
     /// The title of a button copying one of a pinned tooltip's times.
-    static final String COPY_UTC_LABEL = "Copy as UTC, Stroom's date format";
+    static final String COPY_UTC_LABEL = "Copy as UTC";
     // Keeps a copy button on the line of the word before it.
     private static final String WORD_JOINER = "&#8288;";
     /// The class of a hover tooltip's content (not pinned): see-through, letting the pointer through.
