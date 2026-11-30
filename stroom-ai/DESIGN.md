@@ -1831,7 +1831,8 @@ is the user's choice.
   100 level-1 bars into Other); a block without it is coloured by name as before. Opening a bar's events from its
   pinned tooltip closes the tooltip and lets the bar go.
 * **Chats 198 and 199 notes (decided by the user 2026-11-29)**:
-  * `view` defaults to `both` (chat 198's call gave none and drew spans only, no effort form, no Detail drop-down).
+  * `view` defaulted to `both` (chat 198's call gave none and drew spans only, no effort form, no Detail drop-down);
+    since 2026-11-30 it defaults to `levels` (see "By action, levels by host, view default").
   * A timeline covers at most 30 days unless the user agrees in the tool's form ("This timeline would cover N days,
     more than the 30 a timeline covers unless you ask for more. Which period?": All N days (first – last day) / The
     30 days ending its last day / Cancel; reworded 2026-11-29 after chat 201's "Build it" read oddly); with no form to show, past 30 is refused and the most
@@ -1882,6 +1883,27 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **By action, levels by host, view default (decided by the user 2026-11-30)**: when the naming side call names a
+  theme or a task it also picks that row's action from the actions its events have (each named entry is given
+  `actions`, its events' actions as their labels give them, most first with counts, at most 10; the answer is
+  `[name, reason, action]`); a pick not offered, or none, keeps the commonest (`leadAction`); every piece of a named
+  theme and every part of a named task take the pick; activities and rows labelled in code keep their commonest. The
+  pick is cached with the name; the cache key leaves the actions out, so an earlier answer is still found and keeps
+  the commonest. (Chat 203: all 110 theme pieces were View, though named Edit / Write / Draft / Run, reads and window
+  focus always outnumbering writes.) `view` defaults to `levels`: one chart, whose Activities level holds the spans
+  (one request drew a levels chart and a spans-by-host chart with no Detail, Colours, Show links or pinning, so its
+  spans' events couldn't be opened); `spans` and `both` still draw the spans chart, and a call naming no view but
+  lanes only the spans view draws (account, source, a pair, a field, an XML path) draws the spans. `lanes: host` with
+  view `levels` (or `both`) lanes the levels chart by host, continuous in time (`Cut.HOST`): each theme is a piece per
+  host (else source) its members were on (`a1`, `a1_2`, one series), holding only that host's spans, items and
+  events (its row's `how` `characterisation, by host`, so its events dialog lists only its host's); its tasks are cut
+  per host under that host's piece, its activities in their host's lane; rows with no host laned by source, as the
+  spans view names them; themes.csv stays one row per stretch across hosts; dashboards lane the levels by `lane`,
+  titled Host. Source, account, a pair and fields stay the spans view's ("the levels view's lanes are day, theme, host
+  or combined"). Headless round fixes: a task in no theme crossing a cut in day (or week) rows is cut there (`t5`,
+  `t5_2`), each part holding its events in its time and its day's activity pieces, a redraw keeping its parts; a bar
+  widened to the 2px minimum is shifted left to end at its parent's end; the period-role warning follows the Sources
+  list after a blank line.
 * **Stream text read as it is; the source type form asked once (external testing 2026-11-30)**: texts read from
   streams reach the draft exactly as stored (`SampleTexts.ReadTexts`, from `CatalogueReading` and
   `draft_translation_mapping`): only a model's samples are taken as possibly escaped twice, and not when they already
