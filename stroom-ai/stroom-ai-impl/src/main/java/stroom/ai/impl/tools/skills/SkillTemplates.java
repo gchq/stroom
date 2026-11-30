@@ -39,7 +39,10 @@ final class SkillTemplates {
             "activity-comparison",
             "leaver-review",
             "privileged-user-review",
-            "alert-triage");
+            "alert-triage",
+            "removable-media",
+            "external-email",
+            "print-volume");
     private static final String ROOT = "skill-templates/";
 
     private SkillTemplates() {
