@@ -58,6 +58,11 @@ public final class SampleTexts {
     private static final Pattern CUT = ToolText.re("truncated at \\d[\\d,]* (?:characters|chars|bytes|lines)|"
                                                  + "\\[\\.\\.\\.\\s*(?:\\d[\\d,]* (?:more )?(?:characters|lines|bytes)"
                                                  + "|truncated)", Pattern.CASE_INSENSITIVE);
+    private static final List<Pattern> RECORD_STARTS = SampleProfiler.RECORD_STARTS.stream().map(ToolText::re)
+            .toList();
+    private static final String DELIMITERS = ",\t|;";
+    // A line of key=value pairs starts with one (a Windows path's piece, "ew x=2" of C:\new, doesn't).
+    private static final Pattern PAIR_FIRST = ToolText.re("\\s*[\\w.-]+=");
     private static final Pattern TOKEN_SEPARATORS = ToolText.re("[,\\n;]+");
     private static final List<String> NAME_KEYS = List.of("name", "file", "filename", "file_name", "path");
     private static final List<String> TEXT_KEYS = List.of("text", "content", "contents", "data", "sample");
@@ -75,14 +80,18 @@ public final class SampleTexts {
 
     /// @param sample A sample's text, or null.
     /// @param name   What the sample is called in the message, e.g. `sample` or `samples[0]`.
-    /// @return Why the text is not sample data (empty, a file path or list of paths, an attachment reference, or a
-    /// file a reader cut short), or null when it is.
+    /// @return Why the text is not sample data (empty, escaped twice, a file path or list of paths, an attachment
+    /// reference, or a file a reader cut short), or null when it is.
     public static String whyNotData(final String sample, final String name) {
         final String text = ToolText.strip(sample == null
                 ? ""
                 : sample);
         if (text.isEmpty()) {
             return name + " is empty: pass the file's text";
+        }
+        final String twice = escapedTwice(text, name);
+        if (twice != null) {
+            return twice;
         }
         final Matcher cut = CUT.matcher(text);
         if (cut.find()) {
@@ -135,15 +144,45 @@ public final class SampleTexts {
                + "file's whole text as a single JSON string (newlines escaped as \\n, quotes as \\\"), not an object.";
     }
 
-    // A text sent with its newlines escaped twice (literal \n, no line breaks) has them restored; not one that
-    // parses as JSON as it is, whose \n and \" are its own strings' escapes (seen in user testing, 2026-11-30: a
-    // JSON line holding JSON text with an escaped stack trace, broken by unescaping). With no line break in it, such
-    // a text is one JSON line or none, so it is parsed whole.
-    private static String unescape(final String text) {
-        if (!ToolText.strip(text).contains("\n") && ToolText.count(text, "\\n") >= 2 && !parsesAsJson(text)) {
-            return text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"");
+    // A text a model sent with its line breaks escaped twice: one line holding at least two literal \n escapes, not
+    // JSON as it is (whose \n are its own strings' escapes: seen in user testing, 2026-11-30, a JSON line holding an
+    // escaped stack trace), which read with its escapes restored is records alike: every line JSON, XML, key=value
+    // pairs from its start, a time at its start, or as many of one delimiter. One-line data whose backslashes are its own (a
+    // Windows path such as C:\new\temp in a key=value, CSV or XML record) restores to lines unlike each other, and
+    // is read as it is. Decided with the user (2026-11-30): refused, never repaired, so no text is silently changed.
+    private static String escapedTwice(final String text, final String name) {
+        final String stripped = ToolText.strip(text);
+        if (stripped.indexOf('\n') >= 0 || stripped.indexOf('\r') >= 0 || ToolText.count(stripped, "\\n") < 2
+            || parsesAsJson(stripped)) {
+            return null;
         }
-        return text;
+        final String restored = stripped.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+                .replace("\\\"", "\"");
+        final List<String> lines = ToolText.nonBlankLines(restored);
+        if (lines.size() < 2 || !alike(lines)) {
+            return null;
+        }
+        return name + " looks escaped twice: it is one line whose " + ToolText.count(stripped, "\\n") + " literal "
+               + "\\n escapes read as line breaks give " + lines.size() + " records alike, so its line breaks were "
+               + "escaped once more than the data's own. Send the text with real line breaks, or upload the file "
+               + "with upload_sample files=[its path] (it then goes from the user's disk to Stroom whole, not "
+               + "through you).";
+    }
+
+    // True if the lines read as records of one format: each JSON, each XML, each key=value pairs from its start, each
+    // starting with a time, or each holding as many (at least one) of one delimiter.
+    private static boolean alike(final List<String> lines) {
+        return lines.stream().allMatch(SampleTexts::parsesAsJson)
+               || lines.stream().allMatch(line -> ToolText.strip(line).startsWith("<"))
+               || lines.stream().allMatch(line -> PAIR_FIRST.matcher(line).lookingAt())
+               || RECORD_STARTS.stream().anyMatch(start -> lines.stream().allMatch(line -> start.matcher(line)
+                .lookingAt()))
+               || DELIMITERS.chars().anyMatch(delimiter -> sameCount(lines, (char) delimiter));
+    }
+
+    private static boolean sameCount(final List<String> lines, final char delimiter) {
+        final long first = lines.getFirst().chars().filter(c -> c == delimiter).count();
+        return first > 0 && lines.stream().allMatch(line -> line.chars().filter(c -> c == delimiter).count() == first);
     }
 
     // True if the text is one JSON document as it is.
@@ -185,7 +224,7 @@ public final class SampleTexts {
     /// @param samples The samples argument as the call gave it: a [Map], a [List], a [String] or null; or texts read
     ///                already ([#asRead(Map)]), taken exactly as they are.
     /// @param single  A single sample given apart (named `sample` unless the samples have one so named), or null.
-    /// @return The samples by name, their doubly escaped newlines restored (never those read already).
+    /// @return The samples by name, as they were given.
     /// @throws ToolRefusal if they arrived broken, or one isn't sample data.
     public static Map<String, String> asNamedSamples(final Object samples, final String single) {
         if (samples instanceof final ReadTexts read) {
@@ -227,7 +266,7 @@ public final class SampleTexts {
                                       + typeName(entry.getValue()));
             }
             checkSample(text, entry.getKey());
-            out.put(entry.getKey(), unescape(text));
+            out.put(entry.getKey(), text);
         }
         return out;
     }

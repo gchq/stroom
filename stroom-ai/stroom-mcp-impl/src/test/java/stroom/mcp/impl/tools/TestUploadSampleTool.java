@@ -243,6 +243,18 @@ class TestUploadSampleTool {
     }
 
     @Test
+    void aSampleEscapedTwiceIsRefusedAndNotStored() {
+        // Decided with the user (2026-11-30): stored as given, it read as one record everywhere but the draft, which
+        // repaired it.
+        feeds.buildFeed("acme", "FEED");
+
+        assertThat(call("{\"feed\": \"FEED\", \"sample\": \"a=1 b=2\\\\na=3 b=4\\\\na=5 b=6\"}").text())
+                .contains("sample looks escaped twice", "Send the text with real line breaks",
+                        "upload_sample files=[its path]");
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
     void theFeedSaysHowTheUserSendsAFileThemselves() {
         final String said = UploadSampleTool.sentByUser(StroomLinks.absolute("https://stroom.example"),
                 new DocRef(FeedDoc.TYPE, "f1", "FORTIOS-EVENTS-V1.0"));

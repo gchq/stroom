@@ -91,14 +91,20 @@ class TestSampleTexts {
     }
 
     @Test
-    void aListOfNamedTextsAndDoublyEscapedNewlinesAreRead() {
+    void aListOfNamedTextsIsReadAndADoublyEscapedOneIsRefused() {
         final Map<String, String> expected = new LinkedHashMap<>();
         expected.put("fw.log", FORTIOS);
         expected.put("sample 2", FORTIOS);
 
         assertThat(SampleTexts.asNamedSamples(List.of(named("fw.log", FORTIOS), FORTIOS), null)).isEqualTo(expected);
-        assertThat(SampleTexts.asNamedSamples(List.of("a,b\\n1,2\\n3,4"), null))
-                .isEqualTo(Map.of("sample 1", "a,b\n1,2\n3,4"));
+        // Decided with the user (2026-11-30): refused with what to send instead, never repaired.
+        assertThatThrownBy(() -> SampleTexts.asNamedSamples(List.of("a,b\\n1,2\\n3,4"), null))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessage("sample 1 looks escaped twice: it is one line whose 2 literal \\n escapes read as line "
+                            + "breaks give 3 records alike, so its line breaks were escaped once more than the data's "
+                            + "own. Send the text with real line breaks, or upload the file with upload_sample "
+                            + "files=[its path] (it then goes from the user's disk to Stroom whole, not through "
+                            + "you).");
         // JSON escapes kept.
         assertThat(SampleTexts.asNamedSamples(named("fw.json", "{\"msg\": \"a\\nb\"}\n{\"msg\": \"c\"}"), null)
                 .get("fw.json")).containsOnlyOnce("\\n");
@@ -148,11 +154,37 @@ class TestSampleTexts {
     }
 
     @Test
-    void aModelsDoublyEscapedJsonLinesAreStillRestored() {
-        final String escaped = "{\\\"a\\\": \\\"1\\\"}\\n{\\\"a\\\": \\\"2\\\"}\\n{\\\"a\\\": \\\"3\\\"}";
+    void aModelsDoublyEscapedTextIsRefusedWhereverASampleIsChecked() {
+        // One rule for every model-text sample (the draft's samples, upload_sample, build_translation_xslt sample=,
+        // build_data_splitter): checkSample.
+        final List<String> escaped = List.of(
+                "{\\\"a\\\": \\\"1\\\"}\\n{\\\"a\\\": \\\"2\\\"}\\n{\\\"a\\\": \\\"3\\\"}",
+                "a=1 b=2\\na=3 b=4\\na=5 b=6",
+                "<E><a>1</a></E>\\n<E><a>2</a></E>\\n<E><a>3</a></E>",
+                "2026-10-01T10:00:00Z one\\n2026-10-01T10:01:00Z two\\n2026-10-01T10:02:00Z three",
+                "a\\tb\\n1\\t2\\n3\\t4");
+        for (final String text : escaped) {
+            assertThatThrownBy(() -> SampleTexts.checkSample(text, "sample")).as(text)
+                    .isInstanceOf(ToolRefusal.class).hasMessageStartingWith("sample looks escaped twice");
+        }
+    }
 
-        assertThat(SampleTexts.asNamedSamples(List.of(escaped), null))
-                .isEqualTo(Map.of("sample 1", "{\"a\": \"1\"}\n{\"a\": \"2\"}\n{\"a\": \"3\"}"));
+    @Test
+    void oneLineDataWhoseEscapesAreItsOwnIsNeverRefused() {
+        // A JSON line, a Windows path in a key=value, CSV or XML record, and a quoted message holding \n escapes:
+        // their lines, restored, aren't alike.
+        final List<String> own = List.of(ESCAPED_STACK,
+                "[{\"m\":\"a\\nb\\nc\"},{\"m\":\"d\"}]",
+                "{\"path\":\"C:\\\\new\\\\temp\\\\notes\"}",
+                "action=login path=C:\\new\\temp\\notes user=bob",
+                "a=1 b=C:\\new x=2 c=D:\\new y=3",
+                "2026-10-01T10:00:00Z,alice,login,C:\\new\\temp\\notes",
+                "<Event><path>C:\\new\\temp\\notes</path></Event>",
+                "app=a msg=\"x a\\nb\\nc\" level=1");
+        for (final String text : own) {
+            assertThat(SampleTexts.whyNotData(text, "sample")).as(text).isNull();
+            assertThat(SampleTexts.asNamedSamples(List.of(text), null)).as(text).containsEntry("sample 1", text);
+        }
     }
 
     @Test
@@ -163,7 +195,7 @@ class TestSampleTexts {
         final Map<String, String> read = Map.of("stream 7 part 2", text);
 
         assertThat(SampleTexts.asNamedSamples(SampleTexts.asRead(read), null)).isEqualTo(read);
-        // Sent by a model, the same text is taken for one escaped twice.
-        assertThat(SampleTexts.asNamedSamples(List.of(text), null).get("sample 1")).isNotEqualTo(text);
+        // Sent by a model, the same text is never changed either.
+        assertThat(SampleTexts.asNamedSamples(List.of(text), null).get("sample 1")).isEqualTo(text);
     }
 }
