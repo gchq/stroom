@@ -489,4 +489,15 @@ class TestShapes {
         }
         return String.join("\n", lines) + "\n";
     }
+
+    @Test
+    void anExampleKeptWrittenAgainIsTheSameRecordAsItsTextAsTheStreamHoldsIt() {
+        // Survey docs kept before 2026-11-30 hold a JSON array's examples written again by ToolJson.dumps; a survey
+        // since reads them as the stream holds them, and must not take one record for two.
+        final String asHeld = "{\"user\": \"José\", \"n\": 1}";
+
+        assertThat(Shapes.exampleKey(asHeld)).isEqualTo(Shapes.exampleKey(ToolJson.dumps(ToolJson.loads(asHeld))));
+        assertThat(Shapes.exampleKey("user=bob")).isEqualTo("user=bob");
+        assertThat(Shapes.exampleKey("{cut")).isEqualTo("{cut");
+    }
 }

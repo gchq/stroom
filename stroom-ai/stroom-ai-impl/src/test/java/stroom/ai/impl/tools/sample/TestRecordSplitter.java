@@ -136,6 +136,34 @@ class TestRecordSplitter {
         assertThat(chunk.parsed().getFirst()).isEqualTo(Map.of("e", 1L));
     }
 
+    // A JSON record's text as the stream holds it, not written again (stream-paths audit, 2026-11-30: written with
+    // ToolJson.dumps, non-ASCII was escaped, numbers re-spelt and a repeated key dropped, in fetch_events' records,
+    // scoped texts and survey examples).
+    private static final String AS_WRITTEN = "{\"user\":\"José\",\"n\":1.50,\"tag\":\"a\",\"tag\":\"b\"}";
+
+    @Test
+    void aJsonArraysRecordsAreTheirTextAsTheStreamHoldsIt() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split("[" + AS_WRITTEN + ",\n  {\"user\": \"Zoë\"}]",
+                1000, false);
+
+        assertThat(chunk.format()).isEqualTo(RecordSplitter.JSON_ARRAY);
+        assertThat(chunk.records()).containsExactly(AS_WRITTEN, "{\"user\": \"Zoë\"}");
+        assertThat(chunk.parsedAt(1)).containsEntry("user", "Zoë");
+    }
+
+    @Test
+    void theRecordsOneObjectWrapsAreTheirTextAsTheStreamHoldsIt() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split("{\"n\": [1], \"Records\": [" + AS_WRITTEN
+                                                                + ", {\"user\": \"Zoë\"}]}", 1000, false);
+        // Cut off: the records whole before the cut.
+        final RecordSplitter.Chunk cut = RecordSplitter.split("{\"Records\": [" + AS_WRITTEN + ", {\"user\": \"Zo",
+                1000, true);
+
+        assertThat(chunk.format()).isEqualTo(RecordSplitter.JSON_OBJECT);
+        assertThat(chunk.records()).containsExactly(AS_WRITTEN, "{\"user\": \"Zoë\"}");
+        assertThat(cut.records()).containsExactly(AS_WRITTEN);
+    }
+
     @Test
     void aDelimitedStreamsHeaderIsGivenApartFromItsRecords() {
         // Seen in e2e (evaluate_and_fix): the header line was dropped from the records and given nowhere.

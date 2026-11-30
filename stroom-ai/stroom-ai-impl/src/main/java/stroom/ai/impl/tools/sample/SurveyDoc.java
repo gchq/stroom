@@ -380,12 +380,12 @@ public final class SurveyDoc {
             kept.put("streams", new ArrayList<>(streams.subList(0, Math.min(50, streams.size()))));
             final List<Map<String, Object>> examples = (List<Map<String, Object>>) kept.get("examples");
             final Set<Object> texts = new LinkedHashSet<>();
-            examples.forEach(example -> texts.add(example.get("text")));
+            examples.forEach(example -> texts.add(Shapes.exampleKey(example.get("text"))));
             for (final Map<String, Object> example : (List<Map<String, Object>>) shape.get("examples")) {
                 if (examples.size() >= examplesPerShape) {
                     break;
                 }
-                if (!texts.contains(example.get("text"))) {
+                if (!texts.contains(Shapes.exampleKey(example.get("text")))) {
                     examples.add(SampleProfiler.map("text", ToolText.head((String) example.get("text"),
                             MAX_EXAMPLE_CHARS), "location", example.get("location")));
                 }

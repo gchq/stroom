@@ -98,12 +98,18 @@ public final class RecordSplitter {
                 // One object wrapping the records (CloudTrail's Records): its items are the records.
                 final List<Object> items = wrapped.getValue().subList(0, Math.min(maxRecords,
                         wrapped.getValue().size()));
+                // Each item's text as the stream holds it, not written again (stream-paths audit, 2026-11-30:
+                // written with ToolJson.dumps, non-ASCII was escaped, numbers re-spelt and repeated keys dropped, in
+                // fetch_events' records, scoped texts and survey examples).
+                final List<String> raw = itemTexts(ToolText.rstrip(trimmed), wrapped.getKey());
                 final List<String> records = new ArrayList<>();
                 final List<Map<String, Object>> parsed = new ArrayList<>();
-                items.forEach(item -> {
-                    records.add(ToolJson.dumps(item));
-                    parsed.add(SampleProfiler.flatten(item));
-                });
+                for (int index = 0; index < items.size(); index++) {
+                    records.add(raw.size() >= items.size()
+                            ? raw.get(index)
+                            : ToolJson.dumps(items.get(index)));
+                    parsed.add(SampleProfiler.flatten(items.get(index)));
+                }
                 return new Chunk(JSON_OBJECT, records, parsed, null, null, List.of());
             }
         }
@@ -292,6 +298,7 @@ public final class RecordSplitter {
             if (i >= text.length() || text.charAt(i) == ']') {
                 break;
             }
+            final int start = i;
             final ToolJson.Decoded decoded;
             try {
                 decoded = ToolJson.rawDecode(text, i);
@@ -308,11 +315,73 @@ public final class RecordSplitter {
             }
             i = decoded.end();
             if (decoded.value() instanceof Map) {
-                records.add(ToolJson.dumps(decoded.value()));
+                // The record's text as the stream holds it (stream-paths audit, 2026-11-30).
+                records.add(text.substring(start, decoded.end()));
                 parsed.add(SampleProfiler.flatten(decoded.value()));
             }
         }
         return new Chunk(JSON_ARRAY, records, parsed, null, null, List.of());
+    }
+
+    // The text of each item of the wrapping object's array under the key, as the text holds them: its last such
+    // key's, as the object read keeps (json.loads); of a text cut off, the items whole before the cut. None where
+    // the object's top level can't be walked.
+    private static List<String> itemTexts(final String text, final String key) {
+        List<String> items = List.of();
+        int at = 1;
+        try {
+            while (true) {
+                at = skipped(text, at, " \t\r\n,");
+                if (at >= text.length() || text.charAt(at) == '}') {
+                    return items;
+                }
+                final ToolJson.Decoded name = ToolJson.rawDecode(text, at);
+                at = skipped(text, skipped(text, name.end(), " \t\r\n") + 1, " \t\r\n");
+                if (key.equals(name.value()) && at < text.length() && text.charAt(at) == '[') {
+                    final List<String> found = new ArrayList<>();
+                    at = arrayItems(text, at + 1, found);
+                    items = found;
+                    if (at < 0) {
+                        return items;
+                    }
+                } else {
+                    at = ToolJson.rawDecode(text, at).end();
+                }
+            }
+        } catch (final ToolJson.JsonDecodeException e) {
+            return items;
+        }
+    }
+
+    // The array's items from `at` (just past its '['), each as the text holds it, added to `found`; where the array
+    // ends, past its ']', or -1 where the text is cut off inside it.
+    private static int arrayItems(final String text, final int from, final List<String> found) {
+        int at = from;
+        while (true) {
+            at = skipped(text, at, " \t\r\n,");
+            if (at >= text.length()) {
+                return -1;
+            }
+            if (text.charAt(at) == ']') {
+                return at + 1;
+            }
+            final ToolJson.Decoded item;
+            try {
+                item = ToolJson.rawDecode(text, at);
+            } catch (final ToolJson.JsonDecodeException e) {
+                return -1;
+            }
+            found.add(text.substring(at, item.end()));
+            at = item.end();
+        }
+    }
+
+    private static int skipped(final String text, final int from, final String characters) {
+        int at = from;
+        while (at < text.length() && characters.indexOf(text.charAt(at)) >= 0) {
+            at++;
+        }
+        return at;
     }
 
     // Children of the root element that are complete, even if the document is cut off; or, for XML fragments

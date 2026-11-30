@@ -79,6 +79,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -2766,10 +2767,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             }
             // More of the shape's records where their text differs (work package E9: the agent classifies a kind
             // better from several of its records), for the commonest shapes, kept short.
+            final String firstKey = Shapes.exampleKey(examples.isEmpty()
+                    ? null
+                    : examples.getFirst().get("text"));
+            final Set<String> keys = new HashSet<>();
             final List<String> more = examples.stream().skip(1)
                     .map(example -> String.valueOf(example.get("text")))
-                    .filter(text -> !text.equals(String.valueOf(examples.getFirst().get("text"))))
-                    .distinct()
+                    .filter(text -> !Shapes.exampleKey(text).equals(firstKey) && keys.add(Shapes.exampleKey(text)))
                     .limit(MORE_EXAMPLES)
                     .map(text -> head(text, MORE_EXAMPLE_CHARS))
                     .toList();

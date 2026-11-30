@@ -505,7 +505,8 @@ public final class Shapes {
         }
         final String text = chunk.records().get(index);
         final List<Map<String, Object>> kept = (List<Map<String, Object>>) shape.get("examples");
-        if (kept.size() < examples && kept.stream().noneMatch(e -> text.equals(e.get("text")))) {
+        final String key = exampleKey(text);
+        if (kept.size() < examples && kept.stream().noneMatch(e -> key.equals(exampleKey(e.get("text"))))) {
             kept.add(SampleProfiler.map("text", text, "location",
                     SampleProfiler.map("stream", streamId, "part", part, "record", recordNumber(firstRecord + index))));
         }
@@ -519,6 +520,24 @@ public final class Shapes {
             observer.added(view(chunk, index), text, streamId, part, firstRecord + index);
         }
         return isNew;
+    }
+
+    /// What tells an example apart from another of the same record: a JSON record's value, written one way, so the
+    /// same record as the stream holds it and as an example kept before 2026-11-30 holds it (written again with
+    /// [ToolJson#dumps(Object)]: non-ASCII escaped, numbers re-spelt) are one; any other text, itself.
+    ///
+    /// @param text An example's text, or null.
+    /// @return Its key.
+    public static String exampleKey(final Object text) {
+        final String said = String.valueOf(text);
+        if (!said.startsWith("{")) {
+            return said;
+        }
+        try {
+            return ToolJson.dumps(ToolJson.loads(said));
+        } catch (final ToolJson.JsonDecodeException e) {
+            return said;
+        }
     }
 
     // A record's index as a location gives it: a whole number, as before records were read from further in.
