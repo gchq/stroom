@@ -35,6 +35,7 @@ dependencies {
 
     implementation libs.flyway.mysql
     implementation libs.guice
+    implementation libs.jackson2.databind
     implementation libs.jaxb.api
     implementation libs.slf4j.api
 
