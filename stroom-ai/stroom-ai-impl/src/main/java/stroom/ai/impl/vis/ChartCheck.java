@@ -22,6 +22,7 @@ import stroom.util.shared.NullSafe;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -63,6 +64,8 @@ public final class ChartCheck {
 
     private static final Pattern NUMBER = Pattern.compile(
             "\\s*[-+]?((\\d{1,3}(,\\d{3})+|\\d+)(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*");
+    // A day, as a timeline's lanes drawn by Time of Day are: YYYY-MM-DD.
+    private static final Pattern DAY = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern DATE = Pattern.compile(
             "\\s*\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?)?(Z|[+-]\\d{2}:?\\d{2})?\\s*");
 
@@ -466,7 +469,7 @@ public final class ChartCheck {
             case CALENDAR -> result.stats.put("days", distinct(sample, mapped.get("date")));
             case HISTOGRAM -> seriesWarning(mapped, sample, maxSeries, result);
             case SUNBURST -> result.stats.put("innerSegments", distinct(sample, mapped.get("name")));
-            case TIMELINE -> timelineSize(mapped, sample, result);
+            case TIMELINE -> timelineSize(mapped, style, sample, result);
             case GAUGE -> {
                 final int gauges = mapped.containsKey("name")
                         ? distinct(sample, mapped.get("name"))
@@ -656,6 +659,7 @@ public final class ChartCheck {
     // values check says when too many aren't), that end before they start, or that have no label. Each lane's bars
     // are packed into rows as the adapters pack them (TimelineRows), to say how many the busiest needs.
     private static void timelineSize(final Map<String, String> mapped,
+                                     final Map<String, String> style,
                                      final Sample sample,
                                      final Result result) {
         final int startIndex = sample.index(mapped.get("start"));
@@ -731,6 +735,46 @@ public final class ChartCheck {
             result.warnings.add(lanes.size() + " lanes is too many to read. Map a coarser lane (e.g. a host rather "
                                 + "than a process), or filter the table.");
         }
+        if ("true".equals(NullSafe.map(style).get(StyleSetting.TIME_OF_DAY.id()))) {
+            timeOfDayWarning(mapped, lanes.keySet(), result);
+        }
+    }
+
+    // Time of Day draws each lane over its own day, so every lane must be a day: a date (e.g. 2026-10-01), or a
+    // time, its day's; where one isn't, the adapters draw the bars on the period's time instead.
+    private static void timeOfDayWarning(final Map<String, String> mapped,
+                                         final Set<String> lanes,
+                                         final Result result) {
+        if (!mapped.containsKey("lane")) {
+            result.warnings.add("Time of Day draws each lane over its own day, but no lane is mapped, so the bars "
+                                + "will be drawn on the period's time. Map a lane of days (e.g. 2026-10-01), or "
+                                + "turn Time of Day off.");
+            return;
+        }
+        final List<String> notDays = lanes.stream()
+                .filter(lane -> !isDay(lane))
+                .toList();
+        if (!notDays.isEmpty()) {
+            result.warnings.add("Time of Day draws each lane over its own day, but " + notDays.size() + " of the "
+                                + lanes.size() + " lanes " + (notDays.size() == 1
+                    ? "isn't a day"
+                    : "aren't days") + " (e.g. '" + notDays.getFirst() + "'), so the bars will be drawn on the "
+                                + "period's time. Map a lane of days (e.g. 2026-10-01), or turn Time of Day off.");
+        }
+    }
+
+    // Whether a lane is a day as the adapters read one: a date (YYYY-MM-DD), or a time.
+    private static boolean isDay(final String lane) {
+        final String text = NullSafe.string(lane).strip();
+        if (DAY.matcher(text).matches()) {
+            try {
+                LocalDate.parse(text);
+                return true;
+            } catch (final DateTimeParseException e) {
+                return false;
+            }
+        }
+        return parseTime(text).isPresent();
     }
 
     // A bar's level, as a timeline's level column holds it: 0 for none.

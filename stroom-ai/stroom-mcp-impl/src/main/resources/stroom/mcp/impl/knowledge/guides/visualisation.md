@@ -66,8 +66,10 @@ lane per `lane` value; bars overlapping in a lane are drawn one under another (w
 directly above its children, the broadest `level` first), and a row ending as it starts is a diamond marker. Its
 tooltip gives the whole label, from, to and duration (with `active` minutes), `events`, `type` and `detail`. Rows
 ending before they start, or without a label, are left out and counted in the render report. It zooms along its
-time axis (a slider by default). A click on a bar selects its `label`, `lane`, `id`, `start` and `end`, and its
-time as from and to.
+time axis (a slider by default). With `timeOfDay` on and each lane a day (a date such as 2026-10-01), every lane is
+drawn over 00:00 to 24:00 of its own day in the dashboard's time zone, a bar running past midnight cut there and
+continued in the next day's lane, and it has no range tool. A click on a bar selects its `label`, `lane`, `id`,
+`start` and `end`, and its time as from and to.
 
 A Sankey diagram, network graph or chord diagram can follow more than two columns: map level3 (then level4 to
 level6) to the columns after target, e.g. source IP, destination IP, then port. Each row links each column to the

@@ -663,6 +663,42 @@ class TestChartCheck {
     }
 
     @Test
+    void aTimelineDrawnByTimeOfDayWarnsWhereItsLanesArentDays() {
+        final Map<String, String> timeOfDay = Map.of("timeOfDay", "true");
+        final List<TableColumn> columns = List.of(new TableColumn("Day", "TEXT"), new TableColumn("Process", "TEXT"),
+                new TableColumn("Start", "DATE_TIME"), new TableColumn("End", "DATE_TIME"));
+        final Map<String, String> byDay = Map.of("start", "Start", "end", "End", "label", "Process", "lane", "Day");
+        final Sample days = new Sample(List.of("Day", "Process", "Start", "End"), List.of(
+                List.of("2026-11-23", "WINWORD.EXE", "2026-11-23T09:00:00.000Z", "2026-11-23T09:30:00.000Z"),
+                List.of("2026-11-24", "chrome.exe", "2026-11-24T09:05:00.000Z", "2026-11-24T09:50:00.000Z")));
+
+        // Lanes of days: each drawn over its own day.
+        assertThat(ChartCheck.check(ChartKind.TIMELINE, byDay, timeOfDay, columns, days).warnings()).isEmpty();
+        // Lanes of hosts aren't days, so the bars are drawn on the period's time.
+        assertThat(ChartCheck.check(ChartKind.TIMELINE, TIMELINE_ROLES, timeOfDay, SESSION_COLUMNS, sessions(
+                List.of("pc-1", "WINWORD.EXE", "2026-11-23T09:00:00.000Z", "2026-11-23T09:30:00.000Z"),
+                List.of("pc-2", "chrome.exe", "2026-11-23T09:05:00.000Z", "2026-11-23T09:50:00.000Z"))).warnings())
+                .containsExactly("Time of Day draws each lane over its own day, but 2 of the 2 lanes aren't days "
+                                 + "(e.g. 'pc-1'), so the bars will be drawn on the period's time. Map a lane of days "
+                                 + "(e.g. 2026-10-01), or turn Time of Day off.");
+        // Nor is a date that doesn't exist.
+        assertThat(ChartCheck.check(ChartKind.TIMELINE, byDay, timeOfDay, columns, new Sample(days.header(),
+                List.of(List.of("2026-02-30", "WINWORD.EXE", "2026-11-23T09:00:00.000Z",
+                        "2026-11-23T09:30:00.000Z")))).warnings())
+                .singleElement().asString().contains("1 of the 1 lanes isn't a day (e.g. '2026-02-30')");
+        // No lane at all.
+        assertThat(ChartCheck.check(ChartKind.TIMELINE, Map.of("start", "Start", "end", "End", "label", "Process"),
+                timeOfDay, columns, days).warnings())
+                .containsExactly("Time of Day draws each lane over its own day, but no lane is mapped, so the bars "
+                                 + "will be drawn on the period's time. Map a lane of days (e.g. 2026-10-01), or "
+                                 + "turn Time of Day off.");
+        // Off, the lanes are drawn on the period's time, whatever they are.
+        assertThat(ChartCheck.check(ChartKind.TIMELINE, TIMELINE_ROLES, Map.of("timeOfDay", "false"),
+                SESSION_COLUMNS, sessions(List.of("pc-1", "WINWORD.EXE", "2026-11-23T09:00:00.000Z",
+                        "2026-11-23T09:30:00.000Z"))).warnings()).isEmpty();
+    }
+
+    @Test
     void aTimelinesRowsEndingBeforeTheyStartAreLeftOutAndCounted() {
         final Result result = ChartCheck.check(ChartKind.TIMELINE, TIMELINE_ROLES, Map.of(), SESSION_COLUMNS,
                 sessions(

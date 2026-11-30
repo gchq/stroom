@@ -232,7 +232,7 @@ public enum ChartKind {
                             + "duration")),
             List.of(StyleSetting.X_AXIS_NAME, StyleSetting.Y_AXIS_NAME, StyleSetting.LEGEND,
                     StyleSetting.LEGEND_CLICK, StyleSetting.ZOOM_SLIDER_ON, StyleSetting.SHOW_BAR_LABELS,
-                    StyleSetting.MAX_CATEGORIES, StyleSetting.MAX_VALUES));
+                    StyleSetting.TIME_OF_DAY, StyleSetting.MAX_CATEGORIES, StyleSetting.MAX_VALUES));
 
     private final String id;
     private final String displayName;

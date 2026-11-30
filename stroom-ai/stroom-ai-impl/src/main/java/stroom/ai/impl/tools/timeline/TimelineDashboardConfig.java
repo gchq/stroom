@@ -95,6 +95,8 @@ public final class TimelineDashboardConfig {
     // The versions of the settings that the browser's components write, so they don't upgrade what is built here.
     private static final String DASHBOARD_MODEL_VERSION = "7.2.0";
     private static final String TABLE_MODEL_VERSION = "6.1.26";
+    // The levels' column of each row's day, their lanes up to 7 days.
+    private static final String DAY_COLUMN = "day";
     private static final String SELECTION_FILTER_ID = "tl001";
     private static final String EVENTS_FILTER_ID = "tl002";
 
@@ -159,7 +161,7 @@ public final class TimelineDashboardConfig {
             } else if (choice == null || !choice.combined()) {
                 mappings.put("lane", byWeek
                         ? "week"
-                        : "day");
+                        : DAY_COLUMN);
             }
             mappings.put("colour", "theme_label");
         }
@@ -358,14 +360,31 @@ public final class TimelineDashboardConfig {
         return Map.copyOf(mappings);
     }
 
-    /// The chart's style: its lane axis titled by what the lanes are, where the plan says.
+    /// The chart's style ([#chartStyle(Map, String)]) for what the button writes.
     ///
     /// @param plan What the button writes.
     /// @return The style settings, by id.
     public static Map<String, String> chartStyle(final TimelineDashboardPlan plan) {
-        return NullSafe.isBlankString(plan.laneTitle())
-                ? Map.of()
-                : Map.of(StyleSetting.Y_AXIS_NAME.id(), plan.laneTitle());
+        return chartStyle(plan.mappings(), plan.laneTitle());
+    }
+
+    /// The chart's style: its lane axis titled by what the lanes are, where there is a title; and, where its lanes
+    /// are days (the levels' `day` column), each lane drawn over its own day, 00:00 to 24:00, each bar at its time
+    /// of day ([StyleSetting#TIME_OF_DAY]), as the chat's chart draws day lanes (decided by the user 2026-11-30).
+    /// Lanes of weeks, themes or hosts, and one lane combined, are drawn on the period's time.
+    ///
+    /// @param mappings  The columns the chart draws, by role id ([#mappings(String, String, boolean, boolean)]).
+    /// @param laneTitle What the lanes are, or null for no title.
+    /// @return The style settings, by id.
+    public static Map<String, String> chartStyle(final Map<String, String> mappings, final String laneTitle) {
+        final Map<String, String> style = new LinkedHashMap<>();
+        if (NullSafe.isNonBlankString(laneTitle)) {
+            style.put(StyleSetting.Y_AXIS_NAME.id(), laneTitle);
+        }
+        if (DAY_COLUMN.equals(NullSafe.map(mappings).get("lane"))) {
+            style.put(StyleSetting.TIME_OF_DAY.id(), "true");
+        }
+        return Map.copyOf(style);
     }
 
     /// The expression of the chart's tooltip column ([#DETAIL]), after its times, events and kind: for a span,

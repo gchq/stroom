@@ -121,6 +121,10 @@ public enum StyleSetting {
     SHOW_BAR_LABELS("showLabels", "Show Labels", Control.BOOLEAN, "true", List.of(), null, null,
             "draws each bar's label in it, cut short with an ellipsis to fit and left out of a bar too narrow for "
             + "it (the whole label is in the bar's tooltip)"),
+    TIME_OF_DAY("timeOfDay", "Time of Day", Control.BOOLEAN, "false", List.of(), null, null,
+            "where each lane is a day (its value a date such as 2026-10-01), draws every lane over 00:00 to 24:00 of "
+            + "its own day in the dashboard's time zone, each bar at its time of day; a bar running past midnight "
+            + "is cut there and continued in the next day's lane"),
     SHOW_LABELS_AUTO("showLabels", "Show Labels", Control.SELECTION, "auto", List.of("auto", "true", "false"), null,
             null, "shows node names: auto shows them all for up to 60 nodes, else the most connected tenth"),
     GAUGE_MIN("gaugeMin", "Minimum", Control.DECIMAL, "0", List.of(), null, null,

@@ -304,7 +304,8 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         final Map<String, String> mappings = TimelineDashboardConfig.mappings(table, snapshot.lanes(), byWeek,
                 snapshot.characterised());
         final String laneTitle = laneTitle(snapshot, table, byWeek);
-        final ChartCheck.Result check = ChartCheck.check(ChartKind.TIMELINE, mappings, Map.of(),
+        final ChartCheck.Result check = ChartCheck.check(ChartKind.TIMELINE, mappings,
+                TimelineDashboardConfig.chartStyle(mappings, laneTitle),
                 TimelineDashboardConfig.chartColumns(table), new ChartCheck.Sample(rows.header(), rows.sample()));
         if (!check.ok()) {
             return ToolResult.text("No button was offered: the timeline chart can't be drawn from " + path + ": "

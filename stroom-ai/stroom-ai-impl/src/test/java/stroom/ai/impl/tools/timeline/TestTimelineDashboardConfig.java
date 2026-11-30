@@ -231,8 +231,33 @@ class TestTimelineDashboardConfig {
                 .isEqualTo("${description}");
         assertThat(TimelineDashboardConfig.chartStyle(new TimelineDashboardPlan("jsmith",
                 TimelineDataConnection.LEVELS, "/a.csv", "hash", 1, FROM, TO, "A snapshot.",
-                TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true), null)))
+                TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true, true), null)))
                 .isEmpty();
+    }
+
+    @Test
+    void theLevelsDayLanesAreEachDrawnOverTheirOwnDayAsTheChatsChartDrawsThem() {
+        // Decided by the user 2026-11-30: drawn on the period's time, day lanes made a staircase across the days.
+        assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS,
+                null, false, true), "Day (Australia/Sydney)"))
+                .isEqualTo(Map.of("yAxisName", "Day (Australia/Sydney)", "timeOfDay", "true"));
+        assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS,
+                "day", false, true), null)).isEqualTo(Map.of("timeOfDay", "true"));
+        // Weeks, themes, hosts and one lane combined are drawn on the period's time; so are the spans' lanes.
+        for (final String lanes : new String[]{"theme", "host", "combined"}) {
+            assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(
+                    TimelineDataConnection.LEVELS, lanes, false, true), null)).as(lanes).isEmpty();
+        }
+        assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS,
+                null, true, true), null)).isEmpty();
+        assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS,
+                null, false, true), null)).isEmpty();
+
+        // The chart's settings on the dashboard say so.
+        final VisComponentSettings chart = (VisComponentSettings) component(TimelineDashboardConfig.build(
+                DATA_CONNECTION, VISUALISATION, levelsPlan(TimelineDataConnection.TASKS)), "vis").getSettings();
+        assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).containsEntry("timeOfDay", "true")
+                .containsEntry("lane", "day");
     }
 
     @Test

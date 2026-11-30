@@ -156,6 +156,9 @@ class TestEChartsTemplate {
                 "start,end,label,lane,colour,detail,id,parent,level,type,events,active");
         // Each bar's label drawn in it, unless turned off.
         assertThat(controls.get("showLabels")).containsEntry("type", "boolean").containsEntry("defaultValue", "true");
+        // Lanes on the period's time unless Time of Day draws each lane over its own day.
+        assertThat(controls.get("timeOfDay")).containsEntry("type", "boolean").containsEntry("label", "Time of Day")
+                .containsEntry("defaultValue", "false");
         assertThat(controls.get("parent")).containsEntry("type", "field").containsEntry("label",
                 "Parent (Optional)");
         // Stroom gives the adapter a row per table row, its values in that order.
@@ -222,7 +225,7 @@ class TestEChartsTemplate {
                 assertThat(adapter).as("role %s of %s", role.id(), kind).contains("\"" + role.id() + "\"");
             }
         }
-        assertThat(adapter).contains("\"maxCategories\"", "\"zoomSlider\"");
+        assertThat(adapter).contains("\"maxCategories\"", "\"zoomSlider\"", "\"timeOfDay\"");
     }
 
     @SuppressWarnings("unchecked")

@@ -3498,7 +3498,8 @@ if (!window.visualisations) {
     // where it was left out); their lanes in order of their first start (or their
     // own order, for lanes of dates or numbers); each lane's bars packed into rows (timelinePack). A bar's colour
     // is its colour column's value, or its label's: the colours with the most time (Max Categories) each have their
-    // own, the rest are combined as Other groups.
+    // own, the rest are combined as Other groups. Each bar is drawn from x0 to x1: its start and end; or, with Time
+    // of Day on and every lane a day, its time of day in each lane it is drawn in (timelineDayPieces).
     function timelineBars(rows, fields, settings, prefs, report) {
         requireFields(fields, ["start", "end", "label"]);
         var bars = [];
@@ -3583,18 +3584,29 @@ if (!window.visualisations) {
         });
         bars.forEach(function (bar) {
             bar.laneIndex = laneIndex[bar.lane];
+            bar.x0 = bar.start;
+            bar.x1 = bar.end;
+        });
+        // Time of Day: each lane over its own day, where every lane is a day.
+        var days = boolSetting(settings, "timeOfDay", false) ? timelineDays(lanes, bars, fields, prefs, report)
+            : null;
+        var drawn = days ? timelineDayPieces(bars, days, report) : bars;
+        drawn.forEach(function (bar) {
             byLane[bar.laneIndex].push(bar);
         });
         // With ids and parents, a lane's bars by family: each bar directly above its children.
         var families = fields.has("id") && fields.has("parent");
         var rowsInLane = byLane.map(function (laneBars) {
-            var packed = families ? timelinePackFamilies(laneBars) : timelinePack(laneBars);
+            var placed = laneBars.map(function (bar) {
+                return {start: bar.x0, end: bar.x1, id: bar.id, parent: bar.parent, level: bar.level};
+            });
+            var packed = families ? timelinePackFamilies(placed) : timelinePack(placed);
             laneBars.forEach(function (bar, i) {
                 bar.row = packed.rows[i];
             });
             return packed.count;
         });
-        bars.forEach(function (bar) {
+        drawn.forEach(function (bar) {
             bar.rows = rowsInLane[bar.laneIndex];
         });
 
@@ -3625,12 +3637,16 @@ if (!window.visualisations) {
         kept.forEach(function (name, i) {
             groupIndex[name] = i;
         });
-        bars.forEach(function (bar) {
+        drawn.forEach(function (bar) {
             bar.group = groupIndex[bar.colour] !== undefined ? groupIndex[bar.colour] : kept.length;
         });
 
         report.series = groups.length;
         report.points = bars.length;
+        if (days) {
+            // Midnight to midnight: the longest day's length (a day the clocks change is an hour longer or shorter).
+            return {bars: drawn, lanes: lanes, groups: groups, extent: [0, days.longest], timeOfDay: true};
+        }
         var min = Infinity;
         var max = -Infinity;
         bars.forEach(function (bar) {
@@ -3644,6 +3660,124 @@ if (!window.visualisations) {
         // Room either side, so the first and last bars (and markers) aren't on the plot's edge.
         var pad = max > min ? (max - min) * 0.02 : HOUR / 2;
         return {bars: bars, lanes: lanes, groups: groups, extent: [min - pad, max + pad]};
+    }
+
+    // The day each lane is, for Time of Day ({lanes: [{start, end}] by lane, longest}): each lane's value a date
+    // (YYYY-MM-DD) or a time (its day's), from its midnight to the next in the dashboard's time zone. Null, the bars
+    // drawn on the data's time and the report saying why, where there are no lanes or a lane isn't a day.
+    function timelineDays(lanes, bars, fields, prefs, report) {
+        if (!fields.has("lane")) {
+            report.warnings.push("Time of Day draws each lane over its own day, but no lane is mapped: the bars are "
+                + "drawn on the data's time");
+            return null;
+        }
+        var raw = Object.create(null);
+        bars.forEach(function (bar) {
+            if (raw[bar.lane] === undefined) {
+                raw[bar.lane] = bar.rawLane;
+            }
+        });
+        var notDays = [];
+        var longest = 0;
+        var days = lanes.map(function (lane) {
+            var start = timelineDayStart(raw[lane], prefs.timeZone);
+            if (isNaN(start)) {
+                notDays.push(lane);
+                return null;
+            }
+            // The next midnight: a day is 23 to 25 hours long.
+            var end = timelineMidnight(start + DAY + 2 * HOUR, prefs.timeZone);
+            longest = Math.max(longest, end - start);
+            return {start: start, end: end};
+        });
+        if (notDays.length > 0) {
+            report.warnings.push("Time of Day draws each lane over its own day, but " + notDays.length + " of the "
+                + lanes.length + " lanes aren't days (e.g. '" + notDays[0] + "'): the bars are drawn on the data's "
+                + "time");
+            return null;
+        }
+        return {lanes: days, longest: longest > 0 ? longest : DAY};
+    }
+
+    // When the day a lane's value is starts in the time zone: a date (YYYY-MM-DD) or a time (a number, or text
+    // such as 2026-10-01T09:30:00Z), its day's midnight; NaN for any other value.
+    function timelineDayStart(value, timeZone) {
+        if (typeof value === "number") {
+            return isFinite(value) ? timelineMidnight(value, timeZone) : NaN;
+        }
+        var text = timelineText(value);
+        var date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+        if (date) {
+            var year = +date[1];
+            var month = +date[2] - 1;
+            var day = +date[3];
+            var utcNoon = Date.UTC(year, month, day, 12);
+            var check = new Date(utcNoon);
+            if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month || check.getUTCDate() !== day) {
+                return NaN;
+            }
+            // That day's noon in the zone, then its midnight.
+            return timelineMidnight(utcNoon - timeFields(utcNoon, timeZone).offset * MINUTE, timeZone);
+        }
+        if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(text)) {
+            var time = Date.parse(text.replace(" ", "T"));
+            return isFinite(time) ? timelineMidnight(time, timeZone) : NaN;
+        }
+        return NaN;
+    }
+
+    // The midnight starting the day an instant is in, in the time zone, on a day its offset changes too.
+    function timelineMidnight(ms, timeZone) {
+        var start = startOfDay(ms, timeZone);
+        return start - (timeFields(start, timeZone).offset - timeFields(ms, timeZone).offset) * MINUTE;
+    }
+
+    // The bars as Time of Day draws them, as the chat's chart draws day lanes: each in its own lane cut to its day,
+    // and continued in each later day's lane it runs into (a bar past midnight is cut there and goes on in the next
+    // day's lane), drawn from its time of day there (x0 and x1, from that day's midnight). Each piece keeps its bar's
+    // start and end, which its tooltip says and a click selects. A bar with no time in its own lane's day (its lane
+    // a day of another zone, say) isn't drawn, and is counted in the report.
+    function timelineDayPieces(bars, days, report) {
+        var pieces = [];
+        var outside = 0;
+        bars.forEach(function (bar) {
+            var placed = false;
+            days.lanes.forEach(function (day, index) {
+                var inDay = bar.start === bar.end
+                    ? bar.start >= day.start && bar.start < day.end
+                    : bar.start < day.end && bar.end > day.start;
+                if (inDay && (index === bar.laneIndex || bar.start < day.start)) {
+                    pieces.push(timelinePiece(bar, index, Math.max(bar.start, day.start) - day.start,
+                        Math.min(bar.end, day.end) - day.start));
+                    placed = true;
+                }
+            });
+            if (!placed) {
+                outside++;
+            }
+        });
+        addDropped(report, "outside its lane's day (Time of Day)", outside);
+        return pieces;
+    }
+
+    // A piece of a bar drawn in a lane from x0 to x1: the bar's own values, in that lane.
+    function timelinePiece(bar, laneIndex, x0, x1) {
+        var piece = {};
+        Object.keys(bar).forEach(function (key) {
+            piece[key] = bar[key];
+        });
+        piece.laneIndex = laneIndex;
+        piece.x0 = x0;
+        piece.x1 = x1;
+        return piece;
+    }
+
+    // A time of day (milliseconds from midnight) as an axis says it: 09:30, 09:30:15 between minutes; 24:00 at the
+    // next midnight.
+    function timeOfDayText(ms) {
+        var seconds = Math.round(ms / SECOND);
+        var text = pad(Math.floor(seconds / 3600), 2) + ":" + pad(Math.floor(seconds / 60) % 60, 2);
+        return seconds % 60 === 0 ? text : text + ":" + pad(seconds % 60, 2);
     }
 
     // Where a bar's row is drawn in its lane's band of the y axis (from laneTop, laneHeight high): the lane's rows
@@ -3829,7 +3963,9 @@ if (!window.visualisations) {
     }
 
     // A timeline: a custom series per colour, each bar a rectangle (a marker a diamond) drawn in its lane's row,
-    // lanes on a category y axis, time along the x axis.
+    // lanes on a category y axis, time along the x axis: with Time of Day, the time of day, 00:00 to 24:00 (drawn
+    // in UTC from 1970-01-01, so the ticks fall on the hours), and no time range to drag, as one lane's times
+    // aren't another's.
     function timelineModel(rows, fields, settings, prefs, style, report) {
         var timeline = timelineBars(rows, fields, settings, prefs, report);
         var bySeries = timeline.groups.map(function () {
@@ -3849,11 +3985,18 @@ if (!window.visualisations) {
         var xAxis = valueAxis(textSetting(settings, "xAxisName") || "", style, "time", prefs);
         xAxis.min = timeline.extent[0];
         xAxis.max = timeline.extent[1];
+        if (timeline.timeOfDay) {
+            xAxis.axisLabel.formatter = function (value) {
+                return timeOfDayText(value);
+            };
+        }
         var outlineColour = selectionColour(style);
         // Each bar's label in it, unless turned off.
         var labelsShown = boolSetting(settings, "showLabels", true);
 
         return {
+            useUTC: timeline.timeOfDay ? true : undefined,
+            noRange: timeline.timeOfDay ? true : undefined,
             legend: legendOption(settings, legendShown, style),
             grid: gridOption(settings, legendShown),
             tooltip: {
@@ -3877,7 +4020,7 @@ if (!window.visualisations) {
                     // Start and end along x, so a zoom keeps a bar any part of which is in view.
                     encode: {x: [0, 1], y: 2},
                     data: bySeries[index].map(function (bar) {
-                        return [bar.start, bar.end, bar.laneIndex, bar.row, bar.rows, bar.open ? 1 : 0];
+                        return [bar.x0, bar.x1, bar.laneIndex, bar.row, bar.rows, bar.open ? 1 : 0];
                     }),
                     renderItem: function (params, api) {
                         var bar = bySeries[index][params.dataIndex];
@@ -4546,8 +4689,9 @@ if (!window.visualisations) {
         });
     }
 
-    // Zooming, put back with the toolbar above the chart: a network graph zooms and pans itself (roam).
-    function addZoom(kind, option, style, settings, rangeAt) {
+    // Zooming, put back with the toolbar above the chart: a network graph zooms and pans itself (roam); and the
+    // range tool, unless there is no range to drag (noRange).
+    function addZoom(kind, option, style, settings, rangeAt, noRange) {
         if (kind !== "graph" && option.grid && option.xAxis && option.yAxis) {
             if (kind === "timeline") {
                 // Along the time axis only, keeping a bar any part of which is in view; the lanes stay.
@@ -4593,7 +4737,9 @@ if (!window.visualisations) {
                 }
                 option.dataZoom.push(slider);
             }
-            addRangeSelect(kind, option, style, rangeAt);
+            if (!noRange) {
+                addRangeSelect(kind, option, style, rangeAt);
+            }
         }
     }
 
@@ -4693,6 +4839,9 @@ if (!window.visualisations) {
         // For categories that are dates in order, what a range dragged across them stands for.
         var rangeAt = option.rangeAt || null;
         delete option.rangeAt;
+        // No time range to drag (a timeline drawn by Time of Day).
+        var noRange = option.noRange === true;
+        delete option.noRange;
         Object.keys(option).forEach(function (key) {
             if (option[key] === undefined) {
                 delete option[key];
@@ -4735,7 +4884,7 @@ if (!window.visualisations) {
         // Trends are of the values as the model made them, drawn after the value settings (e.g. a log axis) apply.
         var trends = trendsFor(kind, option, settings, fields, prefs, report);
         applyValueSettings(kind, option, settings, style, prefs, report);
-        addZoom(kind, option, style, settings, rangeAt);
+        addZoom(kind, option, style, settings, rangeAt, noRange);
         // The zoom kept from before (e.g. across a refresh of the table, or a new interval).
         (option.dataZoom || []).forEach(function (zoom, index) {
             var kept = view && view.zoom ? view.zoom[index] : null;
