@@ -1910,7 +1910,13 @@ is the user's choice.
   comment (one value where they are the same, a marker's always; none for a chart of one offset, whose title names
   it); tooltips then show each time with exactly its own offset, whatever the viewer's zone, and offer the UTC copy
   for every time (decided by the user 2026-11-30); older blocks fall back to the viewer's zone's offset where it is
-  one of the chart's. A chart naming no zone is UTC in tooltips (times said `UTC`, copies offered), as its events
+  one of the chart's. With its offsets a task's times are exact: a bar whose end is after its start by UTC is
+  valid however its clock times read (02:45 +11:00 to 02:30 +10:00 as the clocks go back is 45 minutes; 02:30 to
+  02:30 an hour, a bar, not a marker), and is drawn from its start for that length, its tooltip's From and To each
+  with its own offset and its duration by UTC (decided by the user 2026-11-30; before, such a bar failed the chart's
+  read-back, and the IllegalStateException took down the whole activity_timeline call); the server writes both
+  offsets for every bar of such a chart, so it never writes a block it then refuses. Without offsets (older blocks)
+  a task whose end reads before its start is still refused. A chart naming no zone is UTC in tooltips (times said `UTC`, copies offered), as its events
   table takes it. A pinned tooltip's copy buttons show only while the pointer is over their line (the name, or that
   time's row) or the keyboard's focus is in it, fading in as the chat's message buttons do.
 * **Dashboard day lanes and colours (decided by the user 2026-11-30)**: day lanes are drawn as the chat's are: the
