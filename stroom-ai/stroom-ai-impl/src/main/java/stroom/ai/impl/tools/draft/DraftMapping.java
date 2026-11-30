@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SplitterSpec;
+import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.SyslogHeaders;
 import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -493,7 +494,8 @@ public final class DraftMapping {
                 case SampleProfiler.JSON_OBJECT -> {
                     // The wrapper's array holds the records: the draft's fields are the items' (for_each reads
                     // them).
-                    final Map.Entry<String, List<Object>> found = SampleProfiler.wrappedRecords(ToolText.strip(text));
+                    final Map.Entry<String, List<Object>> found = SampleProfiler.wrappedRecords(
+                            StroomInput.asParsed(ToolText.strip(text)));
                     if (found != null) {
                         found.getValue().forEach(r -> records.add(asText(SampleProfiler.flatten(r), "")));
                     }
@@ -564,14 +566,17 @@ public final class DraftMapping {
         return out;
     }
 
+    // The JSON values of a text, as Stroom's parser reads it: the characters XML 1.0 can't hold taken out first (a
+    // raw form feed inside a string isn't JSON), as the profiler that told the format read it.
     private static List<Object> jsonValues(final String stripped) {
-        if (stripped.startsWith("[")) {
-            return ToolJson.loads(stripped) instanceof final List<?> list
+        final String parsed = StroomInput.asParsed(stripped);
+        if (parsed.startsWith("[")) {
+            return ToolJson.loads(parsed) instanceof final List<?> list
                     ? new ArrayList<>(list)
                     : List.of();
         }
         final List<Object> values = new ArrayList<>();
-        for (final String line : ToolText.splitlines(stripped)) {
+        for (final String line : ToolText.splitlines(parsed)) {
             final Object value = jsonOrNull(line);
             if (JsonValues.truthy(value)) {
                 values.add(value);

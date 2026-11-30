@@ -167,6 +167,23 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aJsonRecordHoldingARawControlCharacterIsDraftedAsStroomsParserReadsIt() {
+        // Stroom's parser takes the characters XML 1.0 can't hold out first (StroomInput.asParsed), as the profiler
+        // does: the profiler read JSON lines, but the draft read each line as it was, and a raw form feed inside a
+        // string isn't JSON, so the line's record was left out (stream-paths audit, 2026-11-30).
+        final String lines = "{\"user\": \"a\f1\", \"action\": \"login\"}\n"
+                             + "{\"user\": \"b\", \"action\": \"log\u0007out\"}\n";
+
+        final List<Map<String, Object>> records = DraftMapping.records(Map.of("s", lines), null).records();
+
+        assertThat(records).extracting(record -> record.get("user")).containsExactly("a1", "b");
+        assertThat(records).extracting(record -> record.get("action")).containsExactly("login", "logout");
+        final List<Map<String, Object>> array = DraftMapping.records(Map.of("s", "[" + lines.strip()
+                .replace("}\n{", "},\n{") + "]"), null).records();
+        assertThat(array).extracting(record -> record.get("user")).containsExactly("a1", "b");
+    }
+
+    @Test
     void textsOfDifferentFormatsAreDraftedTogetherAndSaidToBe() {
         // Read together as before (the user, 2026-11-30), but said: a part of another format read by the first's
         // reading gave rules that matched nothing (stream-paths audit).

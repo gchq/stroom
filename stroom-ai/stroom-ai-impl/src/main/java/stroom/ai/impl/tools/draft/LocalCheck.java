@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.sample.Placeholders;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SplitterSpec;
+import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.sample.XmlTree;
@@ -418,7 +419,9 @@ public final class LocalCheck {
             return new SampleRecords(records, SplitterDryRun.quotesInsideNote(splitter, text));
         }
         if ("json".equals(mapping.input())) {
-            return jsonRecords(text, cut);
+            // As Stroom's parser reads it: the characters XML 1.0 can't hold taken out before its JSONParser reads
+            // the text (a raw form feed inside a string isn't JSON), as the survey's split and the profiler read it.
+            return jsonRecords(StroomInput.asParsed(text), cut);
         }
         return xmlRecords(mapping, text);
     }

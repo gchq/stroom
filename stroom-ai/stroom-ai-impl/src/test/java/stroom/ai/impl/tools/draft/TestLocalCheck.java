@@ -906,4 +906,24 @@ class TestLocalCheck extends DraftFixtures {
         assertThat(LocalCheck.sampleRecords(json, "{\"Records\": [{\"user\": \"a\"}, {\"user\": \"b\"}]}",
                 null).records()).hasSize(1);
     }
+
+    @Test
+    void aJsonRecordHoldingARawControlCharacterIsReadAsStroomsParserReadsIt() {
+        // Stroom's parser takes the characters XML 1.0 can't hold out before its JSONParser reads the text
+        // (StroomInput.asParsed), as the survey's split and the profiler do: read as it was, a raw form feed inside
+        // a string isn't JSON, and the record was refused (stream-paths audit, 2026-11-30).
+        final TranslationMapping json = TranslationMapping.fromJson(JsonValues.map(ToolJson.loads("""
+                {"input": "json",
+                 "common": [{"path": "EventSource/User/Id", "field": "user"}], "events": [{"name": "a"}]}""")));
+        final String lines = "{\"user\": \"a\f1\", \"n\": 1}\n{\"user\": \"b\u0007\", \"n\": 2}\n";
+
+        final LocalCheck.SampleRecords read = LocalCheck.sampleRecords(json, lines, null);
+
+        assertThat(read.note()).isNull();
+        assertThat(read.records().stream().map(record -> (Object) ((Map<?, ?>) record).get("user")).toList())
+                .containsExactly("a1", "b");
+        final LocalCheck.SampleRecords array = LocalCheck.sampleRecords(json, "[{\"user\": \"c\u0001d\"}]", null);
+        assertThat(array.records().stream().map(record -> (Object) ((Map<?, ?>) record).get("user")).toList())
+                .containsExactly("cd");
+    }
 }
