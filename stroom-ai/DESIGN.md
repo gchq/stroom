@@ -1882,6 +1882,20 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Stream text read as it is; the source type form asked once (external testing 2026-11-30)**: texts read from
+  streams reach the draft exactly as stored (`SampleTexts.ReadTexts`, from `CatalogueReading` and
+  `draft_translation_mapping`): only a model's samples are taken as possibly escaped twice, and not when they already
+  parse as JSON (a Splunk-exported JSON line whose escaped `event` held a stack trace was unescaped, read as no JSON
+  by the draft and refused on every catalogue_event_types call; the repair came with the port, 2026-10-22, before
+  sample streams). A refusal for text that isn't valid JSON names the text (`stream <id> part <n>`) and the line.
+  survey_feed's source type field form is keyed by the candidate fields, not the values shown, so reading more values
+  doesn't ask it again; the user's answer is kept in the build's record as soon as it is given (a call that then runs
+  out of time, is refused or stops for another form doesn't lose it), the survey keeping it from then on. Each
+  candidate's values are counted past each stream's head too (up to 4 windows of 250,000 characters a stream,
+  4,000,000 in all, only those fields), each option saying how many values in how many records of how many streams,
+  with the commonest values' shares (`field (6 values in 1,850 records of 5 streams: a 41%, b 22%, …, +2 more)`),
+  and `read from 1 of 5 streams` where the call's time ran out first (the feed's 4-5 MB streams of records holding
+  SOAP XML showed 2, then 3, of 6 values from their heads alone).
 * **The levels tables' invariants (2026-11-30)**: `TimelineInvariants` states what levels.csv holds of events.csv and
   spans.csv, and the timeline tests check every run's tables with it (and the e2e timeline test its run and redraw):
   every row's parent is in the table, a level broader, holding its start and end, of its theme (the roots, by
