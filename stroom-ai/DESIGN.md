@@ -1915,10 +1915,16 @@ is the user's choice.
   lines, compact array, held JSON, translation-input dump, key=value, CSV, XML 1.1), each also with a BOM and CRLF,
   and checks the survey's split, sample stream texts, the draft, the catalogue's sample, the mapping check,
   fetch_events' split and the profiler agree on records, format and values (the 10,000-character string cut and C0
-  controls removed as Stroom's parsers do, asserted). Found and left: fetch_events writes an XML record again
-  (`XmlTree.toText`), so character references come back as raw characters; every reader strips a CSV field's and an
-  XML element's edge spaces (processing not checked); the draft and `LocalCheck.jsonRecords` don't apply
-  `StroomInput.asParsed`; propose_context_lookup's `childText` isn't cut back to a line end.
+  controls removed as Stroom's parsers do, asserted). An XML document's records (and XML fragments) are the
+  stream's own text, sliced at each root child (`XmlTree.childTexts`), not written again, so character references
+  and `&quot;` come back as the stream holds them (fetch_events, survey examples, scoped texts); a record's text keeps
+  no namespace declaration it inherits, and is read within its root's declarations wherever it is parsed on its own
+  (`RecordSplitter.xmlRecord`; context lookups' record fields). An XML element's leading and trailing spaces are kept
+  by every reader, as Stroom's XML parser keeps them; a CSV field's are trimmed, as the Data Splitter trims them
+  (`DS3Parser.normaliseBuffer`; both asserted in TestE2eAwkwardCharacters and the parity test); held XML inside a JSON
+  field (`LocalCheck.addXmlFields`) still strips them. The draft and `LocalCheck`'s JSON path read the text through
+  `StroomInput.asParsed` as the other readers do. A child stream's text (propose_context_lookup's Context) read to
+  its limit is cut back to a line end, as a part's head is.
 * **By action, levels by host, view default (decided by the user 2026-11-30)**: when the naming side call names a
   theme or a task it also picks that row's action from the actions its events have (each named entry is given
   `actions`, its events' actions as their labels give them, most first with counts, at most 10; the answer is
