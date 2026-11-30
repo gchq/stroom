@@ -392,13 +392,21 @@ public final class DraftMapping {
     /// @return What [#records(Map, SplitterSpec)] returns; with items, the profile says the field holding them and
     /// the enclosing records' own fields.
     public static Records records(final Map<String, String> named, final SplitterSpec given, final String forEach) {
-        final Records read = recordsAsTheyAre(named, given);
+        // A model's JSON text keeps its file's byte order mark (a stream's is dropped as it is read): its first
+        // line, read as JSON, wasn't (stream-paths audit, 2026-11-30). Other text keeps it, as a Data Splitter
+        // reads it before the first name.
+        final Map<String, String> unmarked = new LinkedHashMap<>();
+        named.forEach((name, text) -> unmarked.put(name, text.startsWith(BYTE_ORDER_MARK + "{")
+                                                          || text.startsWith(BYTE_ORDER_MARK + "[")
+                ? text.substring(BYTE_ORDER_MARK.length())
+                : text));
+        final Records read = recordsAsTheyAre(unmarked, given);
         final String format = String.valueOf(read.info().get("format"));
         if (forEach == null || forEach.isBlank() || !(JSON_ARRAY.equals(format) || JSON_LINES.equals(format))
             || JsonValues.truthy(read.info().get("malformed_lines"))) {
             return read;
         }
-        return itemRecords(named, read, forEach);
+        return itemRecords(unmarked, read, forEach);
     }
 
     // Each JSON record's items (under forEach) as the records, each with its enclosing record's own fields beside

@@ -156,6 +156,17 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aModelsJsonLinesSampleStartingWithAByteOrderMarkIsReadWhole() {
+        // A text sent by a model keeps the file's byte order mark (a stream's is dropped as it is read): the first
+        // line, read as JSON, was not JSON (stream-paths audit, 2026-11-30).
+        final Map<String, Object> draft = draft(List.of("\ufeff{\"user\": \"a\", \"action\": \"login\"}\n"
+                                                        + "{\"user\": \"b\", \"action\": \"logout\"}\n"), "Acme");
+
+        assertThat(draft).containsEntry("format", "json lines").containsEntry("records", 2)
+                .containsEntry("kinds", List.of("login", "logout"));
+    }
+
+    @Test
     void theNotesSayWhereTheEventsMessageGoes() {
         // Seen in eval cases 22, 23 and 42: the message (a CEF msg, a ticket's comment) went into a Document's
         // Description or a Data entry, not the event's own.
