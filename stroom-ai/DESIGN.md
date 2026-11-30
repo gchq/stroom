@@ -1883,6 +1883,20 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Timeline dashboard parity (decided by the user 2026-11-30, option A)**: the dashboard's timeline drew plain bars
+  (no labels, levels or the chat's tooltip). `propose_timeline_dashboard`'s `detail` (levels only: themes, tasks or
+  activities) is asked in a form (Tasks recommended, the default where no form can be shown) and fixed once built:
+  the Data Connection holds the levels down to it (named `(themes)` / `(tasks)` / `(levels)`), the button and the
+  chart title say it (`Timeline: Tasks, <days> (<zone>)`). The `timeline` kind gains optional roles `id`, `parent`,
+  `level`, `type`, `events` and `active`: with `id` and `parent` each bar is packed directly above its children
+  (`TimelineRows.packFamilies`, the chat's family rows by time); bar labels (12px, cut with …, none where too
+  narrow, dark or white by the fill; `showLabels`); a tooltip of the whole label, From, To, Duration (active),
+  Events, type, detail, lane and colour; a click also selects `id`. Colour by theme by default, so a theme's pieces
+  and children share one; by kind or action through the Colour field. Beside it a second Data Connection
+  (`… (tasks, events)`) holds each event of events.csv once with `bars` (`|a1|m1|s3|`, the rows whose events dialog
+  lists it, `SpanEvents.bars`); the dashboard's table lists those events (StreamId/EventId, so they open), a bar's
+  click keeping `bars CONTAINS |${component.vis-1.selection.id}|`; where it can't be written (e.g. over
+  `maxStoredDataSize`) the table is the timeline's rows filtered by the clicked bar's interval, as before.
 * **Stream text readers agree (an audit of every path from stream text to records, decided by the user
   2026-11-30)**: stream text and model text are told apart by type (`SampleTexts.ReadTexts`), so stream text never
   reaches a model-text repair or check. A blank stream part is left out of a sample, said `stream N part P: no text
