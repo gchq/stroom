@@ -77,8 +77,9 @@ final class TimelineTables {
     /// tooltip says so, as a link to them, where its `events` are the two it starts and ends at).
     static final String DURING = "events_during";
     /// The column of what was done in a level's row (decided by the user 2026-11-29, for the chat's chart's "By
-    /// action" colours): a run's event's action, any other row's events' commonest ([EventLabels#leadAction]), as
-    /// their labels show it; empty for a row of no events known.
+    /// action" colours): a theme's or task's the model named the action it picked with its name from its events'
+    /// (every piece or part of it alike; decided by the user 2026-11-30), a run's event's action, any other row's
+    /// its events' commonest ([EventLabels#leadAction]), as their labels show it; empty for a row of no events known.
     static final String ACTION = "action";
     /// The columns of `spans.csv`, each row's `start_detail` and `end_detail` the labels of the events it starts and
     /// ends at ([EventLabels]), shown when its bar in the chat is pointed at; a period's `events_during` how many
@@ -662,6 +663,9 @@ final class TimelineTables {
         final Map<String, String> reasons = new HashMap<>();
         NullSafe.list(NullSafe.get(run.characterised(), Characterised::activities)).forEach(activity ->
                 NullSafe.consume(activity.reason(), reason -> reasons.put(activity.id(), reason)));
+        // The action the model picked for each theme it named, which its every piece takes (decided by the user
+        // 2026-11-30); a theme code labelled keeps its pieces' commonest.
+        final Map<String, String> picked = pickedActions(run.characterised());
         final Pieces pieces = Pieces.of(rolledUp);
         // Each theme's events' times, as events.csv's theme column has them, for its pieces' counts.
         final Map<String, List<Long>> themeTimes = membership.themeEventTimes(run.byId().values());
@@ -719,11 +723,13 @@ final class TimelineTables {
                             : minutes(row.activeMs()), ref(row.startRef()), row.marker()
                             ? ""
                             : ref(row.endRef()), TimelineWindow.week(row.start(), zone),
-                    leadAction(run, row.activity().startsWith("pr")
-                            ? NullSafe.list(run.periods()).stream().filter(period -> period.id()
-                            .equals(row.activity())).flatMap(period -> period.eventIds().stream()).toList()
-                            : row.spans().stream().map(spansById::get).filter(Objects::nonNull)
-                            .flatMap(span -> span.eventIds().stream()).toList())));
+                    picked.containsKey(row.activity())
+                            ? picked.get(row.activity())
+                            : leadAction(run, row.activity().startsWith("pr")
+                                    ? NullSafe.list(run.periods()).stream().filter(period -> period.id()
+                                    .equals(row.activity())).flatMap(period -> period.eventIds().stream()).toList()
+                                    : row.spans().stream().map(spansById::get).filter(Objects::nonNull)
+                                    .flatMap(span -> span.eventIds().stream()).toList())));
         }
         for (final ThematicSpans.Unit unit : membership.units()) {
             final String activity = NullSafe.string(unit.activity());
@@ -762,7 +768,9 @@ final class TimelineTables {
                             : minutes(Interval.covered(unit.spans().stream().map(spansById::get)
                                     .filter(Objects::nonNull).toList(), start, end)),
                     ref(unitRef(unit, run, spansById, true)), ref(unitRef(unit, run, spansById, false)),
-                    TimelineWindow.week(start, zone), leadAction(run, membership.eventsOf(unit))));
+                    TimelineWindow.week(start, zone), NullSafe.isBlankString(unit.action())
+                            ? leadAction(run, membership.eventsOf(unit))
+                            : unit.action()));
         }
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
@@ -838,6 +846,20 @@ final class TimelineTables {
         final List<List<String>> labelled = new ArrayList<>(piecesLabelled(rows, codeLabelled, ownLabels::get));
         labelled.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
         return labelled;
+    }
+
+    // The action the model picked for each theme it named (by the theme's id), with its name; none for a theme it
+    // didn't name (labelled in code), or with no pick of the actions offered.
+    private static Map<String, String> pickedActions(final Characterised characterised) {
+        final Map<String, String> picked = new HashMap<>();
+        if (characterised != null) {
+            NullSafe.list(characterised.activities()).forEach(activity -> {
+                if (NullSafe.isNonBlankString(activity.action()) && characterised.isNamed(activity.id())) {
+                    picked.put(activity.id(), activity.action());
+                }
+            });
+        }
+        return picked;
     }
 
     // The commonest action of some events, by their ids, as their labels show it ([EventLabels#leadAction]); empty
@@ -1461,7 +1483,7 @@ final class TimelineTables {
                                 owned.stream().mapToLong(Span::start).min().orElseThrow(),
                                 owned.stream().mapToLong(Span::end).max().orElseThrow(), unit.label(), unit.how(),
                                 owned.stream().map(Span::id).toList(), unit.eventIds(), unit.activity(),
-                                unit.activityLabel(), unit.reason());
+                                unit.activityLabel(), unit.reason(), unit.action());
                     }
                 }
                 final String activity = votes.entrySet().stream()

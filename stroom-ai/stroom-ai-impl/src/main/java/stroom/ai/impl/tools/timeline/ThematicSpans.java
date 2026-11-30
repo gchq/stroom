@@ -331,6 +331,20 @@ final class ThematicSpans {
     /// @param spans The finest spans (the detail view's).
     /// @return The themes to name.
     static List<ActivityCharacterisation.Theme> toName(final Plan plan, final List<Span> spans) {
+        return toName(plan, spans, ActivityCharacterisation.ActionCounts.NONE);
+    }
+
+    /// The themes grouped in code to name, as [#toName(Plan, List)] gives them, each spans' merge and run with its
+    /// events' actions for the naming call to pick its action from (decided by the user 2026-11-30); a span bounded
+    /// by a key none (its rows are labelled in code).
+    ///
+    /// @param plan    The middle level's plan ([#plan]).
+    /// @param spans   The finest spans (the detail view's).
+    /// @param actions Counts some events' actions ([EventLabels#actionCounts]).
+    /// @return The themes to name.
+    static List<ActivityCharacterisation.Theme> toName(final Plan plan,
+                                                       final List<Span> spans,
+                                                       final ActivityCharacterisation.ActionCounts actions) {
         final Map<String, Span> byId = new HashMap<>();
         NullSafe.list(spans).forEach(span -> byId.put(span.id(), span));
         final List<ActivityCharacterisation.Theme> out = new ArrayList<>();
@@ -342,11 +356,12 @@ final class ThematicSpans {
                     : ": " + span.action())));
             out.add(new ActivityCharacterisation.Theme(unit.id(), unit.label(), firstDistinct(what),
                     members.stream().mapToInt(span -> span.eventIds().size()).sum(), members.stream()
-                    .map(ThematicSpans::placedAs).toList(), null));
+                    .map(ThematicSpans::placedAs).toList(), null, actions.of(members.stream()
+                    .flatMap(span -> span.eventIds().stream()).toList())));
         }
         for (final Unit run : plan.coded()) {
             out.add(new ActivityCharacterisation.Theme(run.id(), run.label(), List.of(), run.eventIds().size(),
-                    run.eventIds(), null));
+                    run.eventIds(), null, actions.of(run.eventIds())));
         }
         for (final Span span : NullSafe.list(spans)) {
             if (span.kind() == Kind.KEY && NullSafe.isNonBlankString(span.label())) {
@@ -1060,6 +1075,9 @@ final class ThematicSpans {
     /// @param activityLabel Its activity's label, once placed.
     /// @param reason   The model's one-line reason for its description, or empty where code made it (its how says
     ///                 code's rule) or the model gave none.
+    /// @param action   The action the model picked for it with its name (decided by the user 2026-11-30: what its
+    ///                 rows are coloured by "By action", each part of it alike), or null where it picked none (its
+    ///                 rows keep their commonest action).
     record Unit(String id,
                 String kind,
                 String lane,
@@ -1071,7 +1089,8 @@ final class ThematicSpans {
                 List<String> eventIds,
                 String activity,
                 String activityLabel,
-                String reason) {
+                String reason,
+                String action) {
 
         /// Spans merged.
         static final String SPANS = "spans";
@@ -1112,6 +1131,35 @@ final class ThematicSpans {
             this(id, kind, lane, start, end, label, how, spans, eventIds, activity, activityLabel, "");
         }
 
+        /// With no action picked by the model.
+        ///
+        /// @param id            Its id.
+        /// @param kind          [#SPANS] or [#RUN].
+        /// @param lane          Its lane.
+        /// @param start         Its start.
+        /// @param end           Its end.
+        /// @param label         Its description.
+        /// @param how           How its members were chosen.
+        /// @param spans         Its finest spans' ids.
+        /// @param eventIds      Its events' ids.
+        /// @param activity      Its activity, or null.
+        /// @param activityLabel Its activity's label, or null.
+        /// @param reason        The model's reason for its description, or empty.
+        Unit(final String id,
+             final String kind,
+             final String lane,
+             final long start,
+             final long end,
+             final String label,
+             final String how,
+             final List<String> spans,
+             final List<String> eventIds,
+             final String activity,
+             final String activityLabel,
+             final String reason) {
+            this(id, kind, lane, start, end, label, how, spans, eventIds, activity, activityLabel, reason, null);
+        }
+
         /// @param newLabel  Its label in its place: the model's name of what code grouped.
         /// @param newReason The model's one-line reason for it, or null to keep its own.
         /// @return It named so; how its members were chosen as it was.
@@ -1119,14 +1167,24 @@ final class ThematicSpans {
             return new Unit(id, kind, lane, start, end, newLabel, how, spans, eventIds, activity, activityLabel,
                     NullSafe.isBlankString(newReason)
                             ? reason
-                            : newReason);
+                            : newReason, action);
+        }
+
+        /// @param newAction The action the model picked for it, or null to keep its own.
+        /// @return It with the action.
+        Unit acting(final String newAction) {
+            return newAction == null
+                    ? this
+                    : new Unit(id, kind, lane, start, end, label, how, spans, eventIds, activity, activityLabel,
+                            reason, newAction);
         }
 
         /// @param newActivity Its activity's id.
         /// @param newLabel    Its activity's label.
         /// @return It placed.
         Unit placed(final String newActivity, final String newLabel) {
-            return new Unit(id, kind, lane, start, end, label, how, spans, eventIds, newActivity, newLabel, reason);
+            return new Unit(id, kind, lane, start, end, label, how, spans, eventIds, newActivity, newLabel, reason,
+                    action);
         }
     }
 
@@ -1177,7 +1235,7 @@ final class ThematicSpans {
                         : null;
                 out.add(name == null
                         ? unit
-                        : unit.named(name.name(), name.reason()));
+                        : unit.named(name.name(), name.reason()).acting(name.action()));
             }
             return new Levels(out, calls, rejected, note, asked, left);
         }

@@ -224,6 +224,26 @@ class TestEventLabels {
     }
 
     @Test
+    void someEventsActionCountsAreTheirsTheMostFirstCountedAsTheLeadActionIs() {
+        // Decided by the user 2026-11-30: what the naming call offers a named theme or task to pick its action from.
+        final Event view = event("v1", "view", "chrome.exe", "Finance portal", null, null);
+        final Event viewAgain = event("v2", "VIEW", "chrome.exe", "Finance portal", null, null);
+        final Event download = event("d1", "download", "chrome.exe", "Finance portal", null, null);
+        final Event focus = new Event(0L, 0, "f1", Role.FOCUS, null, "ws-01", null, "Q3 Proposal.docx - Word", null,
+                null, null, null, null);
+        events.put("f1", focus);
+        final EventLabels labels = labels(List.of());
+
+        assertThat(labels.actionCounts(List.of(download, view, focus, viewAgain)))
+                .containsExactly(Map.entry("View", 2), Map.entry("Download", 1));
+        assertThat(labels.actionCounts(List.of(download, view)).keySet().iterator().next())
+                .isEqualTo(labels.leadAction(List.of(download, view)));
+        assertThat(labels.actionCounts(List.of(focus))).containsExactly(Map.entry("Focus", 1));
+        assertThat(labels.actionCounts(List.of())).isEmpty();
+        assertThat(labels.actionCounts(null)).isEmpty();
+    }
+
+    @Test
     void aSpanWithNothingToDescribeIsNamedForItsTier() {
         // The four tiers (decided by the user 2026-11-29: themes, tasks, activities and events): a span of the
         // finest level, an activity, with nothing to describe is labelled as one.

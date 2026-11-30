@@ -129,7 +129,7 @@ final class TaskPieces {
                         NullSafe.isBlankString(label)
                                 ? unit.label()
                                 : label, unit.how(), part.spans(), part.eventIds(), unit.activity(),
-                        unit.activityLabel(), unit.reason()));
+                        unit.activityLabel(), unit.reason(), unit.action()));
             }
         }
         if (!changed) {

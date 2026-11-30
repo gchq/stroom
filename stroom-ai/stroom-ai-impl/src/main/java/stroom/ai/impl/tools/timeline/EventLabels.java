@@ -242,6 +242,20 @@ final class EventLabels {
                 : ranked.getFirst();
     }
 
+    /// @param events Some events: a theme's or a task's, as the naming call is given them.
+    /// @return Their actions with how many events each, the most first (ties in the order first seen), counted as
+    /// [#leadAction] counts them, so the first is its answer: what the naming call picks a named row's action from
+    /// (decided by the user 2026-11-30); empty for none.
+    Map<String, Integer> actionCounts(final List<Event> events) {
+        final Map<String, Count> counts = countedActions(NullSafe.list(events).stream().filter(Objects::nonNull)
+                .toList());
+        final List<Count> all = new ArrayList<>(counts.values());
+        all.sort(Comparator.comparingInt((Count count) -> count.n).reversed());
+        final Map<String, Integer> out = new LinkedHashMap<>();
+        all.forEach(count -> out.put(count.spelt, count.n));
+        return out;
+    }
+
     /// @param built The spans worked out.
     /// @param byId  Every event of the timeline, by id.
     /// @return Them with each span's label as shown made from its events ([#span(List, String)]), but a pair's whose
@@ -275,6 +289,12 @@ final class EventLabels {
     // Some events' actions, the most first, then in the order first seen. A focus is where the user's attention was,
     // not something done: it leads only events of nothing else.
     private List<String> rankedActions(final List<Event> its) {
+        return ranked(countedActions(its));
+    }
+
+    // Some events' actions, each counted ignoring case (its first spelling kept), a focus counted only where every
+    // event is one, in the order first seen.
+    private Map<String, Count> countedActions(final List<Event> its) {
         final Map<String, Count> actions = new LinkedHashMap<>();
         final boolean onlyFocus = its.stream().allMatch(event -> event.role() == TimelineSessions.Role.FOCUS);
         for (final Event event : its) {
@@ -282,7 +302,7 @@ final class EventLabels {
                 NullSafe.consume(action(event), action -> count(actions, action));
             }
         }
-        return ranked(actions);
+        return actions;
     }
 
     private SourceFields sourceOf(final Event event) {

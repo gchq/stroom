@@ -344,6 +344,88 @@ class TestActivityCharacterisation {
     }
 
     @Test
+    void theActionTheModelPicksWithANameIsKeptOnlyWhereItIsOneOfThoseOfferedAndAnOldAnswerHasNone() {
+        // Chat 203 (decided by the user 2026-11-30): each named entry is offered its events' actions, the most
+        // first, and picks the one its name says was done; one not offered (or none) keeps the commonest.
+        final List<List<String>> counted = new ArrayList<>();
+        final Settings settings = settings(50, 500, List.of()).withActions(eventIds -> {
+            counted.add(eventIds);
+            final Map<String, Integer> actions = new LinkedHashMap<>();
+            actions.put("View", 12);
+            actions.put("Update", 3);
+            return eventIds.isEmpty()
+                    ? Map.of()
+                    : actions;
+        });
+        final List<String> asked = new ArrayList<>();
+        final ModelSideCalls named = model(question -> {
+            if (!question.system().equals(ActivityCharacterisation.NAMING)) {
+                return answers(question);
+            }
+            asked.add(question.user());
+            final Map<String, Object> names = new LinkedHashMap<>();
+            for (final Object profile : JsonUtil.readValue(question.user(), List.class)) {
+                final String id = String.valueOf(((Map<?, ?>) profile).get("id"));
+                names.put(id, "a1".equals(id)
+                        ? List.of("Edit the Q3 finance proposal", "edits to the proposal", "UPDATE")
+                        : List.of("Book personal travel", "a holiday booking", "Delete"));
+            }
+            return JsonUtil.writeValueAsString(names, false);
+        });
+
+        final Characterised result = characterise(settings, named);
+
+        assertThat(ActivityCharacterisation.NAMING).contains("[\"<name>\", \"<reason>\", \"<action>\"]");
+        assertThat(asked).singleElement().asString().contains("\"actions\":{\"View\":12,\"Update\":3}");
+        assertThat(counted).anySatisfy(ids -> assertThat(ids).isNotEmpty().allSatisfy(id -> assertThat(byId)
+                .containsKey(id)));
+        // As offered spelt; one not offered is none.
+        assertThat(activity(result, "a1")).extracting(Activity::label, Activity::action)
+                .containsExactly("Edit the Q3 finance proposal", "Update");
+        assertThat(result.activities()).filteredOn(activity -> !activity.id().equals("a1"))
+                .extracting(Activity::action)
+                .containsOnlyNulls();
+
+        // A re-run reads it from the cache, asking nothing.
+        asked.clear();
+        final Characterised again = characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(),
+                result.cache(), null).withActions(settings.actions()), named);
+        assertThat(asked).isEmpty();
+        assertThat(activity(again, "a1").action()).isEqualTo("Update");
+
+        // An answer cached before actions were offered keeps its names, and its rows their commonest action.
+        final Map<String, Map<String, Object>> old = new LinkedHashMap<>();
+        result.cache().forEach((key, answer) -> {
+            final Map<String, Object> withoutActions = new LinkedHashMap<>();
+            answer.forEach((id, name) -> withoutActions.put(id, name instanceof final Map<?, ?> map
+                    ? Map.of("name", map.get("name"), "reason", map.get("reason"))
+                    : name));
+            old.put(key, withoutActions);
+        });
+        final Characterised fromOld = characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC,
+                List.of(), old, null).withActions(settings.actions()), named);
+        assertThat(asked).isEmpty();
+        assertThat(activity(fromOld, "a1")).extracting(Activity::label, Activity::action)
+                .containsExactly("Edit the Q3 finance proposal", null);
+    }
+
+    @Test
+    void aPickedActionIsOneOfThoseOfferedIgnoringCaseAsOfferedSpelt() {
+        final Map<String, Integer> offered = new LinkedHashMap<>();
+        offered.put("View", 12);
+        offered.put("Update", 3);
+
+        assertThat(ActivityCharacterisation.pickedAction(" update ", offered)).isEqualTo("Update");
+        assertThat(ActivityCharacterisation.pickedAction("View", offered)).isEqualTo("View");
+        assertThat(ActivityCharacterisation.pickedAction("Delete", offered)).isNull();
+        assertThat(ActivityCharacterisation.pickedAction("Update Q3", offered)).isNull();
+        assertThat(ActivityCharacterisation.pickedAction("", offered)).isNull();
+        assertThat(ActivityCharacterisation.pickedAction(null, offered)).isNull();
+        assertThat(ActivityCharacterisation.pickedAction("Update", null)).isNull();
+        assertThat(ActivityCharacterisation.pickedAction(List.of("Update"), offered)).isNull();
+    }
+
+    @Test
     void aBatchWhoseAnswerCantBeReadIsAskedAgainOnce() {
         final AtomicInteger calls = new AtomicInteger();
         final Characterised result = characterise(settings(50, 500, List.of()), model(question -> {
@@ -557,7 +639,7 @@ class TestActivityCharacterisation {
         final ModelSideCalls.Question naming = asked.stream()
                 .filter(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
                 .findFirst().orElseThrow();
-        assertThat(naming.system()).contains("[\"<name>\", \"<reason>\"]");
+        assertThat(naming.system()).contains("[\"<name>\", \"<reason>\", \"<action>\"]");
         assertThat(naming.schema()).isNotBlank();
     }
 

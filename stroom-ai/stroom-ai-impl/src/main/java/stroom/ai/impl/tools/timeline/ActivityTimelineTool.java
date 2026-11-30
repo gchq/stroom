@@ -1034,7 +1034,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : null;
         final Characterised characterisedAsIs = characterising
                 ? characterise(request, context, workspace, config, built, byId, names, folder, zone, periods,
-                themes.plan(), findingDays(silences, zone.zone()), laneQuestion, characteriseView)
+                themes.plan(), findingDays(silences, zone.zone()), laneQuestion, characteriseView, eventLabels)
                 : null;
         // The lanes asked in a form of their own where the model effort wasn't asked with them.
         if (laneQuestion != null && !laneQuestion.asked()) {
@@ -4430,7 +4430,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                        final ThematicSpans.Plan themes,
                                        final Set<LocalDate> priorityDays,
                                        final LaneQuestion laneQuestion,
-                                       final CharacteriseView view) {
+                                       final CharacteriseView view,
+                                       final EventLabels eventLabels) {
         final WorkspacePath correctionsPath = WorkspacePath.parse(folder + CORRECTIONS_FILE);
         final WorkspacePath cachePath = WorkspacePath.parse(folder + CACHE_FILE);
         final List<Map<String, Object>> corrections = new ArrayList<>(readList(workspace, correctionsPath));
@@ -4450,7 +4451,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 readCache(workspace, cachePath), estimate -> askLevel(request, context, estimate, effort,
                 laneQuestion), periods, context.progress()).withThemes(themes.pending(), priorityDays)
                 .withTopLinks(Math.max(1, config.getCharacteriseTopLinks()))
-                .withNamed(ThematicSpans.toName(themes, built.spans()));
+                .withNamed(ThematicSpans.toName(themes, built.spans(), actionCounts(eventLabels, byId)))
+                .withActions(actionCounts(eventLabels, byId));
         final Characterised characterised = ActivityCharacterisation.characterise(timeline, view.events(byId),
                 names, built.spans().stream().filter(TimelineSpans.Span::isItem).toList(), settings,
                 context.sideCalls()).withNotesFirst(view.notes());
@@ -4458,6 +4460,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             workspace.write(cachePath, JsonUtil.writeValueAsString(characterised.cache(), false), null);
         }
         return characterised;
+    }
+
+    // Counts events' actions as their labels show them, by the events' ids, for the naming call to offer each
+    // theme and task it names the actions it picks its own from (decided by the user 2026-11-30).
+    private static ActivityCharacterisation.ActionCounts actionCounts(final EventLabels eventLabels,
+                                                                      final Map<String, Event> byId) {
+        return eventIds -> eventLabels.actionCounts(NullSafe.list(eventIds).stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList());
     }
 
     // The effort the call names, or null.

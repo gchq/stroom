@@ -163,10 +163,11 @@ final class ActivityCharacterisation {
 
             Each artifact's share is of the activity's active time: name the activity for what most of its time went on.
 
-            Answer with a JSON object and nothing else: {"<activity id>": ["<name>", "<reason>"]}, the name an \
-            activity phrase of at most six words: a verb phrase in sentence case, no tense, no full stop, e.g. \
-            "Review Q3 board report" (not "Reviewed..." or "Reviewing..."); the reason what in its evidence the \
-            name rests on (at most 8 words).""";
+            Answer with a JSON object and nothing else: {"<activity id>": ["<name>", "<reason>", "<action>"]}, the \
+            name an activity phrase of at most six words: a verb phrase in sentence case, no tense, no full stop, \
+            e.g. "Review Q3 board report" (not "Reviewed..." or "Reviewing..."); the reason what in its evidence the \
+            name rests on (at most 8 words); the action, where an entry lists actions (with how many of its events \
+            did each), the one of them the name says was done, e.g. "Update" for "Edit ledger code".""";
     /// What a naming call is told of the periods an activity fell in, where any did.
     static final String NAMING_DURING = """
 
@@ -187,6 +188,8 @@ final class ActivityCharacterisation {
     static final int MAX_THEMES_NAMED = 30;
     /// The prefix of a theme's id in a naming call, apart from the activities' ids.
     static final String THEME_ID_PREFIX = "theme ";
+    /// The most actions a naming call lists for an entry to pick its action from, the most events first.
+    static final int MAX_ACTIONS_OFFERED = 10;
 
     private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final Pattern EXTENSION = Pattern.compile("\\.[A-Za-z0-9]{1,5}$");
@@ -206,7 +209,7 @@ final class ActivityCharacterisation {
     private static final List<String> ANSWER_KEYS = List.of("item", "activity", "confidence", "reason", "name");
     private static final String ANSWERS_KEY = "answers";
     // The values of a compact name's array, in order.
-    private static final List<String> NAME_KEYS = List.of("name", "reason");
+    private static final List<String> NAME_KEYS = List.of("name", "reason", "action");
     // The JSON schemas of a batch's answer and of the naming's.
     private static final String SCHEMA = SideCallAnswers.rowsSchema(ANSWERS_KEY);
     private static final String NAMING_SCHEMA = SideCallAnswers.KEYED_ROWS_SCHEMA;
@@ -349,6 +352,10 @@ final class ActivityCharacterisation {
         final Map<String, Placement> placedSoFar = new LinkedHashMap<>(placements);
         placedSoFar.putAll(classified.placements());
         final Map<String, String> reasons = new LinkedHashMap<>();
+        final Map<String, String> picked = new LinkedHashMap<>();
+        // Every session and item placed so far, by code or the model, for the actions each activity is offered.
+        final Map<String, Placement> placedAll = new LinkedHashMap<>(placements);
+        placedAll.putAll(itemPlacements);
         final List<Theme> themes = parented.named();
         if (spend.naming() && sideCalls.available() && (!activities.isEmpty() || !themes.isEmpty())) {
             progress.report("Characterising: naming " + activityCount(activities.size()) + (themes.isEmpty()
@@ -357,16 +364,24 @@ final class ActivityCharacterisation {
                             ? " task"
                             : " tasks")) + " with the model");
         }
-        final Map<String, String> allLabels = labels(activities, during(placedSoFar, sessions, settings.periods()),
-                themes, classified.cache(), spend.naming()
+        // Counted only where the model names them now or named them before (its answer cached), else never used.
+        final Map<String, List<String>> during = during(placedSoFar, sessions, settings.periods());
+        final boolean naming = (spend.naming() && sideCalls.available())
+                               || classified.cache().containsKey(labelsKey(activities, during, themes));
+        final Map<String, Map<String, Integer>> offered = naming
+                ? offeredActions(activities, themes, placedAll, sessionsById, spans, events, settings.actions())
+                : Map.of();
+        final Map<String, String> allLabels = labels(activities, during,
+                themes, offered, classified.cache(), spend.naming()
                         ? sideCalls
-                        : ModelSideCalls.NONE, notes, reasons);
+                        : ModelSideCalls.NONE, notes, reasons, picked);
         // The themes' names apart from the activities': a theme keeps its label from code where it has none.
         final Map<String, String> labels = new LinkedHashMap<>();
         final Map<String, Named> themeNames = new LinkedHashMap<>();
         allLabels.forEach((id, label) -> {
             if (id.startsWith(THEME_ID_PREFIX)) {
-                themeNames.put(id.substring(THEME_ID_PREFIX.length()), new Named(label, reasons.get(id)));
+                themeNames.put(id.substring(THEME_ID_PREFIX.length()), new Named(label, reasons.get(id),
+                        picked.get(id)));
             } else {
                 labels.put(id, label);
             }
@@ -387,7 +402,7 @@ final class ActivityCharacterisation {
         NullSafe.consume(spendNote(spend, classified, sideCalls), notes::add);
         final List<Activity> named = activities.stream()
                 .map(activity -> activity.labelled(labels.getOrDefault(activity.id(), activity.label()))
-                        .because(reasons.get(activity.id())))
+                        .because(reasons.get(activity.id())).acting(picked.get(activity.id())))
                 .toList();
 
         // The analyst's corrections, last.
@@ -1425,15 +1440,19 @@ final class ActivityCharacterisation {
     // Labels
 
     // The activities' names from the model, and the themes' grouped in code (their ids THEME_ID_PREFIX and theirs),
-    // cached with the answers, and its one-line reason for each (into reasons); none (the names from the evidence
-    // kept) without a model, or if its answer can't be read.
+    // cached with the answers, and its one-line reason for each (into reasons) and the action it picked from those
+    // offered (into picked; decided by the user 2026-11-30); none (the names from the evidence kept) without a
+    // model, or if its answer can't be read. The actions offered aren't in the cache key, so an answer cached
+    // before they were offered is still found (its rows keep their commonest action).
     private static Map<String, String> labels(final List<Activity> activities,
                                               final Map<String, List<String>> during,
                                               final List<Theme> themes,
+                                              final Map<String, Map<String, Integer>> offered,
                                               final Map<String, Map<String, Object>> cache,
                                               final ModelSideCalls sideCalls,
                                               final List<String> notes,
-                                              final Map<String, String> reasons) {
+                                              final Map<String, String> reasons,
+                                              final Map<String, String> picked) {
         if (activities.isEmpty() && themes.isEmpty()) {
             return Map.of();
         }
@@ -1441,7 +1460,7 @@ final class ActivityCharacterisation {
         final Map<String, String> labels = new LinkedHashMap<>();
         final Map<String, Object> cached = cache.get(key);
         if (cached != null) {
-            cached.forEach((id, label) -> named(id, label, labels, reasons));
+            cached.forEach((id, label) -> named(id, label, offered.get(id), labels, reasons, picked));
             return labels;
         }
         if (!sideCalls.available()) {
@@ -1455,7 +1474,8 @@ final class ActivityCharacterisation {
                     ? NAMING
                     : NAMING + NAMING_DURING) + (themes.isEmpty()
                     ? ""
-                    : NAMING_THEMES), namingJson(activities, during, themes), 1_000 + THEME_TOKENS * themes.size(),
+                    : NAMING_THEMES), namingJson(activities, during, themes, offered), 1_000
+                                                                                     + THEME_TOKENS * themes.size(),
                     NAMING_SCHEMA)).text());
             final int start = text.indexOf('{');
             final int end = text.lastIndexOf('}');
@@ -1464,7 +1484,7 @@ final class ActivityCharacterisation {
                     : JsonUtil.readValue(text.substring(start, end + 1), Map.class);
             read.forEach((id, label) -> {
                 if (ids.contains(String.valueOf(id))) {
-                    named(String.valueOf(id), label, labels, reasons);
+                    named(String.valueOf(id), label, offered.get(String.valueOf(id)), labels, reasons, picked);
                 }
             });
         } catch (final SideCallException e) {
@@ -1481,20 +1501,32 @@ final class ActivityCharacterisation {
             notes.add("The themes keep the names made from their evidence: the model's names couldn't be read.");
         } else {
             final Map<String, Object> kept = new LinkedHashMap<>();
-            labels.forEach((id, label) -> kept.put(id, reasons.containsKey(id)
-                    ? Map.of("name", label, "reason", reasons.get(id))
-                    : label));
+            labels.forEach((id, label) -> {
+                if (!reasons.containsKey(id) && !picked.containsKey(id)) {
+                    kept.put(id, label);
+                } else {
+                    final Map<String, Object> answer = new LinkedHashMap<>();
+                    answer.put("name", label);
+                    NullSafe.consume(reasons.get(id), reason -> answer.put("reason", reason));
+                    NullSafe.consume(picked.get(id), action -> answer.put("action", action));
+                    kept.put(id, answer);
+                }
+            });
             cache.put(key, kept);
         }
         return labels;
     }
 
-    // An activity's name as the model gave it: a name alone, a [name, reason] array, or (as cached, and as a model
-    // may still answer) a {name, reason} object.
+    // An activity's name as the model gave it: a name alone, a [name, reason, action] array (the action left out by
+    // an older answer), or (as cached, and as a model may still answer) a {name, reason, action} object. Its action
+    // is kept only where it is one of those offered (ignoring case, as offered spelt); else none, and its rows keep
+    // their commonest action.
     private static void named(final String id,
                               final Object given,
+                              final Map<String, Integer> offered,
                               final Map<String, String> labels,
-                              final Map<String, String> reasons) {
+                              final Map<String, String> reasons,
+                              final Map<String, String> picked) {
         final Map<String, Object> keyed = given instanceof Map || given instanceof List
                 ? SideCallAnswers.keyed(given, NAME_KEYS)
                 : Map.of("name", NullSafe.getOrElse(given, String::valueOf, ""));
@@ -1507,6 +1539,76 @@ final class ActivityCharacterisation {
         if (!reason.isEmpty()) {
             reasons.put(id, reason);
         }
+        NullSafe.consume(pickedAction(keyed.get("action"), offered), action -> picked.put(id, action));
+    }
+
+    /// @param given   The action the model picked for a named row, or null.
+    /// @param offered The actions it was offered for it, the most first ([EventLabels#actionCounts]); null for none.
+    /// @return The one offered it names, ignoring case, as offered spelt; null where it named none of them (the
+    /// row keeps its commonest action).
+    static String pickedAction(final Object given, final Map<String, Integer> offered) {
+        final String action = given == null
+                ? ""
+                : String.valueOf(given).strip();
+        if (action.isEmpty()) {
+            return null;
+        }
+        return NullSafe.map(offered).keySet().stream()
+                .filter(action::equalsIgnoreCase)
+                .findFirst()
+                .orElse(null);
+    }
+
+    // The actions each entry of the naming call is offered to pick its row's action from (decided by the user
+    // 2026-11-30), by its id as the call gives it: an activity's its sessions' and items' events' as placed so far,
+    // a task's (THEME_ID_PREFIX and its id) as it was given them ([Theme#actions()]); a key's span none (its rows
+    // are labelled in code); an entry with no events known none. At most MAX_ACTIONS_OFFERED, the most first.
+    private static Map<String, Map<String, Integer>> offeredActions(final List<Activity> activities,
+                                                                    final List<Theme> themes,
+                                                                    final Map<String, Placement> placed,
+                                                                    final Map<String, Session> sessionsById,
+                                                                    final List<TimelineSpans.Span> spans,
+                                                                    final Map<String, Event> events,
+                                                                    final ActionCounts counts) {
+        final Map<String, Map<String, Integer>> out = new LinkedHashMap<>();
+        final Map<String, TimelineSpans.Span> spanItems = new HashMap<>();
+        NullSafe.list(spans).forEach(span -> spanItems.put(span.itemId(), span));
+        final Map<String, List<String>> eventsOf = new LinkedHashMap<>();
+        placed.forEach((id, placement) -> {
+            final String activity = NullSafe.get(placement, Placement::activity);
+            if (activity == null) {
+                return;
+            }
+            final List<String> ids = eventsOf.computeIfAbsent(activity, a -> new ArrayList<>());
+            final Session session = sessionsById.get(id);
+            final TimelineSpans.Span span = spanItems.get(id);
+            if (session != null) {
+                ids.addAll(session.eventIds());
+            } else if (span != null) {
+                ids.addAll(span.eventIds());
+            } else if (events.containsKey(id)) {
+                ids.add(id);
+            }
+        });
+        for (final Activity activity : activities) {
+            NullSafe.consume(offered(counts.of(NullSafe.list(eventsOf.get(activity.id())))), actions ->
+                    out.put(activity.id(), actions));
+        }
+        for (final Theme theme : themes) {
+            NullSafe.consume(offered(theme.actions()), actions -> out.put(THEME_ID_PREFIX + theme.id(), actions));
+        }
+        return out;
+    }
+
+    // Some actions as a naming call offers them: the first MAX_ACTIONS_OFFERED; null for none.
+    private static Map<String, Integer> offered(final Map<String, Integer> actions) {
+        if (NullSafe.isEmptyMap(actions)) {
+            return null;
+        }
+        final Map<String, Integer> out = new LinkedHashMap<>();
+        actions.entrySet().stream().limit(MAX_ACTIONS_OFFERED).forEach(entry -> out.put(entry.getKey(),
+                entry.getValue()));
+        return out;
     }
 
     /// @param activities The activities.
@@ -1519,7 +1621,7 @@ final class ActivityCharacterisation {
     private static String labelsKey(final List<Activity> activities,
                                     final Map<String, List<String>> during,
                                     final List<Theme> themes) {
-        return "labels:" + hash(namingJson(activities, during, themes));
+        return "labels:" + hash(namingJson(activities, during, themes, Map.of()));
     }
 
     /// @param themes     The themes grouped in code, to be named.
@@ -1549,11 +1651,13 @@ final class ActivityCharacterisation {
 
     // The activities as a naming call is given them: their profiles, each with the periods it fell in where any
     // did (none, the profiles as before) and the themes in it (so it is named for what covers them, in the same
-    // call as they are); then the themes grouped in code it names too.
+    // call as they are); then the themes grouped in code it names too; each with the actions it picks its own from
+    // (by its id as given), where it has any (none, as before, for the cache key).
     private static String namingJson(final List<Activity> activities,
                                      final Map<String, List<String>> during,
-                                     final List<Theme> themes) {
-        if (during.isEmpty() && themes.isEmpty()) {
+                                     final List<Theme> themes,
+                                     final Map<String, Map<String, Integer>> actions) {
+        if (during.isEmpty() && themes.isEmpty() && actions.isEmpty()) {
             return profilesJson(activities);
         }
         final List<Map<String, Object>> profiles = JsonUtil.readValue(profilesJson(activities), List.class);
@@ -1569,6 +1673,8 @@ final class ActivityCharacterisation {
             if (its != null) {
                 profile.put("contains", its);
             }
+            NullSafe.consume(actions.get(String.valueOf(profile.get("id"))), offered -> profile.put("actions",
+                    offered));
         }
         // The themes after the activities (none, the profiles as before, so earlier runs' names are still found).
         for (final Theme theme : themes) {
@@ -1577,6 +1683,7 @@ final class ActivityCharacterisation {
             entry.put("theme", theme.shared());
             entry.put("what", theme.what());
             entry.put("events", theme.events());
+            NullSafe.consume(actions.get(THEME_ID_PREFIX + theme.id()), offered -> entry.put("actions", offered));
             profiles.add(entry);
         }
         return JsonUtil.writeValueAsString(profiles, false);
@@ -1665,7 +1772,7 @@ final class ActivityCharacterisation {
                     .toList();
             result.add(new Activity(activity.id(), activity.label(), activity.artifacts(), activity.terms(),
                     List.copyOf(applications), members, ms, (int) items, members.size(), activity.fromModel(),
-                    parts, activity.reason()));
+                    parts, activity.reason(), activity.action()));
         }
         return result;
     }
@@ -1763,6 +1870,8 @@ final class ActivityCharacterisation {
     ///                     least 1; links by a shared artifact or by time are kept besides.
     /// @param named        The themes grouped in code ([ThematicSpans#toName]) the naming call names with the
     ///                     activities, at most [#MAX_THEMES_NAMED].
+    /// @param actions      Counts some events' actions, for the naming call to offer each activity the actions it
+    ///                     picks its own from ([EventLabels#actionCounts]).
     record Settings(int excerptChars,
                     int batchItems,
                     int maxCalls,
@@ -1777,10 +1886,11 @@ final class ActivityCharacterisation {
                     List<ThematicSpans.Pending> themes,
                     Set<LocalDate> priorityDays,
                     int topLinks,
-                    List<Theme> named) {
+                    List<Theme> named,
+                    ActionCounts actions) {
 
         /// Copies the collections; a null `ask` chooses Thorough where `beyondBudget`, else Standard, the user not
-        /// asked; a null `progress` reports nowhere.
+        /// asked; a null `progress` reports nowhere; null `actions` count none.
         ///
         /// @throws IllegalArgumentException If `topLinks` is less than 1.
         Settings {
@@ -1812,6 +1922,43 @@ final class ActivityCharacterisation {
             named = named == null
                     ? List.of()
                     : List.copyOf(named.subList(0, Math.min(named.size(), MAX_THEMES_NAMED)));
+            actions = Objects.requireNonNullElse(actions, ActionCounts.NONE);
+        }
+
+        /// Settings counting no events' actions.
+        ///
+        /// @param excerptChars The most characters of an item's text sent.
+        /// @param batchItems   The questions a call.
+        /// @param maxCalls     The most model calls Standard makes.
+        /// @param beyondBudget True if the user agreed to Thorough.
+        /// @param workers      The batches run at once.
+        /// @param zone         The user's zone.
+        /// @param corrections  The analyst's corrections.
+        /// @param cache        Answers from earlier runs.
+        /// @param ask          Asks the user the thoroughness.
+        /// @param periods      The timeline's periods.
+        /// @param progress     Where it says what it is doing.
+        /// @param themes       The thematic spans' questions not cached.
+        /// @param priorityDays The days Standard asks about first.
+        /// @param topLinks     The strongest links each session keeps in pass 1's graph, at least 1.
+        /// @param named        The themes grouped in code the naming call names with the activities.
+        Settings(final int excerptChars,
+                 final int batchItems,
+                 final int maxCalls,
+                 final boolean beyondBudget,
+                 final int workers,
+                 final ZoneId zone,
+                 final List<Map<String, Object>> corrections,
+                 final Map<String, Map<String, Object>> cache,
+                 final Ask ask,
+                 final List<TimelinePeriods.Period> periods,
+                 final ToolProgress progress,
+                 final List<ThematicSpans.Pending> themes,
+                 final Set<LocalDate> priorityDays,
+                 final int topLinks,
+                 final List<Theme> named) {
+            this(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache, ask, periods,
+                    progress, themes, priorityDays, topLinks, named, null);
         }
 
         /// Settings with no themes' questions, no flagged days and each session's [SessionGraph#TOP_K] strongest
@@ -1898,14 +2045,14 @@ final class ActivityCharacterisation {
         /// @return These settings with them.
         Settings withThemes(final List<ThematicSpans.Pending> pending, final Set<LocalDate> days) {
             return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
-                    ask, periods, progress, pending, days, topLinks, named);
+                    ask, periods, progress, pending, days, topLinks, named, actions);
         }
 
         /// @param links The strongest links each session keeps in pass 1's graph, at least 1.
         /// @return These settings with it.
         Settings withTopLinks(final int links) {
             return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
-                    ask, periods, progress, themes, priorityDays, links, named);
+                    ask, periods, progress, themes, priorityDays, links, named, actions);
         }
 
         /// @param themes The themes grouped in code for the naming call to name with the activities, the most
@@ -1913,7 +2060,14 @@ final class ActivityCharacterisation {
         /// @return These settings with them.
         Settings withNamed(final List<Theme> themes) {
             return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
-                    ask, periods, progress, this.themes, priorityDays, topLinks, themes);
+                    ask, periods, progress, this.themes, priorityDays, topLinks, themes, actions);
+        }
+
+        /// @param counts Counts some events' actions, for the naming call to offer each activity its own.
+        /// @return These settings with it.
+        Settings withActions(final ActionCounts counts) {
+            return new Settings(excerptChars, batchItems, maxCalls, beyondBudget, workers, zone, corrections, cache,
+                    ask, periods, progress, themes, priorityDays, topLinks, named, counts);
         }
     }
 
@@ -1935,6 +2089,9 @@ final class ActivityCharacterisation {
     /// @param fromModel    True if the model found it (a new theme), not the graph.
     /// @param parts        Each artifact of its sessions with their active time, the most first.
     /// @param reason       The model's one-line reason for its name, or null where it gave none.
+    /// @param action       The action the model picked for it with its name, one of its events' (decided by the user
+    ///                     2026-11-30: what its rows are coloured by "By action"), or null where it picked none
+    ///                     offered (its rows keep their commonest action).
     record Activity(String id,
                     String label,
                     List<String> artifacts,
@@ -1946,7 +2103,38 @@ final class ActivityCharacterisation {
                     int sessionCount,
                     boolean fromModel,
                     List<Part> parts,
-                    String reason) {
+                    String reason,
+                    String action) {
+
+        /// With no action picked by the model.
+        ///
+        /// @param id           Its id.
+        /// @param label        Its name.
+        /// @param artifacts    Its top artifacts.
+        /// @param terms        Its key terms.
+        /// @param applications Its applications.
+        /// @param sessions     Its sessions' ids.
+        /// @param activeMs     Its sessions' active time.
+        /// @param items        Its items placed in it.
+        /// @param sessionCount How many sessions.
+        /// @param fromModel    True if the model found it.
+        /// @param parts        Its parts.
+        /// @param reason       The model's reason for its name, or null.
+        Activity(final String id,
+                 final String label,
+                 final List<String> artifacts,
+                 final List<String> terms,
+                 final List<String> applications,
+                 final List<String> sessions,
+                 final long activeMs,
+                 final int items,
+                 final int sessionCount,
+                 final boolean fromModel,
+                 final List<Part> parts,
+                 final String reason) {
+            this(id, label, artifacts, terms, applications, sessions, activeMs, items, sessionCount, fromModel,
+                    parts, reason, null);
+        }
 
         /// With no reason of the model's for its name.
         ///
@@ -1991,7 +2179,7 @@ final class ActivityCharacterisation {
         /// @return It named so.
         Activity labelled(final String newLabel) {
             return new Activity(id, newLabel, artifacts, terms, applications, sessions, activeMs, items,
-                    sessionCount, fromModel, parts, reason);
+                    sessionCount, fromModel, parts, reason, action);
         }
 
         /// @param newReason The model's reason for its name, or null to keep its own.
@@ -2000,7 +2188,16 @@ final class ActivityCharacterisation {
             return newReason == null
                     ? this
                     : new Activity(id, label, artifacts, terms, applications, sessions, activeMs, items,
-                            sessionCount, fromModel, parts, newReason);
+                            sessionCount, fromModel, parts, newReason, action);
+        }
+
+        /// @param newAction The action the model picked for it, or null to keep its own.
+        /// @return It with the action.
+        Activity acting(final String newAction) {
+            return newAction == null
+                    ? this
+                    : new Activity(id, label, artifacts, terms, applications, sessions, activeMs, items,
+                            sessionCount, fromModel, parts, reason, newAction);
         }
 
         /// @return Its parts of at least [#MINOR_PERCENT] of its time: what it is about.
@@ -2257,7 +2454,16 @@ final class ActivityCharacterisation {
     /// @param events  How many events it holds.
     /// @param members Its members' ids: its spans', or a run's events'.
     /// @param parent  The activity it is in, as code placed most of its members, or null.
-    record Theme(String id, String shared, List<String> what, int events, List<String> members, String parent) {
+    /// @param actions Its events' actions with how many events each, the most first ([EventLabels#actionCounts]),
+    ///                for the naming call to pick its action from (decided by the user 2026-11-30); empty for none
+    ///                offered.
+    record Theme(String id,
+                 String shared,
+                 List<String> what,
+                 int events,
+                 List<String> members,
+                 String parent,
+                 Map<String, Integer> actions) {
 
         /// Copies the lists.
         Theme {
@@ -2267,6 +2473,26 @@ final class ActivityCharacterisation {
             members = members == null
                     ? List.of()
                     : List.copyOf(members);
+            actions = actions == null
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(actions));
+        }
+
+        /// With no actions offered.
+        ///
+        /// @param id      Its id.
+        /// @param shared  What its members share.
+        /// @param what    What was done in it.
+        /// @param events  How many events it holds.
+        /// @param members Its members' ids.
+        /// @param parent  The activity it is in, or null.
+        Theme(final String id,
+              final String shared,
+              final List<String> what,
+              final int events,
+              final List<String> members,
+              final String parent) {
+            this(id, shared, what, events, members, parent, null);
         }
 
         /// With no members known, in no activity.
@@ -2282,7 +2508,7 @@ final class ActivityCharacterisation {
         /// @param newParent The activity it is in, or null.
         /// @return It in that activity.
         Theme in(final String newParent) {
-            return new Theme(id, shared, what, events, members, newParent);
+            return new Theme(id, shared, what, events, members, newParent, actions);
         }
     }
 
@@ -2294,8 +2520,17 @@ final class ActivityCharacterisation {
     ///
     /// @param name   Its name, an activity phrase, e.g. `Edit finance spreadsheets`.
     /// @param reason The model's one-line reason for it, or null where it gave none.
-    record Named(String name, String reason) {
+    /// @param action The action the model picked for it from its events' (decided by the user 2026-11-30), or null
+    ///               where it picked none offered (its rows keep their commonest action).
+    record Named(String name, String reason, String action) {
 
+        /// With no action picked.
+        ///
+        /// @param name   Its name.
+        /// @param reason The model's reason for it, or null.
+        Named(final String name, final String reason) {
+            this(name, reason, null);
+        }
     }
 
 
@@ -2864,5 +3099,22 @@ final class ActivityCharacterisation {
             }
             return low - 1;
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Counts some events' actions, for the naming call to offer a named row the actions it picks its own from.
+    @FunctionalInterface
+    interface ActionCounts {
+
+        /// Counts none.
+        ActionCounts NONE = eventIds -> Map.of();
+
+        /// @param eventIds Some events' ids.
+        /// @return Their actions with how many events each, the most first ([EventLabels#actionCounts]); empty for
+        /// none.
+        Map<String, Integer> of(List<String> eventIds);
     }
 }

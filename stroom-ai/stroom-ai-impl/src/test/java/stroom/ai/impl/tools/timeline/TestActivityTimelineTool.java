@@ -806,6 +806,83 @@ class TestActivityTimelineTool {
                 "\"text\":\"Quarterly budget review\""));
     }
 
+    /// Chat 203 (2026-11-30): every theme was coloured View "By action", though the model named them "Edit
+    /// PaymentService java code" and the like, as reads and window focus outnumber writes in every theme. The model
+    /// picks a named theme's action, and a task's, from its events' actions (most first, with counts), and every
+    /// piece or part of it takes that action; a pick not offered falls back to the commonest.
+    @Test
+    void aNamedThemesEveryPieceTakesTheActionTheModelPickedFromItsEventsActions() throws IOException {
+        // Many reads (clipboard copies) and a few writes (file copies) in the proposal's sessions, on two days, so
+        // its theme is drawn in a piece a day.
+        for (int minute = 1; minute <= 3; minute++) {
+            endpoint("jsmith", "09:0" + minute, "clipboard", "WINWORD.EXE", null, null, null);
+            endpoint("jsmith", "09:4" + minute, "clipboard", "WINWORD.EXE", null, null, null);
+        }
+        nextDay("08:00", "focus", "Q3 Proposal.docx - Word", null);
+        for (int minute = 1; minute <= 3; minute++) {
+            nextDay("08:0" + minute, "clipboard", null, null);
+        }
+        nextDay("08:05", "copy", null, "E:\\Q3 Proposal.docx");
+        windows("09:00", "4800");
+        windows.getLast().put("@timestamp", Instant.parse("2026-11-11T08:20:00Z").toEpochMilli());
+        final List<ModelSideCalls.Question> asked = new ArrayList<>();
+        final Map<String, Object> call = characterising(Map.of("view", "levels", "timeTo",
+                "2026-11-11T12:00:00Z"));
+
+        // Picked ignoring case, as offered spelt.
+        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+                JsonUtil.writeValueAsString(call, false)), standard(naming(asked, "file COPY")));
+
+        // Each named entry is offered its events' actions, the most first, with how many events did each.
+        final ModelSideCalls.Question naming = asked.stream()
+                .filter(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
+                .findFirst()
+                .orElseThrow();
+        assertThat(naming.system()).contains("[\"<name>\", \"<reason>\", \"<action>\"]");
+        assertThat(naming.user()).contains("\"id\":\"a1\"").contains(
+                "\"actions\":{\"Clipboard copy\":10,\"File copy\":2,\"Web access\":1,\"Close\":1}")
+                .contains("\"id\":\"theme m1\"");
+        final List<CSVRecord> levels = csv(FOLDER + ActivityTimelineTool.LEVELS_FILE);
+        final List<CSVRecord> pieces = levels.stream()
+                .filter(row -> row.get("level").equals("1") && row.get("theme").equals("a1"))
+                .toList();
+        // Every piece of the theme (a piece a day) and of its task the action picked, though the clipboard copies
+        // outnumber the file copies in each.
+        assertThat(pieces).extracting(row -> row.get("id")).containsExactly("a1", "a1_2");
+        assertThat(pieces).extracting(row -> row.get(TimelineTables.ACTION)).containsOnly("File copy");
+        assertThat(levels).filteredOn(row -> row.get("level").equals("2") && row.get("theme").equals("a1"))
+                .isNotEmpty()
+                .extracting(row -> row.get(TimelineTables.ACTION))
+                .containsOnly("File copy");
+        // The activities, labelled in code, keep their events' commonest.
+        assertThat(levels).filteredOn(row -> row.get("level").equals("3") && row.get("theme").equals("a1"))
+                .extracting(row -> row.get("id"), row -> row.get(TimelineTables.ACTION))
+                .contains(org.assertj.core.groups.Tuple.tuple("s1", "Clipboard copy"),
+                        org.assertj.core.groups.Tuple.tuple("s2", "Web access"));
+        // The chart's bars say it for its "By action" colours.
+        assertThat(MermaidGanttParser.parse(onlyChart(result)).getSections())
+                .flatExtracting(MermaidGantt.Section::tasks)
+                .filteredOn(task -> "Edit the Q3 proposal".equals(task.name()))
+                .hasSizeGreaterThanOrEqualTo(3)
+                .extracting(MermaidGantt.Task::action)
+                .containsOnly("File copy");
+
+        // A pick not among those offered keeps the commonest (the cached names cleared, so asked again).
+        new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
+                                                                + ActivityTimelineTool.CACHE_FILE), "{}", null);
+        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(call, false)),
+                standard(naming(new ArrayList<>(), "Delete")));
+        assertThat(csv(FOLDER + ActivityTimelineTool.LEVELS_FILE)).filteredOn(row -> List.of("1", "2")
+                        .contains(row.get("level")) && row.get("theme").equals("a1"))
+                .extracting(row -> row.get(TimelineTables.ACTION))
+                .containsOnly("Clipboard copy");
+    }
+
+    private void nextDay(final String time, final String action, final String title, final String target) {
+        endpoint("jsmith", time, action, "WINWORD.EXE", title, null, target);
+        endpoint.getLast().put("EventTime", Instant.parse("2026-11-11T" + time + ":00Z").toEpochMilli());
+    }
+
     /// Chat 200 (2026-11-29): the answer gave the themes the per-application minutes, and a later sum over
     /// themes.csv disagreed with them. Each theme's line gives its own figures, the ones its rows of themes.csv and
     /// its events in events.csv give, the most active first; the per-application table says it isn't by theme.
@@ -1087,6 +1164,66 @@ class TestActivityTimelineTool {
                 .build();
         return tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(call, false)),
                 context).text();
+    }
+
+    // A model naming every theme and task it is asked to "Edit the Q3 proposal", picking the action given, and
+    // placing every loose item as not work.
+    private static ModelSideCalls naming(final List<ModelSideCalls.Question> asked, final String action) {
+        return new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                synchronized (asked) {
+                    asked.add(question);
+                }
+                if (question.system().startsWith(ActivityCharacterisation.NAMING)) {
+                    final Map<String, Object> names = new LinkedHashMap<>();
+                    for (final Object entry : JsonUtil.readValue(question.user(), List.class)) {
+                        names.put(String.valueOf(((Map<?, ?>) entry).get("id")), List.of("Edit the Q3 proposal",
+                                "updates to the proposal", action));
+                    }
+                    return new Answer(JsonUtil.writeValueAsString(names, false), 1, 1);
+                }
+                if (!question.user().contains("Items:\n")) {
+                    return new Answer("{}", 1, 1);
+                }
+                final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
+                final List<Map<String, Object>> answers = new ArrayList<>();
+                for (final Object item : JsonUtil.readValue(items, List.class)) {
+                    answers.add(Map.of("item", ((Map<?, ?>) item).get("item"), "activity", "not_work",
+                            "confidence", "high", "reason", "personal"));
+                }
+                return new Answer(JsonUtil.writeValueAsString(answers, false), 1, 1);
+            }
+        };
+    }
+
+    // A characterising call's arguments, with the endpoint's text read.
+    private Map<String, Object> characterising(final Map<String, Object> more) {
+        final Map<String, Object> call = new LinkedHashMap<>(arguments(Map.of("characterise", true)));
+        call.putAll(more);
+        ((List<Map<String, Object>>) call.get("sources")).set(0, endpointSource(true));
+        return call;
+    }
+
+    // A chat whose user agrees to Standard effort.
+    private ToolCallContext standard(final ModelSideCalls model) {
+        return ToolCallContext.builder(ToolSession.chat(CHAT))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .userQuestions(FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
+                        ActivityTimelineTool.LEVEL_STANDARD)))
+                .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
+                .sideCalls(model)
+                .build();
     }
 
     // A table of the workspace, its rows by its header.
