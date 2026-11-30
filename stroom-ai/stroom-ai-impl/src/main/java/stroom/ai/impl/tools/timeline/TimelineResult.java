@@ -564,6 +564,7 @@ final class TimelineResult {
             pair.put("spans", use.spans());
             pair.put("unpaired_starts", use.unpairedStarts());
             pair.put("unpaired_ends", use.unpairedEnds());
+            NullSafe.consume(use.rule().keyNote(), note -> pair.put("key_check", note));
             out.add(pair);
         }
         return out;
@@ -579,6 +580,7 @@ final class TimelineResult {
         map.put("keys", candidate.keys());
         map.put("starts", candidate.startCount());
         map.put("ends", candidate.endCount());
+        NullSafe.consume(candidate.keyNote(), note -> map.put("key_check", note));
         map.put("used", false);
         return map;
     }
@@ -1181,7 +1183,10 @@ final class TimelineResult {
             sb.append("- pair ").append(pair.get("start")).append(" -> ").append(pair.get("end")).append(" by ")
                     .append(pair.get("by")).append(" (").append(pair.get("origin")).append(", ")
                     .append(pair.get("alternating_percent")).append("% alternating, ").append(pair.get("source"))
-                    .append("): ").append(pair.get("spans")).append(" span(s)\n");
+                    .append("): ").append(pair.get("spans")).append(" span(s)")
+                    .append(pair.containsKey("key_check")
+                            ? "; " + pair.get("key_check")
+                            : "").append('\n');
         }
         sb.append(keptFieldsText(run));
         sb.append(accountsText(run));

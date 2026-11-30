@@ -19,14 +19,17 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.timeline.PairInference.Candidate;
 import stroom.ai.impl.tools.timeline.PairInference.Inferred;
 import stroom.ai.impl.tools.timeline.PairInference.Typed;
+import stroom.ai.impl.tools.timeline.PairInference.Verdict;
 import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -199,6 +202,73 @@ class TestPairInference {
 
         assertThat(PairInference.evaluate(events, "Tun-Ascend", "Tun-Recede", "Tunnel/Id").share()).isEqualTo(1.0);
         assertThat(PairInference.evaluate(events, "Nothing", "Else", null)).isNull();
+    }
+
+    @Test
+    void aKeyOtherPeopleShareIsNoKeyButOneThatSeparatesThemIs() {
+        // Seen in chat 205: two types alternating by a client IP every user of the index came from, so by
+        // coincidence; beside it here, a session id of the person's own.
+        for (int key = 1; key <= 6; key++) {
+            final long t = key * 100 * MINUTE;
+            for (final long at : new long[]{t, t + 20 * MINUTE}) {
+                events.add(typed(at == t
+                        ? "Attend-Meeting"
+                        : "Create-Rule", at, Map.of("EventSource/Client/IPAddress", "198.51.100." + key,
+                        "Data[SessionId]", "s" + key % 3)));
+            }
+        }
+        // The index: other people's events on the same IPs, never on the person's sessions.
+        final Map<String, Set<String>> peopleByIp = new HashMap<>();
+        for (int i = 1; i <= 6; i++) {
+            peopleByIp.put("198.51.100." + i, Set.of("sam", "ann", "bob"));
+        }
+        final List<String> asked = new ArrayList<>();
+        final PairInference.KeyCheck check = (source, path, values) -> {
+            asked.add(path);
+            return "EventSource/Client/IPAddress".equals(path)
+                    ? Verdict.of(values.stream().map(value -> (long) peopleByIp.get(value).size()).toList())
+                    : Verdict.of(values.stream().map(value -> 1L).toList());
+        };
+
+        // Unchecked (as before), the shared IP is taken: more keys than the sessions.
+        assertThat(PairInference.infer(events, List.of()).clear()).singleElement()
+                .satisfies(pair -> assertThat(pair.by()).isEqualTo("EventSource/Client/IPAddress"));
+        final Inferred inferred = PairInference.infer(events, List.of(), check);
+
+        assertThat(inferred.clear()).singleElement().satisfies(pair -> {
+            assertThat(pair.by()).isEqualTo("Data[SessionId]");
+            assertThat(pair.keyNote()).isNull();
+        });
+        assertThat(inferred.borderline()).noneMatch(pair -> "EventSource/Client/IPAddress".equals(pair.by()));
+        // Each key path asked once.
+        assertThat(asked).containsExactlyInAnyOrder("EventSource/Client/IPAddress", "Data[SessionId]");
+    }
+
+    @Test
+    void aKeyThatCantBeCheckedIsKeptAndThePairSaysSo() {
+        for (int tunnel = 1; tunnel <= 6; tunnel++) {
+            final long t = tunnel * 100 * MINUTE;
+            add("Tun-Ascend", t, "Tunnel/Id", "t" + tunnel);
+            add("Tun-Recede", t + 20 * MINUTE, "Tunnel/Id", "t" + tunnel);
+        }
+
+        final Inferred inferred = PairInference.infer(events, List.of(),
+                (source, path, values) -> Verdict.unchecked("the index has no field known to hold " + path));
+
+        assertThat(inferred.clear()).singleElement().satisfies(pair -> {
+            assertThat(pair.by()).isEqualTo("Tunnel/Id");
+            assertThat(pair.keyNote()).isEqualTo("its key wasn't checked against other people's events (the index "
+                                                 + "has no field known to hold Tunnel/Id)");
+        });
+    }
+
+    @Test
+    void aKeyIsSharedWhereMoreThanHalfThePersonsValuesAreSomeoneElsesToo() {
+        assertThat(Verdict.of(List.of(2L, 3L, 1L)).shared()).isTrue();
+        // Half is not more than half.
+        assertThat(Verdict.of(List.of(2L, 1L)).shared()).isFalse();
+        assertThat(Verdict.of(List.of(1L, 1L, 1L)).shared()).isFalse();
+        assertThat(Verdict.of(List.of()).shared()).isFalse();
     }
 
     @Test

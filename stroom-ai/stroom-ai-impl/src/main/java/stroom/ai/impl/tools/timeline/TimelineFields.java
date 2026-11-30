@@ -226,6 +226,20 @@ public class TimelineFields {
                         : Map.of()));
     }
 
+    /// The field the plans of the pipelines feeding an index put an event-logging path in, the first plan's.
+    ///
+    /// @param session The session.
+    /// @param index   The index.
+    /// @param path    The path, e.g. `EventSource/Client/IPAddress`; `*` and `**` steps as [#PLAN_PATHS] take.
+    /// @param has     True for a field the index has.
+    /// @return The field; empty where no plan maps the path to a field the index has.
+    public Optional<String> planField(final ToolSession session,
+                                      final DocRef index,
+                                      final String path,
+                                      final Predicate<String> has) {
+        return planned(reads(session, index), path, false, has).map(Found::field);
+    }
+
     /// Every field the plans of the pipelines feeding an index put a thing with no convention in (the object, the
     /// title...), by each of its paths in turn, an array of objects' items included: where one index holds it at
     /// several paths (seen in chat 205: a sent mail's subject and a moved mail's), each event takes the first of

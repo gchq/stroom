@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.timeline.PairKeyCheck;
 import stroom.data.shared.StreamTypeNames;
 import stroom.docref.DocRef;
 import stroom.explorer.shared.ExplorerNode;
@@ -269,6 +270,29 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
                 .contains("argument of [CONCAT(")
                 .contains("is at `CONCAT`, in `EVAL key = CONCAT(StreamId,")
                 .endsWith("CONCAT takes strings: make the long one a string with TO_STRING(StreamId).");
+    }
+
+    @Test
+    void theTimelinesPairKeyCheckCountsThePeopleOfEachValue() {
+        // The aggregation activity_timeline runs on a pair's key (chat 205: a client IP all of an index's users
+        // came from, taken for a key): a value several people used, and values of one person's own, of a number
+        // field (compared as text).
+        final DocRef index = seededIndex(100, false);
+        final List<String> domains = List.of(ProxyUploadEvents.domain(0), ProxyUploadEvents.domain(1));
+
+        final Map<String, Object> shared = json("esql_query", args("index", index.getUuid(), "pipeline",
+                PairKeyCheck.pipeline("url.domain", "user.name", domains)));
+        assertThat(((List<Map<String, Object>>) shared.get("columns")).stream()
+                .map(column -> column.get("name")).toList()).containsExactly("stroom_people", "stroom_pair_key");
+        assertThat((List<List<Object>>) shared.get("rows")).hasSize(2)
+                .allSatisfy(row -> assertThat(((Number) row.get(0)).longValue()).isGreaterThan(1));
+
+        final List<String> own = List.of(String.valueOf(ProxyUploadEvents.bytes(0)),
+                String.valueOf(ProxyUploadEvents.bytes(7)), String.valueOf(ProxyUploadEvents.bytes(14)));
+        final Map<String, Object> separate = json("esql_query", args("index", index.getUuid(), "pipeline",
+                PairKeyCheck.pipeline("bytes", "user.name", own)));
+        assertThat((List<List<Object>>) separate.get("rows")).hasSize(3)
+                .allSatisfy(row -> assertThat(((Number) row.get(0)).longValue()).isEqualTo(1));
     }
 
     @Test

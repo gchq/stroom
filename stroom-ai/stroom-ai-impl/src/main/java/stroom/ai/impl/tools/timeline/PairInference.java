@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 /// Pairs of event types that bound spans, inferred from a user's own events: two types that, for the same key value
 /// (the same process id, window or session, on the same host), alternate (A, B, A, B) for nearly every key, occur
@@ -44,6 +45,12 @@ import java.util.TreeMap;
 ///
 /// A type is in at most one inferred pair (the best). Types already in a pair (a skill's, the schema's) aren't
 /// paired again.
+///
+/// A key must tell people apart: the inference sees only the person's own events, so a value every user shares
+/// (seen in chat 205: a client IP all 8 users of the index came from) alternates by coincidence. Each key path is
+/// checked against the index ([KeyCheck]): one whose values the person used are mostly used by someone else too
+/// over the period ([Verdict#shared]) is no key, for clear and borderline pairs alike; where it can't be checked, it
+/// is kept and the pair's figures say so ([Candidate#keyNote]).
 final class PairInference {
 
     /// The share of keys alternating for a pair to be used.
@@ -60,6 +67,10 @@ final class PairInference {
     static final double KEY_COVERAGE = 0.8;
     /// The commonest types tried, of each source.
     static final int MAX_TYPES = 40;
+    /// The most of the person's values of a key path checked against the index, the commonest first.
+    static final int MAX_CHECKED_VALUES = 50;
+    /// The share of the checked values someone else used too for a key path to be shared, not a key: more than it.
+    static final double SHARED_VALUES = 0.5;
 
     private PairInference() {
         // Static only.
@@ -71,6 +82,17 @@ final class PairInference {
     /// @param known  The pairs already given (a skill's, the schema's), whose types aren't paired again.
     /// @return The clear pairs (used) and the borderline ones (listed), the best first.
     static Inferred infer(final Collection<Typed> events, final Collection<PairRule> known) {
+        return infer(events, known, null);
+    }
+
+    /// Infers the pairs of each source, each key path checked against the index first.
+    ///
+    /// @param events The user's typed events.
+    /// @param known  The pairs already given (a skill's, the schema's), whose types aren't paired again.
+    /// @param check  Tells whether a key path's values are shared by other people; null for none (every key kept,
+    ///               saying nothing).
+    /// @return The clear pairs (used) and the borderline ones (listed), the best first.
+    static Inferred infer(final Collection<Typed> events, final Collection<PairRule> known, final KeyCheck check) {
         final Map<Integer, List<Typed>> bySource = new TreeMap<>();
         events.forEach(event -> bySource.computeIfAbsent(event.source(), s -> new ArrayList<>()).add(event));
         final List<Candidate> clear = new ArrayList<>();
@@ -84,7 +106,8 @@ final class PairInference {
                     taken.add(lower(rule.end()));
                 }
             }
-            final List<Candidate> candidates = candidates(source.getKey(), source.getValue(), taken);
+            final List<Candidate> candidates = candidates(source.getKey(), source.getValue(), taken,
+                    verdicts(source.getKey(), source.getValue(), check));
             candidates.sort(Comparator.comparingDouble(Candidate::share).reversed()
                     .thenComparing(Comparator.comparingInt(Candidate::keys).reversed())
                     .thenComparing(Candidate::start).thenComparing(Candidate::end));
@@ -131,8 +154,34 @@ final class PairInference {
         return figures(source, start, end, by, a, b);
     }
 
+    // Each key path's verdict, asked once per path for the source (its commonest values), as a pair's key path is
+    // first needed; null without a check.
+    private static Function<String, Verdict> verdicts(final int source,
+                                                      final List<Typed> events,
+                                                      final KeyCheck check) {
+        if (check == null) {
+            return null;
+        }
+        final Map<String, Verdict> asked = new HashMap<>();
+        return path -> asked.computeIfAbsent(path, p -> {
+            final Map<String, Integer> counts = new HashMap<>();
+            events.forEach(event -> NullSafe.consume(event.keys().get(p), value -> counts.merge(value, 1,
+                    Integer::sum)));
+            final List<String> values = counts.entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                            .thenComparing(Map.Entry.comparingByKey()))
+                    .limit(MAX_CHECKED_VALUES)
+                    .map(Map.Entry::getKey)
+                    .toList();
+            return Objects.requireNonNullElse(check.check(source, p, values), Verdict.unchecked("not checked"));
+        });
+    }
+
     // Each pair of the source's commonest types sharing a key path, with its figures, at its best key path.
-    private static List<Candidate> candidates(final int source, final List<Typed> events, final Set<String> taken) {
+    private static List<Candidate> candidates(final int source,
+                                              final List<Typed> events,
+                                              final Set<String> taken,
+                                              final Function<String, Verdict> verdicts) {
         final Map<String, List<Typed>> byType = new LinkedHashMap<>();
         for (final Typed event : events) {
             ToolDeadline.checkStop();
@@ -159,8 +208,12 @@ final class PairInference {
                 final String y = types.get(j);
                 final List<String> shared = new ArrayList<>(paths.get(x));
                 shared.retainAll(paths.get(y));
-                // A key ties the two only where they share its values, and says more than the lane does.
+                // A key ties the two only where they share its values, and says more than the lane does; and
+                // where its values tell people apart.
                 shared.removeIf(path -> !informative(path, byType.get(x), byType.get(y)));
+                if (verdicts != null) {
+                    shared.removeIf(path -> verdicts.apply(path).shared());
+                }
                 // The lane alone is a key too, for pairs such as a lock and an unlock of one host.
                 shared.add(null);
                 Candidate best = null;
@@ -180,7 +233,9 @@ final class PairInference {
                     }
                 }
                 if (best != null && best.share() >= BORDERLINE_SHARE && best.keys() >= 2) {
-                    out.add(best);
+                    out.add(verdicts == null || best.by() == null
+                            ? best
+                            : best.withKeyNote(verdicts.apply(best.by()).note()));
                 }
             }
         }
@@ -374,6 +429,8 @@ final class PairInference {
     /// @param endCount    The end type's events.
     /// @param medianGapMs The middle time from a start to its end.
     /// @param clear       True if it is used.
+    /// @param keyNote     Why its key path wasn't checked against other people's events, for its figures; null
+    ///                    where it was (or there was no check, or it is matched by the lane alone).
     record Candidate(int source,
                      String start,
                      String end,
@@ -383,11 +440,93 @@ final class PairInference {
                      int startCount,
                      int endCount,
                      long medianGapMs,
-                     boolean clear) {
+                     boolean clear,
+                     String keyNote) {
+
+        /// A pair whose key path wasn't left unchecked.
+        ///
+        /// @param source      Its source, by its place.
+        /// @param start       The type that starts a span.
+        /// @param end         The type that ends it.
+        /// @param by          The key path, or null for the lane alone.
+        /// @param share       The share of keys where they alternate.
+        /// @param keys        The keys with both types.
+        /// @param startCount  The start type's events.
+        /// @param endCount    The end type's events.
+        /// @param medianGapMs The middle time from a start to its end.
+        /// @param clear       True if it is used.
+        Candidate(final int source,
+                  final String start,
+                  final String end,
+                  final String by,
+                  final double share,
+                  final int keys,
+                  final int startCount,
+                  final int endCount,
+                  final long medianGapMs,
+                  final boolean clear) {
+            this(source, start, end, by, share, keys, startCount, endCount, medianGapMs, clear, null);
+        }
 
         /// @return Its share as a whole percentage.
         int percent() {
             return (int) Math.round(share * 100);
+        }
+
+        /// @param note Why its key path wasn't checked, or null.
+        /// @return It with the note.
+        Candidate withKeyNote(final String note) {
+            return new Candidate(source, start, end, by, share, keys, startCount, endCount, medianGapMs, clear, note);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Tells whether a key path's values are shared by other people over the period, from the source's index.
+    @FunctionalInterface
+    interface KeyCheck {
+
+        /// @param source The source, by its place.
+        /// @param path   The key path, as the events' keys name it (an index field, or an Events path).
+        /// @param values The person's values of it, the commonest first, at most [#MAX_CHECKED_VALUES].
+        /// @return The verdict.
+        Verdict check(int source, String path, List<String> values);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Whether a key path tells people apart.
+    ///
+    /// @param shared True if most of the person's values of it are someone else's too: not a key.
+    /// @param note   Why it couldn't be checked (kept as a key), for the pair's figures; null where it was.
+    record Verdict(boolean shared, String note) {
+
+        /// Checked: its values are mostly the person's own.
+        static final Verdict SEPARATE = new Verdict(false, null);
+        /// Checked: its values are mostly someone else's too.
+        static final Verdict SHARED = new Verdict(true, null);
+
+        /// @param why Why it couldn't be checked.
+        /// @return Kept as a key, saying so.
+        static Verdict unchecked(final String why) {
+            return new Verdict(false, "its key wasn't checked against other people's events (" + why + ")");
+        }
+
+        /// @param people How many people used each of the person's values checked (themselves included).
+        /// @return [#SHARED] where more than [#SHARED_VALUES] of them were used by someone else too, else
+        /// [#SEPARATE].
+        static Verdict of(final Collection<Long> people) {
+            if (NullSafe.isEmptyCollection(people)) {
+                return SEPARATE;
+            }
+            final long others = people.stream().filter(count -> count != null && count > 1).count();
+            return others > SHARED_VALUES * people.size()
+                    ? SHARED
+                    : SEPARATE;
         }
     }
 

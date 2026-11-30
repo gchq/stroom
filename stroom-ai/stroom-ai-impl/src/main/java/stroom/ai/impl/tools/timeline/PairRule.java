@@ -32,7 +32,29 @@ import java.util.Map;
 ///               start's own label.
 /// @param origin Where it came from.
 /// @param share  The share of keys where the two alternate, where it was inferred or checked; else 1.
-record PairRule(int source, String start, String end, String by, String label, Origin origin, double share) {
+/// @param keyNote Why an inferred pair's key path wasn't checked against other people's events, for its figures;
+///               null where it was, or for a pair not inferred.
+record PairRule(int source, String start, String end, String by, String label, Origin origin, double share,
+                String keyNote) {
+
+    /// A pair with no note on its key.
+    ///
+    /// @param source The source it is of, by its place, or -1 for any.
+    /// @param start  The type that starts a span.
+    /// @param end    The type that ends it.
+    /// @param by     The key path the two are matched by, or null for the lane alone.
+    /// @param label  The key path whose value labels the span, or null for the start's own label.
+    /// @param origin Where it came from.
+    /// @param share  The share of keys where the two alternate.
+    PairRule(final int source,
+             final String start,
+             final String end,
+             final String by,
+             final String label,
+             final Origin origin,
+             final double share) {
+        this(source, start, end, by, label, origin, share, null);
+    }
 
     /// The schema's own pairs: a process from its start to its end, a logon to its logoff, a lock to its unlock.
     static final List<PairRule> SCHEMA = List.of(

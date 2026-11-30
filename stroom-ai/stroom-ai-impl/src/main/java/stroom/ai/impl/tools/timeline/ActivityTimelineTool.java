@@ -156,6 +156,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -169,6 +171,7 @@ import java.util.TreeMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.stream.Stream;
 
 /// `activity_timeline`: one user's (or entity's) activity over a period from any sources, worked out in code
 /// ([TimelineSessions], [TimelineSpans]), never by the model. Four tiers: themes, what the user was working on
@@ -962,10 +965,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final List<PairRule> pairs = new ArrayList<>(plan.pairs());
         pairs.addAll(PairRule.SCHEMA);
         final List<Typed> typed = typed(classification, byId, options);
-        final Inferred inferred = PairInference.infer(typed, pairs);
+        // Each key path checked against the index, so a value other people share isn't taken for a key (chat 205:
+        // a client IP all of an index's users came from).
+        final Map<Integer, Set<String>> indexFields = new HashMap<>();
+        final Inferred inferred = PairInference.infer(typed, pairs, new PairKeyCheck(esql(plan.filters()), sources,
+                (source, path) -> keyField(context, sources.get(source), plan.fields().get(source), path,
+                        indexFields.computeIfAbsent(source, s -> indexFieldNames(sources.get(s)))),
+                period.timeRange(), deadline, context.stopped()));
         for (final Candidate candidate : inferred.clear()) {
             pairs.add(new PairRule(candidate.source(), candidate.start(), candidate.end(), candidate.by(), null,
-                    Origin.INFERRED, candidate.share()));
+                    Origin.INFERRED, candidate.share(), candidate.keyNote()));
         }
         final List<KeyRule> keys = new ArrayList<>(plan.keys());
         for (final KeyRule found : KeySpans.find(typed, pairs, new KeySpans.Idle(kept.stream()
@@ -3608,6 +3617,45 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         } catch (final NumberFormatException e) {
             return null;
         }
+    }
+
+    // The index field holding a pair's key path, as the events' keys name it: a field of the index by its name; the
+    // process id's or command line's field by the schema's names; else an Events path (one below the action
+    // element made whole), by the plans of the pipelines feeding the index. Null where none is known.
+    private String keyField(final ToolCallContext context,
+                            final Source source,
+                            final Fields fields,
+                            final String path,
+                            final Set<String> names) {
+        if (fields != null && "ProcessId".equals(path) && fields.processId() != null) {
+            return fields.processId();
+        }
+        if (fields != null && TimelineClassification.COMMAND_KEY.equals(path) && fields.command() != null) {
+            return fields.command();
+        }
+        if (names.isEmpty()) {
+            return null;
+        }
+        if (names.contains(path)) {
+            return path;
+        }
+        final String whole = Stream.of("EventSource/", "EventDetail/", "EventTime/").anyMatch(path::startsWith)
+                ? path
+                : "EventDetail/*/" + path;
+        return timelineFields.planField(context.session(), source.doc(), whole, names::contains).orElse(null);
+    }
+
+    // The names of a source's index's fields; none where they can't be read.
+    private Set<String> indexFieldNames(final Source source) {
+        final Set<String> names = new HashSet<>();
+        try {
+            EsqlQueryTool.analysedFields(queryServiceProvider.get(), source.doc())
+                    .forEach(field -> names.add(field.getFldName()));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Unable to read the fields of {}: {}", source.name(),
+                    e.getMessage()));
+        }
+        return names;
     }
 
     // ------------------------------------------------------------------------------------------------

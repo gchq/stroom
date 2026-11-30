@@ -121,7 +121,10 @@ final class TimelineLearning {
                + c.startCount() + " starts and " + c.endCount() + " ends"
                + (c.medianGapMs() > 0
                 ? ", the middle span " + Math.round(c.medianGapMs() / 60_000.0) + " minute(s)"
-                : "");
+                : "")
+               + (c.keyNote() == null
+                ? ""
+                : "; " + c.keyNote());
     }
 
 
