@@ -22,6 +22,7 @@ import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -29,10 +30,12 @@ import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.sample.RecordStream;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.Shapes;
+import stroom.ai.impl.tools.sample.SourceTypeFields;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
@@ -44,6 +47,7 @@ import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -55,6 +59,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
@@ -1661,6 +1666,84 @@ class TestSurveyFeedTool {
         return new LinkedHashMap<>(JsonUtil.readValue(result.text(), Map.class));
     }
 
+    // The source type field's form, as Stroom AI's chat answers it: the run stops to wait for the answer, and the
+    // call is made again once the user has given it (seen in user testing, 2026-11-30: asked three times, the field's
+    // values read again in between).
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theSourceTypeFieldsFormIsKeyedByItsFieldsSoAnotherValueSeenAsksNoSecondForm() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database"), false);
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
+        final WaitingUser user = new WaitingUser("source (");
+        assertThat(user.callWaiting(() -> call(args, user.context()))).isTrue();
+        assertThat(user.shown()).singleElement().asString().contains("source (Security, Database)");
+
+        // Made again once answered, its head now showing one more value: the answer is the form's, not asked again.
+        stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database", "Mail"), false);
+        final Map<String, Object> chosen = json(call(args, user.context()));
+
+        assertThat(user.shown()).as("forms shown").hasSize(1);
+        assertThat((Map<String, Object>) chosen.get("source_types")).containsEntry("field", "source")
+                .containsEntry("by", "user");
+    }
+
+    @Test
+    void anotherSetOfCandidateFieldsIsStillAsked() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database"), false);
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
+        final WaitingUser user = new WaitingUser("source (");
+        assertThat(user.callWaiting(() -> call(args, user.context()))).isTrue();
+
+        stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database").replace("\"source\"", "\"origin\""),
+                false);
+        assertThat(user.callWaiting(() -> call(args, user.context()))).isTrue();
+
+        assertThat(user.shown()).as("forms shown").hasSize(2);
+        assertThat(user.shown().getLast()).contains("origin (Security, Database)");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theSourceTypeFieldAnsweredIsKeptThoughTheCallThenRunsOutOfTime() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
+        // Answered, then the call's time runs out as the streams are read.
+        Mockito.doThrow(new ToolTimeoutException()).when(auditLog).streamsViewed(any(), any(), anyString());
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "source"));
+        assertThat(call(args, user.context()).text()).startsWith("The survey ran past");
+        assertThat(user.shown()).hasSize(1);
+
+        Mockito.doNothing().when(auditLog).streamsViewed(any(), any(), anyString());
+        final BuildToolCalls.FormUser again = BuildToolCalls.user(Map.of("answer", "unused"));
+        final Map<String, Object> next = json(call(args, again.context()));
+
+        assertThat(again.shown()).as("forms shown").isEmpty();
+        assertThat((Map<String, Object>) next.get("source_types")).containsEntry("field", "source")
+                .containsEntry("by", "user");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theSourceTypeFieldAnsweredIsKeptThoughTheCallIsThenRefused() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
+        Mockito.doThrow(new ToolRefusal("Nothing readable")).when(auditLog).streamsViewed(any(), any(), anyString());
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", SourceTypeFields.NOT_AGGREGATED));
+        assertThat(call(args, user.context()).text()).isEqualTo("Nothing readable");
+
+        Mockito.doNothing().when(auditLog).streamsViewed(any(), any(), anyString());
+        final BuildToolCalls.FormUser again = BuildToolCalls.user(Map.of("answer", "source"));
+        final Map<String, Object> next = json(call(args, again.context()));
+
+        assertThat(again.shown()).as("forms shown").isEmpty();
+        assertThat((Map<String, Object>) next.get("source_types")).containsEntry("aggregated", false);
+    }
+
     // Forms answered with a question: the user types a question in a form's own-words box rather than an answer.
 
     @Test
@@ -1820,5 +1903,75 @@ class TestSurveyFeedTool {
 
         assertThat(partly.isError()).isTrue();
         assertThat(partly.text()).contains("If it's a question, answer it first");
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A user of Stroom AI's chat: a form asked for the first time stops the run (the call throws [Waiting]) and is
+    /// answered with its first option that starts so (else its first option); asked again under the same id, the
+    /// call is given that answer without the form being shown again, as the chat finds the answered form by its id.
+    private static final class WaitingUser implements UserQuestions {
+
+        private final String choose;
+        private final List<String> shown = new ArrayList<>();
+        private final Map<String, ElicitResult> answered = new LinkedHashMap<>();
+
+        private WaitingUser(final String choose) {
+            this.choose = choose;
+        }
+
+        private ToolCallContext context() {
+            return ToolCallContext.builder(ToolSession.chat(1))
+                    .userQuestions(this)
+                    .build();
+        }
+
+        private List<String> shown() {
+            return shown;
+        }
+
+        // True if the call stopped to wait for the user.
+        private boolean callWaiting(final Supplier<ToolResult> call) {
+            try {
+                call.get();
+                return false;
+            } catch (final Waiting e) {
+                return true;
+            }
+        }
+
+        @Override
+        public boolean canAsk() {
+            return true;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public ElicitResult ask(final String toolName,
+                                final String callId,
+                                final String intro,
+                                final Map<String, Object> form) {
+            final ElicitResult given = answered.get(callId);
+            if (given != null) {
+                return given;
+            }
+            shown.add(intro);
+            final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) form.get("properties"))
+                    .get("answer");
+            final List<String> options = (List<String>) field.get("examples");
+            final String option = options.stream()
+                    .filter(example -> example.startsWith(choose))
+                    .findFirst()
+                    .orElse(options.getFirst());
+            answered.put(callId, new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer", option)));
+            throw new Waiting();
+        }
+    }
+
+    // The run stopped to wait for the user's answer.
+    private static final class Waiting extends RuntimeException {
+
     }
 }

@@ -781,6 +781,35 @@ public class Consent {
                                    final String question,
                                    final List<String> suggested,
                                    final String instead) {
+        return answer(call, context, action, intro, question, suggested, instead, suggested);
+    }
+
+    /// As [#answer(ToolCall, ToolCallContext, String, String, String, List, String)], the form keyed by what it
+    /// asks about rather than by the answers it suggests, where those say what was read (a field's values, say): read
+    /// again with another value seen, the call made again once the user has answered finds their answer under the
+    /// same key, not a new form (seen in user testing, 2026-11-30: survey_feed's source type field asked three
+    /// times, its options listing two values of a field, then three).
+    ///
+    /// @param call      The call asking.
+    /// @param context   The call's context.
+    /// @param action    The tool asking, e.g. `survey_feed`.
+    /// @param intro     What the form is about, its message.
+    /// @param question  The question, its field's title.
+    /// @param suggested The answers suggested, in the order shown.
+    /// @param instead   What else the agent may do once the user has replied, or null.
+    /// @param keyedBy   What the form is about (e.g. the names of the fields it offers), keying it in its call.
+    /// @return The answer, trimmed: one suggested (as it was suggested when the user answered), or the user's own
+    /// words; empty when the session can't show a form now, or the form would be too large to show.
+    /// @throws ToolRefusal if the user declined the form or gave no answer.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public Optional<String> answer(final ToolCall call,
+                                   final ToolCallContext context,
+                                   final String action,
+                                   final String intro,
+                                   final String question,
+                                   final List<String> suggested,
+                                   final String instead,
+                                   final List<String> keyedBy) {
         if (!context.userQuestions().canAsk()) {
             return Optional.empty();
         }
@@ -793,7 +822,7 @@ public class Consent {
         schema.put("type", "object");
         schema.put("required", List.of("answer"));
         schema.put("properties", Map.of("answer", field));
-        final String digest = formDigest(action, question, suggested);
+        final String digest = formDigest(action, question, keyedBy);
         final Optional<ElicitResult> asked = askShown(call, context, action, question, "answer-" + digest, intro,
                 schema, instead);
         if (asked.isEmpty()) {

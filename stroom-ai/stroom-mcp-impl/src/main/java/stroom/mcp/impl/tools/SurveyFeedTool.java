@@ -869,7 +869,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         } else if (build == null) {
             noteAggregated(result, feed, heads);
         }
-        return withSourcesSaid(keep(context, kept, result, shapes.shapes()), build, feed);
+        final Map<String, Object> keptResult = keep(context, kept, result, shapes.shapes());
+        if (sources.decision() != null) {
+            // Kept with the survey now: the answer held in the build's record until then is dropped.
+            buildRecords.get().forgetSourceTypeAnswer(build, feed);
+        }
+        return withSourcesSaid(keptResult, build, feed);
     }
 
     // How much of each stream a call reads: a sample's streams, and a feed's last, read whole (up to the most
@@ -1168,9 +1173,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                          final ToolCallContext context,
                                          final Request request,
                                          final String feed,
-                                         final Map<String, Object> kept,
+                                         final Map<String, Object> keptSources,
                                          final Heads heads,
                                          final Asked asked) {
+        final Map<String, Object> kept = withAnswer(keptSources, request.build(), feed);
         final String keptField = kept.get(SourceTypeProfiles.FIELD) instanceof final String field
                 ? field
                 : null;
@@ -1234,8 +1240,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             // Read wider than by default, as the user asked: the form they put aside to ask for it is shown again.
             consent.showAgain(context, NAME, SOURCE_FIELD_QUESTION);
         }
+        // Keyed by the fields offered, not their labels: the values a label lists change as more is read.
+        final List<String> offered = new ArrayList<>(candidates.stream().map(SourceTypeFields.Candidate::field)
+                .toList());
+        offered.add(SourceTypeFields.NOT_AGGREGATED);
         final Optional<String> answer = consent.answer(call, context, NAME, sourceIntro(feed, candidates,
-                heads.said(), heads.canReadMore()), SOURCE_FIELD_QUESTION, options, heads.readMore());
+                heads.said(), heads.canReadMore()), SOURCE_FIELD_QUESTION, options, heads.readMore(), offered);
         if (answer.isEmpty()) {
             return new SourceDecision(null, null, needsSourceTypeField(consent.whyInChat(context, NAME,
                     SOURCE_FIELD_QUESTION), feed, candidates, heads), false);
@@ -1244,10 +1254,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         // An option, or a field's name (or a reading into held values), said whole: anything else (seen in testing:
         // a question for the agent) is put to the agent to answer, not taken for a field's name.
         if (Consent.exactly(said, ONE_SOURCE_ANSWERS).isPresent()) {
-            return new SourceDecision(sourcesChosen(null, "user"), null, null, false);
+            return answered(request.build(), feed, new SourceDecision(sourcesChosen(null, "user"), null, null,
+                    false));
         }
         final Optional<SourceTypeFields.Candidate> taken = candidates.stream()
-                .filter(candidate -> said.equalsIgnoreCase(candidate.label()))
+                .filter(candidate -> chosenBy(candidate, said))
                 .findFirst();
         final Optional<String> field = taken.map(SourceTypeFields.Candidate::field)
                 .or(() -> fieldSaid(said, heads.get()));
@@ -1260,8 +1271,45 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                                                                + "say ('none' for one source). "
                                                                                + heads.readMore());
         }
-        return new SourceDecision(SourceTypeReadings.withRowsProposed(sourcesChosen(field.get(), "user"),
-                field.get(), heads.get(), taken.orElse(null)), field.get(), null, false);
+        return answered(request.build(), feed, new SourceDecision(SourceTypeReadings.withRowsProposed(
+                sourcesChosen(field.get(), "user"), field.get(), heads.get(), taken.orElse(null)), field.get(), null,
+                false));
+    }
+
+    // The survey's own source types, else the user's answer to its form kept as they gave it, which the survey
+    // hasn't kept yet (the call that asked ran out of time, say).
+    private Map<String, Object> withAnswer(final Map<String, Object> keptSources,
+                                           final String build,
+                                           final String feed) {
+        if (keptSources.get(SourceTypeProfiles.FIELD) != null || keptSources.get("aggregated") != null) {
+            return keptSources;
+        }
+        final Map<String, Object> answer = buildRecords.get().sourceTypeAnswer(build, feed);
+        if (answer.isEmpty()) {
+            return keptSources;
+        }
+        final Map<String, Object> kept = new LinkedHashMap<>(keptSources);
+        kept.putAll(answer);
+        return kept;
+    }
+
+    // The user's answer to the source type field form, kept in the build's record before anything more is read: a
+    // call that then runs out of time, or is refused, or stops for another form, doesn't lose it (seen in user
+    // testing, 2026-11-30: kept only once the call finished, it was asked three times).
+    private SourceDecision answered(final String build, final String feed, final SourceDecision decision) {
+        buildRecords.get().rememberSourceTypeAnswer(build, feed, decision.decision());
+        return decision;
+    }
+
+    // True if the user's answer is the candidate's option: as shown now, or as shown when they answered, its values
+    // since read again (`field (a, b)`, now `field (a, b, c)`).
+    private static boolean chosenBy(final SourceTypeFields.Candidate candidate, final String said) {
+        if (said.equalsIgnoreCase(candidate.label())) {
+            return true;
+        }
+        final String head = candidate.field() + " (";
+        return said.length() > head.length() && said.regionMatches(true, 0, head, 0, head.length())
+               && said.endsWith(")");
     }
 
     // Whether the user's words say the feed is one source.

@@ -119,6 +119,9 @@ public class BuildRecords {
     /// The record's key for the feeds whose survey for the build read nothing, each with why
     /// (catalogue_event_types then goes on without the survey, saying so).
     public static final String UNREADABLE_SURVEYS = "unreadable_surveys";
+    /// The record's key for the user's answers to survey_feed's source type field form, by feed, kept as soon as
+    /// they are given and until the feed's survey keeps them ([#rememberSourceTypeAnswer]).
+    public static final String SOURCE_TYPE_ANSWERS = "source_type_answers";
     /// The record's key of a copied translation XSLT rebuild_mapping couldn't read back ([#rememberReadBackFailed]).
     public static final String READ_BACK_FAILED = "read_back_failed";
     // The EventSource/System/Name and Environment the user gave for the build's translation.
@@ -712,6 +715,67 @@ public class BuildRecords {
                     : new LinkedHashMap<>();
             kept.put(feed, why);
             state.put(UNREADABLE_SURVEYS, kept);
+        });
+    }
+
+    /// @param build A build's name, or null.
+    /// @param feed  A feed.
+    /// @return The user's answer to survey_feed's source type field form for the feed, as the survey decided it
+    /// (`field` or `aggregated: false`, `by`, `at`...), that the feed's survey hasn't kept yet; empty when there is
+    /// none (or `build` is null).
+    public Map<String, Object> sourceTypeAnswer(final String build, final String feed) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(feed)) {
+            return Map.of();
+        }
+        if (load(build).get(SOURCE_TYPE_ANSWERS) instanceof final Map<?, ?> kept
+            && kept.get(feed) instanceof final Map<?, ?> answer) {
+            return new LinkedHashMap<>(asMap(answer));
+        }
+        return Map.of();
+    }
+
+    /// Keeps the user's answer to survey_feed's source type field form for a feed as soon as they give it, so a call
+    /// that then runs out of time, or is refused before it keeps the survey, doesn't lose it: the next call takes it,
+    /// not asking again (seen in user testing, 2026-11-30: asked three times). Whichever node or session calls next,
+    /// and after a restart.
+    ///
+    /// @param build  A build's name, or null (nothing is recorded).
+    /// @param feed   The feed surveyed.
+    /// @param answer The source decision made from the answer.
+    public void rememberSourceTypeAnswer(final String build, final String feed, final Map<String, Object> answer) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(feed)) {
+            return;
+        }
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        save(build, found.orElse(null), state -> {
+            final Map<String, Object> kept = state.get(SOURCE_TYPE_ANSWERS) instanceof final Map<?, ?> earlier
+                    ? new LinkedHashMap<>(asMap(earlier))
+                    : new LinkedHashMap<>();
+            kept.put(feed, new LinkedHashMap<>(answer));
+            state.put(SOURCE_TYPE_ANSWERS, kept);
+        });
+    }
+
+    /// Forgets the user's answer to survey_feed's source type field form for a feed once the feed's survey keeps it.
+    /// The record is written only when it held one.
+    ///
+    /// @param build A build's name, or null (nothing is changed).
+    /// @param feed  The feed surveyed.
+    public void forgetSourceTypeAnswer(final String build, final String feed) {
+        if (sourceTypeAnswer(build, feed).isEmpty()) {
+            return;
+        }
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        save(build, found.orElse(null), state -> {
+            final Map<String, Object> kept = state.get(SOURCE_TYPE_ANSWERS) instanceof final Map<?, ?> earlier
+                    ? new LinkedHashMap<>(asMap(earlier))
+                    : new LinkedHashMap<>();
+            kept.remove(feed);
+            if (kept.isEmpty()) {
+                state.remove(SOURCE_TYPE_ANSWERS);
+            } else {
+                state.put(SOURCE_TYPE_ANSWERS, kept);
+            }
         });
     }
 
