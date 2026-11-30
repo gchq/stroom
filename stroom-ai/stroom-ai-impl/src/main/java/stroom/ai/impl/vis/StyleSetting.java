@@ -118,6 +118,9 @@ public enum StyleSetting {
             "shows each value on the chart"),
     SHOW_LABELS_ON("showLabels", "Show Labels", Control.BOOLEAN, "true", List.of(), null, null,
             "shows each slice's name"),
+    SHOW_BAR_LABELS("showLabels", "Show Labels", Control.BOOLEAN, "true", List.of(), null, null,
+            "draws each bar's label in it, cut short with an ellipsis to fit and left out of a bar too narrow for "
+            + "it (the whole label is in the bar's tooltip)"),
     SHOW_LABELS_AUTO("showLabels", "Show Labels", Control.SELECTION, "auto", List.of("auto", "true", "false"), null,
             null, "shows node names: auto shows them all for up to 60 nodes, else the most connected tenth"),
     GAUGE_MIN("gaugeMin", "Minimum", Control.DECIMAL, "0", List.of(), null, null,

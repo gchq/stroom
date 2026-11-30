@@ -3375,6 +3375,123 @@ if (!window.visualisations) {
         return last.end === bar.start && last.end > last.start && bar.end > bar.start;
     }
 
+    // The deepest a family is followed, so a cycle of parents ends.
+    var TIMELINE_MAX_DEPTH = 32;
+
+    // Packs a lane's bars ({start, end, id, parent, level}) into rows by family, as Stroom AI's TimelineRows does
+    // (and the chat's chart packs its levels, by time rather than pixels): a bar whose parent isn't in the lane heads
+    // a family; the families the broadest first (by level, a bar of no level after every level), then in order of
+    // start (the longer first); a family is its head's row, then each child's family in the first rows below it
+    // where it overlaps nothing; each family in the first rows of the lane where none of its rows overlaps what is
+    // there. So every bar is above its children and a family's rows stay together. Gives each bar's row, in the
+    // order given, and how many rows there are.
+    function timelinePackFamilies(bars) {
+        var heads = Object.create(null);
+        bars.forEach(function (bar, i) {
+            if (bar.id !== "" && heads[bar.id] === undefined) {
+                heads[bar.id] = i;
+            }
+        });
+        var children = bars.map(function () {
+            return [];
+        });
+        var roots = [];
+        bars.forEach(function (bar, i) {
+            var head = bar.parent !== "" ? heads[bar.parent] : undefined;
+            if (head === undefined || head === i) {
+                roots.push(i);
+            } else {
+                children[head].push(i);
+            }
+        });
+        function byStart(a, b) {
+            return (bars[a].start - bars[b].start) || (bars[b].end - bars[a].end) || (a - b);
+        }
+        function depth(i) {
+            return bars[i].level > 0 ? bars[i].level : Infinity;
+        }
+        roots.sort(function (a, b) {
+            var da = depth(a);
+            var db = depth(b);
+            return (da === db ? 0 : (da < db ? -1 : 1)) || byStart(a, b);
+        });
+        children.forEach(function (list) {
+            list.sort(byStart);
+        });
+        var placed = new Array(bars.length);
+        function fits(block, rows, at) {
+            for (var i = 0; i < block.length && at + i < rows.length; i++) {
+                for (var j = 0; j < block[i].length; j++) {
+                    for (var k = 0; k < rows[at + i].length; k++) {
+                        if (timelineClash(bars[block[i][j]], bars[rows[at + i][k]])) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+        function fit(rows, block, least) {
+            var at = least;
+            while (!fits(block, rows, at)) {
+                at++;
+            }
+            return at;
+        }
+        function add(rows, block, at) {
+            block.forEach(function (row, i) {
+                while (rows.length <= at + i) {
+                    rows.push([]);
+                }
+                row.forEach(function (index) {
+                    rows[at + i].push(index);
+                });
+            });
+        }
+        function family(head, level) {
+            placed[head] = true;
+            var block = [[head]];
+            if (level < TIMELINE_MAX_DEPTH) {
+                children[head].forEach(function (child) {
+                    if (!placed[child]) {
+                        var sub = family(child, level + 1);
+                        add(block, sub, fit(block, sub, 1));
+                    }
+                });
+            }
+            return block;
+        }
+        var lane = [];
+        roots.forEach(function (root) {
+            var block = family(root, 0);
+            add(lane, block, fit(lane, block, 0));
+        });
+        // A bar in a cycle of parents, never reached from a head: a family of its own.
+        bars.forEach(function (bar, i) {
+            if (!placed[i]) {
+                var block = family(i, TIMELINE_MAX_DEPTH);
+                add(lane, block, fit(lane, block, 0));
+            }
+        });
+        var rows = new Array(bars.length);
+        lane.forEach(function (row, r) {
+            row.forEach(function (index) {
+                rows[index] = r;
+            });
+        });
+        return {rows: rows, count: lane.length};
+    }
+
+    // Whether two bars in one row would hide each other: neither follows the other.
+    function timelineClash(a, b) {
+        return !timelineFitsAfter(a, b) && !timelineFitsAfter(b, a);
+    }
+
+    // A cell as text, trimmed; "" for none.
+    function timelineText(value) {
+        return value === null || value === undefined ? "" : String(value).trim();
+    }
+
     // A timeline's bars from the rows: those whose start and end are dates, the end not before the start, with a
     // label (the rest left out and counted in the report); a row with a start and no end at all (an empty end: a
     // session still open, say) drawn to the end of the data's time, marked open (decided by the user 2026-11-27,
@@ -3417,7 +3534,14 @@ if (!window.visualisations) {
                 lane: fields.has("lane") ? fields.label(row, "lane", prefs) : "",
                 rawLane: fields.has("lane") ? fields.value(row, "lane") : null,
                 colour: fields.has("colour") ? fields.label(row, "colour", prefs) : label,
-                detail: fields.has("detail") ? fields.label(row, "detail", prefs) : null
+                detail: fields.has("detail") ? fields.label(row, "detail", prefs) : null,
+                rawId: fields.has("id") ? fields.value(row, "id") : null,
+                id: timelineText(fields.value(row, "id")),
+                parent: timelineText(fields.value(row, "parent")),
+                level: toNumber(fields.value(row, "level")),
+                type: timelineText(fields.value(row, "type")),
+                events: toNumber(fields.value(row, "events")),
+                active: toNumber(fields.value(row, "active"))
             };
             bars.push(bar);
             if (noEnd) {
@@ -3461,8 +3585,10 @@ if (!window.visualisations) {
             bar.laneIndex = laneIndex[bar.lane];
             byLane[bar.laneIndex].push(bar);
         });
+        // With ids and parents, a lane's bars by family: each bar directly above its children.
+        var families = fields.has("id") && fields.has("parent");
         var rowsInLane = byLane.map(function (laneBars) {
-            var packed = timelinePack(laneBars);
+            var packed = families ? timelinePackFamilies(laneBars) : timelinePack(laneBars);
             laneBars.forEach(function (bar, i) {
                 bar.row = packed.rows[i];
             });
@@ -3530,12 +3656,16 @@ if (!window.visualisations) {
         return {top: top + gap / 2, height: Math.max(1, rowHeight - gap)};
     }
 
-    // What a click on a bar selects: its label, its lane (if mapped), its start and end, and its time as from and
-    // to, so a filter keeping a date field within from and to narrows to the bar's interval.
+    // What a click on a bar selects: its label, its lane and id (where mapped), its start and end, and its time as
+    // from and to, so a filter keeping a date field within from and to narrows to the bar's interval (and one
+    // naming its id, to what is the bar's).
     function timelineSelection(fields, bar) {
         var pairs = [["label", bar.rawLabel]];
         if (fields.has("lane")) {
             pairs.push(["lane", bar.rawLane]);
+        }
+        if (fields.has("id")) {
+            pairs.push(["id", bar.rawId]);
         }
         pairs.push(["start", bar.start]);
         pairs.push(["end", bar.end]);
@@ -3545,10 +3675,29 @@ if (!window.visualisations) {
         return selection;
     }
 
-    // A bar's tooltip: its label, its detail (what happened, where mapped), its lane (named as the lane axis is)
-    // and colour (where mapped), start, end and duration; a marker's time.
+    // A bar's tooltip, as the chat's chart has it: its whole label; its From, To and Duration (in the dashboard's
+    // time zone), the active time in brackets where an active column is mapped; its events and type (where
+    // mapped); then its detail, its lane (named as the lane axis is) and its colour; a marker's time.
     function timelineTooltip(fields, bar, prefs, laneName) {
         var lines = [bar.label];
+        if (bar.open) {
+            lines.push("From: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
+            lines.push("To: none (still open; drawn to the end of the data)");
+            lines.push("Duration: at least " + timelineDuration(bar.end - bar.start));
+        } else if (bar.start === bar.end) {
+            lines.push("At: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
+        } else {
+            lines.push("From: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
+            lines.push("To: " + formatTime(bar.end, prefs.timePattern, prefs.timeZone));
+            lines.push("Duration: " + timelineDuration(bar.end - bar.start) + (isNaN(bar.active) ? ""
+                : " (" + timelineDuration(Math.round(bar.active * 60000)) + " active)"));
+        }
+        if (!isNaN(bar.events)) {
+            lines.push("Events: " + formatNumber(bar.events));
+        }
+        if (bar.type !== "") {
+            lines.push((fields.column("type") || "type") + ": " + bar.type);
+        }
         if (bar.detail !== null && bar.detail !== undefined && String(bar.detail).trim() !== "") {
             lines.push(String(bar.detail));
         }
@@ -3558,18 +3707,113 @@ if (!window.visualisations) {
         if (fields.has("colour") && bar.colour !== bar.label) {
             lines.push((fields.column("colour") || "colour") + ": " + bar.colour);
         }
-        if (bar.open) {
-            lines.push("Start: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
-            lines.push("End: none (still open; drawn to the end of the data)");
-            lines.push("Duration: at least " + duration(bar.end - bar.start));
-        } else if (bar.start === bar.end) {
-            lines.push("At: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
-        } else {
-            lines.push("Start: " + formatTime(bar.start, prefs.timePattern, prefs.timeZone));
-            lines.push("End: " + formatTime(bar.end, prefs.timePattern, prefs.timeZone));
-            lines.push("Duration: " + duration(bar.end - bar.start));
-        }
         return lines;
+    }
+
+    // A length of time as the chat's chart says it: 45 s, 12 min, 1 h 30 min.
+    function timelineDuration(ms) {
+        var seconds = Math.floor(Math.max(0, ms) / 1000);
+        if (seconds < 60) {
+            return seconds + " s";
+        }
+        if (seconds < 3600) {
+            return Math.floor(seconds / 60) + " min";
+        }
+        var minutes = Math.floor(seconds / 60) % 60;
+        return Math.floor(seconds / 3600) + " h" + (minutes === 0 ? "" : " " + minutes + " min");
+    }
+
+    // A bar's label, as the chat's chart draws it, in 12px text with room either side.
+    var BAR_LABEL_FONT_SIZE = 12;
+    var BAR_LABEL_PADDING = 4;
+    // The narrowest room a label is drawn in: a character and an ellipsis.
+    var BAR_LABEL_MIN_ROOM = 16;
+    // The shortest a bar's row is drawn with a label in it.
+    var BAR_LABEL_MIN_HEIGHT = 12;
+    var barLabelContext;
+
+    // How wide text is drawn at the labels' size: measured where a canvas can measure it, else about 7px a
+    // character.
+    function barLabelWidth(text, fontFamily) {
+        if (barLabelContext === undefined) {
+            try {
+                barLabelContext = window.document.createElement("canvas").getContext("2d");
+            } catch (e) {
+                barLabelContext = null;
+            }
+        }
+        if (barLabelContext) {
+            barLabelContext.font = BAR_LABEL_FONT_SIZE + "px " + (fontFamily || "sans-serif");
+            return barLabelContext.measureText(text).width;
+        }
+        return text.length * BAR_LABEL_FONT_SIZE * 0.58;
+    }
+
+    // A bar's label cut to fit a bar of the width given, ending with an ellipsis where it is cut; null where the
+    // bar is too narrow for any of it.
+    function timelineBarLabel(label, width, fontFamily) {
+        var room = width - 2 * BAR_LABEL_PADDING;
+        var text = timelineText(label);
+        if (room < BAR_LABEL_MIN_ROOM || text === "") {
+            return null;
+        }
+        if (barLabelWidth(text, fontFamily) <= room) {
+            return text;
+        }
+        var low = 1;
+        var high = text.length - 1;
+        var best = 0;
+        while (low <= high) {
+            var middle = Math.floor((low + high) / 2);
+            if (barLabelWidth(text.substring(0, middle) + "…", fontFamily) <= room) {
+                best = middle;
+                low = middle + 1;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return best > 0 ? text.substring(0, best).replace(/\s+$/, "") + "…" : null;
+    }
+
+    // The colour a label is drawn in on a bar's colour: dark text on a light bar, white on a dark one, so it reads
+    // on every theme; the theme's text colour where the bar's colour can't be read.
+    function barLabelColour(fill, style) {
+        var rgb = colourChannels(fill);
+        if (!rgb) {
+            return style.text;
+        }
+        var luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+        return luminance > 0.6 ? "#1f2328" : "#ffffff";
+    }
+
+    // A colour's red, green and blue (0 to 255), from #rgb, #rrggbb, rgb()/rgba() or hsl(); null for any other.
+    function colourChannels(colour) {
+        var text = timelineText(colour);
+        var hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
+        if (hex) {
+            var digits = hex[1].length === 3 ? hex[1].replace(/(.)/g, "$1$1") : hex[1];
+            return [parseInt(digits.substring(0, 2), 16), parseInt(digits.substring(2, 4), 16),
+                parseInt(digits.substring(4, 6), 16)];
+        }
+        var rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(text);
+        if (rgb) {
+            return [parseInt(rgb[1], 10), parseInt(rgb[2], 10), parseInt(rgb[3], 10)];
+        }
+        var hsl = /^hsla?\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%/i.exec(text);
+        if (!hsl) {
+            return null;
+        }
+        var hue = parseFloat(hsl[1]) % 360 / 60;
+        var saturation = parseFloat(hsl[2]) / 100;
+        var lightness = parseFloat(hsl[3]) / 100;
+        var chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+        var second = chroma * (1 - Math.abs(hue % 2 - 1));
+        var parts = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second], [0, second, chroma],
+            [second, 0, chroma], [chroma, 0, second]][Math.floor(hue) % 6];
+        var lift = lightness - chroma / 2;
+        return parts.map(function (part) {
+            return Math.round((part + lift) * 255);
+        });
     }
 
     // What a legend item stands for, as the dashboard's filters read it: a label, when the bars are coloured by
@@ -3606,6 +3850,8 @@ if (!window.visualisations) {
         xAxis.min = timeline.extent[0];
         xAxis.max = timeline.extent[1];
         var outlineColour = selectionColour(style);
+        // Each bar's label in it, unless turned off.
+        var labelsShown = boolSetting(settings, "showLabels", true);
 
         return {
             legend: legendOption(settings, legendShown, style),
@@ -3634,7 +3880,9 @@ if (!window.visualisations) {
                         return [bar.start, bar.end, bar.laneIndex, bar.row, bar.rows, bar.open ? 1 : 0];
                     }),
                     renderItem: function (params, api) {
-                        return timelineShape(params, api, outlineColour);
+                        var bar = bySeries[index][params.dataIndex];
+                        return timelineShape(params, api, outlineColour, labelsShown && bar ? bar.label : null,
+                            style);
                     }
                 };
                 if (group.other) {
@@ -3646,9 +3894,10 @@ if (!window.visualisations) {
     }
 
     // The shape ECharts draws for a bar of a timeline (a value of [start, end, lane, row, rows, open]): a rectangle in
-    // its row, cut to the plot, at least MIN_BAR_WIDTH wide (an open one, with no end, faded with a dashed outline);
-    // or, for a row ending as it starts, a diamond. Nothing for one zoomed out of view.
-    function timelineShape(params, api, outlineColour) {
+    // its row, cut to the plot, at least MIN_BAR_WIDTH wide (an open one, with no end, faded with a dashed outline),
+    // its label (where given) drawn in it cut to fit, none where it doesn't fit; or, for a row ending as it starts, a
+    // diamond. Nothing for one zoomed out of view.
+    function timelineShape(params, api, outlineColour, label, style) {
         var start = api.value(0);
         var end = api.value(1);
         var lane = api.value(2);
@@ -3682,13 +3931,31 @@ if (!window.visualisations) {
         if (right <= left) {
             return null;
         }
-        return merge({
+        var shape = merge({
             type: "rect",
             shape: {x: left, y: place.top, width: right - left, height: place.height},
             style: open
                 ? {fill: colour, opacity: OPEN_BAR_OPACITY, stroke: colour, lineWidth: 1, lineDash: [4, 3]}
                 : {fill: colour}
         }, states);
+        var text = label !== null && label !== undefined && place.height >= BAR_LABEL_MIN_HEIGHT
+            ? timelineBarLabel(label, right - left, style.fontFamily)
+            : null;
+        if (text !== null) {
+            shape.textContent = {
+                type: "text",
+                silent: true,
+                style: {
+                    text: text,
+                    // An open bar is faded, so its label is read on the background.
+                    fill: open ? style.text : barLabelColour(colour, style),
+                    fontSize: BAR_LABEL_FONT_SIZE,
+                    fontFamily: style.fontFamily
+                }
+            };
+            shape.textConfig = {position: "insideLeft", distance: BAR_LABEL_PADDING};
+        }
+        return shape;
     }
 
     var MODELS = {
@@ -5743,6 +6010,9 @@ if (!window.visualisations) {
         leiden: leiden,
         buildOption: buildOption,
         timelinePack: timelinePack,
+        timelinePackFamilies: timelinePackFamilies,
+        timelineBarLabel: timelineBarLabel,
+        timelineDuration: timelineDuration,
         formatTime: formatTime,
         sanitiseOptions: sanitiseOptions,
         setView: setView,

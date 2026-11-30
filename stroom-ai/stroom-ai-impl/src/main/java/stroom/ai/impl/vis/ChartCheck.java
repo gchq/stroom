@@ -664,6 +664,17 @@ public final class ChartCheck {
         final int laneIndex = mapped.containsKey("lane")
                 ? sample.index(mapped.get("lane"))
                 : -1;
+        // With ids and parents, each lane is packed by family.
+        final boolean families = mapped.containsKey("id") && mapped.containsKey("parent");
+        final int idIndex = families
+                ? sample.index(mapped.get("id"))
+                : -1;
+        final int parentIndex = families
+                ? sample.index(mapped.get("parent"))
+                : -1;
+        final int levelIndex = families && mapped.containsKey("level")
+                ? sample.index(mapped.get("level"))
+                : -1;
         final Map<String, List<TimelineRows.Bar>> lanes = new LinkedHashMap<>();
         int notDates = 0;
         int endsBeforeStart = 0;
@@ -680,7 +691,8 @@ public final class ChartCheck {
                 noLabel++;
             } else {
                 final TimelineRows.Bar bar = new TimelineRows.Bar(start.get().toEpochMilli(),
-                        end.get().toEpochMilli());
+                        end.get().toEpochMilli(), cell(row, idIndex), cell(row, parentIndex),
+                        level(cell(row, levelIndex)));
                 if (bar.isMarker()) {
                     markers++;
                 }
@@ -689,7 +701,9 @@ public final class ChartCheck {
         }
         final int drawn = lanes.values().stream().mapToInt(List::size).sum();
         final int mostRows = lanes.values().stream()
-                .mapToInt(TimelineRows::rowCount)
+                .mapToInt(bars -> families
+                        ? TimelineRows.familyRowCount(bars)
+                        : TimelineRows.rowCount(bars))
                 .max()
                 .orElse(0);
         result.stats.put("bars", drawn - markers);
@@ -716,6 +730,15 @@ public final class ChartCheck {
         if (lanes.size() > MAX_READABLE_CATEGORIES) {
             result.warnings.add(lanes.size() + " lanes is too many to read. Map a coarser lane (e.g. a host rather "
                                 + "than a process), or filter the table.");
+        }
+    }
+
+    // A bar's level, as a timeline's level column holds it: 0 for none.
+    private static int level(final String cell) {
+        try {
+            return Math.max(0, (int) Double.parseDouble(cell.strip()));
+        } catch (final NumberFormatException e) {
+            return 0;
         }
     }
 

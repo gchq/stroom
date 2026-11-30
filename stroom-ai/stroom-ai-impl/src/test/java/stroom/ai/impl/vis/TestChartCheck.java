@@ -640,6 +640,29 @@ class TestChartCheck {
     }
 
     @Test
+    void aTimelineWithIdsAndParentsCountsItsRowsByFamily() {
+        // Two overlapping themes, each with a task: by time three rows, by family four (each theme directly above
+        // its own task).
+        final List<TableColumn> columns = List.of(new TableColumn("Id", "TEXT"), new TableColumn("Parent", "TEXT"),
+                new TableColumn("Level", "NUMBER"), new TableColumn("Label", "TEXT"),
+                new TableColumn("Start", "DATE_TIME"), new TableColumn("End", "DATE_TIME"));
+        final Sample sample = new Sample(List.of("Id", "Parent", "Level", "Label", "Start", "End"), List.of(
+                List.of("a1", "", "1", "Report", "2026-11-23T09:00:00.000Z", "2026-11-23T10:40:00.000Z"),
+                List.of("a2", "", "1", "Mail", "2026-11-23T09:05:00.000Z", "2026-11-23T11:30:00.000Z"),
+                List.of("m1", "a1", "2", "Draft", "2026-11-23T09:20:00.000Z", "2026-11-23T09:40:00.000Z"),
+                List.of("m2", "a2", "2", "Reply", "2026-11-23T10:00:00.000Z", "2026-11-23T11:20:00.000Z")));
+        final Map<String, String> byTime = Map.of("start", "Start", "end", "End", "label", "Label");
+        final Map<String, String> byFamily = Map.of("start", "Start", "end", "End", "label", "Label", "id", "Id",
+                "parent", "Parent", "level", "Level");
+
+        assertThat(ChartCheck.check(ChartKind.TIMELINE, byTime, Map.of(), columns, sample).stats())
+                .containsEntry("mostRowsInALane", 3);
+        final Result result = ChartCheck.check(ChartKind.TIMELINE, byFamily, Map.of(), columns, sample);
+        assertThat(result.problems()).isEmpty();
+        assertThat(result.stats()).containsEntry("mostRowsInALane", 4);
+    }
+
+    @Test
     void aTimelinesRowsEndingBeforeTheyStartAreLeftOutAndCounted() {
         final Result result = ChartCheck.check(ChartKind.TIMELINE, TIMELINE_ROLES, Map.of(), SESSION_COLUMNS,
                 sessions(

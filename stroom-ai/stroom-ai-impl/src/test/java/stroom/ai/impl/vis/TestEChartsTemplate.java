@@ -152,15 +152,33 @@ class TestEChartsTemplate {
         assertThat(controls).containsKeys("xAxisName", "yAxisName", "legend", "legendClick")
                 .doesNotContainKeys("units", "trendLine", "autoInterval");
         assertThat(controls.get("kind")).containsEntry("defaultValue", "timeline");
-        assertThat(controls.get("fields")).containsEntry("defaultValue", "start,end,label,lane,colour,detail");
+        assertThat(controls.get("fields")).containsEntry("defaultValue",
+                "start,end,label,lane,colour,detail,id,parent,level,type,events,active");
+        // Each bar's label drawn in it, unless turned off.
+        assertThat(controls.get("showLabels")).containsEntry("type", "boolean").containsEntry("defaultValue", "true");
+        assertThat(controls.get("parent")).containsEntry("type", "field").containsEntry("label",
+                "Parent (Optional)");
         // Stroom gives the adapter a row per table row, its values in that order.
         final VisSettings visSettings = JsonUtil.readValue(json, VisSettings.class);
         assertThat(visSettings.getData().getStructure().getValues().getFields())
                 .extracting(VisSettings.Field::getId)
-                .containsExactly("${start}", "${end}", "${label}", "${lane}", "${colour}", "${detail}");
+                .containsExactly("${start}", "${end}", "${label}", "${lane}", "${colour}", "${detail}", "${id}",
+                        "${parent}", "${level}", "${type}", "${events}", "${active}");
         assertThat(EChartsTemplate.rebuilt(json)).contains(json);
         assertThat(ChartKind.find("Gantt chart")).contains(ChartKind.TIMELINE);
         assertThat(ChartKind.find("timeline")).contains(ChartKind.TIMELINE);
+    }
+
+    @Test
+    void noRoleOrStyleSettingSharesAnIdWithTheTemplatesOwnControls() {
+        // The settings are flat, so a role named kind would hide the chart's kind (a timeline's bar kind did).
+        for (final ChartKind kind : ChartKind.values()) {
+            assertThat(kind.roles()).extracting(ChartRole::id).as(kind.id())
+                    .doesNotContainAnyElementsOf(EChartsTemplate.CONTROLS);
+            assertThat(kind.styleSettings()).extracting(StyleSetting::id).as(kind.id())
+                    .doesNotContainAnyElementsOf(EChartsTemplate.CONTROLS)
+                    .doesNotContainAnyElementsOf(kind.roles().stream().map(ChartRole::id).toList());
+        }
     }
 
     @Test

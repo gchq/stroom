@@ -210,12 +210,29 @@ public enum ChartKind {
                     new ChartRole("lane", "Lane (Optional)", false, ChartRole.Values.ANY,
                             "a lane of bars per value of this column, e.g. a host or a day; one lane if not given"),
                     new ChartRole("colour", "Colour (Optional)", false, ChartRole.Values.ANY,
-                            "colours the bars by this column, shown in the legend; by label if not given"),
+                            "colours the bars by this column (e.g. a theme, a kind or an action), shown in the legend: "
+                            + "the values with the most time each their own colour, the rest grey; by label if not "
+                            + "given"),
                     new ChartRole("detail", "Detail (Optional)", false, ChartRole.Values.ANY,
-                            "more about each bar, shown in its tooltip, e.g. what happened and how many events")),
+                            "more about each bar, shown in its tooltip, e.g. what happened"),
+                    new ChartRole("id", "Id (Optional)", false, ChartRole.Values.ANY,
+                            "each bar's id, which parent names and a click selects"),
+                    new ChartRole("parent", "Parent (Optional)", false, ChartRole.Values.ANY,
+                            "the id of the bar each bar is part of: with id, a bar's children are drawn in the rows "
+                            + "directly below it in its lane"),
+                    new ChartRole("level", "Level (Optional)", false, ChartRole.Values.NUMBER,
+                            "how broad each bar is, 1 the broadest: with id and parent, the broadest families are "
+                            + "drawn first in a lane"),
+                    new ChartRole("type", "Type (Optional)", false, ChartRole.Values.ANY,
+                            "what sort of bar each is, e.g. theme or task, shown in its tooltip"),
+                    new ChartRole("events", "Events (Optional)", false, ChartRole.Values.NUMBER,
+                            "how many events each bar holds, shown in its tooltip"),
+                    new ChartRole("active", "Active Minutes (Optional)", false, ChartRole.Values.NUMBER,
+                            "how many of each bar's minutes were active, shown in its tooltip beside its "
+                            + "duration")),
             List.of(StyleSetting.X_AXIS_NAME, StyleSetting.Y_AXIS_NAME, StyleSetting.LEGEND,
-                    StyleSetting.LEGEND_CLICK, StyleSetting.ZOOM_SLIDER_ON, StyleSetting.MAX_CATEGORIES,
-                    StyleSetting.MAX_VALUES));
+                    StyleSetting.LEGEND_CLICK, StyleSetting.ZOOM_SLIDER_ON, StyleSetting.SHOW_BAR_LABELS,
+                    StyleSetting.MAX_CATEGORIES, StyleSetting.MAX_VALUES));
 
     private final String id;
     private final String displayName;
