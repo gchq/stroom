@@ -833,7 +833,8 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
     results go; the draft has those values as `{name}` and `[[...]]` for what the model must write.
   * `template`: the built-in starting points (`SkillTemplates`, resources `skill-templates/*.md`): a user activity
     timeline, X then Y by the same entity, who of a group did X, and (2026-11-24) an activity comparison, a leaver
-    review, a privileged user review and an alert triage (`compare_activity` and `activity_timeline`; the
+    review, a privileged user review and an alert triage, and (2026-11-30) removable media, external email and
+    print volume (`compare_activity` and `activity_timeline`; the
     leaving date, leave and exceptions as parameters; findings worded as indicators); each the procedure with `[[...]]`
     placeholders for
     a site's sources, fields and role conditions; no product-specific content.

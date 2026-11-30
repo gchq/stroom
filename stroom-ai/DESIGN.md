@@ -2505,6 +2505,19 @@ order, the timeline package first, then the comparison package; the record per p
   short makes the figures "approximate", said.
 * **Skill templates**: `activity-comparison`, `leaver-review`, `privileged-user-review` and `alert-triage` (the
   leaving date, leave and exceptions as parameters; findings worded as indicators).
+  Channel templates (2026-11-30): `removable-media`, `external-email` and `print-volume`, every step a full call
+  (runs: code). Each starts with `compare_activity` under the skill's `## Scoring` (volume, novelty and rhythm with
+  working hours; print adds peers), and a population screen under the skill uses the same features and its Event
+  chains (attach then write within 30m; archive then mail sent within 1h across indexes). Each then writes
+  event-level findings (StreamId:EventId, medium confidence): removable media, a device attached then a file written
+  to it on the same host, approved devices left out; external email, each day's mail with attachments to domains
+  outside the organisation's and partners', from the timeline's kept fields, personal webmail domains a finding of
+  their own; print volume, each day's printing outside working hours of at least `min_pages`, naming the
+  repositories. Site specifics are parameters or placeholders; the Events schema terms (Install of Media, Copy to
+  Media, Send of an Email, Print) are hints only. `check_skill` reports a Scoring line still holding a placeholder as
+  `unfilled_placeholder`, not as unread. Insider dataset: `channelActs`, a stream of its own (plants P20003, P20004,
+  P20002; decoys P20005, P20001, P20004), opt-in; e2e `TestE2eChannelSkills`; eval cases 130 to 132
+  (`findings_file.not_contains`).
 * **Done to them** (user, 2026-11-24): the actor stays `EventSource/User` (the default); events where the person is
   the target (access or a privileged group granted to them, a password reset, MFA changed, an account unlocked or
   changed by someone else, failed logons against their account) are read apart and opt-in (`includeTargets`, off by
