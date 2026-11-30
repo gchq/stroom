@@ -140,6 +140,65 @@ class TestDraftTranslationMappingTool {
         assertThat(draft).containsKey("next").containsEntry("done", false);
     }
 
+    // The one-line shapes stream text reaches the draft in (stream-paths audit, 2026-11-30): each holds literal \n
+    // escapes of its own, which a model's text taken as escaped twice would have turned into line breaks.
+
+    @Test
+    void aStreamsCompactJsonArrayPartHoldingEscapedNewlinesIsDraftedAsItIs() {
+        final Map<String, Object> draft = draftOfStream("[{\"action\":\"login\",\"msg\":\"a\\nb\\nc\"},"
+                                                        + "{\"action\":\"logout\",\"msg\":\"x\\ty\\nz\"}]", null);
+
+        assertThat(draft).as("%s", draft).containsEntry("format", "json array").containsEntry("records", 2)
+                .containsEntry("kinds", List.of("login", "logout"));
+    }
+
+    @Test
+    void aStreamsOneLineJsonRecordHoldingAnEscapedStackTraceIsDraftedAsItIs() {
+        final Map<String, Object> draft = draftOfStream("{\"action\":\"login\",\"event\":\"{\\\"stack\\\":"
+                                                        + "\\\"app.a\\\\n\\\\tat b\\\\n\\\\tat c\\\"}\"}", null);
+
+        assertThat(draft).as("%s", draft).containsEntry("format", "json lines").containsEntry("records", 1)
+                .containsEntry("kinds", List.of("login"));
+    }
+
+    @Test
+    void aStreamsOneLineKeyValuePartHoldingAWindowsPathIsOneRecord() {
+        final Map<String, Object> draft = draftOfStream("action=login path=C:\\new\\temp\\notes user=bob", null);
+
+        assertThat(draft).as("%s", draft).containsEntry("format", "key=value").containsEntry("records", 1)
+                .containsEntry("kinds", List.of("login"));
+    }
+
+    @Test
+    void aStreamsOneLineCsvPartHoldingAWindowsPathIsOneRecord() {
+        final Map<String, Object> draft = draftOfStream("2026-10-01T10:00:00Z,alice,login,C:\\new\\temp\\notes",
+                Map.of("kind", "delimited", "delimiter", ",", "header", List.of("time", "user", "action",
+                        "path")));
+
+        assertThat(draft).as("%s", draft).containsEntry("records", 1).containsEntry("kinds", List.of("login"));
+    }
+
+    @Test
+    void aStreamsOneLineXmlPartHoldingAWindowsPathIsOneRecord() {
+        final Map<String, Object> draft = draftOfStream("<Events><Event><action>login</action><path>C:\\new\\temp"
+                                                        + "\\notes</path></Event></Events>", null);
+
+        assertThat(draft).as("%s", draft).containsEntry("format", "xml").containsEntry("records", 1)
+                .containsEntry("kinds", List.of("login"));
+    }
+
+    // The draft of stream 7 holding one part of the text given, read with the splitter given (or none).
+    private Map<String, Object> draftOfStream(final String text, final Map<String, Object> splitter) {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", text), List.of()));
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("stream_ids", List.of(7));
+        if (splitter != null) {
+            arguments.put("splitter", splitter);
+        }
+        return world.call(tool, arguments);
+    }
+
     @Test
     void neitherSamplesNorStreamsIsRefused() {
         assertThat(world.call(tool, Map.of("source_name", "Acme")))

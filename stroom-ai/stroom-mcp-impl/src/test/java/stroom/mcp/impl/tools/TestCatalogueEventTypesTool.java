@@ -26,6 +26,8 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.processing.TranslationInputText;
+import stroom.ai.impl.tools.sample.SourceTypeRows;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
@@ -119,6 +121,86 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(8)), plain());
 
         assertThat(listed).containsEntry("status", "listed");
+    }
+
+    // The one-line shapes stream text reaches the catalogue in (stream-paths audit, 2026-11-30): each holds literal
+    // \n escapes of its own, which a model's text taken as escaped twice would have turned into line breaks.
+
+    @Test
+    void aStreamsCompactJsonArrayPartHoldingEscapedNewlinesIsReadAsItIs() {
+        // A JSON array is sampled with its events rejoined on one line (JsonArrayStream).
+        final String array = "[{\"action\":\"login\",\"msg\":\"a\\nb\\nc\"},{\"action\":\"logout\",\"msg\":"
+                             + "\"x\\ty\\nz\"},{\"action\":\"login\",\"msg\":\"p\\nq\"}]";
+        Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 8", array), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(8)), plain());
+
+        assertThat(actionValues(listed)).containsExactlyInAnyOrderEntriesOf(Map.of("login", 2, "logout", 1));
+    }
+
+    @Test
+    void aTranslationInputDumpHoldingNewlinesIsReadAsItIs() {
+        // The records at a translation's input are written as one line of JSON (TranslationInputText.of).
+        final TranslationInputs inputs = Mockito.mock(TranslationInputs.class);
+        final TranslationInputs.At at = new TranslationInputs.At("hand-pipeline", "translationFilter");
+        Mockito.when(inputs.forBuild(BUILD)).thenReturn(Optional.of(at));
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            records.add(Map.of("action", i % 2 == 0
+                    ? "login"
+                    : "logout", "msg", "line one\nline two\n\tat " + i));
+        }
+        Mockito.when(inputs.texts(Mockito.any(), Mockito.eq(at), Mockito.eq(List.of(7L)), Mockito.anyInt()))
+                .thenReturn(Map.of(7L, new TranslationInputText.Text(ToolJson.dumps(records),
+                        TranslationInputText.Format.JSON, 1)));
+        tool.setTranslationInputs(() -> inputs);
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+
+        assertThat(actionValues(listed)).containsExactlyInAnyOrderEntriesOf(Map.of("login", 2, "logout", 2));
+    }
+
+    @Test
+    void aStreamTextCutByTheScopeToOneRecordIsReadAsItIs() {
+        // The scope's records written back (SourceTypeScope.written): one JSON line left, its escapes its own.
+        Mockito.when(builds.scope(BUILD)).thenReturn(Optional.of(new SourceTypeScope(BUILD, "source", List.of(
+                new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")), List.of("db"))));
+        final String lines = """
+                {"source":"web","action":"logout","msg":"x"}
+                {"source":"db","action":"login","msg":"a\\nb\\n\\tat c \\"q\\""}
+                {"source":"web","action":"logout","msg":"y"}
+                """;
+        Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 8", lines), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(8)), plain());
+
+        assertThat(actionValues(listed)).containsExactlyEntriesOf(Map.of("login", 1));
+    }
+
+    @Test
+    void aStreamsOneLineKeyValuePartHoldingAWindowsPathIsOneRecord() {
+        Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 8", "action=login path=C:\\new\\temp\\notes user=bob"), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(8)), plain());
+
+        assertThat(actionValues(listed)).containsExactlyEntriesOf(Map.of("login", 1));
+        assertThat(String.valueOf(map(listed.get("evidence")).get("examples"))).contains("C:\\new\\temp\\notes");
+    }
+
+    @Test
+    void aStreamsOneLineXmlPartHoldingAWindowsPathIsOneRecord() {
+        Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(Map.of("stream 8",
+                "<Events><Event><action>login</action><path>C:\\new\\temp\\notes</path></Event><Event><action>"
+                + "logout</action><path>D:\\next\\tab</path></Event></Events>"), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(8)), plain());
+
+        assertThat(actionValues(listed)).containsExactlyInAnyOrderEntriesOf(Map.of("login", 1, "logout", 1));
+        assertThat(String.valueOf(map(listed.get("evidence")).get("examples"))).contains("C:\\new\\temp\\notes");
     }
 
     @Test
@@ -1417,6 +1499,16 @@ class TestCatalogueEventTypesTool {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> map(final Object value) {
         return (Map<String, Object>) value;
+    }
+
+    // The values the listing's evidence counts for the records' action field, as it read them.
+    private static Map<String, Object> actionValues(final Map<String, Object> listed) {
+        assertThat(listed).as("listed: %s", listed).containsEntry("status", "listed");
+        return list(map(listed.get("evidence")).get("fields")).stream()
+                .filter(field -> "action".equals(field.get("field")))
+                .findFirst()
+                .map(field -> map(field.get("values")))
+                .orElseThrow(() -> new AssertionError("no action field in " + listed.get("evidence")));
     }
 
     // 25 records: login, logout and export eight each, purge once (rare); hosts and levels that tell nothing.
