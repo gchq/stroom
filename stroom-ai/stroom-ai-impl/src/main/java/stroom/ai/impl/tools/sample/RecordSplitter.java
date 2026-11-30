@@ -440,8 +440,9 @@ public final class RecordSplitter {
             for (final XmlTree.Attribute attribute : element.attributes) {
                 out.put(element.localName + "@" + attribute.clarkName(), attribute.value());
             }
+            // Its leading and trailing spaces kept, as Stroom's XML parser keeps them (TestE2eAwkwardCharacters).
             if (element.isLeaf() && !ToolText.isBlank(element.text())) {
-                out.put(element.localName, ToolText.strip(element.text()));
+                out.put(element.localName, element.text());
             }
         }
         return out;

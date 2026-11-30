@@ -136,7 +136,12 @@ public final class LocalCheck {
                 return null;
             }
         }
-        return ToolText.strip(String.join("", nodes.getFirst().itertext()));
+        // A leaf's text as Stroom's XML parser keeps it, its leading and trailing spaces too (as [#xmlFlat] gives
+        // it); an element holding others', the white space round them left out.
+        final String text = String.join("", nodes.getFirst().itertext());
+        return nodes.getFirst().isLeaf()
+                ? text
+                : ToolText.strip(text);
     }
 
     private static List<String> segments(final String path) {
@@ -180,11 +185,13 @@ public final class LocalCheck {
             node.attrib().forEach((attribute, value) -> flat.put((here.isEmpty()
                     ? ""
                     : here + "/") + "@" + attribute, value));
+            // A leaf's text with its leading and trailing spaces, as Stroom's XML parser keeps them and the XSLT
+            // reads the field (TestE2eAwkwardCharacters).
             if (node != record && node.isLeaf() && !ToolText.strip(node.text()).isEmpty()) {
                 final String named = node.get(NAME);
                 flat.put(named != null && !named.isEmpty()
                         ? here + "[@Name='" + named + "']"
-                        : here, ToolText.strip(node.text()));
+                        : here, node.text());
             }
         }
         return flat;

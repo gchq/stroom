@@ -348,6 +348,17 @@ class TestRecordSplitter {
         assertThat(chunk.records()).isEqualTo(records);
     }
 
+    @Test
+    void anXmlElementsLeadingAndTrailingSpacesAreKeptAsStroomsXmlParserKeepsThem() {
+        // Processing keeps them (TestE2eAwkwardCharacters: the padded value stored with its spaces); a Data
+        // Splitter's field is trimmed.
+        final RecordSplitter.Chunk xml = RecordSplitter.split("<audit><entry><op>  read  </op><n>1</n></entry>"
+                                                              + "<entry><op> write</op><n>2</n></entry></audit>");
+
+        assertThat(xml.parsedAt(0)).containsEntry("op", "  read  ");
+        assertThat(xml.parsedAt(1)).containsEntry("op", " write");
+    }
+
     static List<String> allSamples() {
         return TestSampleProfiler.allSamples();
     }

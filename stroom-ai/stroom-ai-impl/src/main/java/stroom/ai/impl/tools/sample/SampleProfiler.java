@@ -429,8 +429,9 @@ public final class SampleProfiler {
             for (final XmlTree.Attribute attribute : node.attributes) {
                 out.put(node.localName + "@" + attribute.localName(), attribute.value());
             }
+            // Its leading and trailing spaces kept, as Stroom's XML parser keeps them (TestE2eAwkwardCharacters).
             if (node.isLeaf() && !ToolText.isBlank(node.text())) {
-                out.put(node.localName, ToolText.strip(node.text()));
+                out.put(node.localName, node.text());
             }
         }
         return out;

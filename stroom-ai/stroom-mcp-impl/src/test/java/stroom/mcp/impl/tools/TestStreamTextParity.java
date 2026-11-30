@@ -229,9 +229,10 @@ class TestStreamTextParity {
             // XML 1.0 can't hold one), so processing never sees it either.
             read = C0.matcher(read).replaceAll("");
         }
-        if (CSV.equals(shape.name()) || XML.equals(shape.name())) {
-            // Every reader strips a CSV field's and an XML element's leading and trailing spaces (the Data
-            // Splitter's dry run, XmlTree): reported, as processing's own reading of them isn't checked here.
+        if (CSV.equals(shape.name())) {
+            // A CSV field's leading and trailing white space is trimmed, as Stroom's Data Splitter trims it
+            // (DS3Parser.normaliseBuffer; TestE2eAwkwardCharacters, the padded value stored trimmed). An XML
+            // element's is kept, as Stroom's XML parser keeps it (stored with its spaces there).
             read = read.strip();
         }
         return read;

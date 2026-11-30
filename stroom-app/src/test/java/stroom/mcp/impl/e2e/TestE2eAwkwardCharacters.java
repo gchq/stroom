@@ -192,6 +192,9 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         assertThat(map(walked.built(), "sample_check")).containsEntry("records", values.size())
                 .doesNotContainKey("note");
         assertThat(walked.stored()).isEqualTo(expected(values, text -> text));
+        // Stroom's XML parser keeps an element's leading and trailing spaces, so the tools' readers keep them too
+        // (TestStreamTextParity).
+        assertThat(walked.stored()).containsEntry(AwkwardValues.named("padded").user(), "  padded  ");
     }
 
     @Test
@@ -227,6 +230,9 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         assertThat(map(walked.splitter(), "spec")).containsEntry("quoted_newlines", true);
         assertThat(entry(map(walked.draft(), "mapping"), "msg")).containsEntry("transform", "unescape_quotes");
         assertThat(walked.stored()).isEqualTo(expected(values, TestE2eAwkwardCharacters::asTheDataSplitterReads));
+        // Stroom's Data Splitter trims a field's leading and trailing spaces, as the tools' readers do
+        // (TestStreamTextParity).
+        assertThat(walked.stored()).containsEntry(AwkwardValues.named("padded").user(), "padded");
     }
 
     @Test
