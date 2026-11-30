@@ -45,6 +45,7 @@ import stroom.ai.impl.tools.skills.SkillCatalogue.Listed;
 import stroom.ai.impl.tools.skills.SkillDoc;
 import stroom.ai.impl.tools.streams.IndexingTrace;
 import stroom.ai.impl.tools.streams.StreamProvenance;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.workspace.GanttChartTool;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -202,6 +203,23 @@ class TestActivityTimelineTool {
         windows("10:05", "4800");
         endpoint("jsmith", "11:00", "focus", "chrome.exe", "News - Google Chrome", null, null);
         windows("11:10", "4800");
+    }
+
+    @Test
+    void aChartThatFailsItsReadBackForAnyReasonIsDroppedNotTheCall() {
+        // Parked 2026-11-30: only a WorkspaceException was caught, so any other failure (as GanttCharts.check's
+        // IllegalStateException for a bar it couldn't read back) took the whole activity_timeline call down.
+        final SessionWorkspace failing = Mockito.mock(SessionWorkspace.class, invocation -> {
+            throw new IllegalStateException("Line 6: the task ends before it starts");
+        });
+        final Map<String, Object> args = new LinkedHashMap<>();
+        args.put("path", "/outputs/timelines/pat/levels.csv");
+        args.put("start", "start");
+        args.put("end", "end");
+        args.put("label", "label");
+
+        assertThat(ActivityTimelineTool.readyChart(failing, args, ToolTimeZone.UTC,
+                new TimelineRun.Period(at("09:00"), at("17:00"), null, null))).isNull();
     }
 
     @Test

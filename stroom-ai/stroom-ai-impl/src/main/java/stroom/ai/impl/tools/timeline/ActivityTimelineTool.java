@@ -1389,9 +1389,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return names;
     }
 
-    // A chart drawn as gantt_chart draws it, or null if it can't be (gantt_chart then says why): its title naming the
-    // timeline's period as the call chose it.
-    private static GanttChartTool.Drawn readyChart(final SessionWorkspace workspace,
+    /// @param workspace The chat's workspace.
+    /// @param args      The gantt_chart arguments of the chart.
+    /// @param zone      The zone its times are in.
+    /// @param period    The timeline's period, as the call chose it.
+    /// @return The chart drawn as gantt_chart draws it, its title naming the period; or null if it can't be, for any
+    /// reason (the result then gives the gantt_chart arguments, and gantt_chart says why), so a chart that fails its
+    /// read-back doesn't fail the timeline's whole call (seen 2026-11-30: a bar across the autumn change of clocks).
+    static GanttChartTool.Drawn readyChart(final SessionWorkspace workspace,
                                                    final Map<String, Object> args,
                                                    final ToolTimeZone zone,
                                                    final Period period) {
@@ -1403,6 +1408,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                             period.fromMs(), period.toMs()), zone);
         } catch (final WorkspaceException e) {
             LOGGER.debug("No ready chart of {}: {}", args.get("path"), e.getMessage());
+            return null;
+        } catch (final RuntimeException e) {
+            LOGGER.warn(() -> LogUtil.message("No ready chart of {}: {}", args.get("path"), e.getMessage()), e);
             return null;
         }
     }
