@@ -243,6 +243,35 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
     }
 
     @Test
+    void elasticsearchsRefusalsQuoteTheirPlaceAndHintAtTheSlip() {
+        // Seen in chat 205: the model couldn't map Elasticsearch's line L:C onto its pipeline, and made the same
+        // slips (indexing, another dialect's function, a range as an IP, a number in CONCAT) again.
+        final DocRef index = seededIndex(100, false);
+
+        assertThat(refusalOf(index, "| EVAL parts = SPLIT(url.domain, \".\")\n| STATS n = COUNT(*) BY parts[0]"))
+                .contains("mismatched input '['")
+                .contains("Line 3:")
+                .contains("is at `[`, in `COUNT(*) BY parts[0]`.")
+                .contains("ES|QL has no indexing ([n]): take a value of a multi-valued expression with "
+                          + "MV_FIRST(...)");
+        // A stage over two lines: the place is still found in the query as sent.
+        assertThat(refusalOf(index, "| WHERE bytes > 0\n    AND user.name IS NOT NULL\n"
+                                    + "| EVAL at = POSITION(\".\", url.domain)"))
+                .contains("Unknown function [POSITION]")
+                .contains("Line 4:")
+                .contains("is at `POSITION`, in `EVAL at = POSITION(\".\", url.domain)`.")
+                .contains("ES|QL has no POSITION: use LOCATE(string, substring)");
+        assertThat(refusalOf(index, "| EVAL ip = TO_IP(\"10.0.0.1\") | WHERE ip == \"10.0.0.0/8\""))
+                .contains("Cannot convert string [10.0.0.0/8] to [IP]")
+                .contains("is at `\"10.0.0.0/8\"`, in `WHERE ip == \"10.0.0.0/8\"`.")
+                .contains("CIDR_MATCH(field, \"10.0.0.0/8\")");
+        assertThat(refusalOf(index, "| EVAL key = CONCAT(StreamId, \":\", url.domain)"))
+                .contains("argument of [CONCAT(")
+                .contains("is at `CONCAT`, in `EVAL key = CONCAT(StreamId,")
+                .endsWith("CONCAT takes strings: make the long one a string with TO_STRING(StreamId).");
+    }
+
+    @Test
     void rowsCutShortSayHowManyThereAre() {
         final DocRef index = seededIndex(EVENTS, false);
 
@@ -406,4 +435,15 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
         totals.entrySet().stream().limit(n).forEach(entry -> top.put(entry.getKey(), entry.getValue()));
         return top;
     }
+
+    // What esql_query says of a query Elasticsearch refuses.
+    private String refusalOf(final DocRef index, final String pipeline) {
+        final CallToolResult refused = client.call("esql_query", args("index", index.getUuid(), "pipeline",
+                pipeline));
+        final String text = McpTestClient.text(refused);
+        LOGGER.info(() -> "esql_query refused: " + text);
+        assertThat(refused.isError()).isTrue();
+        return text;
+    }
+
 }

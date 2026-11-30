@@ -503,26 +503,28 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
             case TIMEOUT -> message + ", or ask for less (a narrower STATS, or a LIMIT).";
             case COMMAND_NOT_ALLOWED, INVALID -> sentence(message);
             case NOT_FOUND -> DataSourceAccess.NOT_FOUND;
-            case REFUSED -> refused(message);
+            case REFUSED -> refused(message, refusal.query());
             default -> sentence(message);
         };
     }
 
-    // Elasticsearch's refusal, with a hint for the traps that are easy to fall into.
-    private static String refused(final String message) {
+    // Elasticsearch's refusal, with the text its line L:C points at in the query sent (seen in chat 205: the model
+    // couldn't map the position onto its own pipeline), and a hint for the traps that are easy to fall into.
+    private static String refused(final String message, final String query) {
+        final String said = sentence(message) + EsqlRefusals.excerpt(message, query).map(at -> " " + at).orElse("");
         if (BACKSLASH_IN_STRING.matcher(message).find()) {
-            return sentence(message) + " " + BACKSLASH_HINT;
+            return said + " " + BACKSLASH_HINT;
         }
         if (UNKNOWN_IF.matcher(message).find()) {
-            return sentence(message) + " " + IF_HINT;
+            return said + " " + IF_HINT;
         }
         final String reserved = reservedWord(message);
         if (reserved != null) {
-            return sentence(message) + " If '" + reserved + "' is meant as a column's name: it is a reserved word in "
+            return said + " If '" + reserved + "' is meant as a column's name: it is a reserved word in "
                    + "ES|QL, so rename the column (e.g. " + reserved.toLowerCase(Locale.ROOT) + "_seen) or put it in "
                    + "backquotes (`" + reserved + "`).";
         }
-        return sentence(message);
+        return said + EsqlRefusals.hint(message).map(hint -> " " + hint).orElse("");
     }
 
     // The keyword a refusal says was written where a name was wanted, or null.

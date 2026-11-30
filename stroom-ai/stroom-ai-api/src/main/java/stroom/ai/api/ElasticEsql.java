@@ -483,16 +483,27 @@ public interface ElasticEsql {
 
         private final Reason reason;
         private final List<String> names;
+        private final String query;
 
         /// @param reason  Why.
         /// @param message What to tell the caller.
         /// @param names   What the refusal is about, e.g. the unknown columns; null for none.
         public Refusal(final Reason reason, final String message, final List<String> names) {
+            this(reason, message, names, null);
+        }
+
+        /// @param reason  Why.
+        /// @param message What to tell the caller.
+        /// @param names   What the refusal is about, e.g. the unknown columns; null for none.
+        /// @param query   The query as Elasticsearch was sent it, which the `line L:C` of its refusal counts in;
+        ///                null where none was sent.
+        public Refusal(final Reason reason, final String message, final List<String> names, final String query) {
             super(message);
             this.reason = reason;
             this.names = names == null
                     ? List.of()
                     : List.copyOf(names);
+            this.query = query;
         }
 
         /// @param reason  Why.
@@ -509,6 +520,18 @@ public interface ElasticEsql {
         /// @return What the refusal is about, e.g. the unknown columns; empty for none.
         public List<String> names() {
             return names;
+        }
+
+        /// @return The query as Elasticsearch was sent it, which the `line L:C` of its refusal counts in; null
+        /// where none was sent (or isn't known).
+        public String query() {
+            return query;
+        }
+
+        /// @param sent The query as Elasticsearch was sent it.
+        /// @return This refusal, with the query it refused.
+        public Refusal withQuery(final String sent) {
+            return new Refusal(reason, getMessage(), names, sent);
         }
     }
 }

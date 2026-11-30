@@ -619,9 +619,14 @@ public class ElasticEsqlService implements ElasticEsql {
             Thread.currentThread().interrupt();
             throw new Refusal(Reason.TIMEOUT, "The query was stopped");
         } catch (final ExecutionException | CompletionException e) {
-            throw failed(e.getCause() == null
+            final Refusal refusal = failed(e.getCause() == null
                     ? e
                     : e.getCause());
+            // Elasticsearch's own refusal counts its line L:C in the query sent, which the caller can't rebuild
+            // (the KEEP, each stage on its own line).
+            throw refusal.reason() == Reason.REFUSED
+                    ? refusal.withQuery(query)
+                    : refusal;
         } catch (final IOException | JacksonException e) {
             LOGGER.debug(() -> LogUtil.message("Unable to read the ES|QL response: {}", e.getMessage()), e);
             throw new Refusal(Reason.CLUSTER_ERROR, "Elasticsearch's answer couldn't be read: " + e.getMessage());
