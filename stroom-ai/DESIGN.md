@@ -1857,14 +1857,20 @@ is the user's choice.
   events.csv, not only Time, Event, Type, Host, Account and Object (still the defaults, in that order); columns a
   default always shows are left out (time, label, type, host, account, title), kind and object are columns of their
   own, other names made readable (`classified_by` "Classified by", `StreamId` "Stream Id", dotted paths as written).
-  A Columns button beside the filter button ("Choose columns") opens a popup: a tick per column, up/down for those
-  shown, Reset to default (the six, default widths); at least one stays shown. The choice (shown columns in order,
+  A Columns button beside the filter button ("Choose columns") opens a popup: a tick per column and Reset to
+  default (the six, default widths); at least one stays shown. Shown columns are ordered by dragging their headings,
+  as a dashboard table's (MyDataGrid's move; asked for by the user 2026-12-01 in place of up/down); Open isn't
+  movable and a column dropped after it goes last of those shown. An events.csv column whose heading would read as a
+  default's (ignoring case) gets " (raw)" (numbered if taken), e.g. `object` "Object (raw)" beside Object (title,
+  else object); ids unchanged. Each cell has Stroom's hover copy icon (CopyTextCell), copying its value; Open has
+  none. The dialog's title is "Events of <bar>" (no counts) and its note line holds only why there are no events or
+  why times are in UTC, hidden when empty: the pager gives the counts (user 2026-12-01). The choice (shown columns in order,
   and the widths a resize gives) is kept in the browser's localStorage under `stroom.askStroomAi.eventColumns` for
   every chat; a saved column a timeline doesn't have is skipped but kept for others; a column never seen is hidden
   unless it is one of the six; blocked or unreadable storage gives the defaults silently. Any column is sorted,
   text-filtered and value-filtered by the server (by column id); a column hidden has its filters and sort cleared.
 * **Events grid and lane drill-down (decided by the user 2026-11-29)**: a bar's events open in Stroom's paged grid (100
-  a page, "N events" / "M of N events"): Time (in the chart's zone: the user's own where it has the title's offsets
+  a page, counts in the pager): Time (in the chart's zone: the user's own where it has the title's offsets
   at the events' times, else a single offset as it is, else UTC, said so), Event, Type, Host, Account, Object, Open;
   each column sorted from its heading's menu and filtered as a dashboard table's (contains text below its name; a
   list of its distinct values, at most 500, with counts, available first); paged, sorted and filtered by the server
