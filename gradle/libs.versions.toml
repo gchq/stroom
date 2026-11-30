@@ -18,7 +18,7 @@ langchain4j = "1.23.0"
 # This is the non-shaded lucene as used in stroom-index:stroom-index-lucene
 # Lucene 5.5.3 is used in stroom-index:stroon-index-lucene553
 lucene = "10.6.0"
-kafka = "3.9.0"
+kafka = "4.4.0"
 openai = "4.69.3"
 poi = "6.0.0"
 simple-java-mail = "8.8.0"
