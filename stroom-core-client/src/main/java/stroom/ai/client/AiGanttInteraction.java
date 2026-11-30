@@ -605,21 +605,36 @@ final class AiGanttInteraction {
         pinnedTooltipChart = chart;
         final SafeHtml html = AiGanttTooltips.pinned(task, gantt, AiGanttChart.seriesClass(task, gantt,
                 schemeOf(chart)));
-        // Closed by a press outside it and the chart: the task let go too. Its count of events lists them, the
-        // tooltip closed and the task let go first, so it isn't left open behind the dialog (asked for by the user
-        // 2026-11-29, in the chat and the maximised chart alike); its other links open as the chat opens links.
+        // Closed by a press outside it and the chart: the task let go too. Its count of events lists them (as each
+        // child's in its Contains does, the dialog named by that child), the tooltip closed and the task let go
+        // first, so it isn't left open behind the dialog (asked for by the user 2026-11-29, in the chat and the
+        // maximised chart alike); its other links open as the chat opens links.
         final String table = gantt.getTable();
         tooltip.showPinned(html, taskElement, chart, href -> {
             final ChatLinks.SpanEventsTarget events = ChatLinks.spanEventsTarget(href);
             if (events != null && table != null) {
                 hidePinnedTooltip();
                 unpin(chart);
-                onEvents.accept(new EventsOf(table, events.id(), task.name(), events.events(),
-                        AiGanttChart.zoneOf(gantt.getTitle())));
+                onEvents.accept(new EventsOf(table, events.id(), eventsName(events.id(), task, gantt),
+                        events.events(), AiGanttChart.zoneOf(gantt.getTitle())));
             } else {
                 onOpen.accept(href);
             }
         }, () -> onPinnedTooltipClosed(chart));
+    }
+
+    /// @param id     The id of the task whose events a pinned tooltip's link lists.
+    /// @param pinned The task pinned.
+    /// @param gantt  The whole chart.
+    /// @return The name the list of its events is shown under: the task of that id's (the pinned task's, or one of
+    /// its children's in its Contains), else the pinned task's.
+    static String eventsName(final String id, final Task pinned, final MermaidGantt gantt) {
+        final Task task = id == null || id.equals(pinned.id())
+                ? pinned
+                : AiGanttHierarchy.byId(id, gantt);
+        return task == null
+                ? pinned.name()
+                : task.name();
     }
 
     private void onPinnedTooltipClosed(final Element chart) {

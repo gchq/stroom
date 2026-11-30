@@ -37,12 +37,19 @@ final class AiGanttHierarchy {
     /// @return Its parent: the first task of the id it names as its parent, or null if it names none or there is
     /// none of that id.
     static Task parentOf(final Task task, final MermaidGantt gantt) {
-        if (task.parent() == null) {
+        return byId(task.parent(), gantt);
+    }
+
+    /// @param id    A task's id, or null.
+    /// @param gantt The chart it is in.
+    /// @return The first task of that id, or null if there is none (or the id is null).
+    static Task byId(final String id, final MermaidGantt gantt) {
+        if (id == null) {
             return null;
         }
         for (final Section section : gantt.getSections()) {
             for (final Task other : section.tasks()) {
-                if (task.parent().equals(other.id())) {
+                if (id.equals(other.id())) {
                     return other;
                 }
             }

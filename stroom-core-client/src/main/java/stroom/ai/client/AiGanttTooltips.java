@@ -69,8 +69,12 @@ final class AiGanttTooltips {
     static final double BAR_GAP = 4;
     /// The room between a marker (or a bar's end) and its tooltip: more than a bar's, so it is clear of the diamond.
     static final double MARKER_GAP = 8;
-    /// The most children named in a task's "Contains" line; the rest are counted.
+    /// The most children listed in a task's "Contains", one a line; the rest are counted.
     static final int MAX_CHILDREN_NAMED = 3;
+    /// The label of the list of what a task contains.
+    static final String CONTAINS = "Contains";
+    /// The class of a line of what a task contains.
+    static final String CONTAINED_CLASS = "ai-gantt-tooltip-contained";
     /// The class of the tooltip's content.
     static final String TOOLTIP_CLASS = "ai-gantt-tooltip";
 
@@ -94,7 +98,8 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour ([AiGanttChart#colourClass]).
     /// @return Its tooltip.
     static SafeHtml task(final Task task, final MermaidGantt gantt, final String colour) {
-        return html(task.name(), colour, lines(task, gantt), hint(task, null, gantt), List.of(), true);
+        return html(task.name(), colour, lines(task, gantt), contained(task, gantt, false), hint(task, null, gantt),
+                List.of(), true);
     }
 
     /// @param task   A task pinned by a click.
@@ -110,7 +115,8 @@ final class AiGanttTooltips {
         if (events != null) {
             links.add(events);
         }
-        return html(pinnedTitle(task), colour, lines(task, gantt, true), null, links, false);
+        return html(pinnedTitle(task), colour, lines(task, gantt, true), contained(task, gantt, true), null, links,
+                false);
     }
 
     /// @param task A task pinned.
@@ -167,8 +173,8 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour.
     /// @return The tooltip of its end: the event it is (or "Start" or "End"), when, what it was of, and the bar.
     static SafeHtml edge(final Task task, final boolean start, final String colour) {
-        return html(edgeName(task, start), colour, edgeLines(task, start), hint(task, start, null), List.of(),
-                true);
+        return html(edgeName(task, start), colour, edgeLines(task, start), List.of(), hint(task, start, null),
+                List.of(), true);
     }
 
     /// @param task  A task.
@@ -219,7 +225,7 @@ final class AiGanttTooltips {
     /// @param gantt  The chart, its levels named by what their bars are where it says; null to name them by place.
     /// @return The help tooltip: what each part of the chart does.
     static SafeHtml help(final int levels, final MermaidGantt gantt) {
-        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels, gantt), null, List.of(), false);
+        return html(AiMermaidCharts.HELP_LABEL, null, helpLines(levels, gantt), List.of(), null, List.of(), false);
     }
 
     /// @param levels The chart's deepest level of detail, 0 for a chart without levels.
@@ -268,14 +274,14 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour, or null for none (a lane's).
     /// @return Its tooltip: its text alone.
     static SafeHtml legend(final String text, final String colour) {
-        return html(text, colour, List.of(), null, List.of(), true);
+        return html(text, colour, List.of(), List.of(), null, List.of(), true);
     }
 
     /// @param title A lane's whole title ([AiGanttChart#laneTitle]).
     /// @param alone True if it is shown alone.
     /// @return Its label's tooltip: its title, and what a click on it does ([#laneHint]).
     static SafeHtml lane(final String title, final boolean alone) {
-        return html(title, null, List.of(), laneHint(alone), List.of(), true);
+        return html(title, null, List.of(), List.of(), laneHint(alone), List.of(), true);
     }
 
     /// @param alone True if a lane is shown alone.
@@ -300,7 +306,8 @@ final class AiGanttTooltips {
     ///               ([#eventsLink]).
     /// @return Its tooltip's lines below its name, at most [#MAX_LINES]: when it was from and to (a marker's
     /// time), how long (with how much was active, where known), its events, and how many events it is made of. Not
-    /// the block's `%% about` text, why it was named so (dropped by the user 2026-11-30).
+    /// the block's `%% about` text, why it was named so (dropped by the user 2026-11-30); what it contains is a list
+    /// of its own ([#contained]).
     static List<Line> lines(final Task task, final MermaidGantt gantt, final boolean pinned) {
         final List<Line> lines = new ArrayList<>();
         if (task.isMarker()) {
@@ -333,9 +340,6 @@ final class AiGanttTooltips {
             } else if (about.events() >= 0) {
                 lines.add(new Line(MADE_OF, eventCount(about.events())));
             }
-        }
-        if (!children.isEmpty()) {
-            lines.add(new Line("Contains", contains(children)));
         }
         return lines.size() > MAX_LINES
                 ? lines.subList(0, MAX_LINES)
@@ -382,19 +386,51 @@ final class AiGanttTooltips {
                 : length;
     }
 
-    /// @param children A task's children.
-    /// @return Their names, the first [#MAX_CHILDREN_NAMED] of them each once, and how many more there are.
-    static String contains(final List<Task> children) {
-        final List<String> names = new ArrayList<>();
-        for (final Task child : children) {
-            if (!names.contains(child.name())) {
-                names.add(child.name());
-            }
+    /// @param task   A task drawn.
+    /// @param gantt  The whole chart it is in (every level).
+    /// @param pinned True for its pinned tooltip, where each child's count of events is a link listing them
+    ///               ([#eventsLink]).
+    /// @return What its tooltip's "Contains" lists, one child a line (asked for by the user 2026-11-30, in place of
+    /// their names on one line): the first [#MAX_CHILDREN_NAMED] children, each with its count of events, then how
+    /// many more there are; empty for a task with no children.
+    static List<Contained> contained(final Task task, final MermaidGantt gantt, final boolean pinned) {
+        final List<Task> children = AiGanttHierarchy.childrenOf(task, gantt);
+        final List<Contained> contained = new ArrayList<>();
+        for (int i = 0; i < Math.min(MAX_CHILDREN_NAMED, children.size()); i++) {
+            final Task child = children.get(i);
+            final int count = eventsOf(child);
+            final EventLink link = pinned
+                    ? eventsLink(child, gantt)
+                    : null;
+            contained.add(new Contained(child.name(), count < 0
+                    ? null
+                    : "(" + eventCount(count) + ")", link == null
+                    ? null
+                    : link.href()));
         }
-        final String named = String.join(", ", names.subList(0, Math.min(MAX_CHILDREN_NAMED, names.size())));
-        return names.size() > MAX_CHILDREN_NAMED
-                ? named + " and " + (names.size() - MAX_CHILDREN_NAMED) + " more"
-                : named;
+        if (children.size() > MAX_CHILDREN_NAMED) {
+            contained.add(new Contained("and " + (children.size() - MAX_CHILDREN_NAMED) + " more", null, null));
+        }
+        return contained;
+    }
+
+    /// @param contained A line of what a task contains.
+    /// @return It as text, e.g. "one.example (2 events)".
+    static String text(final Contained contained) {
+        return contained.events() == null
+                ? contained.name()
+                : contained.name() + " " + contained.events();
+    }
+
+    // How many events a task is of: during a period, else made of; -1 where the chart doesn't say.
+    private static int eventsOf(final Task task) {
+        final About about = task.about();
+        if (about == null) {
+            return -1;
+        }
+        return about.during() >= 0
+                ? about.during()
+                : about.events();
     }
 
     /// @param start When something starts.
@@ -486,10 +522,12 @@ final class AiGanttTooltips {
     private static SafeHtml html(final String name,
                                  final String colour,
                                  final List<Line> lines,
+                                 final List<Contained> contained,
                                  final String hint,
                                  final List<EventLink> links,
                                  final boolean hover) {
         final HtmlBuilder html = new HtmlBuilder();
+        final boolean linked = !links.isEmpty() || isLinked(contained);
         final Attribute className = Attribute.className("infoTable " + TOOLTIP_CLASS + (hover
                 ? " " + HOVER_CLASS
                 : ""));
@@ -502,7 +540,7 @@ final class AiGanttTooltips {
                                               + "\" width=\"10\" height=\"10\" rx=\"2\"/></svg>");
                 }
                 title.bold(name);
-                if (!links.isEmpty()) {
+                if (linked) {
                     // Its whole name copied (to paste into a question): Stroom's copy icon, a button for the keyboard.
                     title.appendTrustedString("<button type=\"button\" class=\"" + COPY_CLASS + "\" "
                                               + COPY_TEXT_ATTRIBUTE + "=\"" + SafeHtmlUtils.htmlEscape(name)
@@ -511,11 +549,16 @@ final class AiGanttTooltips {
                                               + SvgImage.COPY.getSvg() + "</div></button>");
                 }
             }, Attribute.className("ai-gantt-tooltip-name"));
-            if (!lines.isEmpty()) {
+            if (!lines.isEmpty() || !contained.isEmpty()) {
                 final TableBuilder table = new TableBuilder();
                 for (final Line line : lines) {
                     table.row(TableCell.builder().value(line.label()).addClass(LABEL_CLASS).build(),
                             TableCell.builder().value(line.value()).addClass(TableCell.WRAP_CLASS).build());
+                }
+                if (!contained.isEmpty()) {
+                    table.row(TableCell.builder().value(CONTAINS).addClass(LABEL_CLASS).build(),
+                            TableCell.builder().value(containedHtml(contained)).addClass(TableCell.WRAP_CLASS)
+                                    .build());
                 }
                 table.write(content);
             }
@@ -534,12 +577,56 @@ final class AiGanttTooltips {
                 table.write(content);
             }
         };
-        if (links.isEmpty()) {
+        if (!linked) {
             html.div(body, className);
         } else {
             html.div(body, className, new Attribute("tabindex", "-1"));
         }
         return html.toSafeHtml();
+    }
+
+
+    // True if any child's count of events is a link.
+    private static boolean isLinked(final List<Contained> contained) {
+        for (final Contained child : contained) {
+            if (child.href() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // What a task contains, one child a line, each count of events with a link listing them where it has one.
+    private static SafeHtml containedHtml(final List<Contained> contained) {
+        final HtmlBuilder html = new HtmlBuilder();
+        for (final Contained child : contained) {
+            html.div(line -> {
+                line.append(child.name());
+                if (child.events() != null) {
+                    line.append(" ");
+                    if (child.href() == null) {
+                        line.append(child.events());
+                    } else {
+                        line.elem(child.events(), SafeHtmlUtils.fromSafeConstant("a"),
+                                new Attribute("href", child.href()), Attribute.className(LINK_CLASS));
+                    }
+                }
+            }, Attribute.className(CONTAINED_CLASS));
+        }
+        return html.toSafeHtml();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A line of what a task contains ([#contained]).
+    ///
+    /// @param name   A child's name, or how many more children there are (e.g. "and 3 more").
+    /// @param events Its count of events, e.g. "(42 events)"; null where the chart doesn't say.
+    /// @param href   The link listing its events ([#eventsLink]), in a pinned tooltip; null for none.
+    record Contained(String name, String events, String href) {
+
     }
 
 

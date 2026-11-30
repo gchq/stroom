@@ -211,10 +211,12 @@ class TestAiGanttTooltips {
                 new Line("From", "23 Nov 2026 09:10:00"),
                 new Line("To", "09:40:00"),
                 new Line("Duration", "30 min"),
-                new Line(AiGanttTooltips.MADE_OF, "12 events"),
-                // Its first three children's names, each once, and how many more.
-                new Line("Contains", "one.example, two.example, three.example and 3 more"));
-        assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).contains(new Line("Contains", "Searching"));
+                new Line(AiGanttTooltips.MADE_OF, "12 events"));
+        // What it contains a list of its own: its first three children, one a line, and how many more.
+        assertThat(AiGanttTooltips.contained(task("m1"), GANTT, false)).extracting(AiGanttTooltips::text)
+                .containsExactly("one.example", "two.example", "three.example", "and 4 more");
+        assertThat(AiGanttTooltips.contained(task("a1"), GANTT, false)).extracting(AiGanttTooltips::text)
+                .containsExactly("Searching (12 events)");
         // Never why it was named so (the block's about text; dropped by the user 2026-11-30), hovered or pinned.
         assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).extracting(Line::label).doesNotContain("About");
         assertThat(AiGanttTooltips.task(task("a1"), GANTT, "ai-gantt-c1").asString()).doesNotContain("month-end");
@@ -363,6 +365,79 @@ class TestAiGanttTooltips {
         assertThat(AiGanttTooltips.eventsLink(tasks.get(1), withTable)).isNull();
         assertThat(AiGanttTooltips.eventsLink(task("m1"), GANTT)).isNull();
         assertThat(AiGanttTooltips.eventCount(1)).isEqualTo("1 event");
+    }
+
+    @Test
+    void containsListsEachChildOnALineWithItsCountOfEventsALinkToThemOnceItIsPinned() {
+        // Asked for by the user 2026-11-30: in place of the children's names on one line.
+        final MermaidGantt withTable = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    %% table /outputs/timelines/pat/spans.csv
+                    Mail & files :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 |
+                    %% about  | 60 |  |
+                    Outlook & inbox :s1, 2026-11-23 09:00:00, 2026-11-23 09:30:00
+                    %% level 2 | a1
+                    %% about  | 42 |  |
+                    Word :s2, 2026-11-23 09:30:00, 2026-11-23 10:00:00
+                    %% level 2 | a1
+                    %% about  | 1 |  |
+                    VPN :s3, 2026-11-23 10:00:00, 2026-11-23 11:00:00
+                    %% level 2 | a1
+                    %% about A period | 2 | Connect | Disconnect | | 17
+                    Explorer :s4, 2026-11-23 11:00:00, 2026-11-23 11:30:00
+                    %% level 2 | a1
+                    Excel :s5, 2026-11-23 11:30:00, 2026-11-23 12:00:00
+                    %% level 2 | a1
+                    %% about  | 3 |  |
+                """);
+        final Task parent = withTable.getSections().getFirst().tasks().getFirst();
+
+        // Hovered: each child's name and count, a period's of the events during it; past three, how many more.
+        assertThat(AiGanttTooltips.contained(parent, withTable, false)).containsExactly(
+                new AiGanttTooltips.Contained("Outlook & inbox", "(42 events)", null),
+                new AiGanttTooltips.Contained("Word", "(1 event)", null),
+                new AiGanttTooltips.Contained("VPN", "(17 events)", null),
+                new AiGanttTooltips.Contained("and 2 more", null, null));
+        final String hovered = AiGanttTooltips.task(parent, withTable, "ai-gantt-c1").asString();
+        final String line = "<div class=\"" + AiGanttTooltips.CONTAINED_CLASS + "\">";
+        assertThat(hovered).contains(">" + AiGanttTooltips.CONTAINS + "<",
+                        line + "Outlook &amp; inbox (42 events)</div>", line + "and 2 more</div>")
+                .doesNotContain("<a ", "Outlook & inbox");
+        // Pinned: each count a link to that child's own events, as its own pinned tooltip's is.
+        assertThat(AiGanttTooltips.contained(parent, withTable, true)).extracting(AiGanttTooltips.Contained::href)
+                .containsExactly(AiGanttTooltips.eventsLink(withTable.getSections().getFirst().tasks().get(1),
+                        withTable).href(), "?action=span-events&id=s2&count=1", "?action=span-events&id=s3&count=17",
+                        null);
+        assertThat(AiGanttTooltips.pinned(parent, withTable, "ai-gantt-c1").asString())
+                .contains("Outlook &amp; inbox <a href=\"?action=span-events&amp;id=s1&amp;count=42\" class=\""
+                          + AiGanttTooltips.LINK_CLASS + "\">(42 events)</a>");
+        // A child with no count: its name alone; with a count but no link (no table): the count as text.
+        assertThat(AiGanttTooltips.contained(task("a1"), GANTT, true)).containsExactly(
+                new AiGanttTooltips.Contained("Searching", "(12 events)", null));
+        final Task explorer = withTable.getSections().getFirst().tasks().get(4);
+        assertThat(AiGanttTooltips.contained(AiGanttHierarchy.byId("a1", withTable), withTable, true))
+                .extracting(AiGanttTooltips.Contained::name).doesNotContain(explorer.name());
+        // A task with no children lists none; a pinned one with only its children's links can still take the focus.
+        assertThat(AiGanttTooltips.contained(explorer, withTable, true)).isEmpty();
+        final MermaidGantt linkedChild = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    %% table /outputs/timelines/pat/spans.csv
+                    Parent :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 |
+                    Child :s1, 2026-11-23 09:00:00, 2026-11-23 09:30:00
+                    %% level 2 | a1
+                    %% about  | 4 |  |
+                """);
+        assertThat(AiGanttTooltips.pinned(linkedChild.getSections().getFirst().tasks().getFirst(), linkedChild,
+                "ai-gantt-c1").asString()).contains("tabindex=\"-1\"", AiGanttTooltips.COPY_CLASS);
+        // Its list of events is shown under the child's name, the pinned task's for its own.
+        final Task pinned = linkedChild.getSections().getFirst().tasks().getFirst();
+        assertThat(AiGanttInteraction.eventsName("s1", pinned, linkedChild)).isEqualTo("Child");
+        assertThat(AiGanttInteraction.eventsName("a1", pinned, linkedChild)).isEqualTo("Parent");
+        assertThat(AiGanttInteraction.eventsName("gone", pinned, linkedChild)).isEqualTo("Parent");
     }
 
     @Test
