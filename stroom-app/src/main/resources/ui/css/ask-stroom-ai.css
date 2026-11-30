@@ -3013,6 +3013,21 @@ a.ai-stroom-link::after {
     fill: currentColor;
 }
 
+/* Each copy button shows only while the pointer is over its line (the name, or that time's whole row) or the
+   keyboard's focus is in it, so it stays reachable by Tab (asked for by the user 2026-11-30): hidden, not removed,
+   as Stroom's tables show their copy icons (hoverIcon) and the chat its messages' buttons, fading in the same. */
+.ai-gantt-tooltip .ai-gantt-tooltip-copy {
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+
+.ai-gantt-tooltip-copyable:hover .ai-gantt-tooltip-copy,
+.ai-gantt-tooltip-copyable:focus-within .ai-gantt-tooltip-copy,
+.ai-gantt-tooltip tr:hover > .ai-gantt-tooltip-copyable .ai-gantt-tooltip-copy,
+.ai-gantt-tooltip tr:focus-within > .ai-gantt-tooltip-copyable .ai-gantt-tooltip-copy {
+    opacity: 1;
+}
+
 /* The events a chart's bar is made of, in their own dialog (AiSpanEventsPresenter): the note of how many there
    are, then Stroom's paged grid of them filling the rest, as a dashboard table: each heading on one line, its text
    filter below it while the toolbar's filter button shows the filter row. */

@@ -64,6 +64,12 @@ final class AiGanttTooltips {
     static final String DURING = "Events";
     /// The class of the button copying a pinned tooltip's name.
     static final String COPY_CLASS = "ai-gantt-tooltip-copy";
+    /// The class of a pinned tooltip's line holding a copy button (its name, or a time's value): the button shows
+    /// only while the pointer is over the line (a time's whole row) or the focus is in it (asked for by the user
+    /// 2026-11-30, as Stroom's tables show their copy icons and the chat its messages' buttons).
+    static final String COPYABLE_CLASS = "ai-gantt-tooltip-copyable";
+    // The class of a tooltip's name.
+    private static final String NAME_CLASS = "ai-gantt-tooltip-name";
     /// The attribute holding the text the copy button copies.
     static final String COPY_TEXT_ATTRIBUTE = "data-copy-text";
     /// The title of the button copying a pinned tooltip's name.
@@ -777,7 +783,9 @@ final class AiGanttTooltips {
                     // just after its last word (asked for by the user 2026-11-30).
                     title.appendTrustedString(copyButton(name, COPY_LABEL));
                 }
-            }, Attribute.className("ai-gantt-tooltip-name"));
+            }, Attribute.className(linked
+                    ? NAME_CLASS + " " + COPYABLE_CLASS
+                    : NAME_CLASS));
             if (!lines.isEmpty() || !contained.isEmpty()) {
                 final TableBuilder table = new TableBuilder();
                 for (final Line line : lines) {
@@ -786,8 +794,13 @@ final class AiGanttTooltips {
                             ? SafeHtmlUtils.fromString(line.value())
                             : SafeHtmlUtils.fromTrustedString(SafeHtmlUtils.htmlEscape(line.value())
                                                               + copyButton(copy, COPY_UTC_LABEL));
+                    final TableCell.Builder valueCell = TableCell.builder().value(value)
+                            .addClass(TableCell.WRAP_CLASS);
+                    if (copy != null) {
+                        valueCell.addClass(COPYABLE_CLASS);
+                    }
                     table.row(TableCell.builder().value(line.label()).addClass(LABEL_CLASS).build(),
-                            TableCell.builder().value(value).addClass(TableCell.WRAP_CLASS).build());
+                            valueCell.build());
                 }
                 if (!contained.isEmpty()) {
                     table.row(TableCell.builder().value(CONTAINS).addClass(LABEL_CLASS).build(),

@@ -356,12 +356,35 @@ class TestAiGanttTooltips {
                 .contains("Sun 05 Apr 2026 03:40:00 GMT+10:00&#8288;" + button + "2026-04-04T17:40:00.000Z");
         // Hovered: none.
         assertThat(AiGanttTooltips.task(bar, gantt, "ai-gantt-c1", sydney).asString())
-                .doesNotContain(AiGanttTooltips.COPY_CLASS, "<button");
+                .doesNotContain(AiGanttTooltips.COPY_CLASS, "<button", AiGanttTooltips.COPYABLE_CLASS);
         // Where the offset isn't known: the time without a button.
         assertThat(AiGanttTooltips.pinned(bar, gantt, "ai-gantt-c1", AiGanttTooltips.NO_OFFSETS).asString())
                 .doesNotContain(AiGanttTooltips.COPY_UTC_LABEL);
         assertThat(AiGanttTooltips.copies(task("s7"), GANTT, AiGanttTooltips.NO_OFFSETS)).containsOnlyKeys("From",
                 "To");
+    }
+
+    @Test
+    void aPinnedTooltipsCopyButtonsAreEachInALineThatShowsThemOnlyWhilePointedAtOrFocused() {
+        // Asked for by the user 2026-11-30: each button shows only while the pointer is over its line (the name, or
+        // that time's row) or the focus is in it (ask-stroom-ai.css), so each line holding one is marked.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    title Night shift (2026-11-23 00:00 \u2013 2026-11-23 06:00 (UTC))
+                    Copying :a1, 2026-11-23 01:30:00, 2026-11-23 03:30:00
+                """);
+        final Task bar = gantt.getSections().getFirst().tasks().getFirst();
+        final String pinned = AiGanttTooltips.pinned(bar, gantt, "ai-gantt-c1", AiGanttTooltips.NO_OFFSETS)
+                .asString();
+        final String button = "&#8288;<button type=\"button\" class=\"" + AiGanttTooltips.COPY_CLASS + "\"";
+
+        assertThat(pinned).contains("<div class=\"ai-gantt-tooltip-name " + AiGanttTooltips.COPYABLE_CLASS + "\">")
+                .contains(AiGanttTooltips.COPYABLE_CLASS + "\">Mon 23 Nov 2026 01:30:00 UTC" + button)
+                .contains(AiGanttTooltips.COPYABLE_CLASS + "\">Mon 23 Nov 2026 03:30:00 UTC" + button);
+        // The name and its two times; not its duration, which has no button.
+        assertThat(pinned.split(AiGanttTooltips.COPYABLE_CLASS, -1)).hasSize(4);
+        assertThat(pinned.split("<button", -1)).hasSize(4);
     }
 
     @Test
