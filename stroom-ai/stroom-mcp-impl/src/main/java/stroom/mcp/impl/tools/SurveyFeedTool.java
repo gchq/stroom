@@ -1221,9 +1221,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         if (registered.isPresent()) {
             return new SourceDecision(sourcesChosen(registered.get(), REGISTRY), registered.get(), null, false);
         }
-        final List<SourceTypeFields.Candidate> candidates = SourceTypeFields.candidates(heads.get(),
+        final List<SourceTypeFields.Candidate> found = SourceTypeFields.candidates(heads.get(),
                 request.aggregated());
-        if (candidates.isEmpty()) {
+        if (found.isEmpty()) {
             if (request.aggregated()) {
                 throw new ToolRefusal("The user says feed '" + feed + "' aggregates several sources, but no field "
                                       + "of its records tells them apart by its values. Ask them which field says "
@@ -1232,8 +1232,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             }
             return new SourceDecision(null, null, null, false);
         }
+        // Their values counted further into each stream than its head: a head of large records holds few, from a
+        // stream's first minutes.
+        final SourceValueCounts.Counted counted = SourceValueCounts.count(streamReader, found, heads.get(),
+                heads.streamHeads, heads.read().streams().size(), SurveyFeedTool::timeIsUp);
+        final List<SourceTypeFields.Candidate> candidates = counted.candidates();
         final List<String> options = new ArrayList<>(candidates.stream()
-                .map(SourceTypeFields.Candidate::label)
+                .map(candidate -> SourceValueCounts.option(candidate, counted))
                 .toList());
         options.add(SourceTypeFields.NOT_AGGREGATED);
         if (heads.read().widened()) {
@@ -1585,9 +1590,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             if (Thread.currentThread().isInterrupted() || !heads.readFrom.isEmpty() && timeIsUp()) {
                 break;
             }
-            final List<Map<String, Object>> parsed = peekRecords(stream, perStream, limits, peeked);
+            final RecordSplitter.Chunk chunk = peekRecords(stream, perStream, limits, peeked);
+            final List<Map<String, Object>> parsed = chunk == null
+                    ? List.of()
+                    : chunk.parsed().stream().filter(Objects::nonNull).toList();
             records.addAll(parsed);
             heads.readFrom.add(stream);
+            if (peeked.get(stream.getId()) != null) {
+                heads.streamHeads.add(new SourceValueCounts.Head(stream, peeked.get(stream.getId()), chunk));
+            }
             if (parsed.size() >= perStream || NullSafe.test(peeked.get(stream.getId()), RawHead::truncated)) {
                 heads.cut();
             }
@@ -1595,9 +1606,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return records;
     }
 
-    // A stream's start, its records parsed, when they are structured (delimited, JSON, key=value); none for text, or
-    // when it can't be read.
-    private List<Map<String, Object>> peekRecords(final Meta stream,
+    // A stream's start, split into records, when they are structured (delimited, JSON, key=value) and some parsed;
+    // null for text, or when it can't be read.
+    private RecordSplitter.Chunk peekRecords(final Meta stream,
                                                   final int maxRecords,
                                                   final Limits limits,
                                                   final Map<Long, RawHead> peeked) {
@@ -1611,11 +1622,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     .filter(Objects::nonNull)
                     .toList();
             return parsed.isEmpty() || !KindFields.structured(chunk.format())
-                    ? List.of()
-                    : parsed;
+                    ? null
+                    : chunk;
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("No kind fields from stream {}: {}", stream.getId(), e.getMessage()));
-            return List.of();
+            return null;
         }
     }
 
@@ -3137,6 +3148,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         private final CandidateRead read;
         // The streams read, as far as the call's time let them be.
         private final List<Meta> readFrom = new ArrayList<>();
+        // Their heads, as read, for the candidates' values to be counted further in.
+        private final List<SourceValueCounts.Head> streamHeads = new ArrayList<>();
         private final List<Meta> picked;
         private List<Map<String, Object>> records;
         private boolean cut;

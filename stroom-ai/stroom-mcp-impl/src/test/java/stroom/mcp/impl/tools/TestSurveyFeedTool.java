@@ -1744,6 +1744,34 @@ class TestSurveyFeedTool {
         assertThat((Map<String, Object>) next.get("source_types")).containsEntry("aggregated", false);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSourceValueOnlyPastEachStreamsHeadIsOfferedWithTheValuesCountsAndTheFormKeptByItsFields() {
+        // Seen in user testing (2026-11-30): streams of large records, each head holding a stream's first minutes,
+        // and the form offered 2, then 3, of a field's 6 values, saying nothing of more.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database"), true);
+        Mockito.when(streamReader.readWindows(eq(7L), eq(0), anyLong(), anyInt(), anyInt())).thenReturn(List.of(
+                new StreamReader.Window(sourcedLines(20, "Mail", "Security"), 5_001, 4_000_000)));
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
+        final WaitingUser user = new WaitingUser("source (");
+        assertThat(user.callWaiting(() -> call(args, user.context()))).isTrue();
+
+        assertThat(user.options().getFirst()).filteredOn(option -> option.startsWith("source ("))
+                .containsExactly("source (3 values in 60 records of 1 stream: Security 50%, Database 33%, Mail 17%)");
+
+        // Read again with yet another value further in: the counts change, the form (keyed by its fields) doesn't,
+        // its answer taken. (The call goes on to ask how far to read the stream's part, read only in part.)
+        Mockito.when(streamReader.readWindows(eq(7L), eq(0), anyLong(), anyInt(), anyInt())).thenReturn(List.of(
+                new StreamReader.Window(sourcedLines(20, "Mail", "Audit"), 5_001, 4_000_000)));
+        user.callWaiting(() -> call(args, user.context()));
+
+        assertThat(user.shown()).as("source type field forms shown")
+                .filteredOn(form -> form.contains("aggregates several sources")).hasSize(1);
+        assertThat(world.records().sourceTypeAnswer("acme-v1", "ACME-VPN"))
+                .containsEntry("field", "source");
+    }
+
     // Forms answered with a question: the user types a question in a form's own-words box rather than an answer.
 
     @Test
@@ -1916,6 +1944,7 @@ class TestSurveyFeedTool {
 
         private final String choose;
         private final List<String> shown = new ArrayList<>();
+        private final List<List<String>> options = new ArrayList<>();
         private final Map<String, ElicitResult> answered = new LinkedHashMap<>();
 
         private WaitingUser(final String choose) {
@@ -1930,6 +1959,11 @@ class TestSurveyFeedTool {
 
         private List<String> shown() {
             return shown;
+        }
+
+        // The options of each form shown.
+        private List<List<String>> options() {
+            return options;
         }
 
         // True if the call stopped to wait for the user.
@@ -1960,11 +1994,12 @@ class TestSurveyFeedTool {
             shown.add(intro);
             final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) form.get("properties"))
                     .get("answer");
-            final List<String> options = (List<String>) field.get("examples");
-            final String option = options.stream()
+            final List<String> offered = (List<String>) field.get("examples");
+            options.add(offered);
+            final String option = offered.stream()
                     .filter(example -> example.startsWith(choose))
                     .findFirst()
-                    .orElse(options.getFirst());
+                    .orElse(offered.getFirst());
             answered.put(callId, new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer", option)));
             throw new Waiting();
         }
