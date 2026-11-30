@@ -200,7 +200,7 @@ class TestTimelineDashboardConfig {
                         "start"), Map.entry("end", "end"), Map.entry("label", "label"), Map.entry("lane", "lane"),
                 Map.entry("colour", "theme_label"), Map.entry("detail", "detail"), Map.entry("id", "span"),
                 Map.entry("type", "kind"), Map.entry("events", "events"),
-                Map.entry("yAxisName", "Device host name (host.name)")));
+                Map.entry("yAxisName", "Device host name (host.name)"), Map.entry("maxCategories", "8")));
 
         final TableComponentSettings own = (TableComponentSettings) config.getComponents().stream()
                 .filter(component -> TimelineDashboardConfig.CHART_TABLE_ID.equals(component.getId()))
@@ -232,7 +232,19 @@ class TestTimelineDashboardConfig {
         assertThat(TimelineDashboardConfig.chartStyle(new TimelineDashboardPlan("jsmith",
                 TimelineDataConnection.LEVELS, "/a.csv", "hash", 1, FROM, TO, "A snapshot.",
                 TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null, true, true), null)))
-                .isEmpty();
+                .isEqualTo(Map.of("maxCategories", "8"));
+    }
+
+    @Test
+    void theChartColoursAsManyAsTheChatsLegendShowsTheRestGreyAsOther() {
+        // Decided by the user 2026-11-30: the chat's By-action legend shows 8, the top values then Other.
+        final DashboardConfig config = TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION,
+                levelsPlan(TimelineDataConnection.TASKS));
+        final VisComponentSettings chart = (VisComponentSettings) component(config, "vis").getSettings();
+        assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).containsEntry("maxCategories", "8");
+        // The spans' too.
+        assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS,
+                null, true), null)).containsEntry("maxCategories", "8");
     }
 
     @Test
@@ -240,18 +252,19 @@ class TestTimelineDashboardConfig {
         // Decided by the user 2026-11-30: drawn on the period's time, day lanes made a staircase across the days.
         assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS,
                 null, false, true), "Day (Australia/Sydney)"))
-                .isEqualTo(Map.of("yAxisName", "Day (Australia/Sydney)", "timeOfDay", "true"));
+                .isEqualTo(Map.of("yAxisName", "Day (Australia/Sydney)", "timeOfDay", "true", "maxCategories", "8"));
         assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS,
-                "day", false, true), null)).isEqualTo(Map.of("timeOfDay", "true"));
+                "day", false, true), null)).containsEntry("timeOfDay", "true");
         // Weeks, themes, hosts and one lane combined are drawn on the period's time; so are the spans' lanes.
         for (final String lanes : new String[]{"theme", "host", "combined"}) {
             assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(
-                    TimelineDataConnection.LEVELS, lanes, false, true), null)).as(lanes).isEmpty();
+                    TimelineDataConnection.LEVELS, lanes, false, true), null)).as(lanes)
+                    .doesNotContainKey("timeOfDay");
         }
         assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS,
-                null, true, true), null)).isEmpty();
+                null, true, true), null)).doesNotContainKey("timeOfDay");
         assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.SPANS,
-                null, false, true), null)).isEmpty();
+                null, false, true), null)).doesNotContainKey("timeOfDay");
 
         // The chart's settings on the dashboard say so.
         final VisComponentSettings chart = (VisComponentSettings) component(TimelineDashboardConfig.build(

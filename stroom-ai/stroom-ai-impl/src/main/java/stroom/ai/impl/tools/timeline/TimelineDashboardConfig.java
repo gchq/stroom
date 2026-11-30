@@ -92,6 +92,9 @@ public final class TimelineDashboardConfig {
     /// The columns the chart's own table holds besides those it draws, for its Colour to be set to in its settings:
     /// each bar's theme, kind and action, where the table has them.
     public static final List<String> COLOUR_CHOICES = List.of("theme_label", "kind", "action");
+    /// The colours the chart gives their own legend entry, the rest grey as Other: as many as the chat's chart's
+    /// legend shows (decided by the user 2026-11-30).
+    public static final int MAX_CATEGORIES = 8;
     // The versions of the settings that the browser's components write, so they don't upgrade what is built here.
     private static final String DASHBOARD_MODEL_VERSION = "7.2.0";
     private static final String TABLE_MODEL_VERSION = "6.1.26";
@@ -368,16 +371,18 @@ public final class TimelineDashboardConfig {
         return chartStyle(plan.mappings(), plan.laneTitle());
     }
 
-    /// The chart's style: its lane axis titled by what the lanes are, where there is a title; and, where its lanes
-    /// are days (the levels' `day` column), each lane drawn over its own day, 00:00 to 24:00, each bar at its time
-    /// of day ([StyleSetting#TIME_OF_DAY]), as the chat's chart draws day lanes (decided by the user 2026-11-30).
-    /// Lanes of weeks, themes or hosts, and one lane combined, are drawn on the period's time.
+    /// The chart's style: its colours, at most [#MAX_CATEGORIES] of them before Other; its lane axis titled by what
+    /// the lanes are, where there is a title; and, where its lanes are days (the levels' `day` column), each lane
+    /// drawn over its own day, 00:00 to 24:00, each bar at its time of day ([StyleSetting#TIME_OF_DAY]), as the
+    /// chat's chart draws day lanes (decided by the user 2026-11-30). Lanes of weeks, themes or hosts, and one lane
+    /// combined, are drawn on the period's time.
     ///
     /// @param mappings  The columns the chart draws, by role id ([#mappings(String, String, boolean, boolean)]).
     /// @param laneTitle What the lanes are, or null for no title.
     /// @return The style settings, by id.
     public static Map<String, String> chartStyle(final Map<String, String> mappings, final String laneTitle) {
         final Map<String, String> style = new LinkedHashMap<>();
+        style.put(StyleSetting.MAX_CATEGORIES.id(), String.valueOf(MAX_CATEGORIES));
         if (NullSafe.isNonBlankString(laneTitle)) {
             style.put(StyleSetting.Y_AXIS_NAME.id(), laneTitle);
         }

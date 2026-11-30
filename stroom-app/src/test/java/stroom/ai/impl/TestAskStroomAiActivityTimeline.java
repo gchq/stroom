@@ -667,7 +667,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         // Laned by host, on the period's time.
         assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).containsEntry("detail",
                 TimelineDashboardConfig.DETAIL).containsEntry("id", "span").containsKey("yAxisName")
-                .doesNotContainKey("timeOfDay");
+                .doesNotContainKey("timeOfDay").containsEntry("maxCategories", "8");
         // The chart's check passes on the table's rows as the dashboard gives them.
         final List<List<String>> sample = rows.getRows().stream().map(Row::getValues).toList();
         final ChartCheck.Result check = ChartCheck.check(ChartKind.TIMELINE,
