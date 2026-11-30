@@ -358,9 +358,13 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                             null, null, null, null, null, null, null, null, null, null, 1, null, null, 4)));
         });
         final DocRef modelRef = asUser(user, this::fakeModel);
+        // Both views, so the spans view's lanes are asked with the model effort (the levels alone are the default
+        // since 2026-11-30).
+        final Map<String, Object> both = new LinkedHashMap<>(timeline());
+        both.put("view", "both");
         model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
                 .callTool("activate_timelines", "{}")
-                .callTool("activity_timeline", JsonUtil.writeValueAsString(timeline(), false))
+                .callTool("activity_timeline", JsonUtil.writeValueAsString(both, false))
                 .answer("Here is what jsmith was working on.");
 
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
