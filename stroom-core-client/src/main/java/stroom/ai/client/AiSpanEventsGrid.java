@@ -178,17 +178,15 @@ final class AiSpanEventsGrid {
                 : column.getId();
     }
 
-    /// @return Every column the events have, for the Columns popup: those shown first, in order, then the others
-    /// in the table's order; each saying whether it may be hidden (not the last shown).
+    /// @return Every column the events have, for the Columns popup, in the table's order (the six default ones
+    /// first) whichever are shown, so a tick doesn't move a column in the list (asked for by the user 2026-12-01: the
+    /// grid's order is the headings' dragged); each saying whether it is shown and may be hidden (not the last shown).
     List<ColumnOption> options() {
         final List<ColumnOption> options = new ArrayList<>();
-        for (final String id : shown) {
-            options.add(new ColumnOption(id, nameOf(id), true, shown.size() > 1));
-        }
         for (final AiSpanEventField field : available) {
-            if (!shown.contains(field.getId())) {
-                options.add(new ColumnOption(field.getId(), field.getName(), false, false));
-            }
+            final boolean isShown = shown.contains(field.getId());
+            options.add(new ColumnOption(field.getId(), field.getName(), isShown,
+                    isShown && shown.size() > 1));
         }
         return options;
     }
@@ -440,16 +438,6 @@ final class AiSpanEventsGrid {
         return AiSpanEventColumn.TIME.getId().equals(field.getId())
                 ? heading(AiSpanEventColumn.TIME, zone)
                 : field.getName();
-    }
-
-    // A column's name as the popup lists it: its heading without the time's zone.
-    private String nameOf(final String id) {
-        for (final AiSpanEventField field : available) {
-            if (field.getId().equals(id)) {
-                return field.getName();
-            }
-        }
-        return id;
     }
 
     private List<String> ids() {

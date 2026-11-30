@@ -1857,9 +1857,10 @@ is the user's choice.
   events.csv, not only Time, Event, Type, Host, Account and Object (still the defaults, in that order); columns a
   default always shows are left out (time, label, type, host, account, title), kind and object are columns of their
   own, other names made readable (`classified_by` "Classified by", `StreamId` "Stream Id", dotted paths as written).
-  A Columns button beside the filter button ("Choose columns") opens a popup: a tick per column and Reset to
-  default (the six, default widths); at least one stays shown. Shown columns are ordered by dragging their headings,
-  as a dashboard table's (MyDataGrid's move; asked for by the user 2026-12-01 in place of up/down); Open isn't
+  A Columns button beside the filter button ("Choose columns") opens a popup: a tick per column, listed in the
+  events table's order whichever are shown (a tick never moves one; user 2026-12-01), and Reset to default (the
+  six, default widths); at least one stays shown. Shown columns are ordered by dragging their headings, as a
+  dashboard table's (MyDataGrid's move; asked for by the user 2026-12-01 in place of up/down); Open isn't
   movable and a column dropped after it goes last of those shown. An events.csv column whose heading would read as a
   default's (ignoring case) gets " (raw)" (numbered if taken), e.g. `object` "Object (raw)" beside Object (title,
   else object); ids unchanged. Each cell has Stroom's hover copy icon (CopyTextCell), copying its value; Open has

@@ -218,11 +218,29 @@ class TestAiSpanEventsGrid {
         // At least one column stays shown, and the popup says it can't be hidden.
         assertThat(grid.show("OBJECT", false)).isFalse();
         assertThat(grid.shownIds()).containsExactly("OBJECT");
-        assertThat(grid.options().get(0)).isEqualTo(new AiSpanEventsGrid.ColumnOption("OBJECT", "Object", true,
-                false));
+        assertThat(grid.options()).filteredOn(AiSpanEventsGrid.ColumnOption::shown).containsExactly(
+                new AiSpanEventsGrid.ColumnOption("OBJECT", "Object", true, false));
         // One column shown: nowhere to move it.
         assertThat(grid.move(0, 0)).isFalse();
         assertThat(grid.move(0, 1)).isFalse();
+    }
+
+    @Test
+    void aColumnTickedOrUntickedKeepsItsPlaceInThePopupsList() {
+        // Asked for by the user 2026-12-01: ticking a column moved it up among those shown.
+        final AiSpanEventsGrid grid = grid();
+        grid.setAvailable(FIELDS);
+        final List<String> before = grid.options().stream().map(AiSpanEventsGrid.ColumnOption::id).toList();
+
+        assertThat(grid.show("classified_by", true)).isTrue();
+        assertThat(grid.show("EVENT", false)).isTrue();
+
+        assertThat(grid.options()).extracting(AiSpanEventsGrid.ColumnOption::id).isEqualTo(before);
+        assertThat(grid.options()).filteredOn(AiSpanEventsGrid.ColumnOption::shown)
+                .extracting(AiSpanEventsGrid.ColumnOption::id)
+                .containsExactly("TIME", "TYPE", "HOST", "ACCOUNT", "OBJECT", "classified_by");
+        // The grid shows the one ticked last, after the others.
+        assertThat(grid.shownIds()).endsWith("OBJECT", "classified_by");
     }
 
     @Test
@@ -250,9 +268,9 @@ class TestAiSpanEventsGrid {
         assertThat(grid.move(-1, 0)).isFalse();
         assertThat(grid.move(0, -1)).isFalse();
         assertThat(grid.shownIds()).containsExactly("OBJECT", "TYPE", "TIME", "HOST", "ACCOUNT", "EVENT");
-        // The popup lists those shown in the order dragged to.
+        // The popup keeps the table's order: the grid's order is the headings' (asked for by the user 2026-12-01).
         assertThat(grid.options()).extracting(AiSpanEventsGrid.ColumnOption::id)
-                .startsWith("OBJECT", "TYPE", "TIME", "HOST", "ACCOUNT", "EVENT", "source");
+                .startsWith("TIME", "EVENT", "TYPE", "HOST", "ACCOUNT", "OBJECT", "source");
     }
 
     @Test
