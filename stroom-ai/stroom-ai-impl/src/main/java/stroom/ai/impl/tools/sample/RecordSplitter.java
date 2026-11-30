@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /// Splits the start of one stream part into records, using the same detection as the profile of a sample
@@ -387,18 +388,15 @@ public final class RecordSplitter {
     // Children of the root element that are complete, even if the document is cut off; or, for XML fragments
     // (several root elements, one <Event> per line), the complete fragments themselves.
     private static Chunk xmlRecords(final String text, final int maxRecords) {
-        final List<XmlTree.Element> fragments = XmlTree.pull("<fragments>"
-                                                             + ToolText.subFirst(SampleProfiler.XML_DECL, "", text)
-                                                             + "</fragments>", maxRecords).records();
+        final String wrapped = "<fragments>" + ToolText.subFirst(SampleProfiler.XML_DECL, "", text) + "</fragments>";
+        final List<XmlTree.Element> fragments = XmlTree.pull(wrapped, maxRecords).records();
         if (fragments.size() > 1) {
             // A fragment's own namespace is kept in its text: seen in Ask Stroom AI, Windows events shown without
             // theirs sent the agent to read_stream to learn what its XSLT must match.
-            final List<String> records = new ArrayList<>();
+            final List<String> records = sourceTexts(fragments, XmlTree.childTexts(wrapped, fragments.size()),
+                    XmlTree::toText);
             final List<Map<String, Object>> parsed = new ArrayList<>();
-            fragments.forEach(fragment -> {
-                records.add(XmlTree.toText(fragment));
-                parsed.add(xmlFields(fragment));
-            });
+            fragments.forEach(fragment -> parsed.add(xmlFields(fragment)));
             return new Chunk(XML_FRAGMENTS, records, parsed, null, null, List.of());
         }
         final XmlTree.Pull pull = XmlTree.pull(text, maxRecords);
@@ -409,13 +407,24 @@ public final class RecordSplitter {
         final String opening = "<" + root.localName + (root.namespace != null
                 ? " xmlns=\"" + root.namespace + "\""
                 : "") + ">";
-        final List<String> records = new ArrayList<>();
+        final List<String> records = sourceTexts(pull.records(), XmlTree.childTexts(text, pull.records().size()),
+                RecordSplitter::xmlText);
         final List<Map<String, Object>> parsed = new ArrayList<>();
-        pull.records().forEach(record -> {
-            records.add(xmlText(record));
-            parsed.add(xmlFields(record));
-        });
+        pull.records().forEach(record -> parsed.add(xmlFields(record)));
         return new Chunk(XML, records, parsed, null, opening + "\n{records}\n</" + root.localName + ">", List.of());
+    }
+
+    // The records' texts as the text holds them (a JSON array's items are too): written again, a character
+    // reference came back as the character (a form feed XML 1.0 can't hold) and an attribute's &quot; as a quote,
+    // so a record copied from fetch_events might not parse (stream-paths audit, 2026-11-30). Written again only
+    // where the text's own couldn't be told apart, which a text XML read whole doesn't give.
+    private static List<String> sourceTexts(final List<XmlTree.Element> records,
+                                            final List<String> texts,
+                                            final Function<XmlTree.Element, String> written) {
+        if (texts.size() == records.size()) {
+            return texts;
+        }
+        return records.stream().map(written).toList();
     }
 
     private static String xmlText(final XmlTree.Element node) {

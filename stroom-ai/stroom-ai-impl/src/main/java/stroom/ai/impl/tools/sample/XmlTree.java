@@ -151,6 +151,102 @@ public final class XmlTree {
         return new Pull(root, records, closed, error, cut);
     }
 
+    /// The text of each child element of a document's root, as the document holds it: its character references,
+    /// entities, CDATA sections and quotes as written (as [#toText(Element)] would not give them), without the
+    /// namespace declarations it inherits. Read after [#pull(String, int)] has read the text as XML, to give its
+    /// records' own text; only as far as the text holds whole children.
+    ///
+    /// @param text       A document, or the start of one.
+    /// @param maxRecords The most children.
+    /// @return Each whole child's text, in order.
+    static List<String> childTexts(final String text, final int maxRecords) {
+        final List<String> out = new ArrayList<>();
+        int depth = 0;
+        int start = -1;
+        int at = text.indexOf('<');
+        while (at >= 0 && out.size() < maxRecords) {
+            final int end;
+            if (text.startsWith("<!--", at)) {
+                end = endOf(text, "-->", at + 4);
+            } else if (text.startsWith("<![CDATA[", at)) {
+                end = endOf(text, "]]>", at + 9);
+            } else if (text.startsWith("<?", at)) {
+                end = endOf(text, "?>", at + 2);
+            } else if (text.startsWith("<!", at)) {
+                end = declarationEnd(text, at + 2);
+            } else if (text.startsWith("</", at)) {
+                end = endOf(text, ">", at + 2);
+                depth--;
+                if (end > 0 && depth == 1 && start >= 0) {
+                    out.add(text.substring(start, end));
+                    start = -1;
+                }
+            } else {
+                end = tagEnd(text, at + 1);
+                if (end > 0) {
+                    final boolean empty = text.charAt(end - 2) == '/';
+                    if (depth == 1) {
+                        start = at;
+                    }
+                    if (empty) {
+                        if (depth == 1) {
+                            out.add(text.substring(start, end));
+                            start = -1;
+                        }
+                    } else {
+                        depth++;
+                    }
+                }
+            }
+            if (end < 0) {
+                break;
+            }
+            at = text.indexOf('<', end);
+        }
+        return out;
+    }
+
+    // Where a construct ends: just past `close`, looked for from `from`; -1 if the text ends first.
+    private static int endOf(final String text, final String close, final int from) {
+        final int found = text.indexOf(close, from);
+        return found < 0
+                ? -1
+                : found + close.length();
+    }
+
+    // Just past a tag's '>' (a quoted attribute value may hold one), from just past its '<'; -1 if the text ends.
+    private static int tagEnd(final String text, final int from) {
+        char quote = 0;
+        for (int i = from; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '>') {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    // Just past a declaration (<!DOCTYPE ...>, its internal subset in [...] read through), from just past "<!".
+    private static int declarationEnd(final String text, final int from) {
+        final int subset = text.indexOf('[', from);
+        final int close = text.indexOf('>', from);
+        if (subset >= 0 && (close < 0 || subset < close)) {
+            final int subsetEnd = text.indexOf(']', subset);
+            return subsetEnd < 0
+                    ? -1
+                    : endOf(text, ">", subsetEnd);
+        }
+        return close < 0
+                ? -1
+                : close + 1;
+    }
+
     private static XMLInputFactory factory() {
         final XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);

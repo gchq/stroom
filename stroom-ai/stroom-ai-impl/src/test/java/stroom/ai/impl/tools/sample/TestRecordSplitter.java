@@ -318,6 +318,36 @@ class TestRecordSplitter {
         assertThat(xml.root()).startsWith("<audit xmlns=\"urn:x\">");
     }
 
+    @Test
+    void anXmlDocumentsRecordsAreTheStreamsOwnText() {
+        // As a JSON array's items are (stream-paths audit, 2026-11-30): written again, a character reference came
+        // back as the character (a form feed XML 1.0 can't hold, a NEL that XML 1.1 reads as a line end) and an
+        // attribute's &quot; as a quote, so a record copied from a fetch might not parse.
+        final List<String> records = List.of(
+                "<r a=\"&quot;q&quot; &amp; 1\"><v>form&#xc;feed&#x85;nel&#x2028;ls&#13;cr</v></r>",
+                "<r><!-- a > comment --><v><![CDATA[<b> & ]]>c</v><e x='>'/></r>",
+                "<r/>");
+        final String text = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\r\n<audit>\r\n" + String.join("\r\n",
+                records) + "\r\n</audit>\r\n";
+
+        final RecordSplitter.Chunk xml = RecordSplitter.split(text);
+
+        assertThat(xml.format()).isEqualTo(RecordSplitter.XML);
+        assertThat(xml.records()).isEqualTo(records);
+        assertThat(xml.parsedAt(0)).containsEntry("v", "form\ffeed\u0085nel\u2028ls\rcr");
+    }
+
+    @Test
+    void xmlFragmentsAreTheStreamsOwnText() {
+        final List<String> records = List.of("<Event xmlns=\"urn:win\"><Id>1</Id><Data>&quot;a&quot;</Data></Event>",
+                "<Event xmlns=\"urn:win\"><Id>2</Id><Data>&#x9;</Data></Event>");
+
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(String.join("\n", records) + "\n");
+
+        assertThat(chunk.format()).isEqualTo(RecordSplitter.XML_FRAGMENTS);
+        assertThat(chunk.records()).isEqualTo(records);
+    }
+
     static List<String> allSamples() {
         return TestSampleProfiler.allSamples();
     }

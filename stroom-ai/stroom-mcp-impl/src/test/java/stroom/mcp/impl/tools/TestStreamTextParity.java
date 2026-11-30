@@ -159,9 +159,9 @@ class TestStreamTextParity {
         if (count > 1) {
             check(out, said, "fetch records", fetched.size(), count);
             for (final String record : fetched) {
-                // An XML document's records are written again (XmlTree.toText), their character references and
-                // quotes written as characters: reported (stream-parity lane, 2026-11-30), not fixed here.
-                if (!XML.equals(shape.name()) && !dropBom(text).contains(record)) {
+                // An XML document's records too: their character references and quotes as the stream writes them
+                // (a record written again had them as characters, so one copied from a fetch might not parse).
+                if (!dropBom(text).contains(record)) {
                     out.add(said + ": fetch record isn't the stream's own text: " + ToolJson.dumps(record));
                 }
             }
