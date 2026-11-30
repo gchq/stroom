@@ -49,6 +49,18 @@ class TestEsqlRefusals {
     }
 
     @Test
+    void aSingleQuotedStringIsToldItTakesDoubleQuotes() {
+        // As chat 205's refusal of a 'sam.taylor' string in single quotes.
+        final String query = FIRST_LINE + "\n| WHERE user.name == 'sam.taylor'\n| LIMIT 10000";
+        final String message = "Elasticsearch refused the query: line 2:22: token recognition error at: '''";
+
+        final String told = EsqlQueryTool.refusal(new Refusal(Reason.REFUSED, message, null, query), List.of());
+
+        assertThat(told).endsWith(EsqlRefusals.SINGLE_QUOTE_HINT);
+        assertThat(EsqlRefusals.hint("line 2:22: token recognition error at: '#'")).isEmpty();
+    }
+
+    @Test
     void anotherDialectsFunctionIsNamedInEsql() {
         final String query = FIRST_LINE + "\n| WHERE action == \"send\"\n| MV_EXPAND recipient\n"
                              + "| EVAL dest = recipient, domain = SUBSTRING(dest, POSITION(\"@\", dest) + 1)";

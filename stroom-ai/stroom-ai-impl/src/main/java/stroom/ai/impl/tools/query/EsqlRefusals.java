@@ -42,6 +42,10 @@ final class EsqlRefusals {
     static final String INDEXING_HINT = "ES|QL has no indexing ([n]): take a value of a multi-valued expression "
                                         + "with MV_FIRST(...), MV_LAST(...) or MV_SLICE(..., from, to) (from 0), "
                                         + "e.g. MV_FIRST(SPLIT(x, \"@\")) or MV_SLICE(SPLIT(x, \"@\"), 1).";
+    // '| WHERE user.name == 'sam.taylor'': ES|QL strings take double quotes.
+    private static final Pattern SINGLE_QUOTE = Pattern.compile("token recognition error at: '''");
+    static final String SINGLE_QUOTE_HINT = "ES|QL strings take double quotes (\"sam\"), not single ones; "
+                                            + "backquotes (`a.b`) are for names.";
     private static final Pattern UNKNOWN_FUNCTION = Pattern.compile("Unknown function \\[(\\w+)]");
     static final String FUNCTION_LIST_HINT = "See ES|QL's function list for the name it has there.";
     // '| WHERE ip == "10.0.0.0/8"': a range isn't an IP.
@@ -127,6 +131,9 @@ final class EsqlRefusals {
         final String text = NullSafe.string(message);
         if (INDEXING.matcher(text).find()) {
             return Optional.of(INDEXING_HINT);
+        }
+        if (SINGLE_QUOTE.matcher(text).find()) {
+            return Optional.of(SINGLE_QUOTE_HINT);
         }
         final Matcher unknown = UNKNOWN_FUNCTION.matcher(text);
         if (unknown.find()) {
