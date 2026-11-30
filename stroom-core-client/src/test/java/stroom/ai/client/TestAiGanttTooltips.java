@@ -451,6 +451,28 @@ class TestAiGanttTooltips {
     }
 
     @Test
+    void aBarWhoseEndReadsEarlierOnTheClockGivesEachTimeItsOwnOffsetAndItsRealDuration() {
+        // Decided by the user 2026-11-30: 02:45 +11:00 to 02:30 +10:00 as Sydney's clocks go back is 45 minutes.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    title Night shift (2026-04-05 00:00 \u2013 2026-04-05 06:00 (GMT +11:00 / +10:00))
+                    Across :a1, 2026-04-05 02:45:00, 2026-04-05 02:30:00
+                    %% offset +11:00 +10:00
+                """);
+        final Task bar = gantt.getSections().getFirst().tasks().getFirst();
+
+        assertThat(AiGanttTooltips.lines(bar, gantt, false, AiGanttTooltips.NO_OFFSETS)).startsWith(
+                new Line("From", "Sun 05 Apr 2026 02:45:00 GMT+11:00"),
+                new Line("To", "Sun 05 Apr 2026 02:30:00 GMT+10:00"),
+                new Line("Duration", "45 min"));
+        assertThat(AiGanttTooltips.copies(bar, gantt, AiGanttTooltips.NO_OFFSETS)).containsOnly(
+                Map.entry("From", "2026-04-04T15:45:00.000Z"),
+                Map.entry("To", "2026-04-04T16:30:00.000Z"));
+        assertThat(AiGanttTooltips.lasted(bar, false)).isEqualTo("45 min");
+    }
+
+    @Test
     void aChartNamingNoZoneIsUtcInItsTooltipsWithItsTimesCopied() {
         // Decided by the user 2026-11-30, as the events table takes it.
         final MermaidGantt gantt = MermaidGanttParser.parse("""

@@ -226,6 +226,33 @@ class TestActivityTimelineTool {
     }
 
     @Test
+    void aSessionAcrossTheAutumnChangeOfClocksWhoseEndReadsEarlierThanItsStartIsDrawn() {
+        // Sydney's clocks went back at 03:00 +11:00 on 2026-04-05 (16:00 UTC the day before): a session from 02:45
+        // +11:00 to 02:30 +10:00 is 45 minutes long, though its end reads earlier on the clock than its start.
+        endpoint.clear();
+        windows.clear();
+        proxy.clear();
+        endpointAt("2026-04-04T15:45:00Z", "focus", "WINWORD.EXE", "Q3 Proposal.docx - Word");
+        endpointAt("2026-04-04T16:30:00Z", "focus", "chrome.exe", "Pricing - Google Chrome");
+        endpointAt("2026-04-04T16:50:00Z", "focus", "WINWORD.EXE", "Q3 Proposal.docx - Word");
+        final Map<String, Object> call = arguments(Map.of("timeZone", "Australia/Sydney",
+                "timeFrom", "2026-04-04T15:00:00Z", "timeTo", "2026-04-04T18:00:00Z"));
+
+        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+                JsonUtil.writeValueAsString(call, false)), chat(ModelSideCalls.NONE));
+
+        // Its span (30 minutes, to 02:15 +10:00) is drawn, its end reading earlier than its start, and reads back as
+        // the bar it is.
+        final String chart = onlyChart(result);
+        assertThat(chart).contains("""
+                    Focus Q3 Proposal.docx - Word (1 event) :2026-04-05 02:45:00, 2026-04-05 02:15:00
+                """).contains("%% offset +11:00 +10:00\n");
+        final MermaidGantt.Task first = MermaidGanttParser.parse(chart).getSections().getFirst().tasks().getFirst();
+        assertThat(first.isMarker()).isFalse();
+        assertThat(first.length()).isEqualTo(30 * 60_000L);
+    }
+
+    @Test
     void aCallGivingNoViewDrawsOnlyTheLevelsChart() {
         final Map<String, Object> call = characterising(Map.of());
         call.remove("view");
@@ -1366,6 +1393,20 @@ class TestActivityTimelineTool {
         if (target != null) {
             event.put("Target", target);
         }
+        event.put("StreamId", 7L);
+        event.put("EventId", (long) ++eventId);
+        endpoint.add(event);
+    }
+
+    // An endpoint event of jsmith on ws-01 at an instant (ISO-8601, UTC).
+    private void endpointAt(final String instant, final String action, final String process, final String title) {
+        final Map<String, Object> event = new LinkedHashMap<>();
+        event.put("EventTime", Instant.parse(instant).toEpochMilli());
+        event.put("UserName", "jsmith");
+        event.put("Computer", "ws-01");
+        event.put("Action", action);
+        event.put("Process", process);
+        event.put("WindowTitle", title);
         event.put("StreamId", 7L);
         event.put("EventId", (long) ++eventId);
         endpoint.add(event);

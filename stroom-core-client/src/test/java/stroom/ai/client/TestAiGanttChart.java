@@ -324,6 +324,41 @@ class TestAiGanttChart {
     }
 
     @Test
+    void aBarWhoseEndReadsEarlierOnTheClockAcrossAChangeOfClocksIsDrawnForItsRealLength() {
+        // Decided by the user 2026-11-30: 02:45 +11:00 to 02:30 +10:00 as Sydney's clocks go back is 45 minutes, so
+        // it is drawn 45 minutes long from its start, as wide as a 45-minute bar of one offset.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    title Night shift (2026-04-05 01:00 \u2013 2026-04-05 04:00 (GMT +11:00 / +10:00))
+                    section h
+                    Before :b1, 2026-04-05 01:45:00, 2026-04-05 02:30:00
+                    %% offset +11:00
+                    Across :a1, 2026-04-05 02:45:00, 2026-04-05 02:30:00
+                    %% offset +11:00 +10:00
+                """);
+        final MermaidGantt.Section section = gantt.getSections().getFirst();
+
+        assertThat(AiGanttChart.range(gantt)).containsExactly(MermaidGantt.wallClock(2026, 4, 5, 1, 45, 0, 0),
+                MermaidGantt.wallClock(2026, 4, 5, 3, 30, 0, 0));
+        final String svg = AiGanttChart.svg(gantt);
+        assertThat(svg).doesNotContain("NaN", "Infinity");
+        final double[] before = bar(group(svg, AiGanttChart.taskKey(0, section, section.tasks().get(0))));
+        final double[] across = bar(group(svg, AiGanttChart.taskKey(0, section, section.tasks().get(1))));
+        assertThat(across[1]).isCloseTo(before[1], org.assertj.core.data.Offset.offset(1.0)).isPositive();
+        // From an hour after the first bar's start.
+        assertThat(across[0] - before[0]).isCloseTo(before[1] * 60 / 45, org.assertj.core.data.Offset.offset(1.0));
+        // Placed in its rows by that length: it doesn't overlap the bar before, so they share a row.
+        assertThat(AiGanttChart.rows(section.tasks(), new Scale(AiGanttChart.range(gantt)[0],
+                AiGanttChart.range(gantt)[1], 0, 1000))).hasSize(1);
+        // In a zoomed span, by that length too.
+        final Task task = section.tasks().get(1);
+        assertThat(AiGanttZoom.isVisible(task, MermaidGantt.wallClock(2026, 4, 5, 3, 0, 0, 0),
+                MermaidGantt.wallClock(2026, 4, 5, 4, 0, 0, 0))).isTrue();
+        assertThat(AiGanttZoom.clip(task, 0, Long.MAX_VALUE)).containsExactly(task.start(), task.drawnEnd());
+    }
+
+    @Test
     void theLegendGroupsTheNamesWithoutAColour() {
         final StringBuilder block = new StringBuilder("gantt\n");
         for (int i = 1; i <= 10; i++) {

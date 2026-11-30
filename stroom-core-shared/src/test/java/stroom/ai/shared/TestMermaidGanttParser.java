@@ -154,6 +154,94 @@ class TestMermaidGanttParser {
     }
 
     @Test
+    void aBarWhoseEndReadsEarlierOnTheClockIsReadWhereItsOffsetsOrderItAndRefusedWhereNot() {
+        // Sydney's clocks went back at 03:00 +11:00 on 2026-04-05: 02:45 +11:00 to 02:30 +10:00 is 45 minutes,
+        // though its end reads earlier on the clock than its start (decided by the user 2026-11-30).
+        final String bar = "gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n"
+                           + "    t :a1, 2026-04-05 02:45:00, 2026-04-05 02:30:00\n";
+        final Task task = MermaidGanttParser.parse(bar + "    %% events Open | Close\n    %% refs 7:1 | 7:2\n"
+                                                   + "    %% offset +11:00 +10:00\n").getSections().getFirst()
+                .tasks().getFirst();
+        assertThat(task.isMarker()).isFalse();
+        assertThat(task.length()).isEqualTo(45 * 60_000L);
+        assertThat(task.drawnEnd()).isEqualTo(task.start() + 45 * 60_000L);
+        assertThat(task.endRef()).isNotNull();
+        // Without offsets (an older block) it ends before it starts, as before, said at its own line.
+        assertThatThrownBy(() -> MermaidGanttParser.parse(bar))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: the task ends before it starts");
+        assertThatThrownBy(() -> MermaidGanttParser.parse(bar + "    %% events Open | Close\n    section s\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: the task ends before it starts");
+        assertThatThrownBy(() -> MermaidGanttParser.parse(bar + "    later :2026-04-05 04:00:00, 1h\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: the task ends before it starts");
+        // One offset says its start's and end's are the same: still before.
+        assertThatThrownBy(() -> MermaidGanttParser.parse(bar + "    %% offset +11:00\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: the task ends before it starts, by its offsets too");
+        // Offsets that put its end further before its start.
+        assertThatThrownBy(() -> MermaidGanttParser.parse(bar + "    %% offset +10:00 +11:00\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: the task ends before it starts, by its offsets too");
+        // In order on the clock, but its offsets put its end before its start (01:30 +10:00 is 15:30 UTC, 01:45
+        // +11:00 14:45 UTC).
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n"
+                                                          + "    t :2026-04-05 01:30:00, 2026-04-05 01:45:00\n"
+                                                          + "    %% offset +10:00 +11:00\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: the task ends before it starts, by its offsets too");
+    }
+
+    @Test
+    void aBarWhoseTimesReadTheSameOnTheClockIsABarWhereItsOffsetsDiffer() {
+        // 02:30 +11:00 to 02:30 +10:00: an hour long, drawn as a bar, its end's event kept.
+        final String same = "gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n"
+                            + "    t :a1, 2026-04-05 02:30:00, 2026-04-05 02:30:00\n    %% refs 7:1 | 7:2\n";
+        final Task task = MermaidGanttParser.parse(same + "    %% offset +11:00 +10:00\n").getSections()
+                .getFirst().tasks().getFirst();
+        assertThat(task.isMarker()).isFalse();
+        assertThat(task.length()).isEqualTo(60 * 60_000L);
+        assertThat(task.refOf(false)).isNotNull();
+        // One offset, or none: a marker, which has no end to refer to.
+        assertThatThrownBy(() -> MermaidGanttParser.parse(same + "    %% offset +11:00\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: a marker has no end to refer to");
+        assertThatThrownBy(() -> MermaidGanttParser.parse(same))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Line 3: a marker has no end to refer to");
+        final Task marker = MermaidGanttParser.parse("gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n"
+                                                     + "    t :a1, 2026-04-05 02:30:00, 2026-04-05 02:30:00\n"
+                                                     + "    %% offset +11:00\n").getSections().getFirst().tasks()
+                .getFirst();
+        assertThat(marker.isMarker()).isTrue();
+        // A milestone is a marker whatever its offsets would say.
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n"
+                                                          + "    m :milestone, 2026-04-05 02:30:00, 0d\n"
+                                                          + "    %% offset +11:00 +10:00\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a marker has one offset");
+    }
+
+    @Test
+    void aBarAcrossTheSpringChangeOfClocksLastsItsTimeByUtc() {
+        // Sydney's clocks went forward at 02:00 +10:00 on 2026-10-04 to 03:00 +11:00: 01:30 +10:00 to 03:30 +11:00
+        // is an hour, though two on the clock; without offsets, two.
+        final String bar = "gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n"
+                           + "    t :2026-10-04 01:30:00, 2026-10-04 03:30:00\n";
+        final Task task = MermaidGanttParser.parse(bar + "    %% offset +10:00 +11:00\n").getSections().getFirst()
+                .tasks().getFirst();
+        assertThat(task.length()).isEqualTo(60 * 60_000L);
+        assertThat(task.drawnEnd()).isEqualTo(task.start() + 60 * 60_000L);
+        final Task old = MermaidGanttParser.parse(bar).getSections().getFirst().tasks().getFirst();
+        assertThat(old.length()).isEqualTo(2 * 60 * 60_000L);
+        assertThat(old.drawnEnd()).isEqualTo(old.end());
+        assertThat(MermaidGantt.offsetMillis("+11:00")).isEqualTo(11 * 60 * 60_000L);
+        assertThat(MermaidGantt.offsetMillis("-05:30")).isEqualTo(-(5 * 60 + 30) * 60_000L);
+        assertThat(MermaidGantt.offsetMillis("+00:00")).isZero();
+    }
+
+    @Test
     void everyDurationUnitIsRead() {
         assertThat(MermaidGanttParser.duration("250ms")).isEqualTo(250);
         assertThat(MermaidGanttParser.duration("1.5s")).isEqualTo(1_500);

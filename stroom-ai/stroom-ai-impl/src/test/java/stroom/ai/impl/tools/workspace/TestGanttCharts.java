@@ -215,15 +215,38 @@ class TestGanttCharts {
     }
 
     @Test
-    void aBarWhoseWallClockTimesAreTheSameAcrossAChangeOfClocksReadsBackAsAMarkerWithOneOffset() {
-        // 02:30 +11:00 to 02:30 +10:00: an hour long, but drawn at one wall-clock time, so read as a marker.
+    void aBarWhoseWallClockTimesAreTheSameAcrossAChangeOfClocksReadsBackAsABarWithBothOffsets() {
+        // 02:30 +11:00 to 02:30 +10:00: an hour long, its offsets saying so, so read back as a bar, not a marker
+        // (decided by the user 2026-11-30: a bar whose end is after its start by UTC is one however its times read).
         final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
         final Chart chart = GanttCharts.write(List.of(
                 row("2026-04-04T15:30:00Z", "2026-04-04T16:30:00Z", "a", "h")), options(null, sydney, true));
         assertThat(chart.mermaid()).contains("""
                     a :2026-04-05 02:30:00, 2026-04-05 02:30:00
-                    %% offset +11:00
+                    %% offset +11:00 +10:00
                 """);
+        final Task task = MermaidGanttParser.parse(chart.mermaid()).getSections().getFirst().tasks().getFirst();
+        assertThat(task.isMarker()).isFalse();
+        assertThat(task.length()).isEqualTo(3_600_000L);
+    }
+
+    @Test
+    void aBarWhoseEndReadsEarlierOnTheClockThanItsStartAcrossAChangeOfClocksIsWrittenAndReadsBack() {
+        // 02:45 +11:00 to 02:30 +10:00 as Sydney's clocks go back (03:00 +11:00 to 02:00 +10:00 on 2026-04-05): 45
+        // minutes long, though its end reads 15 minutes before its start on the clock. Its offsets make it exact.
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
+        final Chart chart = GanttCharts.write(List.of(
+                row("2026-04-04T15:45:00Z", "2026-04-04T16:30:00Z", "a", "h")), options(null, sydney, true));
+        assertThat(chart.mermaid()).contains("""
+                    a :2026-04-05 02:45:00, 2026-04-05 02:30:00
+                    %% offset +11:00 +10:00
+                """);
+        assertThat(chart.bars()).isEqualTo(1);
+        final Task task = MermaidGanttParser.parse(chart.mermaid()).getSections().getFirst().tasks().getFirst();
+        assertThat(task.isMarker()).isFalse();
+        assertThat(task.startOffset()).isEqualTo("+11:00");
+        assertThat(task.endOffset()).isEqualTo("+10:00");
+        assertThat(task.length()).isEqualTo(45 * 60_000L);
     }
 
     @Test

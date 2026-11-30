@@ -485,7 +485,8 @@ final class AiGanttTooltips {
     /// known, how much of that was active, e.g. "7 h 9 min (active 42 min)" (asked for by the user, 2026-11-28: an
     /// activity's first-to-last read as time spent); "no end, still open: at least ..." for one still open.
     static String lasted(final Task task, final boolean hasChildren) {
-        final String length = AiGanttChart.duration(task.end() - task.start());
+        // By UTC across a change of clocks, where its offsets say (Task.length).
+        final String length = AiGanttChart.duration(task.length());
         if (task.tags().contains("active")) {
             return "no end, still open: at least " + length;
         }

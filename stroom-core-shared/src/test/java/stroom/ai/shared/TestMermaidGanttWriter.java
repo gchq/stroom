@@ -97,6 +97,29 @@ class TestMermaidGanttWriter {
     }
 
     @Test
+    void aBarWhoseEndReadsEarlierOrTheSameOnTheClockAcrossAChangeOfClocksIsWrittenBackTheSame() {
+        // 02:45 +11:00 to 02:30 +10:00 (45 minutes) and 02:30 +11:00 to 02:30 +10:00 (an hour) as Sydney's clocks
+        // go back: each its times and both its offsets, the second its end's time, not a marker's 0d.
+        final String block = """
+                gantt
+                    title Night shift (2026-04-05 00:00 \u2013 2026-04-05 06:00 (GMT +11:00 / +10:00))
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-04-05 Sun
+                    Copying :a1, 2026-04-05 02:45:00, 2026-04-05 02:30:00
+                    %% refs 7:1 | 7:2
+                    %% offset +11:00 +10:00
+                    Pasting :a2, 2026-04-05 02:30:00, 2026-04-05 02:30:00
+                    %% refs 7:3 | 7:4
+                    %% offset +11:00 +10:00
+                """;
+        final MermaidGantt gantt = MermaidGanttParser.parse(block);
+
+        assertThat(gantt.getSections().getFirst().tasks()).extracting(MermaidGantt.Task::length)
+                .containsExactly(45 * 60_000L, 60 * 60_000L);
+        assertThat(MermaidGanttWriter.write(gantt)).isEqualTo(block);
+    }
+
+    @Test
     void aTasksActionAndWholeNameAreReadAndWrittenBackTheSame() {
         // Decided by the user 2026-11-29: what was done in a span (the chat's "By action" colours) and its whole
         // name where the name on its line was cut, after its series and before its about.

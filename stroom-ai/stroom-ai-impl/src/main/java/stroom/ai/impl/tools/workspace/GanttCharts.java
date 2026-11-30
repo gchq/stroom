@@ -660,10 +660,10 @@ public final class GanttCharts {
                     sb.append(INDENT).append("%% about ").append(about).append('\n');
                 }
                 if (withOffsets) {
-                    // A bar whose start and end read the same on the clock (02:30 before the clocks go back, 02:30
-                    // after) reads back as a marker: its start's offset alone.
-                    final boolean readAsMarker = item.isMarker() || time(start, options).equals(time(end, options));
-                    sb.append(INDENT).append("%% offset ").append(offsets(start, readAsMarker
+                    // A bar's two offsets order its times wherever its end reads earlier on the clock than its start,
+                    // or the same (02:45 or 02:30 before the clocks go back to 02:30 after), so it reads back as the
+                    // bar it is (decided by the user 2026-11-30); a marker's time's alone.
+                    sb.append(INDENT).append("%% offset ").append(offsets(start, item.isMarker()
                             ? start
                             : end, options)).append('\n');
                 }

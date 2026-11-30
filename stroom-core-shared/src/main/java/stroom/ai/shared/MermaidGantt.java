@@ -160,6 +160,18 @@ public final class MermaidGantt {
                + millis;
     }
 
+    /// @param offset An offset from UTC as a `%% offset` comment holds one ([MermaidGanttParser#isOffset]), e.g.
+    ///               `+11:00` or `-05:30`.
+    /// @return It in milliseconds, e.g. 39,600,000 for `+11:00`.
+    public static long offsetMillis(final String offset) {
+        final int hours = Integer.parseInt(offset.substring(1, 3));
+        final int minutes = Integer.parseInt(offset.substring(4, 6));
+        final long millis = (hours * 60L + minutes) * MILLIS_PER_MINUTE;
+        return offset.charAt(0) == '-'
+                ? -millis
+                : millis;
+    }
+
     /// @param wallClock A time as [#wallClock] gives it.
     /// @return Its fields: year, month (1 to 12), day, hour, minute, second, millisecond, and day of the week
     /// (0 Sunday to 6 Saturday).
@@ -305,7 +317,8 @@ public final class MermaidGantt {
     /// @param id         Its id, or null.
     /// @param tags       Its tags (`done`, `active`, `crit`, `milestone`), in the order given.
     /// @param start      When it starts, as [MermaidGantt#wallClock] gives it.
-    /// @param end        When it ends, the same way, not before its start.
+    /// @param end        When it ends, the same way, not before its start ([#length]): across a change of clocks its
+    ///                   wall-clock time may read before its start's where its offsets put it after.
     /// @param startEvent The name of the event it starts at (e.g. `Logon-User`), or null.
     /// @param endEvent   The name of the event it ends at (e.g. `Logoff-User`), or null.
     /// @param level      Its level of detail, from 1 (the broadest), or 0 for none: a chart with levels is drawn at
@@ -338,7 +351,7 @@ public final class MermaidGantt {
         /// @param id         Its id, or null.
         /// @param tags       Its tags, in the order given.
         /// @param start      When it starts.
-        /// @param end        When it ends, not before its start.
+        /// @param end        When it ends, not before its start by [#length].
         /// @param startEvent The name of the event it starts at, or null (empty is held as null).
         /// @param endEvent   The name of the event it ends at, or null (empty is held as null).
         /// @param level      Its level of detail, or 0 for none.
@@ -538,9 +551,29 @@ public final class MermaidGantt {
             this(name, id, tags, start, end, null, null, 0, null, null, null, null, null);
         }
 
-        /// @return True if it is drawn as a marker at its start: a milestone, or a task with no length.
+        /// @return True if it is drawn as a marker at its start: a milestone, or a task with no length
+        /// ([#length]).
         public boolean isMarker() {
-            return end == start || tags.contains(MILESTONE);
+            return tags.contains(MILESTONE) || length() == 0;
+        }
+
+        /// @return How long it lasts, in milliseconds: from its start to its end by UTC where it carries both their
+        /// offsets (`%% offset`), so across a change of clocks a bar whose end reads earlier on the clock than its
+        /// start (02:45 +11:00 to 02:30 +10:00) is 45 minutes long, and one whose times read the same an hour;
+        /// else as its wall-clock times read. Negative only for a task that ends before it starts, which
+        /// [MermaidGanttParser] refuses.
+        public long length() {
+            if (startOffset == null || endOffset == null) {
+                return end - start;
+            }
+            return (end - offsetMillis(endOffset)) - (start - offsetMillis(startOffset));
+        }
+
+        /// @return Where its end is drawn on the chart's clock: its start and its [#length] (by UTC across a change
+        /// of clocks, decided by the user 2026-11-30), so a bar is drawn for as long as it lasted; its [#end] where
+        /// it carries no offsets.
+        public long drawnEnd() {
+            return start + length();
         }
 
         /// @param otherStartEvent The name of the event it starts at, or null.

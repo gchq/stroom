@@ -199,7 +199,7 @@ final class AiGanttZoom {
     static boolean isVisible(final Task task, final long from, final long to) {
         return task.isMarker()
                 ? task.start() >= from && task.start() <= to
-                : task.start() < to && task.end() > from;
+                : task.start() < to && task.drawnEnd() > from;
     }
 
     /// @param tasks A section's tasks.
@@ -221,7 +221,7 @@ final class AiGanttZoom {
     /// @param to   Its last.
     /// @return The part of it that is drawn: its start and end held to the span.
     static long[] clip(final Task task, final long from, final long to) {
-        return new long[]{Math.max(task.start(), from), Math.min(task.end(), to)};
+        return new long[]{Math.max(task.start(), from), Math.min(task.drawnEnd(), to)};
     }
 
     /// @param view A span, as [#dragRange] gives it, or null for the whole period.

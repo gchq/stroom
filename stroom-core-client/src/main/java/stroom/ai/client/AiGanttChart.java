@@ -837,7 +837,8 @@ final class AiGanttChart {
         for (final Section section : gantt.getSections()) {
             for (final Task task : section.tasks()) {
                 from = Math.min(from, task.start());
-                to = Math.max(to, task.end());
+                // Where its end is drawn: by its length across a change of clocks (Task.drawnEnd).
+                to = Math.max(to, task.drawnEnd());
             }
         }
         if (from == Long.MAX_VALUE) {
@@ -1044,7 +1045,7 @@ final class AiGanttChart {
         final List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i < tasks.size(); i++) {
             final Task task = tasks.get(i);
-            pieces.add(new Piece(task, String.valueOf(i), task.start(), task.end(), true, true, false));
+            pieces.add(new Piece(task, String.valueOf(i), task.start(), task.drawnEnd(), true, true, false));
         }
         final List<List<Task>> rows = new ArrayList<>();
         for (final List<Piece> row : packed(pieces, scale, task -> null)) {
@@ -1472,8 +1473,8 @@ final class AiGanttChart {
         if (length <= 0) {
             final Section section = sections.get(laneIndex);
             for (final Task task : section.tasks()) {
-                pieces.add(new Piece(task, taskKey(laneIndex, section, task), task.start(), task.end(), true, true,
-                        false));
+                pieces.add(new Piece(task, taskKey(laneIndex, section, task), task.start(), task.drawnEnd(), true,
+                        true, false));
             }
             return pieces;
         }
@@ -1481,13 +1482,15 @@ final class AiGanttChart {
         for (int index = 0; index < sections.size(); index++) {
             final Section section = sections.get(index);
             for (final Task task : section.tasks()) {
+                // Drawn for as long as it lasted, by UTC across a change of clocks (Task.drawnEnd).
+                final long end = task.drawnEnd();
                 final boolean inDay = task.isMarker()
                         ? task.start() >= day && task.start() < dayEnd
-                        : task.start() < dayEnd && task.end() > day;
+                        : task.start() < dayEnd && end > day;
                 final boolean own = index == laneIndex;
                 if (inDay && (own || task.start() < day)) {
                     pieces.add(new Piece(task, taskKey(index, section, task), Math.max(task.start(), day) - shift,
-                            Math.min(task.end(), dayEnd) - shift, task.start() >= day, task.end() <= dayEnd,
+                            Math.min(end, dayEnd) - shift, task.start() >= day, end <= dayEnd,
                             task.start() < day));
                 }
             }
@@ -1595,7 +1598,7 @@ final class AiGanttChart {
                 : null;
         final long parentTo = parent == null
                 ? Long.MAX_VALUE
-                : parent.end();
+                : parent.drawnEnd();
         final double left = left(piece, scale, parentTo);
         final double right = right(piece, scale, parentTo);
         drawing.boxes().add(new Box(task, left, right, centre, task.isMarker(), laneIndex, piece.continued()));

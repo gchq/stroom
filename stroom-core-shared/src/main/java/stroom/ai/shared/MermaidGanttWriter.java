@@ -108,7 +108,9 @@ public final class MermaidGanttWriter {
         if (task.id() != null) {
             sb.append(task.id()).append(", ");
         }
-        sb.append(time(task.start(), format)).append(", ").append(task.end() == task.start()
+        // A bar whose times read the same on the clock across a change of clocks (its offsets differ) is written
+        // with its end's time, not a marker's 0d.
+        sb.append(time(task.start(), format)).append(", ").append(task.end() == task.start() && task.isMarker()
                 ? "0d"
                 : time(task.end(), format)).append('\n');
         if (task.startEvent() != null || task.endEvent() != null) {

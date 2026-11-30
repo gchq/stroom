@@ -67,7 +67,9 @@ import java.util.List;
 /// * `%% offset <start> [<end>]`, after a task and all its other comments, at most once: the offsets from UTC
 ///   (`+HH:MM` or `-HH:MM`) of its start and end, one where they are the same (a marker's always), for a chart whose
 ///   zone has more than one offset over it (across a change of clocks), where a wall-clock time alone doesn't say
-///   which. A comment too; a chart without them is read as before.
+///   which. A comment too; a chart without them is read as before. With both, a task's times are exact: a bar
+///   whose end reads earlier on the clock than its start (02:45 +11:00 to 02:30 +10:00 as the clocks go back) is
+///   read where its end is after its start by UTC, and one whose times read the same is a bar where they differ.
 ///
 /// Anything else is outside it: other comments and directives (`%%`, so never `%%{init}%%`), `click`, `call` and
 /// callbacks, `after` and `until`, `excludes`, `todayMarker` and Mermaid's other statements, front matter, and
@@ -149,6 +151,10 @@ public final class MermaidGanttParser {
             if (line.isEmpty()) {
                 continue;
             }
+            if (!line.startsWith(COMMENT)) {
+                builder.settle();
+            }
+            builder.line = i + 1;
             try {
                 if (!started) {
                     if (!GANTT.equals(line.toLowerCase())) {
@@ -165,6 +171,7 @@ public final class MermaidGanttParser {
         if (!started) {
             throw new IllegalArgumentException("Empty");
         }
+        builder.settle();
         return builder.build();
     }
 
@@ -704,6 +711,10 @@ public final class MermaidGanttParser {
         private boolean nameMayFollow;
         // True while the last task read has no offsets yet (after all its other comments).
         private boolean offsetMayFollow;
+        // The line of the statement being read, from 1.
+        private int line;
+        // The line of the last task read, until it is checked ([#settle]) once its comments are read; else 0.
+        private int unsettledLine;
 
         private void title(final String text) {
             eventsMayFollow = false;
@@ -803,9 +814,6 @@ public final class MermaidGanttParser {
             final long end = length >= 0
                     ? start + length
                     : time(items.get(1), format);
-            if (end < start) {
-                throw new IllegalArgumentException("the task ends before it starts");
-            }
             if (++taskCount > MAX_TASKS) {
                 throw new IllegalArgumentException("more than " + MAX_TASKS + " tasks");
             }
@@ -818,6 +826,9 @@ public final class MermaidGanttParser {
             actionMayFollow = true;
             nameMayFollow = true;
             offsetMayFollow = true;
+            // Whether it ends before it starts, or is a marker with an end's event, is told once its comments are
+            // read: across a change of clocks its offsets (after all its other comments) say.
+            unsettledLine = this.line;
             tasks.add(new Task(name, id, tags, start, end));
         }
 
@@ -912,9 +923,6 @@ public final class MermaidGanttParser {
             refsMayFollow = false;
             eventsMayFollow = false;
             final Task task = tasks.get(tasks.size() - 1);
-            if (task.isMarker() && endRef != null) {
-                throw new IllegalArgumentException("a marker has no end to refer to");
-            }
             tasks.set(tasks.size() - 1, task.withRefs(startRef, endRef));
         }
 
@@ -925,7 +933,7 @@ public final class MermaidGanttParser {
                                                    + "once");
             }
             final Task task = tasks.get(tasks.size() - 1);
-            if (two && task.isMarker()) {
+            if (two && task.withOffsets(startOffset, endOffset).isMarker()) {
                 throw new IllegalArgumentException("a marker has one offset, of its time");
             }
             offsetMayFollow = false;
@@ -937,6 +945,27 @@ public final class MermaidGanttParser {
             actionMayFollow = false;
             nameMayFollow = false;
             tasks.set(tasks.size() - 1, task.withOffsets(startOffset, endOffset));
+        }
+
+        /// Checks the last task read, once all its comments are: it must not end before it starts (by UTC where
+        /// its offsets say, else by the clock), and a marker has no end's event.
+        ///
+        /// @throws IllegalArgumentException if it does, saying the task's line.
+        private void settle() {
+            if (unsettledLine <= 0) {
+                return;
+            }
+            final int taskLine = unsettledLine;
+            unsettledLine = 0;
+            final Task task = tasks.get(tasks.size() - 1);
+            if (task.length() < 0) {
+                throw new IllegalArgumentException("Line " + taskLine + ": the task ends before it starts"
+                                                   + (task.startOffset() == null
+                        ? ""
+                        : ", by its offsets too"));
+            } else if (task.isMarker() && task.endRef() != null) {
+                throw new IllegalArgumentException("Line " + taskLine + ": a marker has no end to refer to");
+            }
         }
 
         private void endSection() {
