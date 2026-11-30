@@ -514,7 +514,11 @@ final class AiGanttTooltips {
             final EventLink link = pinned
                     ? eventsLink(child, gantt)
                     : null;
-            contained.add(new Contained(child.name(), count < 0
+            // The name without the count it ends in, as a chart draws it, where the count follows it (seen
+            // 2026-12-01: said twice).
+            contained.add(new Contained(count < 0
+                    ? child.name()
+                    : MermaidGantt.withoutCount(child.name()), count < 0
                     ? null
                     : "(" + eventCount(count) + ")", link == null
                     ? null

@@ -636,6 +636,30 @@ class TestAiGanttTooltips {
     }
 
     @Test
+    void containsSaysAChildsCountOnceWhereItsNameEndsInIt() {
+        // Seen 2026-12-01: a bar's name ends in its count, as a chart draws it, and Contains added it again.
+        final MermaidGantt counted = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    Mail & files (60 events) :a1, 2026-11-23 09:00:00, 2026-11-23 12:00:00
+                    %% level 1 |
+                    %% about  | 60 |  |
+                    Outlook (42 events) :s1, 2026-11-23 09:00:00, 2026-11-23 09:30:00
+                    %% level 2 | a1
+                    %% about  | 42 |  |
+                    Word (1 event) :s2, 2026-11-23 09:30:00, 2026-11-23 10:00:00
+                    %% level 2 | a1
+                """);
+        final Task parent = counted.getSections().getFirst().tasks().getFirst();
+
+        // Its count from the chart's about line; without one, the name's own count stays.
+        assertThat(AiGanttTooltips.contained(parent, counted, false)).extracting(AiGanttTooltips::text)
+                .containsExactly("Outlook (42 events)", "Word (1 event)");
+        assertThat(AiGanttTooltips.contained(parent, counted, false)).extracting(AiGanttTooltips.Contained::name)
+                .containsExactly("Outlook", "Word (1 event)");
+    }
+
+    @Test
     void containsListsEachChildOnALineWithItsCountOfEventsALinkToThemOnceItIsPinned() {
         // Asked for by the user 2026-11-30: in place of the children's names on one line.
         final MermaidGantt withTable = MermaidGanttParser.parse("""
