@@ -299,8 +299,8 @@ final class AiGanttTooltips {
     ///               said once, as its link), and its count of events too where that is a link
     ///               ([#eventsLink]).
     /// @return Its tooltip's lines below its name, at most [#MAX_LINES]: when it was from and to (a marker's
-    /// time), how long (with how much was active, where known), its events, what it is, and how many events it is
-    /// made of.
+    /// time), how long (with how much was active, where known), its events, and how many events it is made of. Not
+    /// the block's `%% about` text, why it was named so (dropped by the user 2026-11-30).
     static List<Line> lines(final Task task, final MermaidGantt gantt, final boolean pinned) {
         final List<Line> lines = new ArrayList<>();
         if (task.isMarker()) {
@@ -326,9 +326,6 @@ final class AiGanttTooltips {
                         ? null
                         : about.endDetail());
             }
-        }
-        if (about != null && about.text() != null) {
-            lines.add(new Line("About", about.text()));
         }
         if (about != null && (!pinned || eventsLink(task, gantt) == null)) {
             if (about.during() >= 0) {

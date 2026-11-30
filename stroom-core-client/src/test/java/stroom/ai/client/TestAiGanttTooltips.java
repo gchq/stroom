@@ -211,12 +211,15 @@ class TestAiGanttTooltips {
                 new Line("From", "23 Nov 2026 09:10:00"),
                 new Line("To", "09:40:00"),
                 new Line("Duration", "30 min"),
-                new Line("About", "the same domain: search.example"),
                 new Line(AiGanttTooltips.MADE_OF, "12 events"),
                 // Its first three children's names, each once, and how many more.
                 new Line("Contains", "one.example, two.example, three.example and 3 more"));
-        assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).contains(new Line("About", "month-end work"),
-                new Line("Contains", "Searching"));
+        assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).contains(new Line("Contains", "Searching"));
+        // Never why it was named so (the block's about text; dropped by the user 2026-11-30), hovered or pinned.
+        assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).extracting(Line::label).doesNotContain("About");
+        assertThat(AiGanttTooltips.task(task("a1"), GANTT, "ai-gantt-c1").asString()).doesNotContain("month-end");
+        assertThat(AiGanttTooltips.pinned(task("m1"), GANTT, "ai-gantt-c1").asString())
+                .doesNotContain("About", "the same domain");
     }
 
     @Test
@@ -227,7 +230,6 @@ class TestAiGanttTooltips {
                 new Line("Duration", "2 min"),
                 new Line("Starts at", "Open-File \u00b7 Q3 report.docx"),
                 new Line("Ends at", "Close-File \u00b7 Q3 report.docx - Word"),
-                new Line("About", "pair"),
                 new Line(AiGanttTooltips.MADE_OF, "2 events"));
         // With nothing more known: when and how long only, the end's date where it is another day (chat 197,
         // 2026-11-29: From and To on rows of their own).
@@ -278,9 +280,8 @@ class TestAiGanttTooltips {
         assertThat(html).startsWith("<div class=\"infoTable " + AiGanttTooltips.TOOLTIP_CLASS + " "
                                     + AiGanttTooltips.HOVER_CLASS + "\">")
                 .contains("<rect class=\"ai-gantt-c3\"", "<b>R&amp;D review</b>",
-                        "<td class=\"ai-gantt-tooltip-label\">About</td><td class=\"wrap\">made by Q&amp;A</td>",
                         "<td class=\"ai-gantt-tooltip-label\">Made of</td><td class=\"wrap\">3 events</td>")
-                .doesNotContain("R&D", "Q&A");
+                .doesNotContain("R&D", "Q&A", "About");
         // A colour's class can't break out of its attribute.
         assertThat(AiGanttTooltips.legend("a <b>", "\"><script>").asString())
                 .contains("<b>a &lt;b&gt;</b>", "class=\"&quot;&gt;&lt;script&gt;\"").doesNotContain("<script>");
@@ -309,11 +310,9 @@ class TestAiGanttTooltips {
         final List<Task> tasks = gantt.getSections().getFirst().tasks();
 
         assertThat(AiGanttTooltips.lines(tasks.get(0), gantt)).contains(new Line("Duration",
-                        "7 h 9 min (active 42 min)"),
-                new Line("About", "mail.pst accounts for all active time"));
+                "7 h 9 min (active 42 min)"));
         assertThat(AiGanttTooltips.lines(tasks.get(1), gantt)).contains(new Line("Duration",
-                        "2 h 51 min (active 10 min)"),
-                new Line("About", "Grouped in code: spans sharing pull request"));
+                "2 h 51 min (active 10 min)"));
         // A span with no children: its length alone, its active time being all of it.
         assertThat(AiGanttTooltips.lines(tasks.get(2), gantt)).contains(new Line("Duration", "10 min"));
         // Its active time not known: its length alone.
