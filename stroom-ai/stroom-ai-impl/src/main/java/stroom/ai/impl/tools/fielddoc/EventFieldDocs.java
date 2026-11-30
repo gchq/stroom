@@ -422,14 +422,11 @@ public final class EventFieldDocs {
                             ? name -> fixedTypeId(c, name)
                             : name -> null, own, head));
         }
+        // The catch-all is in every mapping, so a section for it when no sample record reached it was in every
+        // build's documentation (seen in chat 204); one sentence says what it does.
         for (final String name : summarised) {
             final EventRule rule = c.rules().stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow();
-            final String conditions = FieldDocs.conditionsText(rule.when());
-            lines.addAll(List.of("#### " + MarkdownHtml.text(name), "", (!conditions.isEmpty()
-                    ? "When " + conditions
-                    : c.rules().size() > 1
-                            ? "Any other record"
-                            : "Every record") + ": none in the sample. " + unreachedSummary(own.get(name)), ""));
+            lines.addAll(List.of(unreachedSentence(FieldDocs.conditionsText(rule.when()), c.rules().size()), ""));
         }
         if (!sample.unexplained().isEmpty()) {
             lines.add(sample.unexplained().size() + " of the sample's " + sample.total() + " events were not written "
@@ -560,13 +557,20 @@ public final class EventFieldDocs {
                                                                   && isData(k.path()));
     }
 
-    // The summary of an unreached catch-all, in place of its table.
-    private static String unreachedSummary(final List<FieldKey> own) {
-        final int fields = detailKeys(own).size();
-        return "It writes `EventDetail/Unknown`, holding each of the " + fields + " field" + (fields == 1
+    // The sentence for an unreached catch-all, in place of its section: what records it takes (those of no
+    // listed event type, or with the conditions it has, those that meet them) and what it writes.
+    private static String unreachedSentence(final String conditions, final int rules) {
+        final String which = rules > 1
+                ? "Records of no listed event type"
+                : "Every record";
+        final String when = conditions.isEmpty()
                 ? ""
-                : "s") + " it reads besides the common fields as Data; no sample record reaches it, so they are not "
-               + "listed one by one.";
+                : ", when " + conditions + ",";
+        return which + when + (rules > 1
+                ? " are"
+                : " is") + " written as `EventDetail/Unknown`, " + (rules > 1
+                ? "their"
+                : "its") + " fields as Data.";
     }
 
     // The keys below the action element: EventDetail's, TypeId and Description aside.

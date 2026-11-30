@@ -327,10 +327,12 @@ class TestEventFieldDocs {
         final Descriptions asking = Descriptions.asking(true);
         final String text = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, events, FieldDocs.BY_EVENT_TYPE,
                 asking);
-        final String section = text.split("#### uncatalogued", 2)[1];
-        assertThat(section).contains("Any other record: none in the sample. It writes `EventDetail/Unknown`, holding "
-                                     + "each of the 3 fields it reads besides the common fields as Data; no sample "
-                                     + "record reaches it, so they are not listed one by one.")
+        // Every build's documentation had a section for it (seen in chat 204); one sentence says the same.
+        final String types = text.split("### Event types", 2)[1];
+        assertThat(types).contains("Records of no listed event type are written as `EventDetail/Unknown`, their "
+                                   + "fields as Data.")
+                .doesNotContain("#### uncatalogued")
+                .doesNotContain("not listed one by one")
                 .doesNotContain("| `EventDetail/Unknown")
                 .doesNotContain("(no sample record reaches this rule)");
         assertThat(asking.wanted().keySet()).noneMatch(key -> key.contains("Unknown") || key.contains("colour")
