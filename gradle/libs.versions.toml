@@ -178,7 +178,7 @@ logback-core = { module = "ch.qos.logback:logback-core" } # version controlled b
 mbknor-jackson-jsonSchema = { module = "com.kjetland:mbknor-jackson-jsonschema_2.12", version = "1.0.39" }
 mockito-core = { module = "org.mockito:mockito-core" } # version controlled by dropwizard-dependencies
 mockito-junit-jupiter = { module = "org.mockito:mockito-junit-jupiter" } # version controlled by dropwizard-dependencies
-mysql-connector-java = { module = "com.mysql:mysql-connector-j", version = "9.4.0" }
+mysql-connector-java = { module = "com.mysql:mysql-connector-j", version = "26.10.0" }
 postgresql = { module = "org.postgresql:postgresql", version = "42.7.14" }
 langchain4j = { module = "dev.langchain4j:langchain4j" } # version controlled by langchain4j-bom
 langchain4j-bom = { module = "dev.langchain4j:langchain4j-bom", version.ref = "langchain4j" } # version controlled by langchain4j-bom
