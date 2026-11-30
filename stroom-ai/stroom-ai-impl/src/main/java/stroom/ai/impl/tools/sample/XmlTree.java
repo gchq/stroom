@@ -354,6 +354,25 @@ public final class XmlTree {
         out.append("</").append(element.qualifiedName()).append('>');
     }
 
+    /// @param element An element.
+    /// @return Its own namespace declarations as a start tag writes them, each after a space (` xmlns="urn:d"
+    /// xmlns:a="urn:a"`); "" for none.
+    public static String namespaceDeclarations(final Element element) {
+        final StringBuilder out = new StringBuilder();
+        for (final Namespace ns : element.namespaces) {
+            out.append(ns.prefix() == null
+                    ? " xmlns"
+                    : " xmlns:" + ns.prefix()).append("=\"").append(escapeAttribute(ns.uri())).append('"');
+        }
+        return out.toString();
+    }
+
+    /// @param element An element.
+    /// @return True if it declares a default namespace of its own.
+    static boolean declaresDefault(final Element element) {
+        return element.namespaces.stream().anyMatch(ns -> ns.prefix() == null);
+    }
+
     private static String escapeText(final String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\r", "&#13;");
     }

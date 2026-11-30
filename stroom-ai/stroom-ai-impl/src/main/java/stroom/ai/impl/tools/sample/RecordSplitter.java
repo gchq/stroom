@@ -60,6 +60,8 @@ public final class RecordSplitter {
     /// Text of no format known, a line a record.
     public static final String UNKNOWN_TEXT = SampleProfiler.UNKNOWN_TEXT;
 
+    // Where a document's records go in its root's tags (Chunk.root).
+    private static final String RECORDS_PLACE = "{records}";
     private static final Pattern NAMESPACE_DECLARATION = ToolText.re("\\s+xmlns(:\\w+)?=\"[^\"]*\"");
 
     private RecordSplitter() {
@@ -404,14 +406,16 @@ public final class RecordSplitter {
             return null;
         }
         final XmlTree.Element root = pull.root();
-        final String opening = "<" + root.localName + (root.namespace != null
+        // With every namespace the root declares, which its records' own texts inherit and use.
+        final String opening = "<" + root.localName + (root.namespace != null && !XmlTree.declaresDefault(root)
                 ? " xmlns=\"" + root.namespace + "\""
-                : "") + ">";
+                : "") + XmlTree.namespaceDeclarations(root) + ">";
         final List<String> records = sourceTexts(pull.records(), XmlTree.childTexts(text, pull.records().size()),
                 RecordSplitter::xmlText);
         final List<Map<String, Object>> parsed = new ArrayList<>();
         pull.records().forEach(record -> parsed.add(xmlFields(record)));
-        return new Chunk(XML, records, parsed, null, opening + "\n{records}\n</" + root.localName + ">", List.of());
+        return new Chunk(XML, records, parsed, null, opening + "\n" + RECORDS_PLACE + "\n</" + root.localName + ">",
+                List.of());
     }
 
     // The records' texts as the text holds them (a JSON array's items are too): written again, a character
@@ -425,6 +429,32 @@ public final class RecordSplitter {
             return texts;
         }
         return records.stream().map(written).toList();
+    }
+
+    /// One record of a chunk read as XML: an XML document's record inside its root's tags ([Chunk#root()]), so the
+    /// namespaces it inherits are declared (its text, the stream's own, doesn't declare them); any other record
+    /// read as it is.
+    ///
+    /// @param chunk A chunk.
+    /// @param index A record's index.
+    /// @return The record's element.
+    /// @throws XmlTree.XmlException if the record isn't one XML element.
+    public static XmlTree.Element xmlRecord(final Chunk chunk, final int index) {
+        final String record = chunk.records().get(index);
+        final String template = chunk.root();
+        final int at = XML.equals(chunk.format()) && template != null
+                ? template.indexOf(RECORDS_PLACE)
+                : -1;
+        if (at < 0) {
+            return XmlTree.parse(record);
+        }
+        final List<XmlTree.Element> elements = XmlTree.parse(template.substring(0, at) + record
+                                                             + template.substring(at + RECORDS_PLACE.length()))
+                .elements();
+        if (elements.size() != 1) {
+            throw new XmlTree.XmlException("not one XML element");
+        }
+        return elements.getFirst();
     }
 
     private static String xmlText(final XmlTree.Element node) {

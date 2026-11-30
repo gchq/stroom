@@ -130,7 +130,9 @@ final class ContextLookups {
             if (record.stripLeading().startsWith("<")) {
                 try {
                     final Map<String, List<String>> fields = new LinkedHashMap<>();
-                    flatten(XmlTree.parse(record), "", fields);
+                    // Read with the namespaces it inherits from its root, which its text (the stream's own)
+                    // doesn't declare.
+                    flatten(RecordSplitter.xmlRecord(chunk, i), "", fields);
                     out.add(fields);
                     continue;
                 } catch (final XmlTree.XmlException e) {

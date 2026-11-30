@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.generation.ReferenceMapping;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.mcp.impl.tools.ContextLookups.Key;
 import stroom.mcp.impl.tools.ContextLookups.Part;
 import stroom.mcp.impl.tools.ContextProposal.Output;
@@ -76,6 +77,25 @@ class TestContextLookups {
         assertThat(key.records()).isEqualTo(5);
         assertThat(key.matched()).as("all but the record of a source no context has").isEqualTo(4);
         assertThat(key.percent()).isEqualTo(80);
+    }
+
+    @Test
+    void anXmlRecordsPrefixesDeclaredOnTheRootAreReadAsItsPaths() {
+        // A record's text is the stream's own, without the declarations it inherits from the root (as fetch_events
+        // gives it); read alone it didn't parse, and its fields fell back to the splitter's flat names.
+        final List<String> records = List.of(
+                "<a:Event><a:Sys Name=\"A\"><b:Id>7</b:Id></a:Sys><Text>one</Text></a:Event>",
+                "<a:Event><a:Sys Name=\"B\"><b:Id>8</b:Id></a:Sys><Text>two</Text></a:Event>");
+        final String text = "<?xml version=\"1.0\"?>\n<Events xmlns=\"urn:d\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\">\n"
+                            + String.join("\n", records) + "\n</Events>\n";
+
+        final List<Map<String, List<String>>> read = ContextLookups.records(text, 100);
+
+        assertThat(read).hasSize(2);
+        assertThat(read.getFirst()).containsEntry("Sys/Id", List.of("7")).containsEntry("Text", List.of("one"))
+                .containsEntry("Sys/@Name", List.of("A")).hasSize(3);
+        assertThat(read.get(1)).containsEntry("Sys/Id", List.of("8"));
+        assertThat(RecordSplitter.split(text, 100, false).records()).as("the stream's own text").isEqualTo(records);
     }
 
     @Test
