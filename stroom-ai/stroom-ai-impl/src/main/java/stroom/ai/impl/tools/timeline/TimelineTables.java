@@ -670,6 +670,8 @@ final class TimelineTables {
         // Each theme's events' times, as events.csv's theme column has them, for its pieces' counts.
         final Map<String, List<Long>> themeTimes = membership.themeEventTimes(run.byId().values());
         final List<List<String>> rows = new ArrayList<>();
+        // Each task's parts (one, unless it is in no theme and crosses a cut), in time order, for its children.
+        final Map<String, List<UnitPart>> parts = new HashMap<>();
         // Each piece's label made from its own events, as an activity's bar is, for a piece with no children.
         final Map<String, String> ownLabels = new HashMap<>();
         for (final ActivityRow row : rolledUp) {
@@ -752,25 +754,59 @@ final class TimelineTables {
             final long end = piece == null || Math.min(unit.end(), piece.end()) < start
                     ? unit.end()
                     : Math.min(unit.end(), piece.end());
-            // What it was made of: its spans, or a run's events; and the model's reason, where it described it.
-            rows.add(List.of(unit.id(), String.valueOf(ThematicSpans.MERGED), parent, activity, label,
-                    day(start, zone), iso(start), iso(end), unit.label(), unit.lane(),
-                    unit.how(), String.valueOf(membership.eventsOf(unit).size()), String.join("; ", evidence), "",
-                    "", madeOf(ThematicSpans.Unit.RUN.equals(unit.kind())
-                            ? unit.eventIds().stream().map(id -> run.byId().get(id)).filter(Objects::nonNull)
-                            .map(Event::ref).toList()
-                            : unit.spans()), unit.reason(), unitLabel(unit, run, byRef, spansById, true),
-                    unitLabel(unit, run, byRef, spansById, false), ThematicSpans.Unit.RUN.equals(unit.kind())
-                            ? "run"
-                            : "task", described(unit.reason(), unit.how()),
-                    ThematicSpans.Unit.RUN.equals(unit.kind())
-                            ? ""
-                            : minutes(Interval.covered(unit.spans().stream().map(spansById::get)
-                                    .filter(Objects::nonNull).toList(), start, end)),
-                    ref(unitRef(unit, run, spansById, true)), ref(unitRef(unit, run, spansById, false)),
-                    TimelineWindow.week(start, zone), NullSafe.isBlankString(unit.action())
-                            ? leadAction(run, membership.eventsOf(unit))
-                            : unit.action()));
+            final String action = NullSafe.isBlankString(unit.action())
+                    ? leadAction(run, membership.eventsOf(unit))
+                    : unit.action();
+            final List<String> eventIds = membership.eventsOf(unit);
+            // Cut where the themes' rows are (at midnight in day rows, at Monday's in week rows) where it is in no
+            // theme, so no piece of it is held by another day's row: a part each (`t5`, `t5_2`), each holding its
+            // events in its time, as its events dialog lists them (the headless round of 2026-11-30: a task in no
+            // theme over midnight was one row holding both days' pieces of its activities). Within its theme's piece
+            // it is one part.
+            long from = start;
+            int number = 1;
+            do {
+                final long to = activity.isEmpty()
+                        ? Math.min(end, cut.next(from, zone))
+                        : end;
+                final boolean first = number == 1;
+                final boolean last = to == end;
+                final long partFrom = from;
+                final String id = first
+                        ? unit.id()
+                        : unit.id() + "_" + number;
+                parts.computeIfAbsent(unit.id(), u -> new ArrayList<>()).add(new UnitPart(id, partFrom));
+                final int events = first && last
+                        ? eventIds.size()
+                        : (int) eventIds.stream().map(eventId -> run.byId().get(eventId)).filter(Objects::nonNull)
+                                .filter(event -> SpanEvents.inPiece(event.time(), partFrom, to, !last))
+                                .count();
+                // What it was made of: its spans, or a run's events; and the model's reason, where it described it.
+                rows.add(List.of(id, String.valueOf(ThematicSpans.MERGED), parent, activity, label,
+                        day(from, zone), iso(from), iso(to), unit.label(), unit.lane(),
+                        unit.how(), String.valueOf(events), String.join("; ", evidence), "",
+                        "", madeOf(ThematicSpans.Unit.RUN.equals(unit.kind())
+                                ? unit.eventIds().stream().map(eventId -> run.byId().get(eventId))
+                                .filter(Objects::nonNull).map(Event::ref).toList()
+                                : unit.spans()), unit.reason(), first
+                                ? unitLabel(unit, run, byRef, spansById, true)
+                                : "", last
+                                ? unitLabel(unit, run, byRef, spansById, false)
+                                : "", ThematicSpans.Unit.RUN.equals(unit.kind())
+                                ? "run"
+                                : "task", described(unit.reason(), unit.how()),
+                        ThematicSpans.Unit.RUN.equals(unit.kind())
+                                ? ""
+                                : minutes(Interval.covered(unit.spans().stream().map(spansById::get)
+                                        .filter(Objects::nonNull).toList(), from, to)),
+                        first
+                                ? ref(unitRef(unit, run, spansById, true))
+                                : "", last
+                                ? ref(unitRef(unit, run, spansById, false))
+                                : "", TimelineWindow.week(from, zone), action));
+                from = to;
+                number++;
+            } while (from < end);
         }
         for (final Span span : run.built().spans()) {
             ToolDeadline.checkStop();
@@ -784,7 +820,7 @@ final class TimelineTables {
             final String action = leadAction(run, span.eventIds());
             // Cut where its theme is (at midnight in day rows, at Monday's in week rows), a piece each (`s12`,
             // `s12_2`), each holding the span's events; its first piece under its task, the rest under their
-            // theme's piece (a task in no theme holds them all).
+            // theme's piece (under a task in no theme, its part in their time).
             long from = span.start();
             int number = 1;
             do {
@@ -792,7 +828,7 @@ final class TimelineTables {
                 final boolean first = number == 1;
                 final boolean last = to == span.end();
                 final String parent = !unit.isEmpty() && (first || activity.isEmpty())
-                        ? unit
+                        ? partCovering(parts, unit, from)
                         : pieces.covering(activity, from);
                 rows.add(List.of(first
                                 ? span.id()
@@ -828,7 +864,8 @@ final class TimelineTables {
                 if (event == null) {
                     continue;
                 }
-                rows.add(List.of(event.ref(), String.valueOf(ThematicSpans.FINEST), unit.id(), activity,
+                rows.add(List.of(event.ref(), String.valueOf(ThematicSpans.FINEST), partCovering(parts,
+                                unit.id(), event.time()), activity,
                         activity.isEmpty()
                                 ? NO_ACTIVITY
                                 : labels.getOrDefault(activity, activity), day(event.time(), zone),
@@ -846,6 +883,22 @@ final class TimelineTables {
         final List<List<String>> labelled = new ArrayList<>(piecesLabelled(rows, codeLabelled, ownLabels::get));
         labelled.sort(Comparator.comparing((List<String> row) -> row.get(1)).thenComparing(row -> row.get(6)));
         return labelled;
+    }
+
+    // The id of a task's part holding a time: the last starting at or before it (an instant at a cut is the later
+    // part's), else its first; the task's own id where it has no parts.
+    private static String partCovering(final Map<String, List<UnitPart>> parts, final String unit, final long time) {
+        final List<UnitPart> its = parts.get(unit);
+        if (NullSafe.isEmptyCollection(its)) {
+            return unit;
+        }
+        String covering = its.getFirst().id();
+        for (final UnitPart part : its) {
+            if (part.start() <= time) {
+                covering = part.id();
+            }
+        }
+        return covering;
     }
 
     // The action the model picked for each theme it named (by the theme's id), with its name; none for a theme it
@@ -1812,5 +1865,14 @@ final class TimelineTables {
                 case NONE -> Long.MAX_VALUE;
             };
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A part of a task in the levels table: its id (the task's, or `t5_2` past a cut) and its start.
+    private record UnitPart(String id, long start) {
+
     }
 }

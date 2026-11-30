@@ -172,8 +172,17 @@ final class TimelineRedraw {
                                                                             + ActivityTimelineTool.THEMES_FILE);
         final List<String> taskIds = match(asked.tasks(), tasks, "task", levelsPath.toString());
 
-        // Each task chosen, all below it, and the theme pieces holding the tasks.
+        // Each task chosen, its parts past a cut where it is in no theme (`t5_2`), all below them, and the theme
+        // pieces holding the tasks.
         final Set<String> underTasks = new LinkedHashSet<>(taskIds);
+        for (final List<String> row : levels.rows()) {
+            final String id = cell(row, idAt);
+            final int part = id.lastIndexOf('_');
+            if (TASK_LEVEL.equals(cell(row, levelAt)) && cell(row, themeAt).isEmpty() && part > 0
+                && taskIds.contains(id.substring(0, part))) {
+                underTasks.add(id);
+            }
+        }
         boolean grew = true;
         while (grew) {
             grew = false;

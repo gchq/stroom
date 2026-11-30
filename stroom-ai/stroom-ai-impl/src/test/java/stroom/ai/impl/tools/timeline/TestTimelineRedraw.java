@@ -158,6 +158,26 @@ class TestTimelineRedraw {
     }
 
     @Test
+    void aTaskInNoThemeIsKeptWithItsPartsPastMidnight() {
+        // The headless round of 2026-11-30: a task in no theme crossing midnight is a part a day (`m1`, `m1_2`).
+        levels(List.of(
+                level("a1", "1", "", "a1", "Build", "Build"),
+                level("m1", "2", "", "", "(no theme)", "View example.com (2 events)"),
+                level("m1_2", "2", "", "", "(no theme)", "View example.com (2 events)"),
+                level("m2", "2", "", "", "(no theme)", "View example.org (2 events)"),
+                level("s1", "3", "m1", "", "(no theme)", "View a"),
+                level("s3", "3", "m1_2", "", "(no theme)", "View a again"),
+                level("s2", "3", "m2", "", "(no theme)", "View b")));
+
+        final TimelineRedraw.Restricted restricted = TimelineRedraw.restrict(workspace, FOLDER,
+                new TimelineRedraw.Asked(List.of(), List.of("m1")));
+
+        assertThat(files.content(restricted.levels().path()).orElseThrow().lines().skip(1)
+                .map(line -> line.substring(0, line.indexOf(','))).toList())
+                .containsExactly("m1", "m1_2", "s1", "s3");
+    }
+
+    @Test
     void everyRowOfARedrawHasItsParentInIt() {
         // The invariants audit (2026-11-30): a theme's rows were kept by their theme, so a span of it under a task
         // of another theme was left without its parent in the file.

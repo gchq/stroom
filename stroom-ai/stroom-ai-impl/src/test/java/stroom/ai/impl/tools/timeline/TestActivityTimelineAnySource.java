@@ -1408,6 +1408,51 @@ class TestActivityTimelineAnySource {
                 .contains("telemetry.example.net");
     }
 
+    /// The headless round of 2026-11-30 (tzutc, t5 22:37Z-06:46Z): a task in no theme crossing midnight in day rows
+    /// stayed one row and held both days' pieces of its activities. It is cut there as a theme's piece is, each
+    /// part holding its events in its time and the activities' pieces of its day; one continuous lane cuts nowhere.
+    @Test
+    void aTaskInNoThemeOverMidnightInDayRowsIsAPartADayEachHoldingItsDaysActivities() {
+        final long midnight = Instant.parse("2026-11-11T00:00:00Z").toEpochMilli();
+        // Interleaved visits to two sites either side of midnight: an activity period each, merged in code by their
+        // domains, in no theme.
+        web(midnight - 6 * 60_000, "pat", "https://a.example.com/x");
+        web(midnight - 3 * 60_000, "pat", "https://b.example.org/");
+        web(midnight + 3 * 60_000, "pat", "https://www.a.example.com/y");
+        web(midnight + 6 * 60_000, "pat", "https://b.example.org/2");
+
+        json(mcp(), arguments(Map.of("view", "levels", "timeTo", "2026-11-11T18:00:00Z")));
+
+        final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
+                .orElseThrow());
+        final List<Map<String, String>> tasks = levels.stream()
+                .filter(row -> "2".equals(row.get("level")) && row.get("bar_label").startsWith("View example.com"))
+                .toList();
+        assertThat(tasks).allSatisfy(row -> assertThat(row.get("theme")).isEmpty());
+        assertThat(tasks).extracting(row -> row.get("id"), row -> row.get("day"), row -> row.get("start"),
+                        row -> row.get("end"), row -> row.get("events"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("m1", "2026-11-10", "2026-11-10T23:54:00Z",
+                                "2026-11-11T00:00:00Z", "1"),
+                        org.assertj.core.groups.Tuple.tuple("m1_2", "2026-11-11", "2026-11-11T00:00:00Z",
+                                "2026-11-11T00:06:00Z", "1"));
+        // Each activity's piece under its day's part.
+        assertThat(levels).filteredOn(row -> "3".equals(row.get("level")) && row.get("parent").startsWith("m1"))
+                .allSatisfy(row -> assertThat(row.get("parent")).isEqualTo(row.get("day").equals("2026-11-10")
+                        ? "m1"
+                        : "m1_2"))
+                .extracting(row -> row.get("id"))
+                .containsExactlyInAnyOrder("s1", "s3");
+        assertThat(LevelsInvariants.checkAll(files)).isPositive();
+
+        // One continuous lane cuts nowhere.
+        json(mcp(), arguments(Map.of("view", "levels", "timeTo", "2026-11-11T18:00:00Z", "lanes", "theme")));
+        assertThat(csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE).orElseThrow()))
+                .filteredOn(row -> "2".equals(row.get("level")) && row.get("bar_label").startsWith("View example.com"))
+                .extracting(row -> row.get("id"), row -> row.get("events"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("m1", "2"));
+        assertThat(LevelsInvariants.checkAll(files)).isPositive();
+    }
+
     @Test
     void theActivitiesViewHasThreeLevelsEachSpanNamingItsParentAndEveryEventItsSpans() {
         week();

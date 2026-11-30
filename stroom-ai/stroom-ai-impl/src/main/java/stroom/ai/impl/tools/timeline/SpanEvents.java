@@ -45,8 +45,8 @@ import java.util.regex.Pattern;
 /// a task's (a thematic span's or run's) in `task` (`merged` in an older Stroom's tables), a theme's in `theme`
 /// (`activity` in an older Stroom's tables), a period's in `periods`, and an event of a run is itself
 /// (`StreamId:EventId`). A theme or period drawn in pieces (a piece a day, `a1_2`) is made of its events in its
-/// piece's time, as the chart's table gives it. In time order, all of them: the chat's table of them pages, sorts
-/// and filters them ([SpanEventsView]).
+/// piece's time, as the chart's table gives it, as is a task in no theme drawn in parts (`t5`, `t5_2`). In time
+/// order, all of them: the chat's table of them pages, sorts and filters them ([SpanEventsView]).
 public final class SpanEvents {
 
     /// The events table beside a chart's table.
@@ -60,6 +60,8 @@ public final class SpanEvents {
     // A level's kinds of a minor part's marker and a run's event.
     private static final String MINOR_PART = "minor part";
     private static final String EVENT_KIND = "event";
+    // The tasks' level.
+    private static final String TASK_LEVEL = "2";
     // A piece's id: the whole's id, `_` and its number.
     private static final Pattern PIECE = Pattern.compile("(.+)_(\\d+)");
 
@@ -91,7 +93,16 @@ public final class SpanEvents {
         final List<Map<String, String>> found = new ArrayList<>(all.stream()
                 .filter(event -> isOf(event, rowId))
                 .toList());
-        if (row != null) {
+        final String task = row == null
+                ? null
+                : partedTask(row, rows);
+        if (task != null) {
+            // A part of a task in no theme cut at midnight (`t5`, `t5_2`): its task's events in its time.
+            found.clear();
+            all.stream()
+                    .filter(event -> isOf(event, task) && inPart(event, row, rows, task))
+                    .forEach(found::add);
+        } else if (row != null) {
             final String theme = themeOf(row);
             if (!found.isEmpty()) {
                 // A theme's (or period's) first piece, named by its events: those in its time.
@@ -161,6 +172,51 @@ public final class SpanEvents {
                                    && cell(other, "level").equals(cell(piece, "level"))
                                    && !MINOR_PART.equals(cell(other, "kind"))
                                    && to.equals(millis(other.get("start"))));
+        return inPiece(time, from, to, shared);
+    }
+
+    // The task a row is a part of, where it is a task's row in no theme drawn in parts (cut at midnight, or Monday's:
+    // `t5`, `t5_2`); null for any other row.
+    private static String partedTask(final Map<String, String> row, final List<Map<String, String>> rows) {
+        if (!TASK_LEVEL.equals(cell(row, "level")) || !themeOf(row).isEmpty()) {
+            return null;
+        }
+        final String id = idOf(row);
+        final Matcher piece = PIECE.matcher(id);
+        final String task = piece.matches() && isPartOf(piece.group(1), rows)
+                ? piece.group(1)
+                : id;
+        return rows.stream().anyMatch(other -> other != row && isPart(other, task))
+                ? task
+                : null;
+    }
+
+    // True if the task's row is in the table at the task level.
+    private static boolean isPartOf(final String task, final List<Map<String, String>> rows) {
+        return rows.stream().anyMatch(other -> task.equals(idOf(other)) && TASK_LEVEL.equals(cell(other, "level")));
+    }
+
+    // True for a part of the task: its row, or one numbered after it (`t5_2`), at the task level in no theme.
+    private static boolean isPart(final Map<String, String> row, final String task) {
+        final String id = idOf(row);
+        return TASK_LEVEL.equals(cell(row, "level")) && themeOf(row).isEmpty()
+               && (id.equals(task) || (id.startsWith(task + "_") && PIECE.matcher(id).matches()));
+    }
+
+    // True if an event is in a task's part's time ([#inPiece]), a part of the same task starting as it ends sharing
+    // its end; an event or part whose time doesn't read is.
+    private static boolean inPart(final Map<String, String> event,
+                                  final Map<String, String> part,
+                                  final List<Map<String, String>> rows,
+                                  final String task) {
+        final Long time = millis(event.get("time"));
+        final Long from = millis(part.get("start"));
+        final Long to = millis(part.get("end"));
+        if (time == null || from == null || to == null) {
+            return true;
+        }
+        final boolean shared = rows.stream()
+                .anyMatch(other -> other != part && isPart(other, task) && to.equals(millis(other.get("start"))));
         return inPiece(time, from, to, shared);
     }
 
