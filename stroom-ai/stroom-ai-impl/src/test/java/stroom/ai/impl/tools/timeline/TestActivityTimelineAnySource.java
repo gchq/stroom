@@ -1794,11 +1794,11 @@ class TestActivityTimelineAnySource {
     @Test
     void lanesByAFieldNoSourceHasAreRefusedBeforeAnythingIsRead() {
         week();
-        // The levels view keeps day and theme only.
+        // The levels view keeps day, theme and host only.
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "account", "view", "levels")), false)), mcp()).text())
-                .startsWith("Error: lanes account is the spans view's: the levels view's lanes are day, theme or "
-                            + "combined");
+                .startsWith("Error: lanes account is the spans view's: the levels view's lanes are day, theme, host "
+                            + "or combined");
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "no.such.field")), false)), mcp()).text();

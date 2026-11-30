@@ -125,8 +125,8 @@ final class TimelineLaneTitles {
         return activities(lanes, zone, false);
     }
 
-    /// @param lanes  The lanes asked for (`theme`, as an older Stroom said it `activity`, or `combined`), or null
-    ///               for by day (or by week).
+    /// @param lanes  The lanes asked for (`theme`, as an older Stroom said it `activity`, `host` or `combined`), or
+    ///               null for by day (or by week).
     /// @param zone   The user's zone, the days', by its id (`UTC`, a region or an offset).
     /// @param byWeek True if the period is drawn a row a week (over 7 days, [TimelineWindow#byWeek]).
     /// @return The title of the levels' lanes.
@@ -137,6 +137,9 @@ final class TimelineLaneTitles {
         }
         if (choice != null && TimelineLanes.THEME.equals(choice.text())) {
             return ACTIVITY;
+        }
+        if (choice != null && TimelineLanes.HOST.equals(choice.text())) {
+            return HOST;
         }
         return (byWeek
                 ? "Week ("

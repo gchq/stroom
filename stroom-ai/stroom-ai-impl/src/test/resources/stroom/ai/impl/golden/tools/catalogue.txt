@@ -229,7 +229,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "array"
     },
     "lanes" : {
-      "description" : "Optional: the lanes: combined (one lane, both views); levels by day (default) or theme; spans by host (default), source, account, a pair (host+account), an indexed field (read in the one scan) or an Events XML path below Event (each event's XML read, the user asked first). The result names the recommended lanes and lane_candidates count each choice's values and events covered (keepFields adds fields); where by host is one lane the chat's form asks. Offer the recommendation, the user decides.",
+      "description" : "Optional: the lanes: combined (one lane, both views); levels by day (default), theme or host; spans by host (default), source, account, a pair (host+account), an indexed field (read in the one scan) or an Events XML path below Event (each event's XML read, the user asked first). The result names the recommended lanes and lane_candidates count each choice's values and events covered (keepFields adds fields); where by host is one lane the chat's form asks. Offer the recommendation, the user decides.",
       "type" : "string"
     },
     "logonForms" : {
@@ -807,7 +807,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "view" : {
-      "description" : "Which to draw: levels (themes, what the user was working on, did or discussed, then the tasks in them, e.g. runs of messages and commands, and their activities; turns characterise on), spans (the finest spans, the activities), or both (default both).",
+      "description" : "Which to draw: levels (themes, what the user was working on, did or discussed, then the tasks in them, e.g. runs of messages and commands, and their activities; turns characterise on), spans (the finest spans, the activities), or both (default levels).",
       "enum" : [ "levels", "spans", "both" ],
       "type" : "string"
     }

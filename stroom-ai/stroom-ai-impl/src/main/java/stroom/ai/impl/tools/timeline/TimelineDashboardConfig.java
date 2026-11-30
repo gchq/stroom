@@ -138,6 +138,9 @@ public final class TimelineDashboardConfig {
             final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
             if (choice != null && TimelineLanes.THEME.equals(choice.text())) {
                 mappings.put("lane", "theme_label");
+            } else if (choice != null && TimelineLanes.HOST.equals(choice.text())) {
+                // A lane a host, as the chat's levels chart draws it (decided by the user 2026-11-30).
+                mappings.put("lane", "lane");
             } else if (choice == null || !choice.combined()) {
                 mappings.put("lane", byWeek
                         ? "week"

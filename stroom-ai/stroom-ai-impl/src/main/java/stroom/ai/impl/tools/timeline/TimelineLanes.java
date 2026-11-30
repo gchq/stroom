@@ -79,7 +79,7 @@ final class TimelineLanes {
     /// The candidates a chat's result names.
     static final int CANDIDATES_SHOWN = 3;
     /// What the call's lanes argument may be, as its description and errors say.
-    static final String CHOICES = "day or theme (the levels view); host (default), source, account, "
+    static final String CHOICES = "day, theme or host (the levels view); host (default), source, account, "
                                   + "combined, a pair such as host+account, an indexed field, or an Events XML "
                                   + "path below Event such as EventSource/Device/IPAddress (the spans view)";
 

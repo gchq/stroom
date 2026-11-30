@@ -79,7 +79,7 @@ final class TaskPieces {
             return levels;
         }
         final TimelineTables.Pieces pieces = TimelineTables.Pieces.of(TimelineTables.rollUp(NullSafe.list(spans),
-                characterised, Map.of(), capMs, zone, cut));
+                characterised, Map.of(), capMs, zone, cut), cut.byHost());
         final Map<String, Span> spansById = new HashMap<>();
         final Map<String, String> spanThemes = new HashMap<>();
         final Map<String, String> eventThemes = new HashMap<>();
@@ -125,7 +125,9 @@ final class TaskPieces {
                         : null;
                 out.add(new Unit(i == 0
                         ? unit.id()
-                        : unit.id() + "_" + (i + 1), unit.kind(), unit.lane(), part.start(), part.end(),
+                        : unit.id() + "_" + (i + 1), unit.kind(), pieces.byHost()
+                        ? part.lane()
+                        : unit.lane(), part.start(), part.end(),
                         NullSafe.isBlankString(label)
                                 ? unit.label()
                                 : label, unit.how(), part.spans(), part.eventIds(), unit.activity(),
@@ -150,8 +152,8 @@ final class TaskPieces {
                 .map(spansById::get)
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingLong(Span::start))
-                .forEach(span -> byPiece.computeIfAbsent(pieceOf(pieces, spanThemes.get(span.id()), span.start()),
-                        piece -> new ArrayList<>()).add(span));
+                .forEach(span -> byPiece.computeIfAbsent(pieceOf(pieces, spanThemes.get(span.id()), span.lane(),
+                        span.start()), piece -> new ArrayList<>()).add(span));
         final List<Part> parts = new ArrayList<>();
         for (final List<Span> members : byPiece.values()) {
             final Set<String> ids = new HashSet<>();
@@ -163,7 +165,8 @@ final class TaskPieces {
             parts.add(new Part(members.stream().mapToLong(Span::start).min().orElse(unit.start()),
                     members.stream().mapToLong(Span::end).max().orElse(unit.end()),
                     unit.spans().stream().filter(ids::contains).toList(),
-                    unit.eventIds().stream().filter(events::contains).toList(), members.size()));
+                    unit.eventIds().stream().filter(events::contains).toList(), members.size(),
+                    members.getFirst().lane()));
         }
         return parts;
     }
@@ -179,21 +182,33 @@ final class TaskPieces {
                 .map(byId::get)
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingLong(Event::time))
-                .forEach(event -> byPiece.computeIfAbsent(pieceOf(pieces, eventThemes.get(event.id()), event.time()),
-                        piece -> new ArrayList<>()).add(event));
+                .forEach(event -> byPiece.computeIfAbsent(pieceOf(pieces, eventThemes.get(event.id()),
+                        laneOf(event, unit), event.time()), piece -> new ArrayList<>()).add(event));
         final List<Part> parts = new ArrayList<>();
         for (final List<Event> members : byPiece.values()) {
             parts.add(new Part(members.getFirst().time(), members.getLast().time(), List.of(),
-                    members.stream().map(Event::id).toList(), members.size()));
+                    members.stream().map(Event::id).toList(), members.size(), laneOf(members.getFirst(), unit)));
         }
         return parts;
     }
 
-    // The theme's piece covering a time, by id; empty for no theme.
-    private static String pieceOf(final TimelineTables.Pieces pieces, final String theme, final long time) {
-        return NullSafe.isBlankString(theme)
-                ? ""
-                : pieces.covering(theme, time);
+    // The theme's piece covering a time, by id (by host, its piece on the lane); empty for no theme (by host, the
+    // lane, so members in no theme are a part a host).
+    private static String pieceOf(final TimelineTables.Pieces pieces,
+                                  final String theme,
+                                  final String lane,
+                                  final long time) {
+        if (NullSafe.isBlankString(theme)) {
+            return pieces.byHost()
+                    ? "\u0000" + NullSafe.string(lane)
+                    : "";
+        }
+        return pieces.covering(theme, lane, time);
+    }
+
+    // A run's event's lane: its host, else the run's.
+    private static String laneOf(final Event event, final Unit unit) {
+        return NullSafe.nonBlankStringElse(event.host(), unit.lane());
     }
 
 
@@ -201,8 +216,8 @@ final class TaskPieces {
 
 
     // A part of a task: its time, its spans' ids (a run's none), its events' ids (a run's; a task of spans those of
-    // its own its spans hold) and how many members it has.
-    private record Part(long start, long end, List<String> spans, List<String> eventIds, int size) {
+    // its own its spans hold), how many members it has and its first member's lane (host, else source).
+    private record Part(long start, long end, List<String> spans, List<String> eventIds, int size, String lane) {
 
         // Its events: a run's, else its spans'.
         List<Event> events(final Map<String, Span> spansById, final Map<String, Event> byId) {

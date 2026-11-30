@@ -686,9 +686,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       + "on, did or discussed, then the tasks in them, e.g. "
                                                       + "runs of messages and commands, and their activities; turns "
                                                       + "characterise on), spans (the finest spans, the "
-                                                      + "activities), or both (default both).")
+                                                      + "activities), or both (default levels).")
                         .addStringProperty(LANES_ARG, "Optional: the lanes: combined (one lane, both views); "
-                                                      + "levels by day (default) or theme; spans by host "
+                                                      + "levels by day (default), theme or host; spans by host "
                                                       + "(default), source, account, a pair (host+account), an "
                                                       + "indexed field (read in the one scan) or an Events XML path "
                                                       + "below "
@@ -804,12 +804,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 ? callPeriod
                 : period(tableRequest, zone, now);
         final long capMs = idleCap(request, config);
-        final View view = view(request);
         final TimelineLanes.Choice asked = lanes(request);
-        if (view == View.LEVELS && asked != null && !TimelineLanes.DAY.equals(asked.text())
-            && !TimelineLanes.THEME.equals(asked.text()) && !asked.combined()) {
+        final View view = view(request, asked);
+        if (view == View.LEVELS && !levelsLanes(asked)) {
             throw new WorkspaceException(LANES_ARG + " " + asked.text() + " is the spans view's: the levels "
-                                         + "view's lanes are day, theme or combined (view both draws each).");
+                                         + "view's lanes are day, theme, host or combined (view both draws each).");
         }
         final EventsXml eventsXml = eventsXml(request);
         final Instant deadline = Instant.now().plus(timeLimit(context));
@@ -1043,6 +1042,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final TimelineLanes.Choice drawn = laneQuestion == null || laneQuestion.chosen() == null
                 ? lanes
                 : laneQuestion.chosen();
+        // The levels' lanes: by host only where the levels are drawn (by host is the spans view's default, so a
+        // spans view's lanes by host leave the levels' tables by day).
+        final String drawnLanes = drawn == null || (view == View.SPANS && TimelineLanes.HOST.equals(drawn.text()))
+                ? null
+                : drawn.text();
         // The model asked under the characterisation's choice.
         final Map<String, TimelineSpans.Span> spansById = new LinkedHashMap<>();
         built.spans().forEach(span -> spansById.put(span.id(), span));
@@ -1053,9 +1057,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : TaskPieces.fitted(CodeLabels.themes(themes(context, workspace, themes, characterisedAsIs, config),
                         characterisedAsIs.themeNames(), eventLabels, spansById, byId),
                         characterisedAsIs.themeNames(), characterisedAsIs, built.spans(), byId, eventLabels, capMs,
-                        zone.zone(), TimelineTables.Cut.of(drawn == null
-                                ? null
-                                : drawn.text(), period));
+                        zone.zone(), TimelineTables.Cut.of(drawnLanes, period));
         final Characterised characterised = CodeLabels.activities(characterisedAsIs, levels, built.spans(), byId,
                 eventLabels);
         // The model's descriptions of the periods, where it was asked; their plain labels otherwise.
@@ -1095,9 +1097,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 plan.chosen(), read, classification, xml.summary(), timeline, characterised == null
                         ? built
                         : ThematicSpans.named(built, characterised.themeNames()), byId, inferred.borderline(),
-                characterised, view, drawn == null
-                        ? null
-                        : drawn.text(), learned, zone, ranges, targets, hostLanes, reading, described, noise,
+                characterised, view, drawnLanes, learned, zone, ranges, targets, hostLanes, reading, described, noise,
                 levels, keptWithWhole, silences, skill == null
                         ? null
                         : skill.name(), accountsDecided, laneChoice, eventLabels);
@@ -3844,12 +3844,34 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : entity.strip());
     }
 
+    /// @param request The call.
+    /// @param lanes   The lanes it asks for, or null for none.
+    /// @return The view it asks for; where it names none, the levels ([#view(ToolCall)]), but the spans where its
+    /// lanes are the spans view's alone (e.g. by account), as a call naming no view drew them before the default
+    /// was the levels (decided by the user 2026-11-30).
+    static View view(final ToolCall request, final TimelineLanes.Choice lanes) {
+        final Object given = argsMap(request).get(VIEW_ARG);
+        if ((given == null || String.valueOf(given).isBlank()) && !levelsLanes(lanes)) {
+            return View.SPANS;
+        }
+        return view(request);
+    }
+
+    // True for no lanes, or lanes the levels view draws: by day, by theme, by host (decided by the user 2026-11-30),
+    // or combined.
+    private static boolean levelsLanes(final TimelineLanes.Choice lanes) {
+        return lanes == null || TimelineLanes.DAY.equals(lanes.text()) || TimelineLanes.THEME.equals(lanes.text())
+               || TimelineLanes.HOST.equals(lanes.text()) || lanes.combined();
+    }
+
     static View view(final ToolCall request) {
         final Object given = argsMap(request).get(VIEW_ARG);
         if (given == null || String.valueOf(given).isBlank()) {
-            // Both by default, so the effort form asks and the chart has the Themes/Tasks/Activities drop-down
-            // (chat 198's call gave no view and drew spans only).
-            return View.BOTH;
+            // Levels by default (decided by the user 2026-11-30): one chart, whose Activities level holds the spans,
+            // with the effort form asked and the Themes/Tasks/Activities drop-down (chat 198's call gave no view and
+            // drew spans only; a default of both drew a second chart of the spans, with no levels, so no Detail,
+            // Colours or pinned tooltips, and its spans' events couldn't be opened).
+            return View.LEVELS;
         }
         final View view = View.named(String.valueOf(given));
         if (view == null) {

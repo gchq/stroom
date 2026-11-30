@@ -452,7 +452,8 @@ class TestActivityTimelineAccounts {
 
     @Test
     void linkedAccountsAreRecommendedFirstWhileTheLanesStayByHost() {
-        final Map<String, Object> result = json(mcp(), arguments(Map.of()));
+        // The spans view's lanes (the levels view, the default since 2026-11-30, has its own).
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "spans")));
 
         final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) result.get("view"))
                 .get("lanes");

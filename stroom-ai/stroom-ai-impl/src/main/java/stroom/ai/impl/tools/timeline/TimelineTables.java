@@ -76,6 +76,9 @@ final class TimelineTables {
     /// The column of how many events fell during a period's time (decided by the user 2026-11-29: its bar's
     /// tooltip says so, as a link to them, where its `events` are the two it starts and ends at).
     static final String DURING = "events_during";
+    /// How a theme's piece was made where the levels are in a lane a host ([Cut#HOST]): it holds only its host's
+    /// (else source's) members and events, as its events dialog lists them ([SpanEvents]).
+    static final String BY_HOST_HOW = "characterisation, by host";
     /// The column of what was done in a level's row (decided by the user 2026-11-29, for the chat's chart's "By
     /// action" colours): a theme's or task's the model named the action it picked with its name from its events'
     /// (every piece or part of it alike; decided by the user 2026-11-30), a run's event's action, any other row's
@@ -331,15 +334,15 @@ final class TimelineTables {
 
         // The level-1 rows are cut where the chart's lanes are: at midnight in day lanes, at Monday's in week
         // lanes, nowhere in one continuous lane (combined, or by theme).
+        // By host, the levels' themes a piece a host; themes.csv a theme's intervals across its hosts, uncut, so
+        // its figures count a minute once.
         final Cut cut = Cut.of(run.lanes(), run.period());
-        final List<ActivityRow> rolledUp = new ArrayList<>(characterised == null
-                ? List.of()
-                : rollUp(run.built().spans(), characterised, labels, run.capMs(), run.zone().zone(), cut));
-        if (characterised != null) {
-            // The periods as bands beside the themes, a lane and colour for each kind.
-            rolledUp.addAll(periodRows(NullSafe.list(run.periods()), run.zone().zone(), cut));
-            rolledUp.sort(Comparator.comparingLong(ActivityRow::start).thenComparing(ActivityRow::activity));
-        }
+        final List<ActivityRow> rolledUp = rolledUp(run, characterised, labels, cut.byHost()
+                ? Cut.NONE
+                : cut);
+        final List<ActivityRow> levelPieces = cut.byHost()
+                ? rolledUp(run, characterised, labels, cut)
+                : rolledUp;
         final List<List<String>> activityRows = new ArrayList<>();
         for (final ActivityRow row : rolledUp) {
             ToolDeadline.checkStop();
@@ -363,7 +366,7 @@ final class TimelineTables {
 
         final List<List<String>> levelRows = characterised == null
                 ? List.of()
-                : withDuring(levelRows(run, rolledUp, membership, labels, cut), LEVEL_COLUMNS.indexOf("theme"),
+                : withDuring(levelRows(run, levelPieces, membership, labels, cut), LEVEL_COLUMNS.indexOf("theme"),
                         LEVEL_COLUMNS.indexOf("start"), LEVEL_COLUMNS.indexOf("end"), duringPeriods);
         final WorkspacePath levelsPath = path(folder, ActivityTimelineTool.LEVELS_FILE);
         writes.add(() -> ToolTables.write(workspace, levelsPath, LEVEL_COLUMNS, levelRows, sourceDoc));
@@ -417,7 +420,8 @@ final class TimelineTables {
         ToolDeadline.checkStop();
         writes.forEach(Runnable::run);
         // How dense the levels chart is, as it draws levels.csv (themes.csv where it has no rows): its broadest
-        // level's bars, in their days, weeks or themes' lanes (every level's rows by theme, a lane each).
+        // level's bars, in their days, weeks or themes' lanes (every level's rows by theme, a lane each; by host,
+        // every level's rows' hosts).
         final boolean levelsDrawn = !levelRows.isEmpty();
         final List<List<String>> broadest = levelRows.stream()
                 .filter(row -> String.valueOf(ThematicSpans.THEMES).equals(row.get(LEVEL_COLUMNS.indexOf("level"))))
@@ -428,7 +432,9 @@ final class TimelineTables {
                         ? broadest.size()
                         : activityRows.size(),
                 distinct(spanRows, SPAN_LANE), levelsDrawn
-                        ? distinct(broadest, LEVEL_COLUMNS.indexOf("day"))
+                        ? cut.byHost()
+                                ? distinct(levelRows, LEVEL_COLUMNS.indexOf("lane"))
+                                : distinct(broadest, LEVEL_COLUMNS.indexOf("day"))
                         : distinct(activityRows, 2), levelsDrawn
                         ? distinct(levelRows, LEVEL_COLUMNS.indexOf("theme_label"))
                         : distinct(activityRows, 1),
@@ -481,12 +487,17 @@ final class TimelineTables {
                                     final ZoneId zone,
                                     final Cut cut) {
         final Map<String, List<Span>> byActivity = new LinkedHashMap<>();
+        // By host, each activity's spans on each host (else source) apart, an interval of their own.
+        final Map<List<String>, List<Span>> byPiece = new LinkedHashMap<>();
         for (final Span span : spans) {
             ToolDeadline.checkStop();
             final String activity = activityOf(characterised, span);
             // A session's pair (a logon to its logoff) holds the activities, so it isn't one's.
             if (activity.startsWith("a") && (span.kind() != Kind.PAIR || span.isItem())) {
                 byActivity.computeIfAbsent(activity, a -> new ArrayList<>()).add(span);
+                byPiece.computeIfAbsent(List.of(activity, cut.byHost()
+                        ? NullSafe.string(span.lane())
+                        : ""), a -> new ArrayList<>()).add(span);
             }
         }
         final Map<String, List<String>> evidence = new LinkedHashMap<>();
@@ -496,7 +507,8 @@ final class TimelineTables {
             evidence.put(activity.id(), items);
         });
         final List<ActivityRow> rows = new ArrayList<>();
-        byActivity.forEach((activity, list) -> {
+        byPiece.forEach((key, list) -> {
+            final String activity = key.getFirst();
             list.sort(Comparator.comparingLong(Span::start));
             Interval current = null;
             for (final Span span : list) {
@@ -530,16 +542,20 @@ final class TimelineTables {
                                                final long capMs,
                                                final ZoneId zone,
                                                final Cut cut) {
-        final Map<String, List<Item>> byActivity = new LinkedHashMap<>();
+        // By host, each activity's items on each host (else source) apart.
+        final Map<List<String>, List<Item>> byActivity = new LinkedHashMap<>();
         for (final Item item : characterised.allItems()) {
             final Placement placement = characterised.items().get(item.id());
             if (placement != null && NullSafe.string(placement.activity()).startsWith("a")
                 && !withSpans.contains(placement.activity())) {
-                byActivity.computeIfAbsent(placement.activity(), a -> new ArrayList<>()).add(item);
+                byActivity.computeIfAbsent(List.of(placement.activity(), cut.byHost()
+                        ? itemLane(item)
+                        : ""), a -> new ArrayList<>()).add(item);
             }
         }
         final List<ActivityRow> rows = new ArrayList<>();
-        byActivity.forEach((activity, items) -> {
+        byActivity.forEach((key, items) -> {
+            final String activity = key.getFirst();
             items.sort(Comparator.comparingLong(Item::time).thenComparing(Item::id));
             final List<String> shown = NullSafe.list(evidence.get(activity)).isEmpty()
                     ? items.stream().map(item -> ActivityCharacterisation.excerpt(item.text(), 60))
@@ -576,7 +592,7 @@ final class TimelineTables {
             final long dayFrom = from;
             final List<String> lanes = run.stream()
                     .filter(item -> item.time() >= dayFrom && item.time() <= to)
-                    .map(item -> NullSafe.nonBlankStringElse(item.host(), NullSafe.string(item.source())))
+                    .map(TimelineTables::itemLane)
                     .distinct()
                     .toList();
             rows.add(new ActivityRow(activity, label, day, from, to, to - from, List.of(), Map.of(), lanes,
@@ -584,6 +600,11 @@ final class TimelineTables {
             from = to;
         } while (from < end);
         return rows;
+    }
+
+    // An item's lane: its host, else its source.
+    private static String itemLane(final Item item) {
+        return NullSafe.nonBlankStringElse(item.host(), NullSafe.string(item.source()));
     }
 
     // A marker for each span of an activity's minor part ([Activity#minorParts()]), where it happened, named
@@ -666,9 +687,9 @@ final class TimelineTables {
         // The action the model picked for each theme it named, which its every piece takes (decided by the user
         // 2026-11-30); a theme code labelled keeps its pieces' commonest.
         final Map<String, String> picked = pickedActions(run.characterised());
-        final Pieces pieces = Pieces.of(rolledUp);
-        // Each theme's events' times, as events.csv's theme column has them, for its pieces' counts.
-        final Map<String, List<Long>> themeTimes = membership.themeEventTimes(run.byId().values());
+        final Pieces pieces = Pieces.of(rolledUp, cut.byHost());
+        // Each theme's events, as events.csv's theme column has them, for its pieces' counts.
+        final Map<String, List<Event>> themeEvents = membership.themeEvents(run.byId().values());
         final List<List<String>> rows = new ArrayList<>();
         // Each task's parts (one, unless it is in no theme and crosses a cut), in time order, for its children.
         final Map<String, List<UnitPart>> parts = new HashMap<>();
@@ -692,20 +713,25 @@ final class TimelineTables {
                     : row.marker()
                             ? row.spans().stream().map(spansById::get).filter(Objects::nonNull)
                             .mapToInt(span -> span.eventIds().size()).sum()
-                            : (int) NullSafe.list(themeTimes.get(row.activity())).stream()
-                            .filter(time -> pieces.holds(row, time))
+                            : (int) NullSafe.list(themeEvents.get(row.activity())).stream()
+                            .filter(event -> pieces.holds(row, event.time()) && (!cut.byHost()
+                                                                                 || Pieces.laneOf(row).equals(
+                                    eventLane(run, event))))
                             .count();
             // Each piece an id of its own; a minor part's marker under the piece it is in, so it is coloured as
             // its activity.
             rows.add(List.of(pieces.idOf(row), String.valueOf(ThematicSpans.THEMES), row.marker()
-                            ? pieces.covering(row.activity(), row.start())
+                            ? pieces.covering(row.activity(), Pieces.laneOf(row), row.start())
                             : "", row.activity(), row.label(),
                     row.day().toString(), iso(row.start()), row.marker()
                             ? iso(row.start())
                             : iso(row.end()), row.barLabel(), String.join("; ", row.lanes()),
                     row.activity().startsWith("pr")
                             ? "period"
-                            : "characterisation", String.valueOf(events), String.join("; ", row.evidence()),
+                            : cut.byHost() && !row.marker()
+                                    ? BY_HOST_HOW
+                                    : "characterisation", String.valueOf(events), String.join("; ",
+                            row.evidence()),
                     NullSafe.string(row.startEvent()), NullSafe.string(row.endEvent()), madeOf(row.spans()),
                     NullSafe.string(reasons.get(row.activity())), rowLabel(run, byRef, row, membership, spansById,
                             true),
@@ -744,7 +770,7 @@ final class TimelineTables {
                     : unit.spans().stream().limit(3).map(spansById::get).filter(Objects::nonNull)
                     .map(Span::shownLabel).toList();
             // Within its theme's piece: a span of it crossing the piece's cut (midnight, in day rows) is cut there.
-            final String parent = pieces.covering(activity, unit.start());
+            final String parent = pieces.covering(activity, unit.lane(), unit.start());
             final ActivityRow piece = activity.isEmpty()
                     ? null
                     : pieces.piece(parent);
@@ -829,7 +855,7 @@ final class TimelineTables {
                 final boolean last = to == span.end();
                 final String parent = !unit.isEmpty() && (first || activity.isEmpty())
                         ? partCovering(parts, unit, from)
-                        : pieces.covering(activity, from);
+                        : pieces.covering(activity, span.lane(), from);
                 rows.add(List.of(first
                                 ? span.id()
                                 : span.id() + "_" + number, String.valueOf(ThematicSpans.FINEST), parent, activity,
@@ -899,6 +925,14 @@ final class TimelineTables {
             }
         }
         return covering;
+    }
+
+    /// @param run   The run.
+    /// @param event One of its events.
+    /// @return Its lane by host: its host, else its source's name, as a span's ([TimelineSpans#lane]) and as
+    /// events.csv's host and source columns give it.
+    static String eventLane(final TimelineRun run, final Event event) {
+        return NullSafe.nonBlankStringElse(event.host(), run.sourceName(event.source()));
     }
 
     // The action the model picked for each theme it named (by the theme's id), with its name; none for a theme it
@@ -1268,6 +1302,22 @@ final class TimelineTables {
         };
     }
 
+    // The themes rolled up from their spans, cut as given, with the periods as bands beside them, a lane and colour
+    // for each kind; none without a characterisation.
+    private static List<ActivityRow> rolledUp(final TimelineRun run,
+                                              final Characterised characterised,
+                                              final Map<String, String> labels,
+                                              final Cut cut) {
+        if (characterised == null) {
+            return new ArrayList<>();
+        }
+        final List<ActivityRow> rows = new ArrayList<>(rollUp(run.built().spans(), characterised, labels,
+                run.capMs(), run.zone().zone(), cut));
+        rows.addAll(periodRows(NullSafe.list(run.periods()), run.zone().zone(), cut));
+        rows.sort(Comparator.comparingLong(ActivityRow::start).thenComparing(ActivityRow::activity));
+        return rows;
+    }
+
     private static String day(final long ms, final ZoneId zone) {
         return Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().toString();
     }
@@ -1565,13 +1615,13 @@ final class TimelineTables {
         }
 
         // Each theme's events' times, by its id: the events naming it in their theme column.
-        Map<String, List<Long>> themeEventTimes(final Collection<Event> events) {
-            final Map<String, List<Long>> times = new HashMap<>();
+        Map<String, List<Event>> themeEvents(final Collection<Event> events) {
+            final Map<String, List<Event>> out = new HashMap<>();
             for (final Event event : events) {
-                NullSafe.consumeNonBlankString(activities.get(event.id()), theme -> times.computeIfAbsent(theme,
-                        k -> new ArrayList<>()).add(event.time()));
+                NullSafe.consumeNonBlankString(activities.get(event.id()), theme -> out.computeIfAbsent(theme,
+                        k -> new ArrayList<>()).add(event));
             }
-            return times;
+            return out;
         }
 
         List<ThematicSpans.Unit> units() {
@@ -1634,11 +1684,25 @@ final class TimelineTables {
 
         private final Map<ActivityRow, String> ids = new IdentityHashMap<>();
         private final Map<String, List<ActivityRow>> byActivity = new HashMap<>();
+        // By host, each activity's pieces on each host (else source), by the activity and its lane.
+        private final Map<List<String>, List<ActivityRow>> byLane = new HashMap<>();
+        private final boolean byHost;
+
+        private Pieces(final boolean byHost) {
+            this.byHost = byHost;
+        }
 
         /// @param rows The level-1 rows ([#rollUp]).
         /// @return Their pieces, each with its id.
         static Pieces of(final List<ActivityRow> rows) {
-            final Pieces pieces = new Pieces();
+            return of(rows, false);
+        }
+
+        /// @param rows   The level-1 rows ([#rollUp]).
+        /// @param byHost True where they are cut a piece a host ([Cut#HOST]), so a time is held by its host's piece.
+        /// @return Their pieces, each with its id.
+        static Pieces of(final List<ActivityRow> rows, final boolean byHost) {
+            final Pieces pieces = new Pieces(byHost);
             final Map<String, Integer> counts = new HashMap<>();
             final Map<String, Integer> markers = new HashMap<>();
             rows.stream()
@@ -1653,6 +1717,8 @@ final class TimelineTables {
                                     ? row.activity()
                                     : row.activity() + "_" + number);
                             pieces.byActivity.computeIfAbsent(row.activity(), a -> new ArrayList<>()).add(row);
+                            pieces.byLane.computeIfAbsent(List.of(row.activity(), laneOf(row)),
+                                    a -> new ArrayList<>()).add(row);
                         }
                     });
             return pieces;
@@ -1670,7 +1736,21 @@ final class TimelineTables {
         /// cut is the later piece's, found in the invariants audit of 2026-11-30, as its day is), else the last
         /// starting before it, else the first; the activity's own id where it has no pieces (or none is given).
         String covering(final String activity, final long time) {
-            final List<ActivityRow> list = byActivity.get(activity);
+            return covering(activity, null, time);
+        }
+
+        /// @param activity An activity's (a theme's) id.
+        /// @param lane     The host (else source) of what it is for, or null for any.
+        /// @param time     A time.
+        /// @return The id of its piece covering the time, as [#covering(String, long)] gives it; by host, of its
+        /// pieces on the lane, where it has any there.
+        String covering(final String activity, final String lane, final long time) {
+            final List<ActivityRow> onLane = byHost && lane != null
+                    ? byLane.get(List.of(NullSafe.string(activity), lane))
+                    : null;
+            final List<ActivityRow> list = onLane == null
+                    ? byActivity.get(activity)
+                    : onLane;
             if (activity == null || activity.isEmpty() || list == null || list.isEmpty()) {
                 return NullSafe.string(activity);
             }
@@ -1700,7 +1780,21 @@ final class TimelineTables {
         /// @return True where the next piece of its activity starts as it ends (cut at midnight, or Monday's).
         boolean endShared(final ActivityRow piece) {
             return NullSafe.list(byActivity.get(piece.activity())).stream()
-                    .anyMatch(other -> other != piece && other.start() == piece.end());
+                    .anyMatch(other -> other != piece && other.start() == piece.end()
+                                       && (!byHost || laneOf(other).equals(laneOf(piece))));
+        }
+
+        /// @param piece A piece.
+        /// @return Its host (else source): its first lane; empty for none.
+        static String laneOf(final ActivityRow piece) {
+            return piece.lanes().isEmpty()
+                    ? ""
+                    : NullSafe.string(piece.lanes().getFirst());
+        }
+
+        /// @return True where its pieces are a piece a host.
+        boolean byHost() {
+            return byHost;
         }
 
         /// @param id A piece's id.
@@ -1835,7 +1929,15 @@ final class TimelineTables {
         /// At Monday's midnight, in week lanes.
         WEEK,
         /// Nowhere, in one continuous lane (lanes combined, or a lane a theme).
-        NONE;
+        NONE,
+        /// Nowhere in time, in a continuous lane a host (decided by the user 2026-11-30): a theme a piece for each
+        /// host (else source) its members were on, holding only that host's.
+        HOST;
+
+        /// @return True where a theme is cut into a piece a host ([#HOST]).
+        boolean byHost() {
+            return this == HOST;
+        }
 
         /// The cut of a run's lanes: none where the lanes are combined or by theme, else by week where the levels
         /// chart draws a row a week ([TimelineWindow#byWeek]), else by day.
@@ -1847,6 +1949,9 @@ final class TimelineTables {
             final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
             if (choice != null && (choice.combined() || TimelineLanes.THEME.equals(choice.text()))) {
                 return NONE;
+            }
+            if (choice != null && TimelineLanes.HOST.equals(choice.text())) {
+                return HOST;
             }
             return period != null && TimelineWindow.byWeek(period)
                     ? WEEK
@@ -1862,7 +1967,7 @@ final class TimelineTables {
                 case DAY -> day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
                 case WEEK -> day.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).atStartOfDay(zone).toInstant()
                         .toEpochMilli();
-                case NONE -> Long.MAX_VALUE;
+                case NONE, HOST -> Long.MAX_VALUE;
             };
         }
     }

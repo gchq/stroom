@@ -256,6 +256,7 @@ public final class TimelineDataConnection {
             case DAY -> "a row per theme per day";
             case WEEK -> "a row per theme per week";
             case NONE -> "a row per stretch of a theme";
+            case HOST -> "a row per stretch of a theme on each host";
         };
     }
 

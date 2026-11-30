@@ -761,15 +761,26 @@ final class TimelineResult {
         final String byTime = TimelineWindow.byWeek(period)
                 ? "week"
                 : "day";
+        final String byColumn = isByHost(lanes)
+                ? TimelineLanes.HOST
+                : isByTheme(lanes)
+                        ? TimelineLanes.THEME
+                        : byTime;
         return chart(path, "bar_label", oneLane
                 ? GanttChartTool.ONE_LANE
-                : isByTheme(lanes)
-                        ? "theme_label"
-                        : byTime, TimelineCompleteness.title(entity + (oneLane
+                : isByHost(lanes)
+                        ? "lane"
+                        : isByTheme(lanes)
+                                ? "theme_label"
+                                : byTime, TimelineCompleteness.title(entity + (oneLane
                 ? ": themes"
-                : ": themes by " + (isByTheme(lanes)
-                        ? TimelineLanes.THEME
-                        : byTime)), reasons));
+                : ": themes by " + byColumn), reasons));
+    }
+
+    // True for lanes by host: the levels a lane a host (decided by the user 2026-11-30).
+    private static boolean isByHost(final String lanes) {
+        final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
+        return choice != null && TimelineLanes.HOST.equals(choice.text());
     }
 
     // True for lanes by theme (as an older Stroom named it, by activity, too).
@@ -820,7 +831,7 @@ final class TimelineResult {
                 ? 1
                 : isByTheme(run.lanes())
                         ? files.activityNames()
-                        : TimelineWindow.byWeek(run.period())
+                        : !isByHost(run.lanes()) && TimelineWindow.byWeek(run.period())
                                 ? files.activityWeeks()
                                 : files.activityLanes();
     }

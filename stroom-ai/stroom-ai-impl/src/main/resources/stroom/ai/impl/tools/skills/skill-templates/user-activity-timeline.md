@@ -20,7 +20,7 @@ they were idle, and the events missing from the sources.
   every one they can use.
 - user_field (default [[user field, or leave empty to find it in each index]]): the field holding the user in every
   source that has it.
-- detail (default both): what to draw: levels (the themes they were working on, the tasks in them and their
+- detail (default levels): what to draw: levels (the themes they were working on, the tasks in them and their
   activities), spans (the finest spans, the activities, by host or source), or both.
 
 ## Steps

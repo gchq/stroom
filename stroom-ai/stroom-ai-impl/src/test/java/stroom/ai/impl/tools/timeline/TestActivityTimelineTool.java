@@ -205,14 +205,37 @@ class TestActivityTimelineTool {
     }
 
     @Test
-    void withNoViewGivenBothViewsAreDrawn() {
-        // Chat 198's call gave no view and drew the spans alone, with no effort form and no level drop-down.
+    void withNoViewGivenTheLevelsAreDrawn() {
+        // Chat 198's call gave no view and drew the spans alone, with no effort form and no level drop-down; a
+        // default of both drew a second chart of the spans with no levels (decided by the user 2026-11-30: levels).
         assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}")))
-                .isEqualTo(TimelineRun.View.BOTH);
+                .isEqualTo(TimelineRun.View.LEVELS);
         assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \" \"}")))
-                .isEqualTo(TimelineRun.View.BOTH);
+                .isEqualTo(TimelineRun.View.LEVELS);
         assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"spans\"}")))
                 .isEqualTo(TimelineRun.View.SPANS);
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"both\"}")))
+                .isEqualTo(TimelineRun.View.BOTH);
+        // Lanes only the spans view draws, with no view, draw the spans, as they did before.
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}"),
+                TimelineLanes.parse("account"))).isEqualTo(TimelineRun.View.SPANS);
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}"),
+                TimelineLanes.parse("theme"))).isEqualTo(TimelineRun.View.LEVELS);
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"levels\"}"),
+                TimelineLanes.parse("account"))).isEqualTo(TimelineRun.View.LEVELS);
+    }
+
+    @Test
+    void aCallGivingNoViewDrawsOnlyTheLevelsChart() {
+        final Map<String, Object> call = characterising(Map.of());
+        call.remove("view");
+
+        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+                JsonUtil.writeValueAsString(call, false)), standard(naming(new ArrayList<>(), "Close")));
+
+        assertThat(onlyChart(result)).contains("%% level 1", "%% table " + FOLDER + ActivityTimelineTool.LEVELS_FILE);
+        // No spans chart to draw beside it.
+        assertThat(result.text()).doesNotContain("draw the other in the chat with gantt_chart");
     }
 
     @Test
@@ -876,6 +899,53 @@ class TestActivityTimelineTool {
                         .contains(row.get("level")) && row.get("theme").equals("a1"))
                 .extracting(row -> row.get(TimelineTables.ACTION))
                 .containsOnly("Clipboard copy");
+    }
+
+    /// Decided by the user 2026-11-30: "by host" gave only the spans chart, with no levels (no Detail, Colours or
+    /// pinned tooltips). The levels chart has a lane a host, continuous in time, each theme a piece a host its
+    /// members were on, holding only that host's, its tasks and activities under it in that host's lane.
+    @Test
+    void theLevelsByHostHaveALaneAHostEachThemeAPieceAHost() throws IOException {
+        // The proposal worked on at a second desk too.
+        endpoint("jsmith", "10:30", "focus", "WINWORD.EXE", "Q3 Proposal.docx - Word", null, null);
+        endpoint.getLast().put("Computer", "ws-02");
+        endpoint("jsmith", "10:32", "clipboard", "WINWORD.EXE", null, null, null);
+        endpoint.getLast().put("Computer", "ws-02");
+        endpoint("jsmith", "10:35", "copy", "explorer.exe", null, null, "E:\\Q3 Proposal.docx");
+        endpoint.getLast().put("Computer", "ws-02");
+        endpoint("jsmith", "10:50", "focus", "chrome.exe", "News - Google Chrome", null, null);
+        endpoint.getLast().put("Computer", "ws-02");
+
+        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+                JsonUtil.writeValueAsString(characterising(Map.of("view", "levels", "lanes", "host")), false)),
+                standard(naming(new ArrayList<>(), "Close")));
+
+        final List<CSVRecord> levels = csv(FOLDER + ActivityTimelineTool.LEVELS_FILE);
+        // The proposal's theme a piece a host, each holding only its host's spans and events.
+        assertThat(levels).filteredOn(row -> row.get("level").equals("1") && row.get("theme").equals("a1"))
+                .extracting(row -> row.get("id"), row -> row.get("lane"), row -> row.get("how"),
+                        row -> row.get("made_of"), row -> row.get("events"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("a1", "ws-01", TimelineTables.BY_HOST_HOW,
+                                "s1; s2; s3", "7"),
+                        org.assertj.core.groups.Tuple.tuple("a1_2", "ws-02", TimelineTables.BY_HOST_HOW, "s4",
+                                "3"));
+        // Its task and activities in their host's lane, under that host's piece.
+        assertThat(levels).filteredOn(row -> !row.get("level").equals("1") && row.get("theme").equals("a1"))
+                .allSatisfy(row -> assertThat(row.get("lane")).isEqualTo(row.get("id").equals("s4")
+                        ? "ws-02"
+                        : "ws-01"))
+                .filteredOn(row -> row.get("id").equals("s4"))
+                .singleElement()
+                .satisfies(row -> assertThat(row.get("parent")).isEqualTo("a1_2"));
+        // Every row's parent, counts and events dialogs as the invariants have them.
+        LevelsInvariants.checkAll(files);
+        // A lane a host, continuous in time, the theme's pieces one series.
+        final String chart = onlyChart(result);
+        assertThat(chart).contains("themes by host", "section ws-01", "section ws-02");
+        assertThat(MermaidGanttParser.parse(chart).getSections()).flatExtracting(MermaidGantt.Section::tasks)
+                .filteredOn(task -> task.id() != null && task.id().startsWith("a1"))
+                .extracting(MermaidGantt.Task::series)
+                .containsOnly("Edit the Q3 proposal");
     }
 
     private void nextDay(final String time, final String action, final String title, final String target) {

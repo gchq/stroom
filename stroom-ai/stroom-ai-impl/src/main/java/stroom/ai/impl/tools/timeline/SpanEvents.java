@@ -156,10 +156,17 @@ public final class SpanEvents {
     }
 
     // True if an event is in a piece's time ([#inPiece]), a piece of the same theme starting as it ends sharing its
-    // end; an event or piece whose time doesn't read is.
+    // end; an event or piece whose time doesn't read is. A piece of a theme in a lane a host
+    // ([TimelineTables#BY_HOST_HOW]) holds only its host's (else source's) events, its end shared only by its host's
+    // next piece.
     private static boolean inPiece(final Map<String, String> event,
                                    final Map<String, String> piece,
                                    final List<Map<String, String>> rows) {
+        final boolean byHost = TimelineTables.BY_HOST_HOW.equals(cell(piece, "how"));
+        if (byHost && !cell(piece, "lane").equals(NullSafe.nonBlankStringElse(cell(event, "host"),
+                cell(event, "source")))) {
+            return false;
+        }
         final Long time = millis(event.get("time"));
         final Long from = millis(piece.get("start"));
         final Long to = millis(piece.get("end"));
@@ -171,6 +178,7 @@ public final class SpanEvents {
                 .anyMatch(other -> other != piece && theme.equals(themeOf(other))
                                    && cell(other, "level").equals(cell(piece, "level"))
                                    && !MINOR_PART.equals(cell(other, "kind"))
+                                   && (!byHost || cell(other, "lane").equals(cell(piece, "lane")))
                                    && to.equals(millis(other.get("start"))));
         return inPiece(time, from, to, shared);
     }
