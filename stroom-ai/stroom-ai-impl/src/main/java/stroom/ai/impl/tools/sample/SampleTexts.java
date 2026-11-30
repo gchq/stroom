@@ -147,9 +147,9 @@ public final class SampleTexts {
     // A text a model sent with its line breaks escaped twice: one line holding at least two literal \n escapes, not
     // JSON as it is (whose \n are its own strings' escapes: seen in user testing, 2026-11-30, a JSON line holding an
     // escaped stack trace), which read with its escapes restored is records alike: every line JSON, XML, key=value
-    // pairs from its start, a time at its start, or as many of one delimiter. One-line data whose backslashes are its own (a
-    // Windows path such as C:\new\temp in a key=value, CSV or XML record) restores to lines unlike each other, and
-    // is read as it is. Decided with the user (2026-11-30): refused, never repaired, so no text is silently changed.
+    // pairs from its start, a time at its start, or as many of one delimiter. One-line data whose backslashes are
+    // its own (a Windows path such as C:\new\temp in a key=value, CSV or XML record) restores to lines unlike each
+    // other, and is read as it is. Decided with the user (2026-11-30): refused, never repaired, so no text is silently changed.
     private static String escapedTwice(final String text, final String name) {
         final String stripped = ToolText.strip(text);
         if (stripped.indexOf('\n') >= 0 || stripped.indexOf('\r') >= 0 || ToolText.count(stripped, "\\n") < 2
