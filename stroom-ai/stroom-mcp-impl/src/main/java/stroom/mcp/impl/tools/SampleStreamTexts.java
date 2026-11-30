@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
@@ -122,6 +123,10 @@ class SampleStreamTexts {
             throw new ToolRefusal("No event of the sample could be sampled: " + String.join("; ", notes) + ". "
                                   + "Upload a sample of shorter events, or have ai.sampling.maxEventChars raised.");
         }
+        if (texts.isEmpty()) {
+            throw new ToolRefusal("The sample streams hold no text: " + String.join("; ", notes) + ". Give "
+                                  + "stream_ids of streams that hold the source's records.");
+        }
         return new Texts(texts, notes, cut, skipped);
     }
 
@@ -166,6 +171,15 @@ class SampleStreamTexts {
             if ((sample.mode() == PartSampler.Mode.JSON_ARRAY || sample.mode() == PartSampler.Mode.XML)
                 && sample.events() == 0 && !sample.whole()) {
                 read.notes().add(name + ": no event of it is in the sample");
+                continue;
+            }
+            if (ToolText.isBlank(sample.text())) {
+                // Stream text skips the checks a model's sample has (it is read as it is), so a blank part would
+                // reach the draft as a text of no records (stream-paths audit, 2026-11-30). A part whose events
+                // were all too long is said already.
+                if (sample.skipped().count() == 0) {
+                    read.notes().add(name + ": no text (blank), left out of the sample");
+                }
                 continue;
             }
             read.texts().put(name, sample.text());

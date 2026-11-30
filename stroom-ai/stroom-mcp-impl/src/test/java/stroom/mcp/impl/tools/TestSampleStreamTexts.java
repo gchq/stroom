@@ -246,6 +246,31 @@ class TestSampleStreamTexts {
         assertThat(texts.notes()).anySatisfy(note -> assertThat(note).startsWith("stream 9 is sampled in part"));
     }
 
+    @Test
+    void aBlankPartIsLeftOutAndSaidAndTheOtherPartsAreRead() {
+        // Stream text skips the checks a model's sample has, so a blank part reached the draft as a text of no
+        // records (stream-paths audit, 2026-11-30): left out and said instead.
+        final StreamReader reader = stream(3, part -> part == 1
+                ? " \r\n\n"
+                : "a=1 b=" + part + "\n");
+
+        final SampleStreamTexts.Texts texts = sampleTexts(reader, new AiConfig()).read(List.of(STREAM));
+
+        assertThat(texts.texts()).containsOnlyKeys("stream 9 part 0", "stream 9 part 2");
+        assertThat(texts.notes()).contains("stream 9 part 1: no text (blank), left out of the sample");
+    }
+
+    @Test
+    void aSampleOfBlankPartsOnlyIsRefusedSayingSo() {
+        final StreamReader reader = stream(2, part -> "\n");
+
+        assertThatThrownBy(() -> sampleTexts(reader, new AiConfig()).read(List.of(STREAM)))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("The sample streams hold no text")
+                .hasMessageContaining("stream 9 part 0: no text (blank), left out of the sample")
+                .hasMessageContaining("stream 9 part 1: no text (blank), left out of the sample");
+    }
+
     // A stream of `parts` parts sampled from their texts.
     private static StreamReader stream(final int parts, final IntFunction<String> partText) {
         final StreamReader reader = Mockito.mock(StreamReader.class);
