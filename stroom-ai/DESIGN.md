@@ -1630,7 +1630,8 @@ is the user's choice.
   most of the answer's time): gantt_chart and activity_timeline's ready chart keep the block with the tool result
   (`ToolResultRecord.charts`, by a content hash id) and give the agent `[chart:<id>]` to place; the chat expands each
   marker before rendering (`AiChartMarkers`), from the TOOL_RESULT messages it already has; the e2e week's ready chart
-  went from 5,569 characters to 20.
+  went from 5,569 characters to 20. A ready chart that fails to draw or read back, for any reason, is dropped, not
+  the call (2026-12-01): the result gives its gantt_chart arguments, and gantt_chart says why.
 * **Reruns read less, and a useful default period (2026-11-28, chat 197)**: each event's Events XML facts (its
   classification and its values at the paths any step reads; never the XML itself) are kept with the chat in
   `<timeline folder>/events-xml-cache.jsonl` by StreamId:EventId (`TimelineXmlCache`, `EventXmlFacts`), so a rerun or
@@ -1853,23 +1854,25 @@ is the user's choice.
   * An event opened from a chart's tooltip or a bar's events dialog opens in a data dialog over the chat, not a tab
     (decided by the user 2026-11-29: with the chat docked as a tab, opening the event's tab hid the chat, so its
     pinned tooltip or the events dialog closed at the click); links in an answer's text still open in tabs.
-* **Event columns (decided by the user 2026-11-30)**: the events grid can show any column of the timeline's
-  events.csv, not only Time, Event, Type, Host, Account and Object (still the defaults, in that order); columns a
-  default always shows are left out (time, label, type, host, account, title), kind and object are columns of their
-  own, other names made readable (`classified_by` "Classified by", `StreamId` "Stream Id", dotted paths as written).
-  A Columns button beside the filter button ("Choose columns") opens a popup: a tick per column, listed in the
-  events table's order whichever are shown (a tick never moves one; user 2026-12-01), and Reset to default (the
-  six, default widths); at least one stays shown. Shown columns are ordered by dragging their headings, as a
-  dashboard table's (MyDataGrid's move; asked for by the user 2026-12-01 in place of up/down); Open isn't
-  movable and a column dropped after it goes last of those shown. An events.csv column whose heading would read as a
-  default's (ignoring case) gets " (raw)" (numbered if taken), e.g. `object` "Object (raw)" beside Object (title,
-  else object); ids unchanged. Each cell has Stroom's hover copy icon (CopyTextCell), copying its value; Open has
-  none. The dialog's title is "Events of <bar>" (no counts) and its note line holds only why there are no events or
-  why times are in UTC, hidden when empty: the pager gives the counts (user 2026-12-01). The choice (shown columns in order,
-  and the widths a resize gives) is kept in the browser's localStorage under `stroom.askStroomAi.eventColumns` for
-  every chat; a saved column a timeline doesn't have is skipped but kept for others; a column never seen is hidden
-  unless it is one of the six; blocked or unreadable storage gives the defaults silently. Any column is sorted,
-  text-filtered and value-filtered by the server (by column id); a column hidden has its filters and sort cleared.
+* **Event columns (decided by the user 2026-11-30)**: the events grid can show any column of the timeline's events.csv,
+  not only Time, Event, Type, Host, Account and Object (still the defaults, in that order); columns a default always
+  shows are left out (time, label, type, host, account, title), kind and object are columns of their own, other names
+  made readable (`classified_by` "Classified by", `StreamId` "Stream Id", dotted paths as written). A Columns button
+  beside the filter button ("Choose columns") opens a popup: a tick per column, listed in the events table's order
+  whichever are shown (a tick never moves one; user 2026-12-01), and Reset to default (the six, default widths); at
+  least one stays shown. Shown columns are ordered by dragging their headings, as a dashboard table's (MyDataGrid's
+  move; asked for by the user 2026-12-01 in place of up/down); Open isn't movable and a column dropped after it goes
+  last of those shown. Headings are told apart ignoring case, in the first one's case (user 2026-12-01): an events.csv
+  column whose heading would read as a default's gets " (raw)" (numbered if taken), e.g. `object` "Object (raw)" beside
+  Object (title, else object), `TIME` "Time (raw)"; one reading as an earlier other column's is numbered (`source`,
+  `SOURCE`: "Source", "Source 2"); ids unchanged. Each cell has Stroom's hover copy icon (CopyTextCell), copying its
+  value; Open has none. The dialog's title is "Events of <bar>" (no counts) and its note line holds only why there are
+  no events or why times are in UTC, hidden when empty: the pager gives the counts (user 2026-12-01); a task's tooltip's
+  Contains gives each child's count once (its name's own count dropped). The choice (shown columns in order, and the
+  widths a resize gives) is kept in the browser's localStorage under `stroom.askStroomAi.eventColumns` for every chat; a
+  saved column a timeline doesn't have is skipped but kept for others; a column never seen is hidden unless it is one of
+  the six; blocked or unreadable storage gives the defaults silently. Any column is sorted, text-filtered and
+  value-filtered by the server (by column id); a column hidden has its filters and sort cleared.
 * **Events grid and lane drill-down (decided by the user 2026-11-29)**: a bar's events open in Stroom's paged grid (100
   a page, counts in the pager): Time (in the chart's zone: the user's own where it has the title's offsets
   at the events' times, else a single offset as it is, else UTC, said so), Event, Type, Host, Account, Object, Open;
