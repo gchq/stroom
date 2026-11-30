@@ -134,19 +134,32 @@ class TestAiSpanEventsGrid {
     }
 
     @Test
-    void theNoteSaysHowManyThereAreHowManyPassTheFiltersAndWhyTimesAreInUtc() {
-        assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(LINKED), 1_204, null)))
-                .isEqualTo("1204 events.");
-        assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(LINKED), 1, null))).isEqualTo("1 event.");
+    void theNoteSaysOnlyWhyTimesAreInUtcOrWhyThereAreNoneThePagerCountingThem() {
+        // Asked for by the user 2026-12-01: the note's count said again what the pager says.
+        assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(LINKED), 1_204, null))).isEmpty();
+        assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(LINKED), 1, null))).isEmpty();
         assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(), List.of(LINKED), 1_204, 12, 0, "UTC",
                 "The chart doesn't say its time zone, so times are in UTC.", null)))
-                .isEqualTo("12 of 1204 events. The chart doesn't say its time zone, so times are in UTC.");
+                .isEqualTo("The chart doesn't say its time zone, so times are in UTC.");
+        // None passing the filters: the pager says so.
         assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(), List.of(), 4, 0, 0, "UTC", null, null)))
-                .isEqualTo("0 of 4 events.");
+                .isEmpty();
         assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(), 0, "No events of s9 are in it.")))
                 .isEqualTo("No events of s9 are in it.");
         assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(), 0, null))).isEqualTo("No events.");
-        assertThat(AiSpanEventsPresenter.caption(OF)).isEqualTo("Events of View mail: 3 events");
+    }
+
+    @Test
+    void theCaptionNamesTheBarWithoutItsCounts() {
+        // Asked for by the user 2026-12-01: the bar's name ends in its count, and the caption said it again.
+        assertThat(AiSpanEventsPresenter.caption(new AiGanttInteraction.EventsOf("/t.csv", "s1",
+                "Edit finance spreadsheets (5 events)", 5, null))).isEqualTo("Events of Edit finance spreadsheets");
+        assertThat(AiSpanEventsPresenter.caption(new AiGanttInteraction.EventsOf("/t.csv", "s1",
+                "View mail.pst (1 event)", 1, null))).isEqualTo("Events of View mail.pst");
+        // A name ending in no count is kept whole, a bracket of its own too.
+        assertThat(AiSpanEventsPresenter.caption(OF)).isEqualTo("Events of View mail");
+        assertThat(AiSpanEventsPresenter.caption(new AiGanttInteraction.EventsOf("/t.csv", "s1",
+                "Logon (ws-1)", 0, null))).isEqualTo("Events of Logon (ws-1)");
     }
 
     @Test
@@ -187,8 +200,8 @@ class TestAiSpanEventsGrid {
 
         assertThat(grid.show("source", true)).isTrue();
         assertThat(grid.show("source", true)).isFalse();
-        assertThat(grid.move("source", -1)).isTrue();
-        assertThat(grid.move("TIME", -1)).isFalse();
+        // Its heading dropped before Object's.
+        assertThat(grid.move(6, 5)).isTrue();
         assertThat(grid.shownIds()).containsExactly("TIME", "EVENT", "TYPE", "HOST", "ACCOUNT", "source", "OBJECT");
         assertThat(grid.sort("source", SortDirection.ASCENDING)).isTrue();
         grid.select("source", ColumnValueSelection.builder().values(Set.of("Proxy")).invert(true).build());
@@ -206,7 +219,40 @@ class TestAiSpanEventsGrid {
         assertThat(grid.show("OBJECT", false)).isFalse();
         assertThat(grid.shownIds()).containsExactly("OBJECT");
         assertThat(grid.options().get(0)).isEqualTo(new AiSpanEventsGrid.ColumnOption("OBJECT", "Object", true,
-                false, false, false));
+                false));
+        // One column shown: nowhere to move it.
+        assertThat(grid.move(0, 0)).isFalse();
+        assertThat(grid.move(0, 1)).isFalse();
+    }
+
+    @Test
+    void aHeadingDraggedMovesItsColumnWhereItIsDroppedAsADashboardTablesDoes() {
+        // Asked for by the user 2026-12-01, in place of the Columns popup's up and down. The drop is told as
+        // MyDataGrid#moveColumn tells it: the index of the column it goes before, counted before the move.
+        final AiSpanEventsGrid grid = grid();
+        grid.setAvailable(FIELDS);
+
+        // Time dropped before Host: after Type.
+        assertThat(grid.move(0, 3)).isTrue();
+        assertThat(grid.shownIds()).containsExactly("EVENT", "TYPE", "TIME", "HOST", "ACCOUNT", "OBJECT");
+        // Object dropped first.
+        assertThat(grid.move(5, 0)).isTrue();
+        assertThat(grid.shownIds()).containsExactly("OBJECT", "EVENT", "TYPE", "TIME", "HOST", "ACCOUNT");
+        // Dropped just before or just after itself: no move.
+        assertThat(grid.move(2, 2)).isFalse();
+        assertThat(grid.move(2, 3)).isFalse();
+        // Dropped after the events' links (past those shown): last of those shown.
+        assertThat(grid.move(1, 7)).isTrue();
+        assertThat(grid.shownIds()).containsExactly("OBJECT", "TYPE", "TIME", "HOST", "ACCOUNT", "EVENT");
+        assertThat(grid.move(5, 6)).isFalse();
+        // The events' links, or no column at all, aren't moved.
+        assertThat(grid.move(6, 0)).isFalse();
+        assertThat(grid.move(-1, 0)).isFalse();
+        assertThat(grid.move(0, -1)).isFalse();
+        assertThat(grid.shownIds()).containsExactly("OBJECT", "TYPE", "TIME", "HOST", "ACCOUNT", "EVENT");
+        // The popup lists those shown in the order dragged to.
+        assertThat(grid.options()).extracting(AiSpanEventsGrid.ColumnOption::id)
+                .startsWith("OBJECT", "TYPE", "TIME", "HOST", "ACCOUNT", "EVENT", "source");
     }
 
     @Test
@@ -238,7 +284,8 @@ class TestAiSpanEventsGrid {
         grid.setAvailable(FIELDS);
         grid.show("source", true);
         grid.show(AiSpanEventColumn.TYPE.getId(), false);
-        grid.move("source", -1);
+        // Source's heading dragged before Object's.
+        assertThat(grid.move(5, 4)).isTrue();
         grid.resize("source", 90);
         // A width the user gives a column is kept, and only theirs.
         grid.resize("nowhere", 90);

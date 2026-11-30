@@ -30,8 +30,9 @@ import com.gwtplatform.mvp.client.ViewImpl;
 
 import java.util.function.Consumer;
 
-/// The events dialog's view: the note of how many events there are, then the grid in its pager filling the rest
-/// of the dialog; a click on an event's link passed on (to the chat's link handling), never followed.
+/// The events dialog's view: the note of why there are no events or why their times are in UTC (no line where
+/// there is none), then the grid in its pager filling the rest of the dialog; a click on an event's link passed on
+/// (to the chat's link handling), never followed.
 public class AiSpanEventsViewImpl extends ViewImpl implements AiSpanEventsView {
 
     private final FlowPanel panel = new FlowPanel();

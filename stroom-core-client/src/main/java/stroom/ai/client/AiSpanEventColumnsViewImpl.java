@@ -17,9 +17,7 @@
 package stroom.ai.client;
 
 import stroom.ai.client.AiSpanEventColumnsPresenter.AiSpanEventColumnsView;
-import stroom.svg.shared.SvgImage;
 import stroom.widget.button.client.Button;
-import stroom.widget.button.client.InlineSvgButton;
 import stroom.widget.tickbox.client.view.CustomCheckBox;
 
 import com.google.gwt.user.client.ui.FlowPanel;
@@ -29,8 +27,8 @@ import com.gwtplatform.mvp.client.ViewImpl;
 import java.util.List;
 import java.util.function.BiConsumer;
 
-/// The Columns popup's view: a row a column (its tick and name, then its up and down buttons, for those shown),
-/// scrolled where there are many, and "Reset to default" below them.
+/// The Columns popup's view: a row a column (its tick and name), scrolled where there are many, and "Reset to
+/// default" below them.
 public class AiSpanEventColumnsViewImpl extends ViewImpl implements AiSpanEventColumnsView {
 
     /// The reset button's text.
@@ -39,8 +37,6 @@ public class AiSpanEventColumnsViewImpl extends ViewImpl implements AiSpanEventC
     private final FlowPanel panel = new FlowPanel();
     private final FlowPanel rows = new FlowPanel();
     private BiConsumer<String, Boolean> onShow = (id, show) -> {
-    };
-    private BiConsumer<String, Integer> onMove = (id, by) -> {
     };
     private Runnable onReset = () -> {
     };
@@ -76,16 +72,11 @@ public class AiSpanEventColumnsViewImpl extends ViewImpl implements AiSpanEventC
     }
 
     @Override
-    public void setOnMove(final BiConsumer<String, Integer> onMove) {
-        this.onMove = onMove;
-    }
-
-    @Override
     public void setOnReset(final Runnable onReset) {
         this.onReset = onReset;
     }
 
-    // A column's row: its tick (the last shown can't be unticked), and up and down for one shown.
+    // A column's row: its tick (the last shown can't be unticked).
     private Widget row(final AiSpanEventsGrid.ColumnOption option) {
         final FlowPanel row = new FlowPanel();
         row.setStyleName("ai-span-event-columns-row");
@@ -99,23 +90,6 @@ public class AiSpanEventColumnsViewImpl extends ViewImpl implements AiSpanEventC
         tick.addStyleName("ai-span-event-columns-tick");
         tick.addValueChangeHandler(event -> onShow.accept(option.id(), Boolean.TRUE.equals(event.getValue())));
         row.add(tick);
-        if (option.shown()) {
-            row.add(button(SvgImage.UP, "Move up", option.canMoveUp(), () -> onMove.accept(option.id(), -1)));
-            row.add(button(SvgImage.DOWN, "Move down", option.canMoveDown(), () -> onMove.accept(option.id(), 1)));
-        }
         return row;
-    }
-
-    private static InlineSvgButton button(final SvgImage icon,
-                                          final String title,
-                                          final boolean enabled,
-                                          final Runnable onClick) {
-        final InlineSvgButton button = new InlineSvgButton();
-        button.setSvg(icon);
-        button.setTitle(title);
-        button.setEnabled(enabled);
-        button.addStyleName("ai-span-event-columns-move");
-        button.addClickHandler(event -> onClick.run());
-        return button;
     }
 }

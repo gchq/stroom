@@ -20,11 +20,13 @@ import stroom.ai.client.AiSpanEventsPresenter.AiSpanEventsView;
 import stroom.ai.shared.AiSpanEvent;
 import stroom.ai.shared.AiSpanEvents;
 import stroom.ai.shared.GetAiSpanEventValuesRequest;
+import stroom.ai.shared.MermaidGantt;
 import stroom.dashboard.client.table.ColumnValuesDataSupplier;
 import stroom.dashboard.client.table.ColumnValuesFilterPresenter;
 import stroom.dashboard.client.table.FilterCellManager;
 import stroom.dashboard.shared.ColumnValues;
 import stroom.data.client.presenter.RestDataProvider;
+import stroom.data.grid.client.ColSpec;
 import stroom.data.grid.client.Heading;
 import stroom.data.grid.client.HeadingListener;
 import stroom.data.grid.client.MyDataGrid;
@@ -35,6 +37,7 @@ import stroom.query.api.ColumnFilter;
 import stroom.query.api.ColumnValueSelection;
 import stroom.query.api.Sort.SortDirection;
 import stroom.svg.shared.SvgImage;
+import stroom.util.client.DataGridUtil;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.PageResponse;
 import stroom.util.shared.ResultPage;
@@ -54,7 +57,7 @@ import stroom.widget.util.client.ElementUtil;
 import stroom.widget.util.client.Rect;
 
 import com.google.gwt.cell.client.AbstractCell;
-import com.google.gwt.cell.client.TextCell;
+import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
@@ -77,11 +80,13 @@ import java.util.function.Supplier;
 /// [AiSpanEventsGrid#PAGE_SIZE]), each column sorted from its heading's menu and filtered as a dashboard table's
 /// are (the text its values contain, typed below its name once the toolbar's filter button shows the filter row,
 /// and the values ticked in its list of values, Stroom's own [ColumnValuesFilterPresenter]), paged, sorted and
-/// filtered by the server; a note of how many there are and how many pass the filters; their times in the chart's
-/// zone. Each event opens in Stroom as the chart's markers do, the dialog kept open. Its columns are the user's
-/// choice of every column the events have (decided by the user 2026-11-30), from the Columns button beside the
-/// filter button ([AiSpanEventColumnsPresenter]), with the widths they gave them, remembered for every chat
-/// ([AiSpanEventColumnChoice]).
+/// filtered by the server, the pager saying how many there are; their times in the chart's zone. Each cell's value
+/// is copied from the copy icon shown on hover, as in Stroom's other grids
+/// ([stroom.data.client.presenter.CopyTextCell], asked for by the user 2026-12-01). Each event opens in Stroom as
+/// the chart's markers do, the dialog kept open. Its columns are the user's choice of every column the events have
+/// (decided by the user 2026-11-30), from the Columns button beside the filter button
+/// ([AiSpanEventColumnsPresenter]), ordered by dragging their headings as a dashboard table's are (asked for by the
+/// user 2026-12-01), with the widths they gave them, remembered for every chat ([AiSpanEventColumnChoice]).
 public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
     private static final int INITIAL_WIDTH = 1100;
@@ -129,13 +134,15 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         dataGrid.addStyleName("ai-span-events-grid");
         dataGrid.setHeadingListener(headings);
         dataGrid.setAllowHeaderSelection(true);
-        dataGrid.setAllowMove(false);
+        // The columns chosen are ordered by dragging their headings, as a dashboard table's are (asked for by the
+        // user 2026-12-01).
+        dataGrid.setAllowMove(true);
         drawColumns();
         // The dashboard table's button showing or hiding the row of its columns' text filters, in the toolbar above
         // the grid (asked for by the user 2026-11-29: shown by default they crowded the headings).
         filterButton.setSvg(SvgImage.FILTER);
         pagerView.addButton(filterButton);
-        // Beside it, the button choosing the columns shown and their order (decided by the user 2026-11-30).
+        // Beside it, the button choosing the columns shown (decided by the user 2026-11-30).
         columnsButton.setSvg(SvgImage.TABLE);
         columnsButton.setTitle(AiSpanEventsGrid.CHOOSE_COLUMNS);
         pagerView.addButton(columnsButton);
@@ -195,10 +202,11 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     }
 
     /// @param of The bar.
-    /// @return The dialog's caption: the bar's events by name, with the count the chart gives, e.g.
-    /// "Events of View mail.pst: 11 events" (the events tier, one per event in Stroom).
+    /// @return The dialog's caption: the bar's events by its name, without the count of events the name ends in,
+    /// e.g. "Events of View mail.pst" for the bar `View mail.pst (11 events)` (asked for by the user 2026-12-01: the
+    /// caption said the count twice, and the pager says it).
     static String caption(final AiGanttInteraction.EventsOf of) {
-        return "Events of " + of.name() + ": " + AiGanttTooltips.eventCount(Math.max(0, of.events()));
+        return "Events of " + MermaidGantt.withoutCount(of.name());
     }
 
     // Reads a page, as the grid asks for it: its note and the times' heading from what it says.
@@ -253,8 +261,9 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         }
     }
 
-    // The grid's columns made again as the grid holds them: those shown, in order, at their widths, then the events'
-    // links.
+    // The grid's columns made again as the grid holds them: those shown, in order, at their widths, each value with
+    // its copy icon shown on hover; then the events' links, not moved by a drag (they aren't a column chosen) and
+    // with no copy icon.
     private void drawColumns() {
         for (final com.google.gwt.user.cellview.client.Column<AiSpanEvent, ?> column : drawn) {
             dataGrid.removeColumn(column);
@@ -262,14 +271,8 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         drawn.clear();
         for (final String id : grid.shownIds()) {
             final com.google.gwt.user.cellview.client.Column<AiSpanEvent, String> column =
-                    new com.google.gwt.user.cellview.client.Column<AiSpanEvent, String>(new TextCell()) {
-                        @Override
-                        public String getValue(final AiSpanEvent event) {
-                            return event == null
-                                    ? null
-                                    : event.get(id);
-                        }
-                    };
+                    DataGridUtil.copyTextColumnBuilder((AiSpanEvent event) -> event.get(id), getEventBus())
+                            .build();
             dataGrid.addResizableColumn(column, new AiSpanEventsHeader(() -> grid.column(id), headings),
                     grid.width(id));
             drawn.add(column);
@@ -281,7 +284,13 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
                         return event;
                     }
                 };
-        dataGrid.addResizableColumn(open, AiSpanEventsGrid.OPEN_HEADING, OPEN_WIDTH);
+        dataGrid.addColumn(ColSpec.<AiSpanEvent>builder()
+                .column(open)
+                .name(AiSpanEventsGrid.OPEN_HEADING)
+                .resizable(true)
+                .movable(false)
+                .width(OPEN_WIDTH)
+                .build());
         drawn.add(open);
         dataGrid.redrawHeaders();
         dataGrid.redraw();
@@ -340,13 +349,15 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
     // --------------------------------------------------------------------------------
 
 
-    /// The dialog's view: the note of how many events there are, and the grid's pager below it.
+    /// The dialog's view: the note of why there are no events or why their times are in UTC, where there is one, and
+    /// the grid's pager below it.
     public interface AiSpanEventsView extends View {
 
         /// @param view The grid, in its pager.
         void setDataView(View view);
 
-        /// @param note How many events there are ([AiSpanEventsGrid#note]).
+        /// @param note Why there are no events or why their times are in UTC ([AiSpanEventsGrid#note]), or empty for
+        ///             none.
         void setNote(String note);
 
         /// @param onLink Opens a link clicked in the grid (its `href`), never followed.
@@ -387,12 +398,19 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
         @Override
         public void onMoveStart(final NativeEvent event, final Supplier<Heading> headingSupplier) {
-            // Columns aren't moved.
+            // A heading dragged (or a column resized), as a dashboard table's: its menu and list of values hidden,
+            // as the columns they are for may move.
+            if (menuColumn != -1) {
+                HideMenuEvent.builder().fire(AiSpanEventsPresenter.this);
+            }
+            if (valuesColumn != -1) {
+                valuesFilterPresenter.hide();
+            }
         }
 
         @Override
         public void onMoveEnd(final NativeEvent event, final Supplier<Heading> headingSupplier) {
-            // Columns aren't moved.
+            // The move itself is told by moveColumn.
         }
 
         @Override
@@ -450,7 +468,11 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
         @Override
         public void moveColumn(final int fromIndex, final int toIndex) {
-            // Columns aren't moved.
+            // A heading dropped, as a dashboard table's (MyDataGrid's MoveHandle): the order saved for every chat. The
+            // grid moves its own column after this, so its columns are drawn again once it has, as the grid holds
+            // them: a column dropped after the events' links goes before them.
+            grid.move(fromIndex, toIndex);
+            Scheduler.get().scheduleDeferred(AiSpanEventsPresenter.this::drawColumns);
         }
 
         @Override

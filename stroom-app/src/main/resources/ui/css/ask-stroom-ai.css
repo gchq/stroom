@@ -3046,6 +3046,11 @@ a.ai-stroom-link::after {
     color: var(--control__text-color--disabled);
 }
 
+/* No note (the pager says how many events there are): no line for it. */
+.ai-span-events-note:empty {
+    display: none;
+}
+
 .ai-span-events-data {
     position: relative;
     flex: 1 1 auto;
@@ -3094,6 +3099,20 @@ a.ai-stroom-link::after {
     flex: 1 0 auto;
 }
 
+/* A cell's value and its copy icon shown on hover (Stroom's CopyTextCell): the value cut short with an ellipsis
+   where the column is narrow, the icon kept. */
+.ai-span-events-grid .docRefLinkContainer > * {
+    flex: 0 0 auto;
+}
+
+.ai-span-events-grid .docRefLinkContainer > .docRefLinkText {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .ai-span-events-link {
     color: var(--link__text-color);
     text-decoration: underline;
@@ -3101,8 +3120,8 @@ a.ai-stroom-link::after {
     white-space: nowrap;
 }
 
-/* The Columns popup of the events grid (AiSpanEventColumnsPresenter): a row a column, its tick and name, then up
-   and down for one shown; scrolled where there are many; "Reset to default" below. */
+/* The Columns popup of the events grid (AiSpanEventColumnsPresenter): a row a column, its tick and name; scrolled
+   where there are many; "Reset to default" below. */
 .ai-span-event-columns {
     box-sizing: border-box;
     display: flex;
@@ -3133,10 +3152,6 @@ a.ai-stroom-link::after {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.ai-span-event-columns-move {
-    flex: 0 0 auto;
 }
 
 .ai-span-event-columns-reset {

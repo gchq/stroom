@@ -38,11 +38,13 @@ import java.util.Map;
 /// a paged, sortable, filterable grid, as a dashboard table): a column a column of the events ([AiSpanEventField]),
 /// each as a dashboard table's column (Stroom's own [Column], its sort, its text filter and its ticked values), one
 /// sorted at a time, the row of their text filters hidden until the filter button shows it; the request of a page
-/// of them, the note of how many there are, and each event's link. Every column of the events can be shown
-/// (decided by the user 2026-11-30), the user choosing which and their order with the Columns button, the six
-/// default ones ([AiSpanEventColumn]) until they do; their choice and the widths they give columns are remembered
-/// for every chat ([AiSpanEventColumnChoice]). A column hidden has its filters and sort cleared, so none applies
-/// unseen. Plain Java, so it can be tested; the browser's side is the presenter's.
+/// of them, the note of why there are none or why their times are in UTC, and each event's link. Every column of
+/// the events can be shown (decided by the user 2026-11-30), the user choosing which with the Columns button, the
+/// six default ones ([AiSpanEventColumn]) until they do, and their order by dragging their headings as a dashboard
+/// table's are (asked for by the user 2026-12-01, in place of the popup's up and down); their choice, order and the
+/// widths they give columns are remembered for every chat ([AiSpanEventColumnChoice]). A column hidden has its
+/// filters and sort cleared, so none applies unseen. Plain Java, so it can be tested; the browser's side is the
+/// presenter's.
 final class AiSpanEventsGrid {
 
     /// The events a page shows.
@@ -177,16 +179,15 @@ final class AiSpanEventsGrid {
     }
 
     /// @return Every column the events have, for the Columns popup: those shown first, in order, then the others
-    /// in the table's order; each saying whether it may be hidden (not the last shown) or moved up or down.
+    /// in the table's order; each saying whether it may be hidden (not the last shown).
     List<ColumnOption> options() {
         final List<ColumnOption> options = new ArrayList<>();
-        for (int i = 0; i < shown.size(); i++) {
-            final String id = shown.get(i);
-            options.add(new ColumnOption(id, nameOf(id), true, shown.size() > 1, i > 0, i < shown.size() - 1));
+        for (final String id : shown) {
+            options.add(new ColumnOption(id, nameOf(id), true, shown.size() > 1));
         }
         for (final AiSpanEventField field : available) {
             if (!shown.contains(field.getId())) {
-                options.add(new ColumnOption(field.getId(), field.getName(), false, false, false, false));
+                options.add(new ColumnOption(field.getId(), field.getName(), false, false));
             }
         }
         return options;
@@ -212,19 +213,27 @@ final class AiSpanEventsGrid {
         return true;
     }
 
-    /// Moves a column shown up (earlier) or down (later) a place, and saves the choice.
+    /// Moves a column shown to where its heading was dropped, as a dashboard table's heading is dragged
+    /// ([stroom.data.grid.client.MyDataGrid#moveColumn]), and saves the choice. A column dropped past the last shown
+    /// (after the events' links, which aren't a column chosen) goes last of those shown.
     ///
-    /// @param id A column's id.
-    /// @param by -1 to move it up, 1 down.
-    /// @return True if it moved.
-    boolean move(final String id, final int by) {
-        final int from = shown.indexOf(id);
-        final int to = from + by;
-        if (from < 0 || to < 0 || to >= shown.size()) {
+    /// @param from The index of the column moved, among those shown.
+    /// @param to   Where it was dropped: the index of the column it goes before, counted before the move; the count
+    ///             of those shown, or more, for after the last.
+    /// @return True if the order of the columns shown changed.
+    boolean move(final int from, final int to) {
+        if (from < 0 || from >= shown.size() || to < 0) {
             return false;
         }
-        shown.remove(from);
-        shown.add(to, id);
+        final int before = Math.min(to, shown.size());
+        final int at = before > from
+                ? before - 1
+                : before;
+        if (at == from) {
+            return false;
+        }
+        final String id = shown.remove(from);
+        shown.add(at, id);
         save();
         return true;
     }
@@ -402,20 +411,17 @@ final class AiSpanEventsGrid {
     }
 
     /// @param events A page of a bar's events.
-    /// @return How many there are, "12 events", or how many pass the filters of them, "3 of 12 events"; then why
-    /// the times are in UTC where they aren't the chart's; or why there are none.
+    /// @return Why the times are in UTC where they aren't the chart's; or why there are none; else empty, the
+    /// pager saying how many there are (asked for by the user 2026-12-01: the note's count said it again).
     static String note(final AiSpanEvents events) {
         if (events.getTotal() == 0) {
             return events.getMessage() == null
                     ? "No events."
                     : events.getMessage();
         }
-        final String count = events.getFiltered() < events.getTotal()
-                ? events.getFiltered() + " of " + AiGanttTooltips.eventCount(events.getTotal())
-                : AiGanttTooltips.eventCount(events.getTotal());
         return events.getZoneNote() == null
-                ? count + "."
-                : count + ". " + events.getZoneNote();
+                ? ""
+                : events.getZoneNote();
     }
 
     /// @param event An event.
@@ -499,18 +505,14 @@ final class AiSpanEventsGrid {
 
     /// A column as the Columns popup lists it.
     ///
-    /// @param id          Its id.
-    /// @param name        Its name.
-    /// @param shown       True if it is shown.
-    /// @param canHide     True if it may be hidden (shown, and not the last shown).
-    /// @param canMoveUp   True if it may be moved up (shown, and not the first).
-    /// @param canMoveDown True if it may be moved down (shown, and not the last).
+    /// @param id      Its id.
+    /// @param name    Its name.
+    /// @param shown   True if it is shown.
+    /// @param canHide True if it may be hidden (shown, and not the last shown).
     record ColumnOption(String id,
                         String name,
                         boolean shown,
-                        boolean canHide,
-                        boolean canMoveUp,
-                        boolean canMoveDown) {
+                        boolean canHide) {
 
     }
 }

@@ -34,10 +34,11 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 /// The Columns popup of the grid of a bar's events (decided by the user 2026-11-30), below its toolbar's Columns
-/// button: every column the events have, a tick to show or hide each and up and down to move those shown, and
-/// "Reset to default" back to the six default columns in their order and widths. Its changes are the grid's
-/// ([AiSpanEventsGrid#show], [AiSpanEventsGrid#move], [AiSpanEventsGrid#reset]), remembered for every chat, the
-/// grid drawn again after each.
+/// button: every column the events have, a tick to show or hide each, and "Reset to default" back to the six
+/// default columns in their order and widths. Those shown are ordered by dragging their headings in the grid, as a
+/// dashboard table's are (asked for by the user 2026-12-01, in place of up and down here). Its changes are the
+/// grid's ([AiSpanEventsGrid#show], [AiSpanEventsGrid#reset]), remembered for every chat, the grid drawn again
+/// after each.
 public class AiSpanEventColumnsPresenter extends MyPresenterWidget<AiSpanEventColumnsView> {
 
     private AiSpanEventsGrid grid;
@@ -51,7 +52,6 @@ public class AiSpanEventColumnsPresenter extends MyPresenterWidget<AiSpanEventCo
     public AiSpanEventColumnsPresenter(final EventBus eventBus, final AiSpanEventColumnsView view) {
         super(eventBus, view);
         view.setOnShow(this::onShow);
-        view.setOnMove(this::onMove);
         view.setOnReset(this::onResetToDefault);
     }
 
@@ -93,12 +93,6 @@ public class AiSpanEventColumnsPresenter extends MyPresenterWidget<AiSpanEventCo
         }
     }
 
-    private void onMove(final String id, final int by) {
-        if (grid != null && grid.move(id, by)) {
-            changed();
-        }
-    }
-
     private void onResetToDefault() {
         if (grid != null) {
             grid.reset();
@@ -115,7 +109,7 @@ public class AiSpanEventColumnsPresenter extends MyPresenterWidget<AiSpanEventCo
     // --------------------------------------------------------------------------------
 
 
-    /// The popup's view: a row a column, with its tick and its up and down buttons, and the reset button.
+    /// The popup's view: a row a column, with its tick, and the reset button.
     public interface AiSpanEventColumnsView extends View {
 
         /// @param options The columns, as the popup lists them ([AiSpanEventsGrid#options]).
@@ -123,9 +117,6 @@ public class AiSpanEventColumnsPresenter extends MyPresenterWidget<AiSpanEventCo
 
         /// @param onShow Told of a column ticked (true) or unticked (false), by its id.
         void setOnShow(BiConsumer<String, Boolean> onShow);
-
-        /// @param onMove Told of a column to move up (-1) or down (1), by its id.
-        void setOnMove(BiConsumer<String, Integer> onMove);
 
         /// @param onReset Told of "Reset to default".
         void setOnReset(Runnable onReset);
