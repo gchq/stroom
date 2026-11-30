@@ -186,6 +186,39 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
         assertThat(passedOverInProcessing(pipeline)).isEqualTo(text.lines().count() - inScope);
     }
 
+    @Test
+    void aOneRecordPartWhoseEventHoldsAnEscapedMultiLineValueIsCataloguedAsTheSurveyAndFetchReadIt() {
+        // Seen in user testing (2026-11-30): a shipper's JSON lines, a stream's part of one record whose event held
+        // an escaped stack trace; survey_feed and fetch_events read it, and every catalogue_event_types call refused
+        // "This starts as JSON but isn't valid JSON", the stream's text unescaped as if a model had sent it.
+        final String text = textResource(SAMPLE);
+        int n = 0;
+        // The record holding a stack trace, and the one holding a SOAP XML fragment logged with its line breaks.
+        for (final String marker : List.of("W-1042", "C-50211</clm:CaseId>\\\\n")) {
+            n++;
+            final String feed = "E2E-PEGA-ONE-" + n;
+            final String build = "pega-one-" + n;
+            final String record = text.lines().filter(line -> line.contains(marker)).findFirst().orElseThrow();
+            assertThat(record).as("a value over several lines, escaped inside event").contains("\\\\n");
+            createFeed("pega-one-src-" + n, feed);
+            final long stream = upload(feed, record + "\n");
+            json("start_build", args("build", build, "feeds", List.of(feed)));
+
+            final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build,
+                    "stream_ids", List.of(stream), "source_type_field", "none"));
+            assertThat(surveyed).containsEntry("records_read", 1L);
+            final Map<String, Object> fetched = json("fetch_events", args("streamId", stream, "firstRecord", 0,
+                    "recordCount", 1));
+            assertThat(jsonOf(fetched)).contains(marker.substring(0, 6));
+
+            final String reply = replyText(CATALOGUE, args("build", build, "stream_ids", List.of(stream)));
+            assertThat(reply).as("the catalogue's reading of the record").doesNotContain("isn't valid JSON");
+            final Map<String, Object> listed = json(CATALOGUE, args("build", build, "stream_ids", List.of(stream)));
+            assertThat(listed).containsEntry("status", "listed");
+            assertThat(jsonOf(listed.get("evidence"))).contains("logger_name");
+        }
+    }
+
     // The agent's catalogue: the security logger's four event types told by its eventType, the SOAP service's
     // three told by its message, every other logger's one.
     private static List<Map<String, Object>> catalogue() {

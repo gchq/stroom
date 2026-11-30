@@ -200,5 +200,36 @@ for i in range(600):
                              "fields": {"orig_rt": orig_ns, "collector": r.choice(["fwd-01", "fwd-02"]),
                                         "env": "prod"},
                              "event": json.dumps(inner)}))
+# Three App records after the rest, written without the seeded randomness so the records before them don't change:
+# each holds a value over several lines, escaped inside `event` (seen in user testing, 2026-11-30: a one-record part
+# whose record held an escaped stack trace was unescaped as a model's text and refused as not JSON). Two Java stack
+# traces, and a SOAP XML fragment logged with its line breaks.
+TRACE = ("java.lang.IllegalStateException: Work object W-1042 is locked by another requestor\n"
+         "\tat com.example.case.CaseLocks.acquire(CaseLocks.java:88)\n"
+         "\tat com.example.case.CaseService.update(CaseService.java:214)\n"
+         "\tat com.example.flow.FlowStep.run(FlowStep.java:57)")
+FRAGMENT = ("Request body:\n<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\">\n"
+            "  <soapenv:Body>\n    <clm:GetCaseStatus xmlns:clm=\"urn:example:clm:v2\">\n"
+            "      <clm:CaseId>C-50211</clm:CaseId>\n    </clm:GetCaseStatus>\n  </soapenv:Body>\n"
+            "</soapenv:Envelope>")
+MULTI_LINE = [
+    (EXEC, "ERROR", "Activity UpdateCase failed", {"stackTrace": TRACE}),
+    (DB, "INFO", FRAGMENT, {}),
+    (EXEC, "ERROR", "Activity ResolveCase failed", {"stackTrace": TRACE.replace("W-1042", "W-1077")}),
+]
+for n, (logger, level, message, more) in enumerate(MULTI_LINE):
+    t += dt.timedelta(seconds=2)
+    stamp = t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+    node, node_type = NODES[n % 2]
+    inner = {"@timestamp": stamp, "log_type": "App", "logger_name": logger, "level": level,
+             "thread_name": "http-nio-8080-exec-" + str(n + 1), "source_host": node, "nodeId": node,
+             "nodeType": node_type, "pegathread": "STANDARD", "app": "CustomerService",
+             "RequestorId": "H" + format(n + 1, "032X"), "userid": users[n],
+             "CorrelationId": str(uuid.UUID(int=n + 1)), "message": message}
+    inner.update(more)
+    lines.append(json.dumps({"time": int(t.timestamp() * 1000), "host": node, "service": "pega-platform",
+                             "fields": {"orig_rt": int(t.timestamp()) * 1_000_000_000, "collector": "fwd-01",
+                                        "env": "prod"},
+                             "event": json.dumps(inner)}))
 with open(f"{out}/pega-loggers.log", "w") as f:
     f.write("\n".join(lines) + "\n")
