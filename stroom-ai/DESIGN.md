@@ -1853,6 +1853,16 @@ is the user's choice.
   * An event opened from a chart's tooltip or a bar's events dialog opens in a data dialog over the chat, not a tab
     (decided by the user 2026-11-29: with the chat docked as a tab, opening the event's tab hid the chat, so its
     pinned tooltip or the events dialog closed at the click); links in an answer's text still open in tabs.
+* **Event columns (decided by the user 2026-11-30)**: the events grid can show any column of the timeline's
+  events.csv, not only Time, Event, Type, Host, Account and Object (still the defaults, in that order); columns a
+  default always shows are left out (time, label, type, host, account, title), kind and object are columns of their
+  own, other names made readable (`classified_by` "Classified by", `StreamId` "Stream Id", dotted paths as written).
+  A Columns button beside the filter button ("Choose columns") opens a popup: a tick per column, up/down for those
+  shown, Reset to default (the six, default widths); at least one stays shown. The choice (shown columns in order,
+  and the widths a resize gives) is kept in the browser's localStorage under `stroom.askStroomAi.eventColumns` for
+  every chat; a saved column a timeline doesn't have is skipped but kept for others; a column never seen is hidden
+  unless it is one of the six; blocked or unreadable storage gives the defaults silently. Any column is sorted,
+  text-filtered and value-filtered by the server (by column id); a column hidden has its filters and sort cleared.
 * **Events grid and lane drill-down (decided by the user 2026-11-29)**: a bar's events open in Stroom's paged grid (100
   a page, "N events" / "M of N events"): Time (in the chart's zone: the user's own where it has the title's offsets
   at the events' times, else a single offset as it is, else UTC, said so), Event, Type, Host, Account, Object, Open;
