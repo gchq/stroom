@@ -18,7 +18,6 @@ package stroom.data.store.impl.fs;
 
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FindDataVolumeCriteria;
-import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.data.store.impl.fs.standard.FsPathHelper;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.SimpleMeta;
@@ -104,6 +103,8 @@ class FsOrphanMetaFinder {
         return progress;
     }
 
+    /// @param minId The minimum meta ID to start the batch from.
+    /// @param maxId The maximum meta ID in the DB when the scan was started.
     private long scanBatch(final long minId,
                            final long maxId,
                            final Consumer<SimpleMeta> orphanConsumer,
@@ -114,7 +115,13 @@ class FsOrphanMetaFinder {
 
         final List<SimpleMeta> metaList = LOGGER.logDurationIfDebugEnabled(
                 () -> metaService.findBatch(minId, maxId, progress.getBatchSize()),
-                list -> LogUtil.message("Found {} meta records, minId: {}, maxId: {}", list.size(), minId, maxId));
+                list -> LogUtil.message("Found {} meta records, minId: {}, maxId: {}",
+                        list.size(), minId, maxId));
+
+        final long maxIdInBatch = metaList.stream()
+                .mapToLong(SimpleMeta::getId)
+                .max()
+                .orElse(minId);
 
         if (LOGGER.isDebugEnabled()) {
             logBatchToDebug(metaList);
@@ -127,11 +134,13 @@ class FsOrphanMetaFinder {
                     .collect(Collectors.toMap(SimpleMeta::getId, Function.identity()));
 
             // No PageRequest as we are limiting the results by the meta IDs.
+            // Orphan finder only works with standard volumes
             final FindDataVolumeCriteria volumeCriteria = new FindDataVolumeCriteria(
                     null,
                     null,
                     Selection.selectAll(),
-                    new Selection<>(false, metaIdToMetaMap.keySet()));
+                    new Selection<>(false, metaIdToMetaMap.keySet()),
+                    null);
 
             // Now get all the volume paths for our batch of meta IDs to save hitting the
             // DB for each one. Can't do all this in one sql with a join a meta is in a logically
@@ -140,86 +149,95 @@ class FsOrphanMetaFinder {
                     () -> dataVolumeService.find(volumeCriteria),
                     resultPage -> LogUtil.message("Found {} dataVolumes", resultPage.size()));
 
-            final List<DataVolume> dataVolumes = volumeResultPage.getValues();
-            final Map<String, Map<Path, Set<Path>>> localDirListingMap = new HashMap<>();
-            final IterationTimer getRootPathIterationTimer = DurationTimer.newIterationTimer();
+            // If all the meta IDs are in non-standard volumes then there is nothing to do
+            if (volumeResultPage.hasItems()) {
 
-            // DataVolume is 1:1 with SimpleMeta
-            // First pass to build a picture of the file contents of all the parent dirs as we are
-            // expecting/hoping for lots of the metas to share common parent dirs.
-            // The hope is that it is cheaper to list the root files in N parent dirs, where N < batch size,
-            // then see if that list contains each meta root file, rather than hitting the FS for each meta
-            // root file to check existence.
-            for (final DataVolume dataVolume : dataVolumes) {
-                if (!isTerminated(taskContext) &&
-                    FsVolumeType.STANDARD.equals(dataVolume.volume().getVolumeType())) {
-                    final long metaId = dataVolume.metaId();
-                    // Should never be null as we used the metaMap keys to find the data vols
-                    final SimpleMeta meta = metaIdToMetaMap.get(metaId);
-                    final String streamTypeName = meta.getTypeName();
+                final List<DataVolume> dataVolumes = volumeResultPage.getValues();
+                final Map<String, Map<Path, Set<Path>>> localDirListingMap = new HashMap<>();
+                final IterationTimer getRootPathIterationTimer = DurationTimer.newIterationTimer();
 
-                    // Each meta can have 1-* files, so get only the root ones, e.g. ...042.evt.bgz in
-                    // ...042.evt.bgz
-                    // ...042.evt.bgz.seg.dat
-                    // ...042.evt.bgz.mf.dat
+                // DataVolume is 1:1 with SimpleMeta
+                // First pass to build a picture of the file contents of all the parent dirs as we are
+                // expecting/hoping for lots of the metas to share common parent dirs.
+                // The hope is that it is cheaper to list the root files in N parent dirs, where N < batch size,
+                // then see if that list contains each meta root file, rather than hitting the FS for each meta
+                // root file to check existence.
+                for (final DataVolume dataVolume : dataVolumes) {
+                    if (!isTerminated(taskContext)) {
+                        final long metaId = dataVolume.metaId();
+                        // Should never be null as we used the metaMap keys to find the data vols
+                        final SimpleMeta meta = metaIdToMetaMap.get(metaId);
+                        final String streamTypeName = meta.getTypeName();
 
-                    final Path volumePath = pathCreator.toAppPath(dataVolume.volume().getPath());
-                    final TimedResult<Path> rootFileResult = getRootPathIterationTimer.measureIf(
-                            LOGGER.isDebugEnabled(),
-                            () -> fsPathHelper.getRootPath(
-                                    volumePath,
-                                    meta,
-                                    streamTypeName));
-                    final Path rootFile = rootFileResult.getResult();
+                        // Each meta can have 1-* files, so get only the root ones, e.g. ...042.evt.bgz in
+                        // ...042.evt.bgz
+                        // ...042.evt.bgz.seg.dat
+                        // ...042.evt.bgz.mf.dat
 
-                    // Never more than 1000 root files per dir, so set capacity to that
-                    final Map<Path, Set<Path>> parentPathToRootFilesMap = localDirListingMap.computeIfAbsent(
-                            streamTypeName, streamTypeName2 -> new HashMap<>(1_000));
+                        final Path volumePath = pathCreator.toAppPath(dataVolume.volume().getPath());
+                        final TimedResult<Path> rootFileResult = getRootPathIterationTimer.measureIf(
+                                LOGGER.isDebugEnabled(),
+                                () -> fsPathHelper.getRootPath(
+                                        volumePath,
+                                        meta,
+                                        streamTypeName));
+                        final Path rootFile = rootFileResult.getResult();
 
-                    final Path parent = rootFile.getParent();
-                    if (parent != null) {
-                        // If not already found then find the root files under this parent
-                        // and cache them. First check the local cache and if not in there try
-                        // loading from the progress cache
-                        final Set<Path> rootFilePaths = parentPathToRootFilesMap.computeIfAbsent(parent, parent2 -> {
-                            // See if we already have it from the last batch, else hit the FS
-                            return progress.getCachedRootFiles(streamTypeName, parent2)
-                                    .orElseGet(() -> {
-                                        progress.recordCacheMiss();
-                                        final TimedResult<Set<Path>> rootFilesResult = DurationTimer.measureIf(
-                                                LOGGER.isDebugEnabled(),
-                                                () -> fsPathHelper.findRootStreamFiles(
-                                                        meta.getTypeName(), parent));
+                        // Never more than 1000 root files per dir, so set capacity to that
+                        final Map<Path, Set<Path>> parentPathToRootFilesMap = localDirListingMap.computeIfAbsent(
+                                streamTypeName, ignored -> new HashMap<>(1_000));
 
-                                        if (LOGGER.isDebugEnabled()) {
-                                            progress.recordFileListDuration(rootFilesResult.getDuration());
-                                        }
-                                        return rootFilesResult.getResult();
+                        final Path parent = rootFile.getParent();
+                        if (parent != null) {
+                            // If not already found then find the root files under this parent
+                            // and cache them. First check the local cache and if not in there try
+                            // loading from the progress cache
+                            final Set<Path> rootFilePaths = parentPathToRootFilesMap.computeIfAbsent(
+                                    parent, parent2 -> {
+                                        // See if we already have it from the last batch, else hit the FS
+                                        return progress.getCachedRootFiles(streamTypeName, parent2)
+                                                .orElseGet(() -> {
+                                                    progress.recordCacheMiss();
+                                                    final TimedResult<Set<Path>> rootFilesResult =
+                                                            DurationTimer.measureIf(
+                                                                    LOGGER.isDebugEnabled(),
+                                                                    () -> fsPathHelper.findRootStreamFiles(
+                                                                            meta.getTypeName(), parent));
+
+                                                    if (LOGGER.isDebugEnabled()) {
+                                                        progress.recordFileListDuration(rootFilesResult.getDuration());
+                                                    }
+                                                    return rootFilesResult.getResult();
+                                                });
                                     });
-                        });
 
-                        if (!rootFilePaths.contains(rootFile)) {
-                            // Can't find the root file for this meta, so record it
-                            LOGGER.trace("rootFilePath '{}' not found in parent '{}'", rootFile, parent);
-                            progress.foundOrphan();
-                            progress.log();
-                            orphanConsumer.accept(meta);
+                            if (!rootFilePaths.contains(rootFile)) {
+                                // Can't find the root file for this meta, so record it
+                                LOGGER.trace("rootFilePath '{}' not found in parent '{}'", rootFile, parent);
+                                progress.foundOrphan();
+                                progress.log();
+                                orphanConsumer.accept(meta);
+                            }
+                        } else {
+                            // Should never be missing parent
+                            LOGGER.error("Root stream file '{}' for meta ID {} has no parent", rootFile, metaId);
                         }
-                    } else {
-                        // Should never be missing parent
-                        LOGGER.error("Root stream file '{}' for meta ID {} has no parent", rootFile, metaId);
+                        progress.setId(metaId);
                     }
-                    progress.setId(metaId);
                 }
+
+                LOGGER.debug("getRootPath timings: {}", getRootPathIterationTimer);
+
+                // Finished our batch so update the passed in map to match what we found on this run.
+                // Can't hold for every batch as the number of paths involved is vast.
+                // At most, we are holding two batches worth in the hope that parent paths from the prev
+                // batch are useful in the next.
+                progress.updateCachedRootFiles(localDirListingMap);
+            } else {
+                LOGGER.debug("No data volumes found for criteria {}", volumeCriteria);
+                // We have not touched any meta IDs so
+                progress.setId(maxIdInBatch);
             }
-
-            LOGGER.debug("getRootPath timings: {}", getRootPathIterationTimer);
-
-            // Finished our batch so update the passed in map to match what we found on this run.
-            // Can't hold for every batch as the number of paths involved is vast.
-            // At most, we are holding two batches worth in the hope that parent paths from the prev
-            // batch are useful in the next.
-            progress.updateCachedRootFiles(localDirListingMap);
 
             // Only log at the end of each batch (or when orphan found) to reduce overhead
             progress.log();

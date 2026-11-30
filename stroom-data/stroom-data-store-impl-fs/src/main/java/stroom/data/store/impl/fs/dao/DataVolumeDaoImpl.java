@@ -21,6 +21,7 @@ import stroom.data.store.impl.fs.db.FsDataStoreDbConnProvider;
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FindDataVolumeCriteria;
 import stroom.data.store.impl.fs.shared.FsVolume;
+import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.db.util.JooqUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -32,13 +33,16 @@ import jakarta.inject.Inject;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record2;
+import org.jooq.SelectJoinStep;
 
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import static stroom.data.store.impl.fs.db.jooq.tables.FsMetaVolume.FS_META_VOLUME;
+import static stroom.data.store.impl.fs.db.jooq.tables.FsVolume.FS_VOLUME;
 
 public class DataVolumeDaoImpl implements DataVolumeDao {
 
@@ -56,18 +60,37 @@ public class DataVolumeDaoImpl implements DataVolumeDao {
 
     @Override
     public ResultPage<DataVolume> find(final FindDataVolumeCriteria criteria) {
+        final FsVolumeType fsVolumeType = criteria.getFsVolumeType();
+        final Optional<Condition> optTypeCondition = Optional.ofNullable(fsVolumeType)
+                .map(volType ->
+                        FS_VOLUME.VOLUME_TYPE.eq(volType.getId()));
+
         final Collection<Condition> conditions = JooqUtil.conditions(
                 JooqUtil.getSetCondition(FS_META_VOLUME.FS_VOLUME_ID, criteria.getVolumeIdSet()),
-                JooqUtil.getSetCondition(FS_META_VOLUME.META_ID, criteria.getMetaIdSet()));
+                JooqUtil.getSetCondition(FS_META_VOLUME.META_ID, criteria.getMetaIdSet()),
+                optTypeCondition);
+
         final int offset = JooqUtil.getOffset(criteria.getPageRequest());
         final int limit = JooqUtil.getLimit(criteria.getPageRequest(), true);
-        final List<DataVolume> list = JooqUtil.contextResult(fsDataStoreDbConnProvider, context ->
-                context.select(FS_META_VOLUME.META_ID, FS_META_VOLUME.FS_VOLUME_ID)
-                        .from(FS_META_VOLUME)
-                        .where(conditions)
-                        .limit(offset, limit)
-                        .fetch()
-                        .map((Record2<Long, Integer> rec) -> mapRecordToDataVolume(context, rec)));
+        final List<DataVolume> list = JooqUtil.contextResult(fsDataStoreDbConnProvider, context -> {
+            SelectJoinStep<Record2<Long, Integer>> selectJoinStep = context.select(FS_META_VOLUME.META_ID,
+                            FS_META_VOLUME.FS_VOLUME_ID)
+                    .from(FS_META_VOLUME);
+
+            if (fsVolumeType != null) {
+                selectJoinStep = selectJoinStep.innerJoin(FS_VOLUME)
+                        .on(FS_VOLUME.ID.eq(FS_META_VOLUME.FS_VOLUME_ID))
+                        .and(FS_VOLUME.VOLUME_TYPE.eq(fsVolumeType.getId()));
+            }
+
+            // The caller is iterating over each meta in sequence and maintaining a tracker, so we need
+            // to order by meta ID.
+            return selectJoinStep.where(conditions)
+                    .orderBy(FS_META_VOLUME.META_ID.asc())
+                    .limit(offset, limit)
+                    .fetch()
+                    .map((Record2<Long, Integer> rec) -> mapRecordToDataVolume(context, rec));
+        });
         return ResultPage.createCriterialBasedList(list, criteria);
     }
 
