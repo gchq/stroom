@@ -4283,6 +4283,37 @@ folder, Edit to tag, Delete to remove) and the guard's come on top.
 
 Consent requests, grants and refusals from `Consent` are audited too, as are write-guard refusals.
 
+**Audit additions (proposed 2026-11-30, priority: the next build in this area, not built).** A code check
+(2026-11-30) found that Stroom AI's events carry the human user as EventSource/User and are told apart only by their
+`AskStroomAi.*` TypeId and a `ChatId` or `Session` item; documents and annotations written through core services
+(ExplorerServiceImpl Create, Copy and Move; AnnotationService) leave events identical to the user's own; there is no
+run, turn or call id, and the model is named only on the question event; approval cards, forms and buttons are
+updated in place with no answerer or answered-at time, what was shown is in the chat tables only, and nothing links
+an approval to the change it allowed; the "read untrusted content" state is held in memory only; `/mcp` records only
+the client's declared name (no version), its session start goes to the application log, and `Unattended` is always
+false there. Proposed, in this order, each test-first with an e2e reading Stroom's own audit output:
+1. **A run context on every event** logged during a tool call: run, chat or `/mcp` session, turn and call ids, the
+   tool, the agent (the chat, or an `/mcp` client's name and version), the model, the delegation mode, the tool
+   policy, the approval digest, the untrusted-content flag, as `Data` items. Through a small generic provider
+   interface in the event logging API (`EventContextProvider`, empty by default) that
+   `StroomEventLoggingServiceImpl.createEvent` merges as it already merges the current activity's Purpose, so core
+   services' own events are stamped with no change to them; carried by the run's task so child tasks inherit it.
+2. **Tool-call and answer events** gain the ids, model, mode, policy, result size, duration, outcome kind and, for an
+   external MCP server's tool, the tool and server hashes; arguments stay cut to 1,000 characters.
+3. **Approvals as events** (`AskStroomAi.approval`): who answered, when, the decision, the calls or action covered,
+   the scope, and a SHA-256 digest of what was shown; the records gain `answeredBy`/`answeredAt` (JSON fields, no
+   migration); the action allowed carries the same digest (`AiApproval`).
+4. **Untrusted content** kept with the run, naming its source, and carried on later events (`AiUntrusted`).
+5. **`/mcp` sessions** audited at start (the client's name, version, protocol, whether it can show forms, how it
+   signed in, never a secret), the client on every event of the session, and `Unattended` true when the client
+   can't show forms; recommended practice: an external agent signs in with its own key and tool policy.
+6. Identifiers and digests only, never prompts, results or form values; no TypeId or field changes, so existing
+   consumers are unaffected. Open: where the items go (EventSource `Data` if the event-logging schema allows it,
+   else the Purpose's), whether approvals are events or record fields only, which sources count as untrusted, the
+   `/mcp` `Unattended` rule, the scope (all six or parts 1 to 3 first), and whether the core hook goes in its own
+   branch for the Stroom developers to review. A prerequisite for scheduled skills that act on records and for
+   external agents on `/mcp`.
+
 ### Logs
 
 The tools never read node logs, and Stroom doesn't capture failure reasons for them (2026-10-20).
@@ -8107,6 +8138,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Item | Status | Notes |
 | --- | --- | --- |
+| Audit additions (run context on every event, tool-call ids and model, approvals as linked events, untrusted content, `/mcp` sessions) | Priority, proposed (2026-11-30) | The next build in this area. See [Audit](#audit), "Audit additions". Decisions open there. |
 | AGENTS suggestions from chats | Built; to try in a browser | The review and apply on an AGENTS doc, and creating one from the button, are tested on the server and compile under GWT, but haven't been used in a browser yet. See [Suggestions from chat sessions](#suggestions-from-chat-sessions-built-2026-10-31). |
 | Repeated objects in translations (arrays of users in an Event) | Parked | "Not now" (2026-10-31). Indexing aggregates users already. |
 | Models per task | Parked (2026-10-20) | Recommended: a utility model for side calls; choose the model per question at the start; delegation tools. Open: one endpoint or several; whether they override the user's choice. |
