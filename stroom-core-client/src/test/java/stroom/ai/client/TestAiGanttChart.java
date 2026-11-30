@@ -33,6 +33,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 /// The chat's own drawing of a Mermaid gantt chart: its layout's maths (the axis, rows of tasks that don't
 /// overlap, colours by name) and SVG whose every text is escaped.
@@ -246,6 +247,38 @@ class TestAiGanttChart {
             assertThat(x).isBetween(162.0, 700.0);
             assertThat(x + Double.parseDouble(bar.group(2))).isBetween(162.0, 700.0);
         }
+    }
+
+    @Test
+    void aBarWidenedToTheMinimumEndsNoLaterThanItsParent() {
+        // The headless round of 2026-11-30: a 19-second span ending at its task's end was widened to 2px past it
+        // (drawn 650-652, its parent 505-650). It is shifted left to end at its parent's end, still 2px wide.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section ws-01
+                    Build :a1, 2026-11-23 00:00:00, 2026-11-23 23:59:00
+                    %% level 1 |
+                    Run builds :t2, 2026-11-23 18:00:00, 2026-11-23 20:00:00
+                    %% level 2 | a1
+                    Compile :s100, 2026-11-23 19:59:41, 2026-11-23 20:00:00
+                    %% level 3 | t2
+                    Link :s101, 2026-11-23 18:00:00, 2026-11-23 18:00:10
+                    %% level 3 | t2
+                """);
+
+        final String svg = AiGanttChart.svg(gantt);
+
+        final double[] parent = bar(group(svg, key(gantt, "t2")));
+        final double[] child = bar(group(svg, key(gantt, "s100")));
+        assertThat(child[1]).isEqualTo(2.0);
+        // As drawn, to a tenth of a pixel.
+        assertThat(child[0] + child[1]).isLessThanOrEqualTo(parent[0] + parent[1])
+                .isCloseTo(parent[0] + parent[1], within(0.11));
+        // One widened at its parent's start stays there.
+        final double[] first = bar(group(svg, key(gantt, "s101")));
+        assertThat(first[0]).isCloseTo(parent[0], within(0.11));
+        assertThat(first[1]).isEqualTo(2.0);
     }
 
     @Test
@@ -1260,6 +1293,14 @@ class TestAiGanttChart {
         }
         assertThat(groups).as("the task " + key).isNotEmpty();
         return groups;
+    }
+
+    // A bar's x and width.
+    private static double[] bar(final String group) {
+        final Matcher bar = Pattern.compile("<rect class=\"ai-gantt-bar [^>]* x=\"([0-9.]+)\" y=\"[0-9]+\" "
+                                            + "width=\"([0-9.]+)\"").matcher(group);
+        assertThat(bar.find()).isTrue();
+        return new double[]{Double.parseDouble(bar.group(1)), Double.parseDouble(bar.group(2))};
     }
 
     private static double barWidth(final String group) {

@@ -1090,13 +1090,13 @@ final class AiGanttChart {
         final Block lane = new Block();
         final Map<Piece, Boolean> placed = new IdentityHashMap<>();
         for (final Piece root : roots) {
-            final Block family = family(root, children, scale, placed, 0);
+            final Block family = family(root, null, children, scale, placed, 0);
             lane.add(family, lane.fit(family, 0));
         }
         // A piece in a cycle of parents, never reached from a head: in a family of its own.
         for (final Piece piece : pieces) {
             if (!placed.containsKey(piece)) {
-                final Block family = family(piece, children, scale, placed, MAX_DEPTH);
+                final Block family = family(piece, null, children, scale, placed, MAX_DEPTH);
                 lane.add(family, lane.fit(family, 0));
             }
         }
@@ -1228,13 +1228,14 @@ final class AiGanttChart {
 
     // A family's block: its head's row, then each child's family in the first rows below it where it fits.
     private static Block family(final Piece head,
+                                final Piece parent,
                                 final Map<Piece, List<Piece>> children,
                                 final Scale scale,
                                 final Map<Piece, Boolean> placed,
                                 final int depth) {
         placed.put(head, Boolean.TRUE);
         final Block block = new Block();
-        block.put(0, new Entry(head, left(head, scale), right(head, scale)));
+        block.put(0, new Entry(head, left(head, scale, parentTo(parent)), right(head, scale, parentTo(parent))));
         if (depth >= MAX_DEPTH) {
             return block;
         }
@@ -1242,7 +1243,7 @@ final class AiGanttChart {
             if (placed.containsKey(child)) {
                 continue;
             }
-            final Block sub = family(child, children, scale, placed, depth + 1);
+            final Block sub = family(child, head, children, scale, placed, depth + 1);
             block.add(sub, block.fit(sub, 1));
         }
         return block;
@@ -1424,8 +1425,14 @@ final class AiGanttChart {
                     .append('"');
         }
         sb.append('>');
-        final double left = left(piece, scale);
-        final double right = right(piece, scale);
+        final Task parent = drawing.levels()
+                ? AiGanttHierarchy.parentOf(task, drawing.gantt())
+                : null;
+        final long parentTo = parent == null
+                ? Long.MAX_VALUE
+                : parent.end();
+        final double left = left(piece, scale, parentTo);
+        final double right = right(piece, scale, parentTo);
         drawing.boxes().add(new Box(task, left, right, centre, task.isMarker(), laneIndex, piece.continued()));
         if (task.isMarker()) {
             // A marker a click pins lists its event as a link in its pinned tooltip; another opens it on a click.
@@ -1749,20 +1756,39 @@ final class AiGanttChart {
                 : " " + SHADE_CLASS + shade;
     }
 
-    // A piece's ends are held to the span drawn, so a zoomed chart cuts it at the plot's edges.
-    private static double left(final Piece piece, final Scale scale) {
+    // A piece's ends are held to the span drawn, so a zoomed chart cuts it at the plot's edges; a bar widened to
+    // MIN_BAR_WIDTH is as [#right] places it, its left that far before its right.
+    private static double left(final Piece piece, final Scale scale, final long parentTo) {
         return piece.task().isMarker()
                 ? scale.position(piece.from()) - MARKER_RADIUS
-                : scale.position(Math.max(piece.from(), scale.from()));
+                : Math.min(scale.position(Math.max(piece.from(), scale.from())),
+                        right(piece, scale, parentTo) - MIN_BAR_WIDTH);
     }
 
-    private static double right(final Piece piece, final Scale scale) {
+    // A bar's right: its end, at least MIN_BAR_WIDTH past its start; one widened past its parent's end (parentTo,
+    // Long.MAX_VALUE for none) is shifted left to end there, no further than its own end, so it stays within its
+    // parent at the same width (the headless round of 2026-11-30: a 19-second span ending at its task's end stuck
+    // out 2px past it).
+    private static double right(final Piece piece, final Scale scale, final long parentTo) {
         if (piece.task().isMarker()) {
             return scale.position(piece.from()) + MARKER_RADIUS;
         }
         final long from = Math.max(piece.from(), scale.from());
         final long to = Math.min(piece.to(), scale.to());
-        return Math.max(scale.position(to), scale.position(from) + MIN_BAR_WIDTH);
+        final double end = scale.position(to);
+        final double widened = scale.position(from) + MIN_BAR_WIDTH;
+        if (end >= widened || parentTo == Long.MAX_VALUE) {
+            return Math.max(end, widened);
+        }
+        return Math.max(end, Math.min(widened, scale.position(Math.min(parentTo, scale.to()))));
+    }
+
+    // The end of the piece a piece's bar is held within: its parent's in the lane's packing, else its parent
+    // task's; Long.MAX_VALUE for none.
+    private static long parentTo(final Piece parent) {
+        return parent == null
+                ? Long.MAX_VALUE
+                : parent.to();
     }
 
     private static String shortened(final String text, final int maxChars) {
