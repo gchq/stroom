@@ -302,7 +302,7 @@ public final class LocalCheck {
                 steps.addFirst(at.localName());
             }
             final String path = String.join("/", steps);
-            final String value = ToolText.strip(node.text());
+            final String value = heldXmlValue(node);
             for (final String name : List.of(field + "/" + path, field + "//" + node.localName())) {
                 if (!value.isEmpty() || node.isLeaf()) {
                     record.putIfAbsent(name, value);
@@ -316,6 +316,19 @@ public final class LocalCheck {
                 }
             });
         }
+    }
+
+    // An element's value in held XML: a leaf's whole text as Stroom's XML parser keeps it, its leading and trailing
+    // spaces too, as every other reader keeps them and the XSLT's mcp:parse-xml() reads it (a blank leaf an empty
+    // value); an element holding others, its text before them, without the white space round it.
+    private static String heldXmlValue(final XmlTree.Element node) {
+        if (node.isLeaf()) {
+            final String text = String.join("", node.itertext());
+            return ToolText.isBlank(text)
+                    ? ""
+                    : text;
+        }
+        return ToolText.strip(node.text());
     }
 
     private static String localName(final String clarkName) {

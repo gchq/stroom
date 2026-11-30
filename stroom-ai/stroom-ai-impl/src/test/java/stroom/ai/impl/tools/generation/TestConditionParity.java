@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.ToolJson;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -112,6 +113,15 @@ class TestConditionParity extends XsltRuns {
         assertThat(verdicts(kv, equalsTo("msg", "say \"hi\""))).containsExactly(true, false, false);
         assertThat(verdicts(kv, Map.of("field", "msg", "matches", "^C:\\\\temp \\\\n$"))).containsExactly(false,
                 true, false);
+
+        final Case heldXml = byName.get("xml held in json");
+        // Held XML read as processing's mcp:parse-xml() reads it: a leaf's leading and trailing spaces kept, by the
+        // conditions and by the record the check maps from (LocalCheck.withXmlFields).
+        assertThat(verdicts(heldXml, equalsTo("payload//User", " bob "))).element(1).isEqualTo(true);
+        assertThat(verdicts(heldXml, equalsTo("payload//User", "bob"))).element(1).isEqualTo(false);
+        assertThat(LocalCheck.sampleRecords(mapping(heldXml, List.of(equalsTo("payload//User", " bob "))),
+                heldXml.sample(), null).records().get(1)).asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("payload//User", " bob ").containsEntry("payload/Envelope/Body/User", " bob ");
 
         final Case xml = byName.get("xml input, namespaced");
         // XML by local name in the record's namespace, entities and CDATA decoded, repeated elements any.

@@ -549,6 +549,31 @@ class TestLocalCheck extends DraftFixtures {
     }
 
     @Test
+    void heldXmlKeepsALeafsLeadingAndTrailingSpacesAsStroomsXmlParserDoes() {
+        // As every other reader keeps them (Stroom's XML parser does, and the XSLT's mcp:parse-xml() reads them).
+        final String payload = "<Envelope><Body><User> bob </User><Note> \t </Note><Empty/>"
+                               + "<Text>a &amp; b <![CDATA[< c ]]></Text><Wrap>\n  <Inner>x</Inner>\n</Wrap>"
+                               + "<Mixed> lead <b>bold</b></Mixed></Body></Envelope>";
+        final TranslationMapping mapping = mapping(json("""
+                {"input": "json", "json_layout": "lines", "xml_fields": ["payload"],
+                 "common": [{"path": "EventSource/User/Id", "field": "payload//User"},
+                            {"path": "EventDetail/TypeId", "value": "x"}],
+                 "events": [{"name": "login", "fields": [{"path": "EventDetail/Authenticate/Action",
+                                                          "value": "Logon"}]}]}"""));
+        final List<Object> records = records(mapping, "{\"payload\": " + ToolJson.dumps(payload) + "}\n", null);
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> first = (Map<String, Object>) records.getFirst();
+        assertThat(first).containsEntry("payload/Envelope/Body/User", " bob ").containsEntry("payload//User", " bob ")
+                // A leaf's whole text, its character references and CDATA as one.
+                .containsEntry("payload//Text", "a & b < c ")
+                // A blank leaf, like an empty one, is an empty value: its white space isn't kept.
+                .containsEntry("payload//Note", "").containsEntry("payload//Empty", "")
+                // An element holding others: its text before them, without the white space round it.
+                .containsEntry("payload//Mixed", "lead").doesNotContainKey("payload//Wrap")
+                .containsEntry("payload//Inner", "x");
+    }
+
+    @Test
     void xmlAnExtractReadsOutOfATextIsReadByLocalName() {
         // A syslog message holding XML after words of its own: read out by an extract, then named in xml_fields.
         final TranslationMapping mapping = mapping(json("""
