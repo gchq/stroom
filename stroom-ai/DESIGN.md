@@ -1883,6 +1883,19 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Timeline links and tooltips (asked for by the user 2026-11-30)**: links (Show links, or those of the task in
+  focus) are solid, 1.5px (2.5px in focus), each in the colour of the span or marker it leads to (its colour class and
+  shade, grey for Other; dimmed with it when a series is picked out), with an arrowhead there; they run at right
+  angles: from the parent's nearer edge down (or up) to the child's row, then across into its start, along the gap
+  between rows where the parent doesn't reach; a parent's markers in a lane are chained in time order, marker to
+  marker, only the first linked to the parent; spans each keep their own link. Tooltips give From, To and At in full,
+  each with its own offset in the chart's zone (e.g. `Sun 05 Apr 2026 01:30:00 GMT+11:00`; across a change of clocks,
+  the user's zone's offset where it is one of the chart's), and no longer the about text (the model's naming reason
+  stays in the tables). Contains lists one child a line, `Name (42 events)`, the first three then how many more; in
+  the pinned tooltip each count links to that child's events. The pinned tooltip's From, To and At each have a copy
+  button giving the time in UTC in Stroom's date format (`2026-04-04T14:30:00.000Z`, `DateUtil.DEFAULT_PATTERN`) for
+  a dashboard expression (none where the offset isn't known), and the name's copy button sits just after its last
+  word.
 * **Dashboard day lanes and colours (decided by the user 2026-11-30)**: day lanes are drawn as the chat's are: the
   `timeline` kind's `timeOfDay` setting (on where the levels are laned by `day`; not for weeks, themes, hosts or
   combined) draws each lane over 00:00 to 24:00 of its own day in the dashboard's time zone, each bar at its time of
