@@ -19,6 +19,7 @@ package stroom.ai.client;
 import stroom.ai.shared.MermaidGantt;
 import stroom.ai.shared.MermaidGantt.About;
 import stroom.ai.shared.MermaidGantt.Task;
+import stroom.ai.shared.MermaidGanttParser;
 import stroom.svg.shared.SvgImage;
 import stroom.widget.util.client.HtmlBuilder;
 import stroom.widget.util.client.HtmlBuilder.Attribute;
@@ -170,9 +171,9 @@ final class AiGanttTooltips {
         final Map<String, String> copies = new HashMap<>();
         putCopy(copies, task.isMarker()
                 ? "At"
-                : "From", utcCopy(task.start(), zone, offsets));
+                : "From", utcCopy(task.start(), zone, offsets, task.startOffset()));
         if (!task.isMarker()) {
-            putCopy(copies, "To", utcCopy(task.end(), zone, offsets));
+            putCopy(copies, "To", utcCopy(task.end(), zone, offsets, task.endOffset()));
         }
         return copies;
     }
@@ -406,13 +407,13 @@ final class AiGanttTooltips {
                 : AiGanttChart.zoneOf(gantt.getTitle());
         final List<Line> lines = new ArrayList<>();
         if (task.isMarker()) {
-            lines.add(new Line("At", zoned(task.start(), zone, offsets)));
+            lines.add(new Line("At", zoned(task.start(), zone, offsets, task.startOffset())));
         }
         final About about = task.about();
         final List<Task> children = AiGanttHierarchy.childrenOf(task, gantt);
         if (!task.isMarker()) {
-            lines.add(new Line("From", zoned(task.start(), zone, offsets)));
-            lines.add(new Line("To", zoned(task.end(), zone, offsets)));
+            lines.add(new Line("From", zoned(task.start(), zone, offsets, task.startOffset())));
+            lines.add(new Line("To", zoned(task.end(), zone, offsets, task.endOffset())));
             lines.add(new Line("Duration", lasted(task, !children.isEmpty())));
         }
         if (children.isEmpty()) {
@@ -457,7 +458,7 @@ final class AiGanttTooltips {
         final List<Line> lines = new ArrayList<>();
         lines.add(new Line("At", zoned(start
                 ? task.start()
-                : task.end(), chartZone, offsets)));
+                : task.end(), chartZone, offsets, task.offsetOf(start))));
         final String detail = task.about() == null
                 ? null
                 : start
@@ -541,18 +542,33 @@ final class AiGanttTooltips {
     /// @param chartZone The zone its times are in, as its notes say it ([AiGanttChart#zoneOf]): `UTC`, `GMT +11:00`,
     ///                  `GMT +10:00 / +11:00` across a change of clocks, or an older chart's zone id; null for none.
     /// @param offsets   The browser's knowledge of zones.
-    /// @return The time in full with its own offset, e.g. "Mon 12 Nov 2026 14:03:22 GMT+11:00" (asked for by the
-    /// user 2026-11-30, From and To alike, so a change of clocks between them shows two offsets): of the chart's
-    /// zone where it names one offset (or UTC, said "UTC"); across a change of clocks, the user's own zone's offset
-    /// then where it is one of the chart's (as the chart was most likely drawn in it, as its table of events takes
-    /// it), else the chart's offsets as they are; an older chart's zone id's offset then, else the id; no zone where
-    /// the chart says none.
+    /// @return The time in full with its zone, as [#zoned(long, String, Offsets, String)] gives it, the chart
+    /// carrying no offset of its own for it.
     static String zoned(final long wallClock, final String chartZone, final Offsets offsets) {
+        return zoned(wallClock, chartZone, offsets, null);
+    }
+
+    /// @param wallClock A time of the chart, on its clock ([MermaidGantt#wallClock]).
+    /// @param chartZone The zone its times are in, as its notes say it ([AiGanttChart#zoneOf]): `UTC`, `GMT +11:00`,
+    ///                  `GMT +10:00 / +11:00` across a change of clocks, or an older chart's zone id; null for none.
+    /// @param offsets   The browser's knowledge of zones.
+    /// @param own       The time's own offset as the chart carries it (its task's `%% offset`, e.g. `+11:00`), or
+    ///                  null where it carries none.
+    /// @return The time in full with its own offset, e.g. "Mon 12 Nov 2026 14:03:22 GMT+11:00" (asked for by the
+    /// user 2026-11-30, From and To alike, so a change of clocks between them shows two offsets): the one the chart
+    /// carries for it, whatever the viewer's zone (decided by the user 2026-11-30); else of the chart's zone where it
+    /// names one offset (or UTC, said "UTC"); across a change of clocks in an older chart, the user's own zone's
+    /// offset then where it is one of the chart's (as the chart was most likely drawn in it, as its table of events
+    /// takes it), else the chart's offsets as they are; an older chart's zone id's offset then, else the id; UTC
+    /// where the chart names no zone (as its table of events takes it, decided by the user 2026-11-30).
+    static String zoned(final long wallClock, final String chartZone, final Offsets offsets, final String own) {
         final String time = AiGanttChart.format(wallClock, TIME_FORMAT);
         final String zone = zoneText(chartZone);
-        if (zone.isEmpty()) {
-            return time;
-        } else if (UTC.equalsIgnoreCase(zone)) {
+        if (UTC.equalsIgnoreCase(zone)) {
+            return time + " " + UTC;
+        } else if (MermaidGanttParser.isOffset(own)) {
+            return time + " " + GMT + own;
+        } else if (zone.isEmpty()) {
             return time + " " + UTC;
         }
         final String offset = offsetOf(wallClock, zone, offsets);
@@ -568,17 +584,32 @@ final class AiGanttTooltips {
     /// @param wallClock A time of the chart, on its clock.
     /// @param chartZone The zone its times are in, as [#zoned] takes it.
     /// @param offsets   The browser's knowledge of zones.
+    /// @return The time in UTC, as [#utcCopy(long, String, Offsets, String)] gives it, the chart carrying no offset
+    /// of its own for it.
+    static String utcCopy(final long wallClock, final String chartZone, final Offsets offsets) {
+        return utcCopy(wallClock, chartZone, offsets, null);
+    }
+
+    /// @param wallClock A time of the chart, on its clock.
+    /// @param chartZone The zone its times are in, as [#zoned] takes it.
+    /// @param offsets   The browser's knowledge of zones.
+    /// @param own       The time's own offset as the chart carries it, or null where it carries none.
     /// @return The time in UTC in Stroom's own date-time format (as `DateUtil.createNormalDateTimeString` gives it,
     /// e.g. `2026-11-12T03:03:22.000Z`), for pasting into a dashboard's expression (asked for by the user
-    /// 2026-11-30); null where its offset isn't known ([#zoned] doesn't say one), the chart saying no zone among
-    /// them.
-    static String utcCopy(final long wallClock, final String chartZone, final Offsets offsets) {
+    /// 2026-11-30), by the offset [#zoned(long, String, Offsets, String)] says (UTC's where the chart names no
+    /// zone); null where that doesn't say one.
+    static String utcCopy(final long wallClock, final String chartZone, final Offsets offsets, final String own) {
         final String zone = zoneText(chartZone);
-        final String offset = zone.isEmpty()
-                ? null
-                : UTC.equalsIgnoreCase(zone)
-                        ? "+00:00"
-                        : offsetOf(wallClock, zone, offsets);
+        final String offset;
+        if (UTC.equalsIgnoreCase(zone)) {
+            offset = "+00:00";
+        } else if (MermaidGanttParser.isOffset(own)) {
+            offset = own;
+        } else if (zone.isEmpty()) {
+            offset = "+00:00";
+        } else {
+            offset = offsetOf(wallClock, zone, offsets);
+        }
         final int minutes = minutesOf(offset);
         if (offset == null || minutes == Integer.MIN_VALUE) {
             return null;

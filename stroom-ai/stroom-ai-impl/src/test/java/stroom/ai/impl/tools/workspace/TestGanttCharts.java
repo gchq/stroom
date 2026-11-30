@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /// gantt_chart's writer: the same layout every time, every value from the data stripped of Mermaid's syntax,
 /// folding that says what it did, times in the zone named in the title, and a block that always reads back.
@@ -140,6 +141,89 @@ class TestGanttCharts {
                 options(null, offset, false)).mermaid())
                 .contains("title Timeline (2026-11-23 05:30 – 2026-11-23 06:30 (GMT +05:30))")
                 .contains("a :2026-11-23 05:30:00, 2026-11-23 06:30:00");
+    }
+
+    @Test
+    void aChartAcrossAChangeOfClocksCarriesEachTasksOffsets() {
+        // Decided by the user 2026-11-30: a wall-clock time alone doesn't say its offset across a change of clocks
+        // (02:00 to 03:00 is repeated in Sydney on 2026-04-05), so each task carries its start's and end's. Sydney's
+        // clocks went back at 03:00 on 2026-04-05 (16:00 UTC the day before) and forward at 02:00 on 2026-10-04
+        // (16:00 UTC the day before).
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
+        final Chart chart = GanttCharts.write(List.of(
+                row("2026-04-04T14:00:00Z", "2026-04-04T14:30:00Z", "April before", "h"),
+                row("2026-04-04T15:30:00Z", "2026-04-04T16:45:00Z", "April spanning", "h"),
+                new Row(Instant.parse("2026-04-04T16:10:00Z").toEpochMilli(), null, "April marker", "h"),
+                row("2026-04-04T17:00:00Z", "2026-04-04T17:30:00Z", "April after", "h"),
+                row("2026-10-03T15:00:00Z", "2026-10-03T15:30:00Z", "October before", "h"),
+                row("2026-10-03T15:30:00Z", "2026-10-03T16:30:00Z", "October spanning", "h"),
+                row("2026-10-03T17:00:00Z", "2026-10-03T17:30:00Z", "October after", "h")),
+                options(null, sydney, true));
+
+        assertThat(chart.mermaid())
+                .contains("(GMT +11:00 / +10:00 / +11:00))\n")
+                .contains("""
+                            April before :2026-04-05 01:00:00, 2026-04-05 01:30:00
+                            %% offset +11:00
+                        """)
+                .contains("""
+                            April spanning :2026-04-05 02:30:00, 2026-04-05 02:45:00
+                            %% offset +11:00 +10:00
+                        """)
+                .contains("""
+                            April marker :milestone, 2026-04-05 02:10:00, 0d
+                            %% offset +10:00
+                        """)
+                .contains("""
+                            April after :2026-04-05 03:00:00, 2026-04-05 03:30:00
+                            %% offset +10:00
+                        """)
+                .contains("""
+                            October before :2026-10-04 01:00:00, 2026-10-04 01:30:00
+                            %% offset +10:00
+                        """)
+                .contains("""
+                            October spanning :2026-10-04 01:30:00, 2026-10-04 03:30:00
+                            %% offset +10:00 +11:00
+                        """)
+                .contains("""
+                            October after :2026-10-04 04:00:00, 2026-10-04 04:30:00
+                            %% offset +11:00
+                        """);
+        // Read back with them, each task's times then exact in UTC.
+        final List<Task> tasks = MermaidGanttParser.parse(chart.mermaid()).getSections().getFirst().tasks();
+        assertThat(tasks).extracting(Task::startOffset, Task::endOffset).containsExactly(
+                tuple("+11:00", "+11:00"), tuple("+11:00", "+10:00"), tuple("+10:00", "+10:00"),
+                tuple("+10:00", "+10:00"), tuple("+10:00", "+10:00"), tuple("+10:00", "+11:00"),
+                tuple("+11:00", "+11:00"));
+    }
+
+    @Test
+    void aChartOfOneOffsetCarriesNoneOfItsTasks() {
+        // Said once, in its title: no line a task more.
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
+        assertThat(GanttCharts.write(List.of(row("2026-11-23T00:00:00Z", "2026-11-23T01:00:00Z", "a", "h")),
+                options(null, sydney, true)).mermaid()).contains("(GMT +11:00))").doesNotContain("%% offset");
+        assertThat(GanttCharts.write(List.of(row("2026-04-04T15:30:00Z", "2026-04-04T16:30:00Z", "a", "h")),
+                options(null, UTC, true)).mermaid()).doesNotContain("%% offset");
+        // A range of one offset but a task in another (a range given): its offsets are carried.
+        assertThat(GanttCharts.write(List.of(row("2026-04-04T17:00:00Z", "2026-04-04T17:30:00Z", "a", "h")),
+                new Options(null, sydney, true, GanttCharts.MAX_TOP, 0, 0,
+                        Instant.parse("2026-04-04T10:00:00Z").toEpochMilli(),
+                        Instant.parse("2026-04-04T15:00:00Z").toEpochMilli())).mermaid())
+                .contains("(GMT +11:00))").contains("%% offset +10:00\n");
+    }
+
+    @Test
+    void aBarWhoseWallClockTimesAreTheSameAcrossAChangeOfClocksReadsBackAsAMarkerWithOneOffset() {
+        // 02:30 +11:00 to 02:30 +10:00: an hour long, but drawn at one wall-clock time, so read as a marker.
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
+        final Chart chart = GanttCharts.write(List.of(
+                row("2026-04-04T15:30:00Z", "2026-04-04T16:30:00Z", "a", "h")), options(null, sydney, true));
+        assertThat(chart.mermaid()).contains("""
+                    a :2026-04-05 02:30:00, 2026-04-05 02:30:00
+                    %% offset +11:00
+                """);
     }
 
     @Test

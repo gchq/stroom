@@ -62,6 +62,41 @@ class TestMermaidGanttWriter {
     }
 
     @Test
+    void aTasksOffsetsAreReadAndWrittenBackTheSame() {
+        // Decided by the user 2026-11-30: a chart across a change of clocks carries each task's offsets, after all
+        // its other comments; one where its start's and end's are the same, a marker's always.
+        final String block = """
+                gantt
+                    title Night shift (2026-04-05 00:00 \u2013 2026-04-05 06:00 (GMT +11:00 / +10:00))
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    section 2026-04-05 Sun
+                    Copying :a1, 2026-04-05 02:30:00, 2026-04-05 02:40:00
+                    %% events Open-File | Close-File
+                    %% about copy | 4 |  |
+                    %% offset +11:00 +10:00
+                    Before :b1, 2026-04-05 01:00:00, 2026-04-05 01:30:00
+                    %% offset +11:00
+                    Paste :milestone, m1, 2026-04-05 02:35:00, 0d
+                    %% offset +10:00
+                    Old :o1, 2026-04-05 04:00:00, 2026-04-05 05:00:00
+                """;
+        final MermaidGantt gantt = MermaidGanttParser.parse(block);
+
+        assertThat(gantt.getSections().getFirst().tasks())
+                .extracting(MermaidGantt.Task::startOffset, MermaidGantt.Task::endOffset)
+                .containsExactly(tuple("+11:00", "+10:00"), tuple("+11:00", "+11:00"),
+                        tuple("+10:00", "+10:00"), tuple(null, null));
+        assertThat(MermaidGanttWriter.write(gantt)).isEqualTo(block);
+        // Kept at a level of detail, and with the task's other comments changed.
+        final MermaidGantt.Task first = gantt.getSections().getFirst().tasks().getFirst();
+        assertThat(first.withSeries("Copy").withAction("Copy").offsetOf(false)).isEqualTo("+10:00");
+        assertThat(first.offsetOf(true)).isEqualTo("+11:00");
+        // A bar with only one of them can't say it: none written.
+        assertThat(MermaidGanttWriter.offsets(first.withOffsets("+11:00", null))).isNull();
+        assertThat(MermaidGanttWriter.offsets(first.withOffsets(null, null))).isNull();
+    }
+
+    @Test
     void aTasksActionAndWholeNameAreReadAndWrittenBackTheSame() {
         // Decided by the user 2026-11-29: what was done in a span (the chat's "By action" colours) and its whole
         // name where the name on its line was cut, after its series and before its about.

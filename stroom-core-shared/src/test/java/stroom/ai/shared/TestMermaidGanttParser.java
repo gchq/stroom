@@ -121,6 +121,39 @@ class TestMermaidGanttParser {
     }
 
     @Test
+    void aTasksOffsetsComeAfterAllItsOtherCommentsOnceAndAreOffsetsFromUtc() {
+        final String task = "gantt\n    dateFormat YYYY-MM-DD HH:mm\n    t :a1, 2026-11-23 10:00, 2026-11-23 11:00\n";
+        final String marker = "gantt\n    dateFormat YYYY-MM-DD HH:mm\n    m :milestone, 2026-11-23 10:00, 0d\n";
+        assertThat(MermaidGanttParser.parse(task + "    %% offset -05:30\n").getSections().getFirst().tasks()
+                .getFirst().endOffset()).isEqualTo("-05:30");
+        assertThatThrownBy(() -> MermaidGanttParser.parse(task + "    %% offset +11:00\n    %% offset +11:00\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("once");
+        assertThatThrownBy(() -> MermaidGanttParser.parse(task + "    %% offset +11:00\n    %% series a\n"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MermaidGanttParser.parse("gantt\n    %% offset +11:00\n"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MermaidGanttParser.parse(task + "    section s\n    %% offset +11:00\n"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MermaidGanttParser.parse(marker + "    %% offset +11:00 +10:00\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a marker has one offset");
+        assertThatThrownBy(() -> MermaidGanttParser.parse(task + "    %% offset +11:00 +10:00 +09:00\n"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MermaidGanttParser.parse(task + "    %% offset\n"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(MermaidGanttParser.isOffset("+11:00")).isTrue();
+        assertThat(MermaidGanttParser.isOffset("+00:00")).isTrue();
+        assertThat(MermaidGanttParser.isOffset("-18:00")).isTrue();
+        assertThat(MermaidGanttParser.isOffset("+18:01")).isFalse();
+        assertThat(MermaidGanttParser.isOffset("+10:60")).isFalse();
+        assertThat(MermaidGanttParser.isOffset("11:00")).isFalse();
+        assertThat(MermaidGanttParser.isOffset("+1100")).isFalse();
+        assertThat(MermaidGanttParser.isOffset("Z")).isFalse();
+        assertThat(MermaidGanttParser.isOffset(null)).isFalse();
+    }
+
+    @Test
     void everyDurationUnitIsRead() {
         assertThat(MermaidGanttParser.duration("250ms")).isEqualTo(250);
         assertThat(MermaidGanttParser.duration("1.5s")).isEqualTo(1_500);

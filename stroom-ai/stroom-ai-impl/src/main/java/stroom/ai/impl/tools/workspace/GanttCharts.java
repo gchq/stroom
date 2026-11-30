@@ -22,6 +22,8 @@ import stroom.ai.shared.MermaidGanttParser;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -52,7 +54,10 @@ import java.util.stream.Collectors;
 /// after it as a `%% about` comment, cut to fit, for the chat to show when its bar is pointed at; a bar merged from
 /// several has none. The events in Stroom a row starts and ends at (a marker's own), where it names them, are
 /// written as a `%% refs` comment, for the chat to open them from the chart; a bar merged from several starts at the
-/// first's and ends at the last's. Every block written is read back by the parser (a round trip).
+/// first's and ends at the last's. Where the chart's zone has more than one offset over it (a change of clocks in
+/// its range, or among its tasks' times), each task is written with a `%% offset` comment of its start's and end's
+/// offsets from UTC, as a wall-clock time alone doesn't say which (an hour is repeated when the clocks go back).
+/// Every block written is read back by the parser (a round trip).
 public final class GanttCharts {
 
     /// The most labels kept, each with its own colour (the chat's chart has eight); the rest are "Other".
@@ -593,10 +598,13 @@ public final class GanttCharts {
         sb.append(INDENT).append("dateFormat ").append(DATE_FORMAT).append('\n');
         sb.append(INDENT).append("axisFormat ").append(axisFormat(bySection)).append('\n');
         final Map<Integer, Integer> levels = levelNumbers(bySection);
+        final boolean withOffsets = changesOffset(bySection, options);
         bySection.forEach((section, items) -> {
             sb.append(INDENT).append("section ").append(section).append('\n');
             for (final Item item : items) {
                 final long start = item.start() / 1_000;
+                // A bar shorter than a second is drawn a second long, not as a marker.
+                final long end = Math.max(start + 1, item.end() / 1_000);
                 sb.append(INDENT).append(item.label()).append(" :");
                 final String id = item.id() == null
                         ? ""
@@ -606,12 +614,9 @@ public final class GanttCharts {
                 } else if (item.open()) {
                     // Still open: drawn to the end of the data's time, tagged active (Mermaid's own tag for a task
                     // in progress).
-                    final long end = Math.max(start + 1, item.end() / 1_000);
                     sb.append("active, ").append(id).append(time(start, options)).append(", ").append(time(end,
                             options)).append('\n');
                 } else {
-                    // A bar shorter than a second is drawn a second long, not as a marker.
-                    final long end = Math.max(start + 1, item.end() / 1_000);
                     sb.append(id).append(time(start, options)).append(", ").append(time(end, options))
                             .append('\n');
                 }
@@ -654,9 +659,63 @@ public final class GanttCharts {
                 if (about != null) {
                     sb.append(INDENT).append("%% about ").append(about).append('\n');
                 }
+                if (withOffsets) {
+                    // A bar whose start and end read the same on the clock (02:30 before the clocks go back, 02:30
+                    // after) reads back as a marker: its start's offset alone.
+                    final boolean readAsMarker = item.isMarker() || time(start, options).equals(time(end, options));
+                    sb.append(INDENT).append("%% offset ").append(offsets(start, readAsMarker
+                            ? start
+                            : end, options)).append('\n');
+                }
             }
         });
         return sb.toString();
+    }
+
+    // True where the chart's zone has more than one offset over it: a change of clocks in the range its title says,
+    // or among its tasks' times. Each task then carries its own offsets (`%% offset`, decided by the user
+    // 2026-11-30), as a wall-clock time alone doesn't say which; a chart of one offset says it once, in its title.
+    private static boolean changesOffset(final Map<String, List<Item>> bySection, final Options options) {
+        final ZoneId zone = options.zone().zone();
+        if (zone.getRules().isFixedOffset()) {
+            return false;
+        }
+        final long[] range = rangeOf(bySection, options);
+        if (ChartTimeRange.zoneText(range[0], range[1], zone).contains("/")) {
+            return true;
+        }
+        final ZoneOffset first = zone.getRules().getOffset(Instant.ofEpochMilli(range[0]));
+        for (final List<Item> items : bySection.values()) {
+            for (final Item item : items) {
+                final long start = item.start() / 1_000;
+                final long end = Math.max(start + 1, item.end() / 1_000);
+                final boolean endDiffers = !item.isMarker() && !first.equals(offsetAt(end, zone));
+                if (endDiffers || !first.equals(offsetAt(start, zone))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // A task's `%% offset` comment's text: its start's offset from UTC, then its end's where that differs.
+    private static String offsets(final long startSecond, final long endSecond, final Options options) {
+        final String start = offsetText(offsetAt(startSecond, options.zone().zone()));
+        final String end = offsetText(offsetAt(endSecond, options.zone().zone()));
+        return start.equals(end)
+                ? start
+                : start + " " + end;
+    }
+
+    private static ZoneOffset offsetAt(final long epochSecond, final ZoneId zone) {
+        return zone.getRules().getOffset(Instant.ofEpochSecond(epochSecond));
+    }
+
+    // An offset as +HH:MM, UTC's too (never Z).
+    private static String offsetText(final ZoneOffset offset) {
+        return offset.getTotalSeconds() == 0
+                ? "+00:00"
+                : offset.getId();
     }
 
     // The level each item's level is written as: the levels the chart has, from its broadest, with none missing
@@ -705,15 +764,21 @@ public final class GanttCharts {
     // The range of time the chart is of, and its zone as an offset (asked for by the user 2026-11-29, in place of
     // "times in <zone>"), e.g. `2026-10-23 00:00 – 2026-10-31 00:00 (UTC)`: the options' range, else its rows'.
     private static String range(final Map<String, List<Item>> bySection, final Options options) {
+        final long[] range = rangeOf(bySection, options);
+        // Not cleaned: made here of digits, dashes, colons, brackets and the zone's offset, none Mermaid's syntax in a
+        // title.
+        return ChartTimeRange.text(range[0], range[1], options.zone().zone());
+    }
+
+    // The range of time the chart is of, its start and end in epoch milliseconds: the options' range, else its rows'.
+    private static long[] rangeOf(final Map<String, List<Item>> bySection, final Options options) {
         final long from = options.rangeFrom() != null
                 ? options.rangeFrom()
                 : bySection.values().stream().flatMap(List::stream).mapToLong(Item::start).min().orElse(0);
         final long to = options.rangeTo() != null
                 ? options.rangeTo()
                 : bySection.values().stream().flatMap(List::stream).mapToLong(Item::end).max().orElse(from);
-        // Not cleaned: made here of digits, dashes, colons, brackets and the zone's offset, none Mermaid's syntax in a
-        // title.
-        return ChartTimeRange.text(from, to, options.zone().zone());
+        return new long[]{from, to};
     }
 
     // The ticks' format: times of day over a day or less, with the date over a week or less, else dates.

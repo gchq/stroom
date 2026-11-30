@@ -323,9 +323,13 @@ public final class MermaidGantt {
     ///                   events' commonest, for the chat to colour it by; or null.
     /// @param fullName   Its whole name where [#name] was cut short to fit (`%% name`), for the chat's pinned
     ///                   tooltip and its copy button; or null where its name is whole.
+    /// @param startOffset Its start's offset from UTC (`%% offset`, e.g. `+11:00`), where the chart's zone has more
+    ///                    than one over the chart, so its wall-clock time alone doesn't say which; or null.
+    /// @param endOffset   Its end's offset from UTC, the same way, or null.
     public record Task(String name, String id, List<String> tags, long start, long end, String startEvent,
                        String endEvent, int level, String parent, About about, String kind, Ref startRef,
-                       Ref endRef, String series, String action, String fullName) {
+                       Ref endRef, String series, String action, String fullName, String startOffset,
+                       String endOffset) {
 
         /// The tag that makes a task a marker.
         public static final String MILESTONE = "milestone";
@@ -346,6 +350,8 @@ public final class MermaidGantt {
         /// @param series     The series it is part of, or null (empty is held as null).
         /// @param action     What was done in it, or null (empty is held as null).
         /// @param fullName   Its whole name where its name was cut, or null (empty is held as null).
+        /// @param startOffset Its start's offset from UTC, e.g. `+11:00`, or null (empty is held as null).
+        /// @param endOffset   Its end's offset from UTC, or null (empty is held as null).
         public Task {
             tags = Collections.unmodifiableList(new ArrayList<>(tags));
             startEvent = startEvent == null || startEvent.isEmpty()
@@ -372,6 +378,50 @@ public final class MermaidGantt {
             fullName = fullName == null || fullName.isEmpty()
                     ? null
                     : fullName;
+            startOffset = startOffset == null || startOffset.isEmpty()
+                    ? null
+                    : startOffset;
+            endOffset = endOffset == null || endOffset.isEmpty()
+                    ? null
+                    : endOffset;
+        }
+
+        /// A task with no offsets of its own: its chart's zone has one offset over it, or the chart is older.
+        ///
+        /// @param name       What it is called.
+        /// @param id         Its id, or null.
+        /// @param tags       Its tags, in the order given.
+        /// @param start      When it starts.
+        /// @param end        When it ends, not before its start.
+        /// @param startEvent The name of the event it starts at, or null.
+        /// @param endEvent   The name of the event it ends at, or null.
+        /// @param level      Its level of detail, or 0 for none.
+        /// @param parent     The id of its parent task, or null.
+        /// @param about      What more is known of it, or null.
+        /// @param kind       What kind of span it is, or null.
+        /// @param startRef   The event it starts at in Stroom, or null.
+        /// @param endRef     The event it ends at in Stroom, or null.
+        /// @param series     The series it is part of, or null.
+        /// @param action     What was done in it, or null.
+        /// @param fullName   Its whole name where its name was cut, or null.
+        public Task(final String name,
+                    final String id,
+                    final List<String> tags,
+                    final long start,
+                    final long end,
+                    final String startEvent,
+                    final String endEvent,
+                    final int level,
+                    final String parent,
+                    final About about,
+                    final String kind,
+                    final Ref startRef,
+                    final Ref endRef,
+                    final String series,
+                    final String action,
+                    final String fullName) {
+            this(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef, endRef,
+                    series, action, fullName, null, null);
         }
 
         /// A task of no series and no action.
@@ -498,7 +548,7 @@ public final class MermaidGantt {
         /// @return It with those events.
         public Task withEvents(final String otherStartEvent, final String otherEndEvent) {
             return new Task(name, id, tags, start, end, otherStartEvent, otherEndEvent, level, parent, about, kind,
-                    startRef, endRef, series, action, fullName);
+                    startRef, endRef, series, action, fullName, startOffset, endOffset);
         }
 
         /// @param otherLevel  Its level of detail, from 1.
@@ -506,21 +556,21 @@ public final class MermaidGantt {
         /// @return It at that level.
         public Task withLevel(final int otherLevel, final String otherParent) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, otherLevel, otherParent, about, kind,
-                    startRef, endRef, series, action, fullName);
+                    startRef, endRef, series, action, fullName, startOffset, endOffset);
         }
 
         /// @param otherKind What kind of span it is, or null.
         /// @return It of that kind.
         public Task withKind(final String otherKind) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, otherKind,
-                    startRef, endRef, series, action, fullName);
+                    startRef, endRef, series, action, fullName, startOffset, endOffset);
         }
 
         /// @param otherAbout What more is known of it, or null.
         /// @return It with that.
         public Task withAbout(final About otherAbout) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, otherAbout, kind,
-                    startRef, endRef, series, action, fullName);
+                    startRef, endRef, series, action, fullName, startOffset, endOffset);
         }
 
         /// @param otherStartRef The event it starts at in Stroom, or null.
@@ -528,28 +578,45 @@ public final class MermaidGantt {
         /// @return It with those events to open.
         public Task withRefs(final Ref otherStartRef, final Ref otherEndRef) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind,
-                    otherStartRef, otherEndRef, series, action, fullName);
+                    otherStartRef, otherEndRef, series, action, fullName, startOffset, endOffset);
         }
 
         /// @param otherSeries The series it is part of, or null.
         /// @return It in that series.
         public Task withSeries(final String otherSeries) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
-                    endRef, otherSeries, action, fullName);
+                    endRef, otherSeries, action, fullName, startOffset, endOffset);
         }
 
         /// @param otherAction What was done in it, or null.
         /// @return It with that action.
         public Task withAction(final String otherAction) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
-                    endRef, series, otherAction, fullName);
+                    endRef, series, otherAction, fullName, startOffset, endOffset);
         }
 
         /// @param otherFullName Its whole name where its name was cut, or null.
         /// @return It with that whole name.
         public Task withFullName(final String otherFullName) {
             return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
-                    endRef, series, action, otherFullName);
+                    endRef, series, action, otherFullName, startOffset, endOffset);
+        }
+
+        /// @param otherStartOffset Its start's offset from UTC, e.g. `+11:00`, or null.
+        /// @param otherEndOffset   Its end's offset from UTC, or null.
+        /// @return It with those offsets.
+        public Task withOffsets(final String otherStartOffset, final String otherEndOffset) {
+            return new Task(name, id, tags, start, end, startEvent, endEvent, level, parent, about, kind, startRef,
+                    endRef, series, action, fullName, otherStartOffset, otherEndOffset);
+        }
+
+        /// @param start True for its start (a marker's time), false for its end.
+        /// @return That time's offset from UTC as the chart carries it (`%% offset`, e.g. `+11:00`), or null where
+        /// it carries none.
+        public String offsetOf(final boolean start) {
+            return start
+                    ? startOffset
+                    : endOffset;
         }
 
         /// @return Its whole name: [#fullName] where its name was cut, else [#name].

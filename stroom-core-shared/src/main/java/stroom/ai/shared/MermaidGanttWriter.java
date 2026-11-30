@@ -23,8 +23,8 @@ import stroom.ai.shared.MermaidGantt.Task;
 
 /// Writes a chart of the subset [MermaidGanttParser] reads back out as a Mermaid `gantt` block, laid out as the
 /// `gantt_chart` tool writes one: its title, date format, axis format and table, then each section with its tasks, each
-/// task followed by its `%% events`, `%% refs`, `%% level`, `%% series`, `%% action`, `%% name` and `%% about`
-/// comments where it has them.
+/// task followed by its `%% events`, `%% refs`, `%% level`, `%% series`, `%% action`, `%% name`, `%% about` and
+/// `%% offset` comments where it has them.
 /// What it writes reads back as the same chart. Used by the chat to copy a chart at the level of detail it is drawn at
 /// ([MermaidGantt#atLevel]). Plain Java, as it runs in the browser too (GWT).
 public final class MermaidGanttWriter {
@@ -141,6 +141,26 @@ public final class MermaidGanttWriter {
         if (about != null) {
             sb.append(INDENT).append("%% about ").append(about).append('\n');
         }
+        final String offsets = offsets(task);
+        if (offsets != null) {
+            sb.append(INDENT).append("%% offset ").append(offsets).append('\n');
+        }
+    }
+
+    /// @param task A task.
+    /// @return Its `%% offset` comment's text: its start's offset, then its end's where that differs (a marker's
+    /// start's alone); null where it has none, or a bar has only one of them (the comment can't say one alone).
+    public static String offsets(final Task task) {
+        final String start = task.startOffset();
+        final String end = task.isMarker()
+                ? start
+                : task.endOffset();
+        if (start == null || end == null) {
+            return null;
+        }
+        return start.equals(end)
+                ? start
+                : start + " " + end;
     }
 
     // ` <start> | <end>`, no space at the line's end, either may be null.

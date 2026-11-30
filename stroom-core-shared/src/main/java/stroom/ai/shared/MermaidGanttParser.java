@@ -64,6 +64,10 @@ import java.util.List;
 ///   more is known of it, for the chat to show when it is pointed at: what it is or how it was made, how many events
 ///   it holds (digits), what the events it starts and ends at were of, and, optionally, how many seconds of its time
 ///   were active and how many events fell during it (a period's, digits); any may be empty. A comment too.
+/// * `%% offset <start> [<end>]`, after a task and all its other comments, at most once: the offsets from UTC
+///   (`+HH:MM` or `-HH:MM`) of its start and end, one where they are the same (a marker's always), for a chart whose
+///   zone has more than one offset over it (across a change of clocks), where a wall-clock time alone doesn't say
+///   which. A comment too; a chart without them is read as before.
 ///
 /// Anything else is outside it: other comments and directives (`%%`, so never `%%{init}%%`), `click`, `call` and
 /// callbacks, `after` and `until`, `excludes`, `todayMarker` and Mermaid's other statements, front matter, and
@@ -113,6 +117,7 @@ public final class MermaidGanttParser {
     private static final String SERIES = "series";
     private static final String ACTION = "action";
     private static final String NAME = "name";
+    private static final String OFFSET = "offset";
     // The parts of an about comment: its text, events, start detail and end detail.
     private static final int ABOUT_PARTS = 4;
     // Between a task's start event and its end event.
@@ -257,6 +262,10 @@ public final class MermaidGanttParser {
             builder.fullName(name);
             return;
         }
+        if (!comment.isEmpty() && isSpace(comment.charAt(0)) && isDirective(trimmed, OFFSET)) {
+            offsets(trimmed.substring(OFFSET.length()), builder);
+            return;
+        }
         if (!comment.isEmpty() && isSpace(comment.charAt(0)) && isDirective(trimmed, TABLE)) {
             final String path = trimmed.substring(TABLE.length()).trim();
             checkCharacters(path, "");
@@ -265,8 +274,8 @@ public final class MermaidGanttParser {
         }
         if (comment.isEmpty() || !isSpace(comment.charAt(0)) || !isDirective(trimmed, EVENTS)) {
             throw new IllegalArgumentException("a comment is outside the subset, but '%% events', '%% refs', "
-                                               + "'%% level', '%% series', '%% action', '%% name', '%% about' "
-                                               + "and '%% table'");
+                                               + "'%% level', '%% series', '%% action', '%% name', '%% about', "
+                                               + "'%% offset' and '%% table'");
         }
         final String names = trimmed.substring(EVENTS.length());
         checkCharacters(names, "");
@@ -287,6 +296,34 @@ public final class MermaidGanttParser {
                                                + "the end's");
         }
         builder.refs(ref(text.substring(0, separator).trim()), ref(text.substring(separator + 1).trim()));
+    }
+
+    // A task's offsets from UTC, ` <start> [<end>]`, each `+HH:MM` or `-HH:MM`.
+    private static void offsets(final String text, final Builder builder) {
+        final String[] parts = text.trim().split(" +");
+        if (parts.length < 1 || parts.length > 2 || parts[0].isEmpty()) {
+            throw new IllegalArgumentException("an offset comment needs its start's offset, then its end's where "
+                                               + "that differs");
+        }
+        for (final String part : parts) {
+            if (!isOffset(part)) {
+                throw new IllegalArgumentException("'" + part + "' isn't an offset from UTC, +HH:MM or -HH:MM");
+            }
+        }
+        builder.offsets(parts[0], parts[parts.length - 1], parts.length == 2);
+    }
+
+    /// @param text Some text.
+    /// @return True if it is an offset from UTC as a chart's `%% offset` comment holds one: `+HH:MM` or `-HH:MM`, at
+    /// most 18 hours, e.g. `+11:00`, `-05:30`, `+00:00`.
+    public static boolean isOffset(final String text) {
+        if (text == null || text.length() != 6 || (text.charAt(0) != '+' && text.charAt(0) != '-')
+            || !digits(text, 1, 2) || text.charAt(3) != ':' || !digits(text, 4, 2)) {
+            return false;
+        }
+        final int hours = Integer.parseInt(text.substring(1, 3));
+        final int minutes = Integer.parseInt(text.substring(4, 6));
+        return minutes < 60 && hours * 60 + minutes <= 18 * 60;
     }
 
     // An event in Stroom, or null for none (empty).
@@ -665,6 +702,8 @@ public final class MermaidGanttParser {
         private boolean actionMayFollow;
         // True while the last task read has no whole name yet (before its about).
         private boolean nameMayFollow;
+        // True while the last task read has no offsets yet (after all its other comments).
+        private boolean offsetMayFollow;
 
         private void title(final String text) {
             eventsMayFollow = false;
@@ -674,6 +713,7 @@ public final class MermaidGanttParser {
             seriesMayFollow = false;
             actionMayFollow = false;
             nameMayFollow = false;
+            offsetMayFollow = false;
             if (title != null) {
                 throw new IllegalArgumentException("a second title");
             }
@@ -688,6 +728,7 @@ public final class MermaidGanttParser {
             seriesMayFollow = false;
             actionMayFollow = false;
             nameMayFollow = false;
+            offsetMayFollow = false;
             if (dateFormat != null) {
                 throw new IllegalArgumentException("a second date format");
             } else if (anyTask) {
@@ -704,6 +745,7 @@ public final class MermaidGanttParser {
             seriesMayFollow = false;
             actionMayFollow = false;
             nameMayFollow = false;
+            offsetMayFollow = false;
             if (axisFormat != null) {
                 throw new IllegalArgumentException("a second axis format");
             }
@@ -718,6 +760,7 @@ public final class MermaidGanttParser {
             seriesMayFollow = false;
             actionMayFollow = false;
             nameMayFollow = false;
+            offsetMayFollow = false;
             endSection();
             if (sections.size() >= MAX_SECTIONS) {
                 throw new IllegalArgumentException("more than " + MAX_SECTIONS + " sections");
@@ -774,6 +817,7 @@ public final class MermaidGanttParser {
             seriesMayFollow = true;
             actionMayFollow = true;
             nameMayFollow = true;
+            offsetMayFollow = true;
             tasks.add(new Task(name, id, tags, start, end));
         }
 
@@ -874,6 +918,27 @@ public final class MermaidGanttParser {
             tasks.set(tasks.size() - 1, task.withRefs(startRef, endRef));
         }
 
+        // A task's offsets: after it and all its other comments, once.
+        private void offsets(final String startOffset, final String endOffset, final boolean two) {
+            if (!offsetMayFollow) {
+                throw new IllegalArgumentException("an offset comment must follow a task and all its other comments, "
+                                                   + "once");
+            }
+            final Task task = tasks.get(tasks.size() - 1);
+            if (two && task.isMarker()) {
+                throw new IllegalArgumentException("a marker has one offset, of its time");
+            }
+            offsetMayFollow = false;
+            aboutMayFollow = false;
+            eventsMayFollow = false;
+            levelMayFollow = false;
+            refsMayFollow = false;
+            seriesMayFollow = false;
+            actionMayFollow = false;
+            nameMayFollow = false;
+            tasks.set(tasks.size() - 1, task.withOffsets(startOffset, endOffset));
+        }
+
         private void endSection() {
             if (!tasks.isEmpty() || !sectionName.isEmpty()) {
                 sections.add(new Section(sectionName, tasks));
@@ -890,6 +955,7 @@ public final class MermaidGanttParser {
             seriesMayFollow = false;
             actionMayFollow = false;
             nameMayFollow = false;
+            offsetMayFollow = false;
             if (table != null) {
                 throw new IllegalArgumentException("a second table");
             } else if (anyTask) {
