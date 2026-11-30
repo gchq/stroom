@@ -208,8 +208,8 @@ class TestAiGanttTooltips {
     @Test
     void aTaskWithChildrenSaysWhenWhatItIsItsEventsAndWhatItContains() {
         assertThat(AiGanttTooltips.lines(task("m1"), GANTT)).containsExactly(
-                new Line("From", "23 Nov 2026 09:10:00"),
-                new Line("To", "09:40:00"),
+                new Line("From", "Mon 23 Nov 2026 09:10:00"),
+                new Line("To", "Mon 23 Nov 2026 09:40:00"),
                 new Line("Duration", "30 min"),
                 new Line(AiGanttTooltips.MADE_OF, "12 events"));
         // What it contains a list of its own: its first three children, one a line, and how many more.
@@ -225,19 +225,88 @@ class TestAiGanttTooltips {
     }
 
     @Test
+    void fromAndToAreInFullEachWithItsOwnOffsetInTheChartsZone() {
+        // Asked for by the user 2026-11-30: To dropped to the clock on the same day, and neither said its zone.
+        final long before = MermaidGantt.wallClock(2026, 4, 5, 1, 30, 0, 0);
+        final long after = MermaidGantt.wallClock(2026, 4, 5, 3, 30, 0, 0);
+        // The user's zone (Sydney): daylight saving ends at 03:00 on 5 April 2026, +11:00 before, +10:00 after.
+        final AiGanttTooltips.Offsets sydney = new AiGanttTooltips.Offsets() {
+            @Override
+            public String ofZone(final String zoneId, final long wallClock) {
+                return "Australia/Sydney".equals(zoneId)
+                        ? ofUser(wallClock)
+                        : null;
+            }
+
+            @Override
+            public String ofUser(final long wallClock) {
+                return wallClock < MermaidGantt.wallClock(2026, 4, 5, 2, 0, 0, 0)
+                        ? "+11:00"
+                        : "+10:00";
+            }
+        };
+
+        assertThat(AiGanttTooltips.zoned(before, "UTC", sydney)).isEqualTo("Sun 05 Apr 2026 01:30:00 UTC");
+        assertThat(AiGanttTooltips.zoned(before, "GMT +11:00", sydney))
+                .isEqualTo("Sun 05 Apr 2026 01:30:00 GMT+11:00");
+        // Across a change of clocks: each its own offset, by the user's zone, which has the chart's offsets.
+        assertThat(AiGanttTooltips.zoned(before, "GMT +11:00 / +10:00", sydney))
+                .isEqualTo("Sun 05 Apr 2026 01:30:00 GMT+11:00");
+        assertThat(AiGanttTooltips.zoned(after, "GMT +11:00 / +10:00", sydney))
+                .isEqualTo("Sun 05 Apr 2026 03:30:00 GMT+10:00");
+        // A user's zone without them (or none known): the chart's offsets as they are.
+        assertThat(AiGanttTooltips.zoned(after, "GMT -05:00 / -04:00", sydney))
+                .isEqualTo("Sun 05 Apr 2026 03:30:00 GMT-05:00/-04:00");
+        assertThat(AiGanttTooltips.zoned(after, "GMT +11:00 / +10:00", AiGanttTooltips.NO_OFFSETS))
+                .isEqualTo("Sun 05 Apr 2026 03:30:00 GMT+11:00/+10:00");
+        // An older chart's zone id: its offset then, else the id.
+        assertThat(AiGanttTooltips.zoned(after, "Australia/Sydney", sydney))
+                .isEqualTo("Sun 05 Apr 2026 03:30:00 GMT+10:00");
+        assertThat(AiGanttTooltips.zoned(after, "Mars/Olympus", sydney))
+                .isEqualTo("Sun 05 Apr 2026 03:30:00 Mars/Olympus");
+        // No zone said: none.
+        assertThat(AiGanttTooltips.zoned(after, null, sydney)).isEqualTo("Sun 05 Apr 2026 03:30:00");
+
+        // In a chart's tooltip, From and To alike, a marker's At and a bar's end's too.
+        final MermaidGantt gantt = MermaidGanttParser.parse("""
+                gantt
+                    dateFormat YYYY-MM-DD HH:mm:ss
+                    title Night shift (2026-04-05 00:00 \u2013 2026-04-05 06:00 (GMT +11:00 / +10:00))
+                    Copying :a1, 2026-04-05 01:30:00, 2026-04-05 03:30:00
+                    Paste :milestone, 2026-04-05 03:40:00, 0d
+                """);
+        final Task bar = gantt.getSections().getFirst().tasks().get(0);
+        assertThat(AiGanttChart.zoneOf(gantt.getTitle())).isEqualTo("GMT +11:00 / +10:00");
+        assertThat(AiGanttTooltips.lines(bar, gantt, false, sydney)).startsWith(
+                new Line("From", "Sun 05 Apr 2026 01:30:00 GMT+11:00"),
+                new Line("To", "Sun 05 Apr 2026 03:30:00 GMT+10:00"),
+                new Line("Duration", "2 h"));
+        assertThat(AiGanttTooltips.lines(gantt.getSections().getFirst().tasks().get(1), gantt, false, sydney))
+                .startsWith(new Line("At", "Sun 05 Apr 2026 03:40:00 GMT+10:00"));
+        assertThat(AiGanttTooltips.edgeLines(bar, false, AiGanttChart.zoneOf(gantt.getTitle()), sydney))
+                .startsWith(new Line("At", "Sun 05 Apr 2026 03:30:00 GMT+10:00"));
+        assertThat(AiGanttTooltips.pinned(bar, gantt, "ai-gantt-c1", sydney).asString())
+                .contains("Sun 05 Apr 2026 01:30:00 GMT+11:00", "Sun 05 Apr 2026 03:30:00 GMT+10:00");
+        // Stroom's own offsets, as the browser's are written.
+        assertThat(AiGanttZoneOffsets.offset(660)).isEqualTo("+11:00");
+        assertThat(AiGanttZoneOffsets.offset(-330)).isEqualTo("-05:30");
+        assertThat(AiGanttZoneOffsets.offset(0)).isEqualTo("+00:00");
+    }
+
+    @Test
     void aDetailSaysTheEventsItStartsAndEndsAtAndWhatTheyWereOf() {
         assertThat(AiGanttTooltips.lines(task("s6"), GANTT)).containsExactly(
-                new Line("From", "23 Nov 2026 09:20:00"),
-                new Line("To", "09:22:00"),
+                new Line("From", "Mon 23 Nov 2026 09:20:00"),
+                new Line("To", "Mon 23 Nov 2026 09:22:00"),
                 new Line("Duration", "2 min"),
                 new Line("Starts at", "Open-File \u00b7 Q3 report.docx"),
                 new Line("Ends at", "Close-File \u00b7 Q3 report.docx - Word"),
                 new Line(AiGanttTooltips.MADE_OF, "2 events"));
-        // With nothing more known: when and how long only, the end's date where it is another day (chat 197,
-        // 2026-11-29: From and To on rows of their own).
+        // With nothing more known: when and how long only (chat 197, 2026-11-29: From and To on rows of their own),
+        // both in full (the user, 2026-11-30); no zone where the chart says none.
         assertThat(AiGanttTooltips.lines(task("s7"), GANTT)).containsExactly(
-                new Line("From", "23 Nov 2026 23:00:00"),
-                new Line("To", "24 Nov 2026 01:30:00"),
+                new Line("From", "Mon 23 Nov 2026 23:00:00"),
+                new Line("To", "Tue 24 Nov 2026 01:30:00"),
                 new Line("Duration", "2 h 30 min"));
     }
 
@@ -246,7 +315,7 @@ class TestAiGanttTooltips {
         final List<Task> tasks = GANTT.getSections().getFirst().tasks();
 
         assertThat(AiGanttTooltips.lines(tasks.get(tasks.size() - 2), GANTT)).containsExactly(
-                new Line("At", "23 Nov 2026 09:30:00"),
+                new Line("At", "Mon 23 Nov 2026 09:30:00"),
                 new Line("Event", "Copy-File"));
         assertThat(AiGanttTooltips.lines(tasks.getLast(), GANTT)).contains(
                 new Line("Duration", "no end, still open: at least 1 h"));
@@ -257,7 +326,7 @@ class TestAiGanttTooltips {
         final Task detail = task("s6");
 
         assertThat(AiGanttTooltips.edgeLines(detail, true)).containsExactly(
-                new Line("At", "23 Nov 2026 09:20:00"),
+                new Line("At", "Mon 23 Nov 2026 09:20:00"),
                 new Line("Of", "Q3 report.docx"),
                 new Line("Starts", "five.example"));
         assertThat(AiGanttTooltips.edge(detail, false, "ai-gantt-c2").asString())

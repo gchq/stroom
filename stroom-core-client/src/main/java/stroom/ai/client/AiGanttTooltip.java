@@ -16,6 +16,7 @@
 
 package stroom.ai.client;
 
+import stroom.preferences.client.UserPreferencesManager;
 import stroom.svg.shared.SvgImage;
 import stroom.util.client.ClipboardUtil;
 import stroom.widget.popup.client.event.HidePopupEvent;
@@ -62,19 +63,29 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
 
     private final TooltipPresenter tooltipPresenter;
     private final TooltipPresenter pinnedPresenter;
+    private final AiGanttTooltips.Offsets offsets;
     // While the pinned tooltip is shown: what opens a link clicked in it, and what is told if it is closed by a
     // press outside it.
     private Consumer<String> onLink;
     private Runnable onClosed;
     private boolean pinnedShown;
 
-    /// @param tooltipPresenter Stroom's tooltip, of what is pointed at.
-    /// @param pinnedPresenter  Another, of the task pinned.
+    /// @param tooltipPresenter       Stroom's tooltip, of what is pointed at.
+    /// @param pinnedPresenter        Another, of the task pinned.
+    /// @param userPreferencesManager The user's preferences, for their time zone ([AiGanttZoneOffsets]).
     @Inject
-    public AiGanttTooltip(final TooltipPresenter tooltipPresenter, final TooltipPresenter pinnedPresenter) {
+    public AiGanttTooltip(final TooltipPresenter tooltipPresenter,
+                          final TooltipPresenter pinnedPresenter,
+                          final UserPreferencesManager userPreferencesManager) {
         this.tooltipPresenter = tooltipPresenter;
         this.pinnedPresenter = pinnedPresenter;
+        this.offsets = new AiGanttZoneOffsets(userPreferencesManager);
         pinnedPresenter.getView().asWidget().addDomHandler(this::onPinnedClick, ClickEvent.getType());
+    }
+
+    @Override
+    public AiGanttTooltips.Offsets offsets() {
+        return offsets;
     }
 
     @Override

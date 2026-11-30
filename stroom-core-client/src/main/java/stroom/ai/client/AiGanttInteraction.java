@@ -604,7 +604,7 @@ final class AiGanttInteraction {
         hideTooltip();
         pinnedTooltipChart = chart;
         final SafeHtml html = AiGanttTooltips.pinned(task, gantt, AiGanttChart.seriesClass(task, gantt,
-                schemeOf(chart)));
+                schemeOf(chart)), tooltip.offsets());
         // Closed by a press outside it and the chart: the task let go too. Its count of events lists them (as each
         // child's in its Contains does, the dialog named by that child), the tooltip closed and the task let go
         // first, so it isn't left open behind the dialog (asked for by the user 2026-11-29, in the chat and the
@@ -963,9 +963,10 @@ final class AiGanttInteraction {
         }
         final String colour = AiGanttChart.seriesClass(task, gantt, schemeOf(chart));
         final SafeHtml html = edge == null
-                ? AiGanttTooltips.task(task, gantt, colour)
+                ? AiGanttTooltips.task(task, gantt, colour, tooltip.offsets())
                 : AiGanttTooltips.edge(task, AiGanttChart.START.equals(edge.getAttribute(
-                        AiGanttChart.EDGE_ATTRIBUTE)), colour);
+                        AiGanttChart.EDGE_ATTRIBUTE)), colour, AiGanttChart.zoneOf(gantt.getTitle()),
+                        tooltip.offsets());
         hideTooltip();
         tooltipFor = key;
         tooltip.show(html, edge == null
@@ -1394,6 +1395,10 @@ final class AiGanttInteraction {
 
     /// Shows the tooltip of what is pointed at in a chart.
     interface Tooltip {
+
+        /// @return What the browser knows of time zones, for the offsets of a tooltip's times
+        /// ([AiGanttTooltips#zoned]).
+        AiGanttTooltips.Offsets offsets();
 
         /// Shows the tooltip by an element, in place of any shown.
         ///

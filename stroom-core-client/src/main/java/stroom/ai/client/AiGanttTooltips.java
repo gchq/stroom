@@ -78,9 +78,22 @@ final class AiGanttTooltips {
     /// The class of the tooltip's content.
     static final String TOOLTIP_CLASS = "ai-gantt-tooltip";
 
-    private static final String TIME_FORMAT = "%d %b %Y %H:%M:%S";
-    private static final String CLOCK_FORMAT = "%H:%M:%S";
-    private static final String DAY_FORMAT = "%Y-%m-%d";
+    // A tooltip's times in full, From and To alike, then each its zone (asked for by the user 2026-11-30).
+    private static final String TIME_FORMAT = "%a %d %b %Y %H:%M:%S";
+    private static final String UTC = "UTC";
+    private static final String GMT = "GMT";
+    /// Offsets known nowhere: a chart's own single offset (or UTC) is still said, but not which of several.
+    static final Offsets NO_OFFSETS = new Offsets() {
+        @Override
+        public String ofZone(final String zoneId, final long wallClock) {
+            return null;
+        }
+
+        @Override
+        public String ofUser(final long wallClock) {
+            return null;
+        }
+    };
     private static final String SEPARATOR = " · ";
     private static final String LABEL_CLASS = "ai-gantt-tooltip-label";
     /// What an end's, or a marker's, tooltip adds where its event is in Stroom.
@@ -98,8 +111,17 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour ([AiGanttChart#colourClass]).
     /// @return Its tooltip.
     static SafeHtml task(final Task task, final MermaidGantt gantt, final String colour) {
-        return html(task.name(), colour, lines(task, gantt), contained(task, gantt, false), hint(task, null, gantt),
-                List.of(), true);
+        return task(task, gantt, colour, NO_OFFSETS);
+    }
+
+    /// @param task    A task drawn.
+    /// @param gantt   The whole chart it is in (every level), for its children and its zone.
+    /// @param colour  The class of its colour ([AiGanttChart#colourClass]).
+    /// @param offsets The browser's knowledge of zones, for each time's offset ([#zoned]).
+    /// @return Its tooltip.
+    static SafeHtml task(final Task task, final MermaidGantt gantt, final String colour, final Offsets offsets) {
+        return html(task.name(), colour, lines(task, gantt, false, offsets), contained(task, gantt, false),
+                hint(task, null, gantt), List.of(), true);
     }
 
     /// @param task   A task pinned by a click.
@@ -110,13 +132,22 @@ final class AiGanttTooltips {
     /// marker's own) as links opening them ([#eventLinks]) and its count of events as a link to a table of them
     /// ([#eventsLink]), reached by Tab.
     static SafeHtml pinned(final Task task, final MermaidGantt gantt, final String colour) {
+        return pinned(task, gantt, colour, NO_OFFSETS);
+    }
+
+    /// @param task    A task pinned by a click.
+    /// @param gantt   The whole chart it is in (every level).
+    /// @param colour  The class of its colour.
+    /// @param offsets The browser's knowledge of zones, for each time's offset ([#zoned]).
+    /// @return Its pinned tooltip, as [#pinned(Task, MermaidGantt, String)] gives it.
+    static SafeHtml pinned(final Task task, final MermaidGantt gantt, final String colour, final Offsets offsets) {
         final List<EventLink> links = new ArrayList<>(eventLinks(task));
         final EventLink events = eventsLink(task, gantt);
         if (events != null) {
             links.add(events);
         }
-        return html(pinnedTitle(task), colour, lines(task, gantt, true), contained(task, gantt, true), null, links,
-                false);
+        return html(pinnedTitle(task), colour, lines(task, gantt, true, offsets), contained(task, gantt, true), null,
+                links, false);
     }
 
     /// @param task A task pinned.
@@ -173,8 +204,22 @@ final class AiGanttTooltips {
     /// @param colour The class of its colour.
     /// @return The tooltip of its end: the event it is (or "Start" or "End"), when, what it was of, and the bar.
     static SafeHtml edge(final Task task, final boolean start, final String colour) {
-        return html(edgeName(task, start), colour, edgeLines(task, start), List.of(), hint(task, start, null),
-                List.of(), true);
+        return edge(task, start, colour, null, NO_OFFSETS);
+    }
+
+    /// @param task      A bar.
+    /// @param start     True for its start, false for its end.
+    /// @param colour    The class of its colour.
+    /// @param chartZone The zone the chart's times are in ([AiGanttChart#zoneOf]), or null where it says none.
+    /// @param offsets   The browser's knowledge of zones, for its time's offset ([#zoned]).
+    /// @return The tooltip of its end, as [#edge(Task, boolean, String)] gives it, its time with its zone.
+    static SafeHtml edge(final Task task,
+                         final boolean start,
+                         final String colour,
+                         final String chartZone,
+                         final Offsets offsets) {
+        return html(edgeName(task, start), colour, edgeLines(task, start, chartZone, offsets), List.of(),
+                hint(task, start, null), List.of(), true);
     }
 
     /// @param task  A task.
@@ -296,28 +341,45 @@ final class AiGanttTooltips {
     /// @param gantt The whole chart it is in (every level).
     /// @return Its tooltip's lines below its name, at most [#MAX_LINES].
     static List<Line> lines(final Task task, final MermaidGantt gantt) {
-        return lines(task, gantt, false);
+        return lines(task, gantt, false, NO_OFFSETS);
     }
 
     /// @param task   A task drawn.
     /// @param gantt  The whole chart it is in (every level).
-    /// @param pinned True for its pinned tooltip: the lines of its events that are links below left out (an event
-    ///               said once, as its link), and its count of events too where that is a link
-    ///               ([#eventsLink]).
-    /// @return Its tooltip's lines below its name, at most [#MAX_LINES]: when it was from and to (a marker's
-    /// time), how long (with how much was active, where known), its events, and how many events it is made of. Not
-    /// the block's `%% about` text, why it was named so (dropped by the user 2026-11-30); what it contains is a list
-    /// of its own ([#contained]).
+    /// @param pinned True for its pinned tooltip.
+    /// @return Its tooltip's lines, as [#lines(Task, MermaidGantt, boolean, Offsets)] gives them, offsets known
+    /// nowhere.
     static List<Line> lines(final Task task, final MermaidGantt gantt, final boolean pinned) {
+        return lines(task, gantt, pinned, NO_OFFSETS);
+    }
+
+    /// @param task    A task drawn.
+    /// @param gantt   The whole chart it is in (every level), and its zone ([AiGanttChart#zoneOf]).
+    /// @param pinned  True for its pinned tooltip: the lines of its events that are links below left out (an event
+    ///                said once, as its link), and its count of events too where that is a link
+    ///                ([#eventsLink]).
+    /// @param offsets The browser's knowledge of zones, for each time's offset ([#zoned]).
+    /// @return Its tooltip's lines below its name, at most [#MAX_LINES]: when it was from and to (a marker's
+    /// time), each in full with its zone, how long (with how much was active, where known), its events, and how
+    /// many events it is made of. Not the block's `%% about` text, why it was named so (dropped by the user
+    /// 2026-11-30); what it contains is a list
+    /// of its own ([#contained]).
+    static List<Line> lines(final Task task,
+                            final MermaidGantt gantt,
+                            final boolean pinned,
+                            final Offsets offsets) {
+        final String zone = gantt == null
+                ? null
+                : AiGanttChart.zoneOf(gantt.getTitle());
         final List<Line> lines = new ArrayList<>();
         if (task.isMarker()) {
-            lines.add(new Line("At", AiGanttChart.format(task.start(), TIME_FORMAT)));
+            lines.add(new Line("At", zoned(task.start(), zone, offsets)));
         }
         final About about = task.about();
         final List<Task> children = AiGanttHierarchy.childrenOf(task, gantt);
         if (!task.isMarker()) {
-            lines.add(new Line("From", AiGanttChart.format(task.start(), TIME_FORMAT)));
-            lines.add(new Line("To", to(task.start(), task.end())));
+            lines.add(new Line("From", zoned(task.start(), zone, offsets)));
+            lines.add(new Line("To", zoned(task.end(), zone, offsets)));
             lines.add(new Line("Duration", lasted(task, !children.isEmpty())));
         }
         if (children.isEmpty()) {
@@ -350,10 +412,19 @@ final class AiGanttTooltips {
     /// @param start True for its start, false for its end.
     /// @return Its end's tooltip's lines below its name.
     static List<Line> edgeLines(final Task task, final boolean start) {
+        return edgeLines(task, start, null, NO_OFFSETS);
+    }
+
+    /// @param task      A bar.
+    /// @param start     True for its start, false for its end.
+    /// @param chartZone The zone the chart's times are in, or null where it says none.
+    /// @param offsets   The browser's knowledge of zones.
+    /// @return Its end's tooltip's lines below its name, its time in full with its zone ([#zoned]).
+    static List<Line> edgeLines(final Task task, final boolean start, final String chartZone, final Offsets offsets) {
         final List<Line> lines = new ArrayList<>();
-        lines.add(new Line("At", AiGanttChart.format(start
+        lines.add(new Line("At", zoned(start
                 ? task.start()
-                : task.end(), TIME_FORMAT)));
+                : task.end(), chartZone, offsets)));
         final String detail = task.about() == null
                 ? null
                 : start
@@ -433,22 +504,42 @@ final class AiGanttTooltips {
                 : about.events();
     }
 
-    /// @param start When something starts.
-    /// @param end   When it ends.
-    /// @return From and to, e.g. "23 Nov 2026 09:00:00 to 09:30:00", the end's date said only where it is another
-    /// day.
-    static String when(final long start, final long end) {
-        return AiGanttChart.format(start, TIME_FORMAT) + " to " + to(start, end);
-    }
-
-    /// @param start When something starts.
-    /// @param end   When it ends.
-    /// @return When it ends, e.g. "09:30:00", its date said only where it is another day than its start's.
-    static String to(final long start, final long end) {
-        final boolean sameDay = AiGanttChart.format(start, DAY_FORMAT).equals(AiGanttChart.format(end, DAY_FORMAT));
-        return AiGanttChart.format(end, sameDay
-                ? CLOCK_FORMAT
-                : TIME_FORMAT);
+    /// @param wallClock A time of the chart, on its clock ([MermaidGantt#wallClock]).
+    /// @param chartZone The zone its times are in, as its notes say it ([AiGanttChart#zoneOf]): `UTC`, `GMT +11:00`,
+    ///                  `GMT +10:00 / +11:00` across a change of clocks, or an older chart's zone id; null for none.
+    /// @param offsets   The browser's knowledge of zones.
+    /// @return The time in full with its own offset, e.g. "Mon 12 Nov 2026 14:03:22 GMT+11:00" (asked for by the
+    /// user 2026-11-30, From and To alike, so a change of clocks between them shows two offsets): of the chart's
+    /// zone where it names one offset (or UTC, said "UTC"); across a change of clocks, the user's own zone's offset
+    /// then where it is one of the chart's (as the chart was most likely drawn in it, as its table of events takes
+    /// it), else the chart's offsets as they are; an older chart's zone id's offset then, else the id; no zone where
+    /// the chart says none.
+    static String zoned(final long wallClock, final String chartZone, final Offsets offsets) {
+        final String time = AiGanttChart.format(wallClock, TIME_FORMAT);
+        final String zone = chartZone == null
+                ? ""
+                : chartZone.strip();
+        if (zone.isEmpty()) {
+            return time;
+        } else if (UTC.equalsIgnoreCase(zone)) {
+            return time + " " + UTC;
+        } else if (!zone.startsWith(GMT + " ")) {
+            final String offset = offsets.ofZone(zone, wallClock);
+            return time + " " + (offset == null
+                    ? zone
+                    : GMT + offset);
+        }
+        final List<String> named = new ArrayList<>();
+        for (final String part : zone.substring(GMT.length() + 1).split("/")) {
+            named.add(part.strip());
+        }
+        if (named.size() == 1) {
+            return time + " " + GMT + named.get(0);
+        }
+        final String own = offsets.ofUser(wallClock);
+        return time + " " + GMT + (own != null && named.contains(own)
+                ? own
+                : String.join("/", named));
     }
 
     /// Where a tooltip of a bar or a marker goes, hovered or pinned by a click (asked for by the user 2026-11-29: it
@@ -614,6 +705,23 @@ final class AiGanttTooltips {
             }, Attribute.className(CONTAINED_CLASS));
         }
         return html.toSafeHtml();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What the browser knows of time zones, for the offset of a time of a chart (on its clock) in a zone.
+    interface Offsets {
+
+        /// @param zoneId    A zone's id, e.g. `Australia/Sydney`.
+        /// @param wallClock A time on that zone's clock ([MermaidGantt#wallClock]).
+        /// @return Its offset from UTC then, e.g. `+11:00`, `+00:00`; null where the zone isn't known.
+        String ofZone(String zoneId, long wallClock);
+
+        /// @param wallClock A time on the user's own clock (their Stroom time zone preference).
+        /// @return Its offset from UTC then, e.g. `+11:00`; null where it isn't known.
+        String ofUser(long wallClock);
     }
 
 
