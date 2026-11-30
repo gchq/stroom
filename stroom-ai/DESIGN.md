@@ -1883,6 +1883,23 @@ is the user's choice.
   days of their activity" end at their last event, not today (chat 201's agent counted back from today and got one
   day of activity). The events grid keeps each heading on one line (ellipsis, full name in its tooltip) and hides its
   filter row until the dashboard table's filter button in its toolbar shows it; hidden, filters still apply.
+* **Chats 204 and 205 fixes (decided by the user 2026-11-30)**: (1) a catch-all no sample record reaches gets no
+  section in the field mapping documentation: one sentence under the event types says its records are written as
+  EventDetail/Unknown, their fields as Data. (2) `esql_query`: a refusal is quoted where its `line L:C` points, in the
+  query as sent (FROM and the KEEP on line 1, each stage on its own line; the query carried on the refusal,
+  `ElasticEsql.Refusal.query`), and hinted for common slips from other dialects (`EsqlRefusals`): indexing (`[n]` ->
+  MV_FIRST/MV_LAST/MV_SLICE), another dialect's function name (POSITION -> LOCATE, SUBSTR -> SUBSTRING, LEN ->
+  LENGTH, IFNULL/NVL -> COALESCE and others, each checked on ES 9.5.3), a CIDR range compared as an IP (->
+  CIDR_MATCH), a number in CONCAT (-> TO_STRING). (3) What a timeline event touched (and its title) is found by
+  event-logging paths at any depth below the action element (`EventDetail/*/**/Subject`, `…/URL`, `…/Path`,
+  `…/Title`), arrays of objects' items included; where an index's plans put it in several fields each event takes the
+  first it has a value in; the Events XML note names only the content paths the source has no field for (chat 205
+  read 244 events' XML for a subject the index held at `EventDetail/Send/Payload/Email/Subject`). (4) An inferred
+  pair's key must tell people apart: each candidate key path is checked with one ES|QL aggregation over the period,
+  counting the people (the user field the source is read by) behind each of up to 50 of the person's values; a key
+  where more than half were used by someone else too is no key, for clear and borderline pairs alike (chat 205 listed
+  Attend-Meeting -> Create-InboxRule by a client IP all 8 users shared); where the check can't run the key is kept and
+  the pair's figures say why. Borderline pairs are still listed from 50% (the user's choice).
 * **Timeline dashboard parity (decided by the user 2026-11-30, option A)**: the dashboard's timeline drew plain bars
   (no labels, levels or the chat's tooltip). `propose_timeline_dashboard`'s `detail` (levels only: themes, tasks or
   activities) is asked in a form (Tasks recommended, the default where no form can be shown) and fixed once built:
