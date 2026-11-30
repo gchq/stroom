@@ -112,7 +112,18 @@ final class ContextLookups {
     /// @param max  The most records.
     /// @return Its records, each its fields' values in order (an XML record's fields its XML paths relative to it).
     static List<Map<String, List<String>>> records(final String text, final int max) {
-        final RecordSplitter.Chunk chunk = RecordSplitter.split(text, max, false);
+        return records(text, max, false);
+    }
+
+    /// [#records(String, int)] of a text that may be cut at a read limit.
+    ///
+    /// @param text      One part's raw text.
+    /// @param max       The most records.
+    /// @param truncated True if the text is the part's start only: its last record, cut off, is left out (seen in
+    ///                  the stream-paths audit, 2026-11-30: read as a whole one, its key's value cut short).
+    /// @return Its records, as [#records(String, int)] gives them.
+    static List<Map<String, List<String>>> records(final String text, final int max, final boolean truncated) {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text, max, truncated);
         final List<Map<String, List<String>>> out = new ArrayList<>();
         for (int i = 0; i < chunk.records().size(); i++) {
             final String record = chunk.records().get(i);

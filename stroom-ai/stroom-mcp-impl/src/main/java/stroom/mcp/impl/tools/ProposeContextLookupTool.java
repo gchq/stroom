@@ -201,8 +201,9 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
                                           + "; part " + part + " of stream " + streamId + ": " + read.describe()
                                           + "): one context loader reads them all");
                 }
-                final String raw = streamReader.rawText(streamId, part, MAX_CHARS).text();
-                parts.add(new Part(streamId, part, read.entries(), ContextLookups.records(raw, MAX_RECORDS)));
+                final StreamReader.RawText raw = streamReader.rawText(streamId, part, MAX_CHARS);
+                parts.add(new Part(streamId, part, read.entries(), ContextLookups.records(raw.text(), MAX_RECORDS,
+                        raw.truncated())));
             }
         }
         if (first == null) {
