@@ -1895,7 +1895,14 @@ is the user's choice.
   the pinned tooltip each count links to that child's events. The pinned tooltip's From, To and At each have a copy
   button giving the time in UTC in Stroom's date format (`2026-04-04T14:30:00.000Z`, `DateUtil.DEFAULT_PATTERN`) for
   a dashboard expression (none where the offset isn't known), and the name's copy button sits just after its last
-  word.
+  word. Where the chart's zone has more than one offset over it (a change of clocks in its range or among its
+  tasks' times), each task carries its start's and end's offsets from UTC as a last `%% offset <start> [<end>]`
+  comment (one value where they are the same, a marker's always; none for a chart of one offset, whose title names
+  it); tooltips then show each time with exactly its own offset, whatever the viewer's zone, and offer the UTC copy
+  for every time (decided by the user 2026-11-30); older blocks fall back to the viewer's zone's offset where it is
+  one of the chart's. A chart naming no zone is UTC in tooltips (times said `UTC`, copies offered), as its events
+  table takes it. A pinned tooltip's copy buttons show only while the pointer is over their line (the name, or that
+  time's row) or the keyboard's focus is in it, fading in as the chat's message buttons do.
 * **Dashboard day lanes and colours (decided by the user 2026-11-30)**: day lanes are drawn as the chat's are: the
   `timeline` kind's `timeOfDay` setting (on where the levels are laned by `day`; not for weeks, themes, hosts or
   combined) draws each lane over 00:00 to 24:00 of its own day in the dashboard's time zone, each bar at its time of
