@@ -424,6 +424,34 @@ class TestSkillChecks {
     }
 
     @Test
+    void aTemplatesScoringLineStillToFillIsAPlaceholderToFillNotALineTheToolsCantRead() {
+        final Skill skill = SkillDoc.parse("""
+                # Print volume
+
+                Reviews a person's printing.
+
+                ## Steps
+
+                1. Compare:
+                   ```json
+                   {"tool": "compare_activity", "arguments": {"skill": "Print volume", "person": "p1"}}
+                   ```
+
+                ## Scoring
+
+                - working hours: [[the site's working days and hours, e.g. Mon-Fri 08:00-18:00]]
+                - threshold: 2
+                """).skills().getFirst();
+
+        final List<Finding> findings = SkillChecks.check(skill, null, SkillTestFacts.permissive());
+
+        // The line to fill is said once, as a placeholder; a line that is wrong is still said.
+        assertThat(findings).filteredOn(finding -> "scoring".equals(finding.rule())).extracting(Finding::message)
+                .singleElement().asString().startsWith("Scoring line '- threshold: 2' is under the least threshold");
+        assertThat(findings).filteredOn(finding -> "unfilled_placeholder".equals(finding.rule())).hasSize(1);
+    }
+
+    @Test
     void aSkillWithScoringWhoseCompareStepDoesntNameItIsAProblem() {
         final Skill skill = SkillDoc.parse("""
                 # Leaver review

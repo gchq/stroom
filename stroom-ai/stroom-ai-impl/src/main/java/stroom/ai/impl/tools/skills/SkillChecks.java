@@ -57,6 +57,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// The checks on a skill, as `check_skill` makes them and as a skill is checked when it is read to run: problems
 /// (it won't work as written) and suggestions (it would work better changed), each with a proposed fix. What the
@@ -408,7 +409,11 @@ final class SkillChecks {
         if (section == null) {
             return;
         }
-        for (final String why : ScoringPolicy.unread(section)) {
+        // A template's line still to fill is said as its placeholder (unfilled_placeholder), not as a line unread.
+        final String filled = section.lines()
+                .filter(line -> !SkillDoc.PLACEHOLDER.matcher(line).find())
+                .collect(Collectors.joining("\n"));
+        for (final String why : ScoringPolicy.unread(filled)) {
             findings.add(Finding.problem("scoring", "Scoring line " + why + ", so compare_activity leaves it out.",
                     "Write '- features: <groups>' (" + String.join(", ", ScoringPolicy.FEATURES) + "), '- weight "
                     + "<group>: <n>', '- threshold: <z>' (at least " + ScoringPolicy.MIN_THRESHOLD + "), '- "
