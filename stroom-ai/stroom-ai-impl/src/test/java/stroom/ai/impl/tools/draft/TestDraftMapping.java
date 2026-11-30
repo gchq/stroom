@@ -167,6 +167,23 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void textsOfDifferentFormatsAreDraftedTogetherAndSaidToBe() {
+        // Read together as before (the user, 2026-11-30), but said: a part of another format read by the first's
+        // reading gave rules that matched nothing (stream-paths audit).
+        final Map<String, String> samples = new LinkedHashMap<>();
+        samples.put("stream 7", "{\"user\": \"a\", \"action\": \"login\"}\n{\"user\": \"b\", \"action\": "
+                                + "\"logout\"}\n");
+        samples.put("stream 8 part 1", "user=c action=login\nuser=d action=logout\n");
+
+        final Map<String, Object> draft = draft(samples, "Acme");
+
+        assertThat(String.valueOf(draft.get("notes"))).contains("The texts are not one format: stream 7 is json "
+                                                                + "lines, stream 8 part 1 is ", "draft each "
+                                                                                                + "format's texts "
+                                                                                                + "apart");
+    }
+
+    @Test
     void theNotesSayWhereTheEventsMessageGoes() {
         // Seen in eval cases 22, 23 and 42: the message (a CEF msg, a ticket's comment) went into a Document's
         // Description or a Data entry, not the event's own.

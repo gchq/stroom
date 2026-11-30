@@ -370,7 +370,35 @@ public final class DraftMapping {
             withQuotes.add(quotes);
             drafted.put("notes", withQuotes);
         }
+        final String mixed = formatsNote(read.info());
+        if (mixed != null) {
+            final List<Object> withFormats = new ArrayList<>(drafted.get("notes") instanceof final List<?> notes
+                    ? notes
+                    : List.of());
+            withFormats.addFirst(mixed);
+            drafted.put("notes", withFormats);
+        }
         return drafted;
+    }
+
+    // Texts of different formats are drafted together, as one reading (decided with the user, 2026-11-30), and said
+    // to be: the rules a reading of one gives may match nothing in the others (stream-paths audit). Null for texts of
+    // one format.
+    private static String formatsNote(final Map<String, Object> info) {
+        if (!(info.get("files") instanceof final Map<?, ?> files) || files.size() < 2) {
+            return null;
+        }
+        final Map<String, Object> byText = new LinkedHashMap<>();
+        files.forEach((name, file) -> byText.put(String.valueOf(name), file instanceof final Map<?, ?> profile
+                ? profile.get("format")
+                : null));
+        if (new HashSet<>(byText.values()).size() < 2) {
+            return null;
+        }
+        final List<String> said = new ArrayList<>();
+        byText.forEach((name, format) -> said.add(name + " is " + format));
+        return "The texts are not one format: " + String.join(", ", said) + ". They are read together as one, so "
+               + "a rule may match nothing in those of another format: draft each format's texts apart.";
     }
 
     /// The sample's records as the draft reads them.
