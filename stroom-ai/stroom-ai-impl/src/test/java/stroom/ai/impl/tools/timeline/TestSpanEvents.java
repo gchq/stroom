@@ -285,10 +285,27 @@ class TestSpanEvents {
         assertThat(SpanEvents.columns(others)).extracting(AiSpanEventField::getId, AiSpanEventField::getName)
                 .containsExactly(tuple("TIME", "Time"), tuple("EVENT", "Event"), tuple("TYPE", "Type"),
                         tuple("HOST", "Host"), tuple("ACCOUNT", "Account"), tuple("OBJECT", "Object"),
-                        tuple("host_", "HOST (raw)"), tuple("event", "Event (raw)"),
+                        tuple("host_", "Host (raw)"), tuple("event", "Event (raw)"),
                         tuple("Event", "Event (raw 2)"),
                         tuple("bytes", "Bytes"));
         assertThat(SpanEvents.columns(Map.of())).hasSize(AiSpanEventColumn.values().length);
+    }
+
+    @Test
+    void headingsOfOtherColumnsThatReadTheSameIgnoringCaseAreNumberedInTheFirstOnesCase() {
+        // Asked for by the user 2026-12-01: source and SOURCE both read as Source.
+        final Map<String, String> others = new LinkedHashMap<>();
+        others.put("source", "source");
+        others.put("SOURCE", "SOURCE");
+        others.put("Source_2", "Source 2");
+        others.put("Source", "Source_");
+        others.put("IP", "IP");
+
+        assertThat(SpanEvents.columns(others)).extracting(AiSpanEventField::getId, AiSpanEventField::getName)
+                .endsWith(tuple("source", "Source"), tuple("SOURCE", "Source 2"), tuple("Source_2", "Source 2 2"),
+                        tuple("Source", "Source 3"), tuple("IP", "IP"));
+        assertThat(SpanEvents.columns(others)).extracting(field -> field.getName().toLowerCase(Locale.ROOT))
+                .doesNotHaveDuplicates();
     }
 
     @Test
@@ -303,9 +320,9 @@ class TestSpanEvents {
         // A blank name and a repeated one are no columns.
         assertThat(read.getColumns()).extracting(AiSpanEventField::getId).endsWith(
                 "span", "TIME_", "EventSource.Device.IP", "bytes_out");
-        // TIME would read as the default Time, so is told apart from it.
+        // TIME would read as the default Time, so is told apart from it, in its case.
         assertThat(read.getColumns()).extracting(AiSpanEventField::getName).endsWith(
-                "Span", "TIME (raw)", "EventSource.Device.IP", "Bytes out");
+                "Span", "Time (raw)", "EventSource.Device.IP", "Bytes out");
         final AiSpanEvent event = read.getEvents().getFirst();
         assertThat(event.getTime()).isEqualTo("2026-10-23T01:10:00.000Z");
         assertThat(event.get("TIME_")).isEqualTo("x");

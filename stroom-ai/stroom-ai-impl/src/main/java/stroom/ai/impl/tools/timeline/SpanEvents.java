@@ -370,45 +370,63 @@ public final class SpanEvents {
 
     /// @param others The events table's other columns ([#otherColumns]), by id, to their names.
     /// @return The columns of the table of a bar's events: the default ones, then the events table's others, each
-    /// headed by its name made readable ([#readable]), told apart from a default column it would share a heading
-    /// with ([#distinctHeading]), its id unchanged.
+    /// headed by its name made readable ([#readable]), told apart from any heading before it that reads the same
+    /// ignoring case ([#distinctHeading]), its id unchanged.
     static List<AiSpanEventField> columns(final Map<String, String> others) {
         final List<AiSpanEventField> columns = new ArrayList<>();
-        final Set<String> defaultHeadings = new LinkedHashSet<>();
-        final Set<String> taken = new LinkedHashSet<>();
+        final Map<String, String> defaultHeadings = new LinkedHashMap<>();
+        final Map<String, String> taken = new LinkedHashMap<>();
         for (final AiSpanEventColumn column : AiSpanEventColumn.values()) {
             columns.add(new AiSpanEventField(column.getId(), column.getHeading()));
-            defaultHeadings.add(column.getHeading().toLowerCase(Locale.ROOT));
+            defaultHeadings.put(key(column.getHeading()), column.getHeading());
         }
-        taken.addAll(defaultHeadings);
+        taken.putAll(defaultHeadings);
         others.forEach((id, name) -> {
             final String heading = distinctHeading(readable(name), defaultHeadings, taken);
-            taken.add(heading.toLowerCase(Locale.ROOT));
+            taken.putIfAbsent(key(heading), heading);
             columns.add(new AiSpanEventField(id, heading));
         });
         return columns;
     }
 
     /// @param heading         An events table's column's heading, made readable.
-    /// @param defaultHeadings The default columns' headings, lower case.
-    /// @param taken           The headings given so far, lower case.
-    /// @return The heading, or where it is a default column's (ignoring case), so the two would read as one (seen
-    /// 2026-12-01: the events table's `object` beside the default Object, its title else its object), the heading
-    /// with [#RAW] after it, e.g. `Object (raw)`: the value as the events table holds it, not as a default column
-    /// shows it; numbered where that too is taken, e.g. `Object (raw 2)`.
+    /// @param defaultHeadings The default columns' headings, by their lower case.
+    /// @param taken           The headings given so far, by their lower case.
+    /// @return The heading where none given reads the same, ignoring case. Else, written in the case of the one
+    /// before it (asked for by the user 2026-12-01: normalised): where it is a default column's, so the two would
+    /// read as one (seen 2026-12-01: the events table's `object` beside the default Object, its title else its
+    /// object), with [#RAW] after it, e.g. `Object (raw)` for `object` and `Time (raw)` for `TIME`: the value as the
+    /// events table holds it, not as a default column shows it; where it is another column's (`source` and
+    /// `SOURCE`), numbered, e.g. `Source 2`; numbered too where that is taken, e.g. `Object (raw 2)`.
     static String distinctHeading(final String heading,
-                                  final Set<String> defaultHeadings,
-                                  final Set<String> taken) {
-        if (!defaultHeadings.contains(heading.toLowerCase(Locale.ROOT))) {
+                                  final Map<String, String> defaultHeadings,
+                                  final Map<String, String> taken) {
+        final String before = taken.get(key(heading));
+        if (before == null) {
             return heading;
         }
-        String distinct = heading + " (" + RAW + ")";
+        final String defaultHeading = defaultHeadings.get(key(heading));
+        if (defaultHeading != null) {
+            String distinct = defaultHeading + " (" + RAW + ")";
+            int number = 2;
+            while (taken.containsKey(key(distinct))) {
+                distinct = defaultHeading + " (" + RAW + " " + number + ")";
+                number++;
+            }
+            return distinct;
+        }
         int number = 2;
-        while (taken.contains(distinct.toLowerCase(Locale.ROOT))) {
-            distinct = heading + " (" + RAW + " " + number + ")";
+        String distinct = before + " " + number;
+        while (taken.containsKey(key(distinct))) {
             number++;
+            distinct = before + " " + number;
         }
         return distinct;
+    }
+
+    // A heading as headings are told apart: ignoring case.
+    private static String key(final String heading) {
+        return heading.toLowerCase(Locale.ROOT);
     }
 
     /// @param name A column's name in the events table.
