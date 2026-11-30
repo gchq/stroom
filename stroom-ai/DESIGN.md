@@ -2335,8 +2335,10 @@ decorates events with the result)
   * **Forms differ by source** (`alex.chen`, `CORP\achen`, `alex.chen@corp.example`): matched counts per source;
     for a source with none, close variants found in its index (domain added or removed, case) are offered, merged
     only on the user's confirmation.
-  * **Account flags parked** (user, 2026-11-24): renames, new accounts, shared accounts and linked secondary
-    accounts (e.g. `john.smith_a`) are not flagged. The tools count on logon ids being normalised and person ids
+  * **Account flags parked** (user, 2026-11-24; linked, shared and orphan privileged accounts built since,
+    2026-11-27, by `## Accounts` rules, behavioural linking and the identity source; renames and new accounts still
+    parked): renames, new accounts, shared accounts and linked secondary accounts (e.g. `john.smith_a`) are not
+    flagged. The tools count on logon ids being normalised and person ids
     being stable. Discussed for later: names only find candidates (token containment, the site's own naming
     patterns in an AGENTS `## Accounts` section; never fuzziness alone, as `john.smith1` may be another person),
     behaviour confirms (logons chained from the person's host, the person's personal hosts, the same
@@ -2354,7 +2356,8 @@ decorates events with the result)
   never a peer group or a feature.
 * **No reference data lookup** (user, 2026-11-24): context not on events (a leaving date, leave, approved
   exceptions, sensitive assets) comes from the question, the skill's parameters or the AGENTS doc; leave not given is
-  found as long quiet runs, reported, not scored.
+  found as long quiet runs, reported, not scored. (Since 2026-11-27 the identity source gives a person's accounts
+  from an index; other context still comes as text.)
 * Change points are read against these dates ("breadth up threefold from 12 April, 41 days before the leaving
   date").
 
@@ -2422,8 +2425,9 @@ order, the timeline package first, then the comparison package; the record per p
   field. `activity_timeline`, `sequence_query` and `compare_activity` take `person`, `logonIds` and `personField`
   (and `userField`); each source or doc says "by person id" or "by logon id", by logon id with the accounts counted
   and "other accounts aren't included unless named". Close variants of logon ids (domain added or removed, case)
-  are offered by `activity_timeline` only, never merged. Account flags (renames, new, shared, linked secondary
-  accounts) are parked: logon ids are taken as normalised and person ids as stable.
+  are offered by `activity_timeline` only, never merged. Renames and new accounts are parked (logon ids
+  taken as normalised and person ids as stable); linked, shared and orphan privileged accounts were built on
+  2026-11-27 (`## Accounts`, the identity source).
 * **The timeline additions** (part 2c's "Added for insider risk"): a Network event's object is its destination;
   the empty window's hint (`none_in_period`: each source's first and last events); wider correlation keys (every
   leaf, `Data[...]` by name, index fields); spans bounded by a key, automatic only for session-like keys, others by
@@ -2469,7 +2473,8 @@ order, the timeline package first, then the comparison package; the record per p
   `Country`; and on Elastic Indexes `*.geo.location` by ES|QL `ST_CENTROID_AGG`: new countries, impossible travel
   (over 900 km/h and 500 km; with countries only, two countries within 2 hours, said), activity abroad on leave.
   On by default where the source has a country field, said in the notes; "location isn't available" when asked for
-  without one. No reference data lookups (dropped by the user).
+  without one. No reference data lookups (dropped by the user), but for the identity source (2026-11-27), which
+  looks up a person's accounts.
 * **Times** (2026-11-24): a date alone is a whole day in the call's zone, an end date included (to the next day's
   start), so a one-day window is the same date twice; a time or expression is an exclusive end. A `baselineTo` date
   of the window's first day is read as the day before. Leave and exceptions also take `from - to`.
@@ -2522,8 +2527,8 @@ order, the timeline package first, then the comparison package; the record per p
 * **Eval cases** (generate kind `insider_events`): 79 (the leaver's week as a timeline by person id), 80 (what
   P10006 was working on on 2026-09-16), 81 (the leaver's VPN session at night), 82 (an archive, then a personal
   cloud upload over 10 MB within an hour), all listed; 83 to 86 (`compare_activity`: the leaver before leaving, the
-  curious viewer against the team, the compromised account in April, the decoys not flagged) are written but not yet
-  in `EvalCases.IDS`. Since 2026-11-24 (after the Haiku and Sonnet runs, every first `compare_activity` call refused
+  curious viewer against the team, the compromised account in April, the decoys not flagged) were written before
+  being listed in `EvalCases.IDS` and are listed now. Since 2026-11-24 (after the Haiku and Sonnet runs, every first `compare_activity` call refused
   for the flat index's `PersonId`) each has the site's AGENTS doc beside its index (the case key `agents`, written as
   a Documentation doc named AGENTS in the index's folder before the question, removed after,
   `AbstractEvalTest.questionData`): `## Fields` `person: PersonId`, `user: UserName`, `host`, `action`, `category`,
@@ -8064,7 +8069,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | Insider risk: comparison across windows | Built (2026-11-24) | `compare_activity`; reference data context dropped (the question, skill or AGENTS doc give it). See [Insider risk](#insider-risk-patterns-anomalies-and-a-record-per-person-built-2026-11-24), "As built". |
 | Insider risk: what was done to the person (the person as target) | Built (2026-11-24) | `includeTargets` in `activity_timeline` and `compare_activity`, `role: target` in `sequence_query`. Open: the dev node's cloud translation doesn't map the raw files' `ObjectId` to a target (the e2e indexes are written straight); Approval's Subject and Authenticate's User aren't in the ECS convention (a site names them in `## Fields`); a StroomQL index gets no source-wide check of what was done to them; the timeline needs some of the person's own events to run. See [Insider risk](#insider-risk-patterns-anomalies-and-a-record-per-person-built-2026-11-24), "Done to them". |
 | Insider risk: the record per person (findings ledger, risk score, exceptions and verdicts, annotation cases) | Parked (2026-11-24) | Still parked after the comparison was built. See [Insider risk](#insider-risk-patterns-anomalies-and-a-record-per-person-built-2026-11-24), "The record per person". |
-| Insider risk: account flags (renames, new, shared, linked secondary accounts such as `john.smith_a`) | Parked (2026-11-24) | Logon ids taken as normalised, person ids as stable. Design notes in [Insider risk](#insider-risk-patterns-anomalies-and-a-record-per-person-built-2026-11-24), "Fallback: a logon id". |
+| Insider risk: account flags (renames, new, shared, linked secondary accounts such as `john.smith_a`) | Parked (2026-11-24); linked, shared and orphan privileged accounts built 2026-11-27 (`## Accounts`, the identity source), renames and new accounts still parked | Logon ids taken as normalised, person ids as stable. Design notes in [Insider risk](#insider-risk-patterns-anomalies-and-a-record-per-person-built-2026-11-24), "Fallback: a logon id". |
 | Insider risk: a `check_skill` rule against stating intent or guilt | Open (2026-11-24) | The safeguard names the guide and `check_skill`; only the tool's wording and the skill templates say it so far. |
 | Insider risk: a tool policy of its own for these tools | Open (2026-11-24) | The safeguard: granted to the insider risk team. Today the general tool policies decide who may run `compare_activity` and the timelines. |
 | `compare_activity`'s CSVs to a dashboard | Open (2026-11-24) | `propose_timeline_dashboard` takes the timeline's tables only; charting `profile.csv`, `monthly.csv` and `findings.csv` needs it extended. |
