@@ -1123,7 +1123,8 @@ final class TimelineResult {
                             : "; events classified " + String.join(", ", routes))
                     .append(dedupeText(run, i)).append(fieldsByPipelineText(run, i)).append('\n');
         }
-        NullSafe.consume(periodRolesReplaced(run), said -> sb.append(said).append('\n'));
+        // A blank line before it, so Markdown doesn't read it as part of the Sources list's last bullet.
+        NullSafe.consume(periodRolesReplaced(run), said -> sb.append('\n').append(said).append('\n'));
         if (byLogon(run)) {
             sb.append(PersonScope.OTHER_ACCOUNTS_LINKED).append('\n');
         }

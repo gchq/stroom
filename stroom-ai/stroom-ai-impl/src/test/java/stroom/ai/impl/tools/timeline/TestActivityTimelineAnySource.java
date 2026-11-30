@@ -540,7 +540,11 @@ class TestActivityTimelineAnySource {
         assertThat(result).doesNotContainKey("periods").containsEntry("period_roles_replaced", said);
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments, false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
-        assertThat(text).contains("\n" + said + "\n");
+        // Apart from the Sources list, so it isn't read as part of its last bullet (the headless round of
+        // 2026-11-30).
+        assertThat(text).contains("\n\n" + said + "\n");
+        assertThat(text.substring(text.indexOf("\nSources: "), text.indexOf(said)))
+                .endsWith("\n\n").contains("\n- Events: ");
     }
 
     @Test
