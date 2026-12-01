@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -72,7 +73,7 @@ public final class XmlFields {
     public static Map<String, Object> flat(final XmlTree.Element record, final Layout layout) {
         final Map<String, Object> out = new LinkedHashMap<>();
         XmlPaths.attributeSteps(record).forEach((step, value) -> SampleProfiler.putRepeated(out, step, value));
-        siblings("", "", record.elements(), layout, out);
+        siblings("", "", record.elements(), layout, Objects.requireNonNullElse(record.namespace(), ""), out);
         return out;
     }
 
@@ -82,7 +83,7 @@ public final class XmlFields {
     /// @return Its fields by path: `<field>/<root>/...` (each fragment's, for fragments with no single root).
     public static Map<String, Object> heldFlat(final String field, final Held held, final Layout layout) {
         final Map<String, Object> out = new LinkedHashMap<>();
-        siblings(field, "", held.tops(), layout, out);
+        siblings(field, "", held.tops(), layout, null, out);
         return out;
     }
 
@@ -172,17 +173,25 @@ public final class XmlFields {
     }
 
     // Each sibling under its path, keyed where the layout says, then what is below it.
+    // A record's element in a namespace other than the record's is stepped to as `*:name`, as the XSLT, reading the
+    // record's namespace by default, must (2026-12-01 probe X6: `Root/User` in another namespace read as nothing);
+    // a held value's elements are read by local name throughout (namespace null).
     private static void siblings(final String base,
                                  final String generic,
                                  final List<XmlTree.Element> children,
                                  final Layout layout,
+                                 final String namespace,
                                  final Map<String, Object> out) {
         for (final XmlTree.Element child : children) {
             final String genericPath = join(generic, child.localName());
             final String key = layout.keys().get(genericPath);
-            final String step = child.localName() + predicate(child, key);
+            final String name = namespace == null || namespace.equals(Objects.requireNonNullElse(child.namespace(),
+                    ""))
+                    ? child.localName()
+                    : "*:" + child.localName();
+            final String step = name + predicate(child, key);
             final String path = join(base, step);
-            final String keyed = step.length() > child.localName().length()
+            final String keyed = step.length() > name.length()
                     ? key
                     : null;
             XmlPaths.attributeSteps(child).forEach((attribute, value) -> {
@@ -194,7 +203,7 @@ public final class XmlFields {
             if (value != null) {
                 SampleProfiler.putRepeated(out, path, value);
             }
-            siblings(path, genericPath, child.elements(), layout, out);
+            siblings(path, genericPath, child.elements(), layout, namespace, out);
         }
     }
 

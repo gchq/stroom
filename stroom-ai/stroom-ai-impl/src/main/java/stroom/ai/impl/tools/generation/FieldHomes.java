@@ -67,7 +67,10 @@ public final class FieldHomes {
     private static final double IDENTIFIER_SHARE = 0.8;
     private static final Pattern WHITESPACE = Pattern.compile("\\s");
 
-    private static final Pattern DATA_NAME = Pattern.compile("\\[@Name='([^']+)'\\]$");
+    // A keyed sibling's name (2026-12-01: keyed by whichever attribute tells the siblings apart), its value its text
+    // or another attribute.
+    private static final Pattern DATA_NAME = Pattern.compile("\\[@(?:\\*:)?[\\w.-]+=(['\"])([^'\"]+)\\1\\]"
+                                                             + "(/@(?:\\*:)?[\\w.-]+)?$");
     private static final Pattern PART_SEPARATOR = Pattern.compile("[./]");
 
     private FieldHomes() {
@@ -79,19 +82,24 @@ public final class FieldHomes {
     }
 
     /// The names a field may be known by: its own (the last part of a JSON key or XML path, without an attribute's
-    /// `@`), the last two parts joined (`user.name` is `user_name`), and an XML Data element's Name.
+    /// `@`), the last two parts joined (`user.name` is `user_name`), and a keyed XML sibling's name
+    /// (`EventData/Data[@Name='IpAddress']`, `Items/Item[@Name='UserId']/@Value`).
     ///
     /// @param name A field name.
     /// @return The names, lower case.
     public static List<String> keys(final String name) {
         final Matcher named = DATA_NAME.matcher(name);
         if (named.find()) {
-            return List.of(named.group(1).toLowerCase(Locale.ROOT));
+            return List.of(named.group(2).toLowerCase(Locale.ROOT));
         }
         final List<String> parts = new ArrayList<>();
         for (final String part : PART_SEPARATOR.split(name, -1)) {
             if (!part.isEmpty()) {
-                parts.add(lstripAt(part).toLowerCase(Locale.ROOT));
+                // A step's namespace prefix (`*:User`, of an element in another namespace) is no part of its name.
+                final String local = part.indexOf('[') < 0
+                        ? part.substring(part.lastIndexOf(':') + 1)
+                        : part;
+                parts.add(lstripAt(local).toLowerCase(Locale.ROOT));
             }
         }
         final List<String> out = new ArrayList<>();

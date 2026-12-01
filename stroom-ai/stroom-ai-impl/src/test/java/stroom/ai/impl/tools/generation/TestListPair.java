@@ -155,12 +155,12 @@ class TestListPair extends XsltRuns {
     }
 
     @Test
-    void aPairReadsAJsonInputsList() {
+    void aPairReadsAJsonOrXmlList() {
         assertThatThrownBy(() -> mapping(with("input", "data_splitter", "common", BASE,
                 "events", List.of(rule("create", List.of(), List.of(json("""
                         {"path": "EventDetail/TypeId", "value": "x"}"""), entry("""
                         {"path": "EventDetail/Create/Data", "pair": {"list": "Parameters", "name_key": "Name",
                          "value_key": "Value"}}""")))))))
-                .hasMessageContaining("JSON input");
+                .hasMessageContaining("list of JSON or XML").hasMessageContaining("input is data_splitter");
     }
 }

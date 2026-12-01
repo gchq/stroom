@@ -5011,18 +5011,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetDomainName",
-        "field": "EventData/Data[@Name='TargetDomainName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -5042,23 +5035,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetDomainName",
-        "field": "EventData/Data[@Name='TargetDomainName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "FailureReason",
-        "field": "EventData/Data[@Name='FailureReason']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -5078,13 +5059,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "SubjectDomainName",
-        "field": "EventData/Data[@Name='SubjectDomainName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "PrivilegeList",
-        "field": "EventData/Data[@Name='PrivilegeList']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -5104,13 +5083,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetDomainName",
-        "field": "EventData/Data[@Name='TargetDomainName']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -5130,13 +5107,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetDomainName",
-        "field": "EventData/Data[@Name='TargetDomainName']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -5156,18 +5131,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetDomainName",
-        "field": "EventData/Data[@Name='TargetDomainName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -5181,33 +5149,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetDomainName",
-        "field": "EventData/Data[@Name='TargetDomainName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "SubjectDomainName",
-        "field": "EventData/Data[@Name='SubjectDomainName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "PrivilegeList",
-        "field": "EventData/Data[@Name='PrivilegeList']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "FailureReason",
-        "field": "EventData/Data[@Name='FailureReason']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ],
       "catch_all": true
@@ -5230,7 +5176,8 @@
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "Records hold several user fields: 'EventData/Data[@Name='TargetUserName']' (affected), 'EventData/Data[@Name='SubjectUserName']' (actor). EventSource/User is who acted (drafted as 'EventData/Data[@Name='SubjectUserName']'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
     "One rule per value of 'System/EventID' (4624, 4625, 4672, 4740, 4720, 4634): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
-    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
+    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
+    "'EventData/Data' is a name/value list of XML elements (each named by an attribute, holding one value): drafted as a Data per pair, each named by its pair's name, those the sample didn't show too. A pair whose name means an element is placed there by its field (`<list>[@Name='...']`), and written there only."
    ],
    "unmapped_fields": [
     "System/Provider/@Name",
@@ -6964,13 +6911,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -6990,13 +6935,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -7016,13 +6959,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -7063,13 +7004,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetServerName",
-        "field": "EventData/Data[@Name='TargetServerName']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -7110,13 +7049,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "NewProcessName",
-        "field": "EventData/Data[@Name='NewProcessName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "CommandLine",
-        "field": "EventData/Data[@Name='CommandLine']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -7152,13 +7089,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "ServiceName",
-        "field": "EventData/Data[@Name='ServiceName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "ServiceFileName",
-        "field": "EventData/Data[@Name='ServiceFileName']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -7178,13 +7113,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "CategoryId",
-        "field": "EventData/Data[@Name='CategoryId']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "AuditPolicyChanges",
-        "field": "EventData/Data[@Name='AuditPolicyChanges']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        }
       ]
      },
@@ -7475,53 +7408,11 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetUserName",
-        "field": "EventData/Data[@Name='TargetUserName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "LogonType",
-        "field": "EventData/Data[@Name='LogonType']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "TargetServerName",
-        "field": "EventData/Data[@Name='TargetServerName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "PrivilegeList",
-        "field": "EventData/Data[@Name='PrivilegeList']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "NewProcessName",
-        "field": "EventData/Data[@Name='NewProcessName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "CommandLine",
-        "field": "EventData/Data[@Name='CommandLine']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "ServiceName",
-        "field": "EventData/Data[@Name='ServiceName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "ServiceFileName",
-        "field": "EventData/Data[@Name='ServiceFileName']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "CategoryId",
-        "field": "EventData/Data[@Name='CategoryId']"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "AuditPolicyChanges",
-        "field": "EventData/Data[@Name='AuditPolicyChanges']"
+        "pair": {
+         "list": "EventData/Data",
+         "name_key": "@Name",
+         "value_key": "."
+        }
        },
        {
         "path": "EventDetail/Unknown/Data",
@@ -7537,11 +7428,6 @@
         "path": "EventDetail/Unknown/Data",
         "data_name": "dc",
         "field": "dc"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "ShareName",
-        "field": "EventData/Data[@Name='ShareName']"
        }
       ],
       "catch_all": true
@@ -7581,7 +7467,8 @@
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "Records hold several user fields: 'EventData/Data[@Name='TargetUserName']' (affected), 'EventData/Data[@Name='SubjectUserName']' (actor). EventSource/User is who acted (drafted as 'EventData/Data[@Name='SubjectUserName']'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
     "One rule per value of 'System/EventID' (4624, 4625, 4634, 4647, 4648, 4672, 4688, 4689, 4697, 4719, 4720, 4722, 4723, 4724, 4725, 4726, 4728, 4729, 4740, 4767, 1102, 5140): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
-    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
+    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
+    "'EventData/Data' is a name/value list of XML elements (each named by an attribute, holding one value): drafted as a Data per pair, each named by its pair's name, those the sample didn't show too. A pair whose name means an element is placed there by its field (`<list>[@Name='...']`), and written there only."
    ],
    "unmapped_fields": [
     "System/Provider/@Name",
@@ -12057,6 +11944,7 @@
    ],
    "notes": [
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "Fields that may each be the record's own id (EventSource/EventId): 'userIdentity.principalId', 'eventID', every value different: map the one that identifies the record, if any.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map the field that names it (a door, a reader, a switch, a host) to Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none.",
     "One rule per value of 'userIdentity.type' (IAMUser): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
@@ -22878,6 +22766,10 @@
       "value": "TODO e.g. Prod"
      },
      {
+      "path": "EventDetail/Description",
+      "field": "data[@name='text']/@value"
+     },
+     {
       "path": "EventSource/Generator",
       "value": "Twitter"
      }
@@ -22894,11 +22786,6 @@
         "path": "EventDetail/Unknown/Data",
         "data_name": "id.value",
         "field": "data[@name='id']/@value"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "text.value",
-        "field": "data[@name='text']/@value"
        },
        {
         "path": "EventDetail/Unknown/Data",
@@ -22923,13 +22810,13 @@
    "notes": [
     "No timestamp field was recognised: map EventTime/TimeCreated yourself (time_format from the profile).",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "'data[@name='text']/@value' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map the field that names it (a door, a reader, a switch, a host) to Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
     "data[@name='id']/@value",
-    "data[@name='text']/@value",
     "data[@name='user_mentions']/data/data/@name",
     "data[@name='user_mentions']/data/data/@value"
    ],

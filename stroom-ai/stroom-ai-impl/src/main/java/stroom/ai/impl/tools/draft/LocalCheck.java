@@ -623,7 +623,11 @@ public final class LocalCheck {
     public static List<Object> itemsOf(final Object record, final String path) {
         final List<Object> items = new ArrayList<>();
         if (record instanceof final Map<?, ?> map) {
-            if (map.get(path) instanceof final List<?> list) {
+            // The record's own array, or one a field's text is (json_fields: double encoded or not).
+            final Object value = map.get(path) instanceof final String text
+                    ? parsedJson(text)
+                    : map.get(path);
+            if (value instanceof final List<?> list) {
                 list.stream().filter(Map.class::isInstance).forEach(v -> items.add(SampleProfiler.flatten(v)));
             }
             return items;

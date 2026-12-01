@@ -745,12 +745,26 @@ public final class XsltGenerator {
     }
 
     // The nodes an input has several of: a JSON array's members, else the input's own nodes.
+    // The values a repeat writes one by one (decided by the user 2026-12-01: one shape a field, whatever holds it): a
+    // JSON array's members (the record's, held JSON's, or the array a field's text is), XML's repeated elements as
+    // they are (the record's or held XML's), else the input's own nodes.
     private String itemsOf(final String fieldName, final String xpath, final String inputScope) {
         final String selector = source(fieldName, xpath, inputScope);
-        if ("json".equals(m.input()) && xpath == null && !(fieldName != null && derived.containsKey(fieldName))) {
-            return selector + "/*";
+        if (xpath != null || fieldName == null || derived.containsKey(fieldName)) {
+            return selector;
         }
-        return selector;
+        if (m.jsonFields().contains(fieldName)) {
+            return heldArray(selector);
+        }
+        final MappingFacts.FieldKind kind = MappingFacts.fieldKind(m, fieldName);
+        return kind == MappingFacts.FieldKind.JSON_KEY || kind == MappingFacts.FieldKind.HELD_JSON_KEY
+                ? selector + "/*"
+                : selector;
+    }
+
+    // The members of the JSON array a field's text is (a top-level array held as text, double encoded or not).
+    private static String heldArray(final String text) {
+        return "mcp:json-to-xml((" + text + ")[1])/*/*";
     }
 
     private String entryRef(final FieldMapping entry) {
@@ -1841,9 +1855,13 @@ public final class XsltGenerator {
                     ? withoutValue(read)
                     : read;
         }
-        final String read = source(field, null, source.readsRecord()
+        final String held = source(field, null, source.readsRecord()
                 ? "record"
                 : null);
+        // An array a field's text is (json_fields): its parsed array, whose members are the items.
+        final String read = elements && m.jsonFields().contains(field)
+                ? "mcp:json-to-xml((" + held + ")[1])/*"
+                : held;
         final String selector = elements && !derived.containsKey(field)
                 ? withoutValue(read)
                 : read;

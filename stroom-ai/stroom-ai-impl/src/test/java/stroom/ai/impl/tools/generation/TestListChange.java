@@ -198,7 +198,7 @@ class TestListChange extends XsltRuns {
         assertThatThrownBy(() -> mapping(with("input", "data_splitter", "common", BASE,
                 "events", List.of(rule("update", List.of(), List.of(json("""
                         {"path": "EventDetail/TypeId", "value": "x"}"""), snapshots("After")))))))
-                .hasMessageContaining("JSON input");
+                .hasMessageContaining("list of JSON or XML").hasMessageContaining("input is data_splitter");
     }
 
     // The Value of the one Data of the name in an element.

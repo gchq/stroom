@@ -97,8 +97,9 @@ class TestXmlFields {
         final Map<String, Object> flat = XmlFields.flats(records(format, 1)).getFirst();
 
         assertThat(flat).containsEntry("Op/@*:kind", "k0").containsEntry("Op", "op")
-                .containsEntry("Msg", "text bold tail").containsEntry("Msg/b", "bold")
-                .containsEntry("Empty", "");
+                // Elements outside the record's namespace stepped to by any namespace, as the XSLT must read them.
+                .containsEntry("*:Msg", "text bold tail").containsEntry("*:Msg/*:b", "bold")
+                .containsEntry("*:Empty", "");
     }
 
     @Test

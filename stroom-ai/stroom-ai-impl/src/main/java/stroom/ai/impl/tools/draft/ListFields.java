@@ -792,6 +792,12 @@ final class ListFields {
         return entries;
     }
 
+    /// @param entry A mapping entry.
+    /// @return Whether it is a Data entry reading one field and nothing more.
+    static boolean isPlainData(final Map<String, Object> entry) {
+        return plainData(entry);
+    }
+
     // A Data entry reading one field and nothing more: what the draft writes for a field it has no home for.
     private static boolean plainData(final Map<String, Object> entry) {
         return PLAIN_DATA_KEYS.equals(entry.keySet())

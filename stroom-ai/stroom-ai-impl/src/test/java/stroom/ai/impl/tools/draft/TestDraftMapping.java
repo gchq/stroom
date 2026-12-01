@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -852,12 +853,12 @@ class TestDraftMapping extends DraftFixtures {
 
         assertThat(mapping.get("xml_fields")).isEqualTo(List.of("event.EventData"));
         assertThat(dataEntries(mapping)).extracting(entry -> entry.get("data_name"))
-                .contains("LogonType", "NewProcessName", "SubjectUserSid")
                 .noneMatch(name -> DataNames.selectorLike((String) name));
-        assertThat(dataEntries(mapping)).extracting(entry -> entry.get("field"))
-                .contains("event.EventData/EventData/Data[@Name='LogonType']")
-                .doesNotContain("event.EventData/EventData/Data/@Name", "event.EventData/EventData/Data",
-                        "event.EventData//Data");
+        assertThat(String.valueOf(mapping)).doesNotContain("event.EventData/EventData/Data/@Name")
+                .doesNotContain("field=event.EventData/EventData/Data,").doesNotContain("event.EventData//Data");
+        // A Data per pair of the Data list (2026-12-01, decision 1), each named by its Name.
+        assertThat(pairs(mapping)).contains(Map.of("list", "event.EventData/EventData/Data", "name_key", "@Name",
+                "value_key", "."));
         // The user's name read by its Name too, into the user's element.
         assertThat(String.valueOf(mapping)).contains("field=event.EventData/EventData/Data[@Name='TargetUserName']");
         // And it generates: no data_name refused.
@@ -870,27 +871,35 @@ class TestDraftMapping extends DraftFixtures {
         final StringBuilder standalone = new StringBuilder("<Events>");
         for (final Map<String, Object> line : JsonValues.maps(ToolText.splitlines(held).stream()
                 .map(ToolJson::loads).map(value -> ((Map<?, ?>) value).get("event")).toList())) {
-            standalone.append("<Event><System><EventID>").append(line.get("EventID")).append("</EventID><Computer>")
+            standalone.append("<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System>"
+                              + "<EventID>").append(line.get("EventID")).append("</EventID><Computer>")
                     .append(line.get("Computer")).append("</Computer><TimeCreated SystemTime=\"")
                     .append(line.get("TimeGenerated")).append("\"/></System>").append(line.get("EventData"))
                     .append("</Event>");
         }
         standalone.append("</Events>");
 
-        final Set<String> heldFields = new HashSet<>();
-        dataEntries(mappingOf(DraftMapping.draft(List.of(held), "Windows", "Windows", "Test", null, null, null)))
-                .forEach(entry -> heldFields.add(((String) entry.get("field")).replace("event.EventData/", "")));
-        final Set<String> nativeFields = new HashSet<>();
-        dataEntries(mappingOf(DraftMapping.draft(List.of(standalone.toString()), "Windows", "Windows", "Test", null,
-                null, null))).forEach(entry -> nativeFields.add((String) entry.get("field")));
+        final Map<String, Object> heldMapping = mappingOf(DraftMapping.draft(List.of(held), "Windows", "Windows",
+                "Test", null, null, null));
+        final Map<String, Object> nativeMapping = mappingOf(DraftMapping.draft(List.of(standalone.toString()),
+                "Windows", "Windows", "Test", null, null, null));
 
-        // The EventData read alike: keyed by Name, no stray EventData/Data/@Name (before: standalone keyed by the
-        // literal Name and added EventData/Data/@Name; held read first values under plain paths).
-        assertThat(nativeFields).contains("EventData/Data[@Name='LogonType']")
-                .doesNotContain("EventData/Data/@Name");
-        assertThat(heldFields.stream().filter(field -> field.startsWith("EventData/")).toList())
-                .containsExactlyInAnyOrderElementsOf(nativeFields.stream()
-                        .filter(field -> field.startsWith("EventData/")).toList());
+        // The EventData read alike: a Data per pair of one list, no stray EventData/Data/@Name (before: standalone
+        // keyed by the literal Name and added EventData/Data/@Name; held read first values under plain paths).
+        assertThat(String.valueOf(nativeMapping)).doesNotContain("EventData/Data/@Name");
+        assertThat(pairs(nativeMapping)).containsExactly(Map.of("list", "EventData/Data", "name_key", "@Name",
+                "value_key", "."));
+        assertThat(pairs(heldMapping)).containsExactly(Map.of("list", "event.EventData/EventData/Data",
+                "name_key", "@Name", "value_key", "."));
+    }
+
+    // The distinct pairs (a Data per pair's) of the mapping's entries.
+    private static Set<Object> pairs(final Map<String, Object> mapping) {
+        final Set<Object> out = new LinkedHashSet<>();
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        entries.stream().filter(entry -> entry.get("pair") != null).forEach(entry -> out.add(entry.get("pair")));
+        return out;
     }
 
     @Test
@@ -970,6 +979,47 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(mapping.get("xml_fields")).isEqualTo(List.of("payload"));
         assertThat(mapping.get("json_fields")).isEqualTo(List.of("payload/Rec/Body"));
         assertThat(String.valueOf(mapping)).contains("payload/Rec/Body.user").contains("payload/Rec/Body.ip");
+    }
+
+    @Test
+    void aFieldHoldingEachRecordsOwnIdIsTheEventId() {
+        // Before: never inferred (eval 133/135's _ItemId left as Data).
+        final String lines = IntStream.range(0, 5)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "action", "login",
+                        "user", "u" + n, "_ItemId", "5f0c" + n + "a1e-77b2-4c1d-9e0a-0000000000" + n,
+                        "EventID", "4624")))
+                .collect(Collectors.joining("\n"));
+        final String twoIds = IntStream.range(0, 5)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "action", "login",
+                        "recordId", "10000000" + n, "requestId", "r-2000000" + n)))
+                .collect(Collectors.joining("\n"));
+
+        assertThat(JsonValues.maps(mappingOf(draft(List.of(lines), "")).get("common")))
+                .contains(map("path", "EventSource/EventId", "field", "_ItemId"));
+        // A code every record of a kind shares is no id.
+        assertThat(String.valueOf(mappingOf(draft(List.of(lines), "")).get("common")))
+                .doesNotContain("field=EventID");
+        // Several candidates: named for the agent, none chosen.
+        final Map<String, Object> drafted = draft(List.of(twoIds), "");
+        assertThat(String.valueOf(mappingOf(drafted).get("common"))).doesNotContain("EventSource/EventId");
+        assertThat(DraftFixtures.notes(drafted)).anyMatch(note -> note.contains("the record's own id")
+                                                                && note.contains("'recordId'"));
+    }
+
+    @Test
+    void aFieldNamedForAnAddressIsPlacedThereOnlyWhenItHoldsAddresses() {
+        // Before: placed by its name alone (a host name in src failed the schema's IP pattern).
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "action", "login",
+                        "src", "host" + n + ".corp.example", "client_ip", "10.0.0." + n)))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> drafted = draft(List.of(lines), "");
+
+        assertThat(String.valueOf(mappingOf(drafted).get("common")))
+                .contains("path=EventSource/Client/IPAddress, field=client_ip").doesNotContain("field=src}");
+        assertThat(DraftFixtures.notes(drafted)).anyMatch(note -> note.startsWith("Worth a look: 'src'")
+                                                                && note.contains("aren't IP addresses"));
     }
 
     @Test

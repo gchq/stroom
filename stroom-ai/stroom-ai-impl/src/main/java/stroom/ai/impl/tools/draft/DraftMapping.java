@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.draft;
 
+import stroom.ai.impl.tools.IpAddresses;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -28,6 +29,7 @@ import stroom.ai.impl.tools.generation.ZoneSource;
 import stroom.ai.impl.tools.sample.HeldMarkup;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
+import stroom.ai.impl.tools.sample.Placeholders;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SplitterDryRun;
@@ -90,6 +92,13 @@ public final class DraftMapping {
     private static final int MAX_KINDS = 200;
     // How deep JSON held in held JSON is read for keys of its own: JSON text in JSON text in JSON text.
     private static final int MAX_HELD_JSON_LEVELS = 3;
+    // The record's own id, and how it is told: a name ending in id, a value in nine records in ten, every one
+    // different, at least this long; from this many records.
+    private static final String EVENT_ID = "EventSource/EventId";
+    private static final Pattern ID_NAME = Pattern.compile("(?i:(^|[_.-])(id|uuid|guid))$|[a-z](Id|ID)$");
+    private static final double ID_SHARE = 0.9;
+    private static final int EVENT_ID_LENGTH = 8;
+    private static final int MIN_ID_RECORDS = 3;
     // The most passes over JSON and XML held in each other.
     private static final int MAX_HELD_PASSES = 4;
     // The records a naming field's values must each be in one of, a value a record, for it to read as an
@@ -193,6 +202,8 @@ public final class DraftMapping {
                                                            + "|'((?:\\\\.|[^'\\\\])*+)')");
     // The info key the keys given more than once in a line are kept under.
     private static final String REPEATED_KEYS = "repeated_keys";
+    // The info key the fields whose text is a JSON array are kept under.
+    private static final String HELD_ARRAYS = "held_arrays";
     // The profile's key for the field of each record holding the items read as the records (a repeated group).
     private static final String FOR_EACH = "for_each";
     // The profile's key for the enclosing records' own fields, beside an item's: read with `scope: record`.
@@ -492,6 +503,8 @@ public final class DraftMapping {
         final String fmt = (String) info.get("format");
         final List<Map<String, Object>> records = new ArrayList<>();
         final Set<String> repeated = new LinkedHashSet<>();
+        // The fields whose text (not the record's own JSON) is a JSON array, double encoded or not.
+        final Set<String> heldArrays = new LinkedHashSet<>();
         // XML records, read together: the attribute keying siblings is found over them all.
         final List<XmlTree.Element> elements = new ArrayList<>();
         SplitterSpec spec = given;
@@ -515,7 +528,13 @@ public final class DraftMapping {
                             : "";
                     for (final Object value : jsonValues(ToolText.strip(text))) {
                         if (value instanceof Map) {
-                            records.add(asText(SampleProfiler.flatten(value), prefix));
+                            final Map<String, Object> flat = SampleProfiler.flatten(value);
+                            flat.forEach((name, inner) -> {
+                                if (heldArray(inner)) {
+                                    heldArrays.add(prefix + name);
+                                }
+                            });
+                            records.add(asText(flat, prefix));
                         }
                     }
                     if (badLines && spec == null) {
@@ -538,12 +557,26 @@ public final class DraftMapping {
                 }
             }
         }
-        LocalCheck.xmlFlats(elements).forEach(flat -> records.add(asText(flat, "")));
-        if (repeated.isEmpty()) {
+        for (final Map<String, Object> flat : LocalCheck.xmlFlats(elements)) {
+            // Siblings no attribute tells apart, each value kept (2026-12-01): a Data per value, as for a key given
+            // more than once.
+            flat.forEach((name, value) -> {
+                if (value instanceof ToolJson.Repeated) {
+                    repeated.add(name);
+                }
+            });
+            records.add(asText(flat, ""));
+        }
+        if (repeated.isEmpty() && heldArrays.isEmpty()) {
             return new Records(info, records, spec);
         }
         final Map<String, Object> withRepeated = new LinkedHashMap<>(info);
-        withRepeated.put(REPEATED_KEYS, List.copyOf(repeated));
+        if (!repeated.isEmpty()) {
+            withRepeated.put(REPEATED_KEYS, List.copyOf(repeated));
+        }
+        if (!heldArrays.isEmpty()) {
+            withRepeated.put(HELD_ARRAYS, List.copyOf(heldArrays));
+        }
         return new Records(withRepeated, records, spec);
     }
 
@@ -943,6 +976,23 @@ public final class DraftMapping {
         return element;
     }
 
+    // Whether a value is text holding a JSON array (once or twice encoded): a field's text, not the record's own
+    // array (2026-12-01: a top-level array held as text was read as nothing).
+    private static boolean heldArray(final Object value) {
+        if (!(value instanceof final String text)) {
+            return false;
+        }
+        final String stripped = ToolText.strip(text);
+        if (!stripped.startsWith("[") && !stripped.startsWith("\"")) {
+            return false;
+        }
+        try {
+            return SampleProfiler.loadsDecoded(stripped) instanceof List;
+        } catch (final ToolJson.JsonDecodeException e) {
+            return false;
+        }
+    }
+
     private static boolean jsonObject(final String text) {
         try {
             return SampleProfiler.loadsDecoded(text) instanceof Map;
@@ -1055,6 +1105,11 @@ public final class DraftMapping {
         private final List<Map<String, Object>> timeCandidates = new ArrayList<>();
         // The fields holding XML that is a document (HeldMarkup), kept as one Data value each: never read further.
         private final Set<String> documents = new LinkedHashSet<>();
+        // The fields whose values repeat in a record (a key given more than once, XML siblings no attribute tells
+        // apart): a Data per value.
+        private final Set<String> repeatedFields = new LinkedHashSet<>();
+        // The fields whose text is a JSON array (a top-level array held as text, double encoded or not).
+        private final Set<String> heldArrayFields = new LinkedHashSet<>();
         // Each field's Data Name, and the field names they were worked out for.
         private Map<String, String> dataNames;
         private List<String> dataNamesOf;
@@ -1107,6 +1162,7 @@ public final class DraftMapping {
                     break;
                 }
             }
+            heldArrays();
             heldFields = heldSyslog(heldFields);
             // A syslog line's message, read from the line, may hold XML too: read before its pairs (an element's
             // attributes aren't the text's pairs), and once more after them (a pair's value holding XML).
@@ -1166,6 +1222,11 @@ public final class DraftMapping {
             final List<Map<String, Object>> changeLists = new ArrayList<>();
             notes.addAll(ListFields.propose(mapping, values, "json".equals(mapping.get("input")),
                     SourceNotes.changeSides(sourceNotes), changeLists));
+            // XML element lists of names and values (the record's own, or held XML's): a Data per pair.
+            final String xmlPairs = XmlPairs.apply(mapping);
+            if (xmlPairs != null) {
+                notes.add(xmlPairs);
+            }
             // The records hold a JSON array as its text: a condition on one is written over its items.
             ArrayConditions.overItems(mapping);
             enclosingRecordScoped();
@@ -1325,11 +1386,49 @@ public final class DraftMapping {
                     : Optional.empty();
         }
 
+        // Fields whose text is a JSON array (a top-level array held as text, double encoded or not; 2026-12-01: drafted
+        // as a list but read as nothing, its text not parsed): json_fields, so the translation parses them; their
+        // values read decoded here, so their list shape (values, objects, pairs) is drafted as the record's own
+        // array's is. The field itself stays mapped: its items are.
+        @SuppressWarnings("unchecked")
+        private void heldArrays() {
+            final Set<String> found = new LinkedHashSet<>(JsonValues.strings(info.get(HELD_ARRAYS)));
+            found.addAll(heldArrayFields);
+            final List<String> already = mapping.get("json_fields") instanceof final List<?> held
+                    ? (List<String>) held
+                    : List.of();
+            final List<String> arrays = found.stream()
+                    .filter(name -> !already.contains(name) && names.contains(name) && !values.get(name).isEmpty()
+                                    && values.get(name).stream().allMatch(DraftMapping::heldArray))
+                    .toList();
+            if (arrays.isEmpty()) {
+                return;
+            }
+            for (final Map<String, Object> record : records) {
+                for (final String name : arrays) {
+                    if (record.get(name) instanceof final String text && SampleProfiler.decodedString(text) != null) {
+                        record.put(name, SampleProfiler.decodedString(text));
+                    }
+                }
+            }
+            survey();
+            final List<String> all = new ArrayList<>(already);
+            all.addAll(arrays);
+            mapping.put("json_fields", all);
+        }
+
         // The fields JSON and XML held in the records' fields give them, read as the checks read them (the one reader,
         // LocalCheck.withHeldFields), each value as the draft's records hold values: as text, a repeated one's first.
         private void readHeld(final List<String> json, final List<String> xml) {
             LocalCheck.withHeldFields(new ArrayList<>(records), json, xml);
             for (final Map<String, Object> record : records) {
+                record.forEach((name, value) -> {
+                    if (value instanceof ToolJson.Repeated) {
+                        repeatedFields.add(name);
+                    } else if (heldArray(value) && !(json.contains(name) || xml.contains(name))) {
+                        heldArrayFields.add(name);
+                    }
+                });
                 record.replaceAll((name, value) -> value instanceof String
                         ? value
                         : JsonValues.jsonText(value));
@@ -1506,7 +1605,9 @@ public final class DraftMapping {
         // (repeat), not just the first.
         @SuppressWarnings("unchecked")
         private void repeatedKeys() {
-            if (!(info.get(REPEATED_KEYS) instanceof final List<?> keys)) {
+            final Set<Object> keys = new LinkedHashSet<>(JsonValues.listOrEmpty(info.get(REPEATED_KEYS)));
+            keys.addAll(repeatedFields);
+            if (keys.isEmpty()) {
                 return;
             }
             final List<Map<String, Object>> entries = new ArrayList<>(common);
@@ -2262,9 +2363,22 @@ public final class DraftMapping {
             for (final FieldHomes.Home home : FieldHomes.HOMES) {
                 // A name that is a user only by its values (subject) fits the user home when they read as one.
                 final boolean byValue = FieldHomes.USER_ID.equals(home.path());
-                final Predicate<String> fits = n -> !"empty".equals(type(n)) && (FieldHomes.matches(home.regex(), n)
+                // An address home by name only where the values are addresses too (2026-12-01: a field named for
+                // an address holding a host name, or a service's name, failed the schema's IP pattern).
+                final boolean address = home.path().endsWith("/IPAddress");
+                final Predicate<String> named = n -> !"empty".equals(type(n)) && (FieldHomes.matches(home.regex(), n)
                         || byValue && FieldHomes.matches(FieldHomes.USER_BY_VALUE, n)
                            && FieldHomes.readsAsIdentifiers(values.get(n)));
+                final Predicate<String> fits = n -> named.test(n) && (!address || addresses(values.get(n)));
+                if (address) {
+                    names.stream().filter(n -> !taken.contains(n) && named.test(n) && !fits.test(n)).findFirst()
+                            .ifPresent(n -> notes.add("Worth a look: " + ToolText.repr(n) + " is named as "
+                                                      + home.path() + " would be, but its values aren't IP "
+                                                      + "addresses (e.g. "
+                                                      + ToolText.repr(values.get(n).getFirst()) + "): not placed "
+                                                      + "there; map it to the element that means it, or keep it as "
+                                                      + "Data."));
+                }
                 final String field = names.stream()
                         .filter(n -> !taken.contains(n) && fits.test(n))
                         .findFirst()
@@ -2278,6 +2392,7 @@ public final class DraftMapping {
                 }
                 common.add(readFrom(dict(PATH, home.path(), FIELD, field), fields));
             }
+            eventId();
             descriptionNote();
             if (common.stream().noneMatch(e -> GENERATOR.equals(e.get(PATH)))) {
                 common.add(dict(PATH, GENERATOR, VALUE, firstText(sourceName, null, "TODO generator")));
@@ -2291,6 +2406,50 @@ public final class DraftMapping {
                           + "Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the "
                           + "sender's address, only when the record names none.");
             }
+        }
+
+        // The record's own id (EventSource/EventId), told by shape and the element's name alone (2026-12-01): a field
+        // whose name ends in id, holding a value in nine records in ten, every value different and id-like (at least
+        // EVENT_ID_LENGTH characters, a digit among them: a GUID, a long number). One such field is drafted; several
+        // are named for the agent to choose, none said nothing of.
+        private void eventId() {
+            if (common.stream().anyMatch(e -> EVENT_ID.equals(e.get(PATH))) || records.size() < MIN_ID_RECORDS) {
+                return;
+            }
+            final List<String> ids = names.stream()
+                    .filter(n -> !taken.contains(n) && ToolText.search(ID_NAME, DataNames.itemName(n))
+                                 && recordId(values.get(n)))
+                    .toList();
+            if (ids.size() == 1) {
+                common.add(dict(PATH, EVENT_ID, FIELD, ids.getFirst()));
+                taken.add(ids.getFirst());
+            } else if (ids.size() > 1) {
+                notes.add("Fields that may each be the record's own id (EventSource/EventId): " + reprs(ids)
+                          + ", every value different: map the one that identifies the record, if any.");
+            }
+        }
+
+        // Whether values are a record id's: one in (nearly) every record, each different, id-like.
+        private boolean recordId(final List<String> held) {
+            if (held.size() < ID_SHARE * records.size() || new HashSet<>(held).size() != held.size()) {
+                return false;
+            }
+            return held.stream().allMatch(value -> value.length() >= EVENT_ID_LENGTH
+                                                   && value.chars().anyMatch(Character::isDigit)
+                                                   && value.chars().noneMatch(Character::isWhitespace)
+                                                   && !IpAddresses.isAddress(value));
+        }
+
+        // Whether most of a field's values (nine in ten) are IP addresses.
+        private static boolean addresses(final List<String> held) {
+            if (held == null || held.isEmpty()) {
+                return true;
+            }
+            // A placeholder for none (`-`, `N/A`) is no value either way.
+            final List<String> given = held.stream().map(ToolText::strip).filter(value -> !Placeholders.isKnown(value))
+                    .toList();
+            final long ips = given.stream().filter(IpAddresses::isAddress).count();
+            return ips >= ID_SHARE * given.size();
         }
 
         // Whether the fields are empty in every sample record of some event type of the catalogue: the schema

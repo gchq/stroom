@@ -199,6 +199,13 @@ public final class MappingFacts {
         if (names.contains(name)) {
             return true;
         }
+        // An item of an XML name/value list a Data per pair reads (`EventData/Data[@Name='LogonType']`).
+        final boolean pairItem = entries.stream()
+                .anyMatch(entry -> entry.dataPerPair() && ListPair.nameReadBy(name, entry.pair().list(),
+                        entry.pair().nameKey()) != null);
+        if (pairItem) {
+            return true;
+        }
         final List<String> xpaths = new ArrayList<>();
         entries.forEach(entry -> xpaths.add(entry.xpath()));
         entries.stream().filter(entry -> entry.lookup() != null).forEach(entry -> xpaths.add(entry.lookup().xpath()));

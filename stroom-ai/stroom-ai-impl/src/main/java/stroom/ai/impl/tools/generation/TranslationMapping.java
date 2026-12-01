@@ -179,39 +179,71 @@ public record TranslationMapping(String input,
             fields.valueError(pairProblem);
             return null;
         }
-        return mapping.withPairsAsExtract().withDataNamesInStyle().withListPairsExcepted().withListChangesExcepted();
+        return mapping.withPairsAsExtract().withDataNamesInStyle().withListsRead().withListPairsExcepted()
+                .withListChangesExcepted();
     }
 
-    // A pair (ListPair) or a change (ListChange) reads a list of the JSON input's records: not another input's, nor
-    // JSON a field holds as text. Null when every pair and change does.
+    // A pair (ListPair) or a change (ListChange) reads a list of the JSON input's records, the XML input's, or one in
+    // JSON or XML a field holds (decided by the user 2026-12-01: a list's shape is the field's, whatever holds it); a
+    // Data Splitter's has no list shape. Null when every pair and change can be read.
     private String listPairProblem() {
         for (final FieldMapping entry : everyEntry()) {
             final ListChange change = entry.change();
-            if (change != null && !"json".equals(input)) {
-                return "'" + entry.path() + "': change reads an old/new list of a JSON input's records; this "
-                       + "mapping's input is " + input + ": read the values with an xpath";
-            }
-            if (change != null && (MappingFacts.heldJsonField(jsonFields, change.list()) != null
-                                   || jsonFields.contains(change.list()))) {
-                return "'" + entry.path() + "': change reads a list of the records themselves, and " + change.list()
-                       + " is in JSON a field holds as text (json_fields): read the values with an xpath over "
-                       + "json-to-xml()";
+            if (change != null && !ListItems.readable(input, listItems(change.list()))) {
+                return "'" + entry.path() + "': change reads an old/new list of JSON or XML (the records', or a "
+                       + "field's held through json_fields or xml_fields); this mapping's input is " + input
+                       + ": read the values with an xpath";
             }
             final ListPair pair = entry.pair();
-            if (pair == null) {
-                continue;
-            }
-            if (!"json".equals(input)) {
-                return "'" + entry.path() + "': pair reads a name/value list of a JSON input's records; this "
-                       + "mapping's input is " + input + ": read the pair with an xpath";
-            }
-            if (MappingFacts.heldJsonField(jsonFields, pair.list()) != null || jsonFields.contains(pair.list())) {
-                return "'" + entry.path() + "': pair reads a list of the records themselves, and " + pair.list()
-                       + " is in JSON a field holds as text (json_fields): read the pair with an xpath over "
-                       + "json-to-xml()";
+            if (pair != null && !ListItems.readable(input, listItems(pair.list()))) {
+                return "'" + entry.path() + "': pair reads a name/value list of JSON or XML (the records', or a "
+                       + "field's held through json_fields or xml_fields); this mapping's input is " + input
+                       + ": read the pair with an xpath";
             }
         }
         return null;
+    }
+
+    // Where a list field's items are ([ListItems]), or null for the JSON input's own.
+    private ListItems listItems(final String list) {
+        return ListItems.of(input, jsonFields, xmlFields, list);
+    }
+
+    // Each pair and change at the record's level (not a group's field's, whose list is a key of its item) read from
+    // where its list is: JSON or XML a field holds, or the XML input's elements.
+    private TranslationMapping withListsRead() {
+        final boolean any = Stream.concat(common.stream(), events.stream().flatMap(rule -> rule.fields().stream()))
+                .anyMatch(entry -> (entry.pair() != null && listItems(entry.pair().list()) != null)
+                                   || (entry.change() != null && listItems(entry.change().list()) != null));
+        if (!any) {
+            return this;
+        }
+        final List<EventRule> rules = events.stream()
+                .map(rule -> rule.withFields(listsRead(rule.fields())))
+                .toList();
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+                extract, forEach, nilValues, dropWhen, listsRead(common), rules, unmatched,
+                ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
+    }
+
+    private List<FieldMapping> listsRead(final List<FieldMapping> entries) {
+        return entries.stream()
+                .map(entry -> {
+                    if (entry.pair() != null) {
+                        final ListItems items = listItems(entry.pair().list());
+                        return items == null
+                                ? entry
+                                : entry.withPairFrom(items);
+                    }
+                    if (entry.change() != null) {
+                        final ListItems items = listItems(entry.change().list());
+                        return items == null
+                                ? entry
+                                : entry.withChangeFrom(items);
+                    }
+                    return entry;
+                })
+                .toList();
     }
 
     // Each Data per pair (ListPair) without the pairs its event's other entries (its rule's and the common ones)
@@ -287,6 +319,16 @@ public record TranslationMapping(String input,
                             .filter(other -> other.pair() != null && !other.dataPerPair()
                                              && other.pair().list().equals(entry.pair().list()))
                             .forEach(other -> read.add(other.pair().name()));
+                    // An XML list's item read by its key (`EventData/Data[@Name='TargetUserName']`), placed there.
+                    if (entry.pair().source() != null && entry.pair().source().xml()) {
+                        FieldGroup.everyEntry(all).forEach(other -> {
+                            final String name = ListPair.nameReadBy(other.field(), entry.pair().list(),
+                                    entry.pair().nameKey());
+                            if (name != null) {
+                                read.add(name);
+                            }
+                        });
+                    }
                     return entry.withPairsExcept(read);
                 })
                 .toList();

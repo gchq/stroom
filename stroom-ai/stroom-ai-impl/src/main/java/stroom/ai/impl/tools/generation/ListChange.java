@@ -53,7 +53,10 @@ import java.util.stream.Collectors;
 /// @param newKey  `new_key`: the key holding its value after.
 /// @param before  True where the entry is below Before (reads old values), false below After; null until the entry
 ///                is placed (never written to JSON).
-public record ListChange(String list, String name, String nameKey, String oldKey, String newKey, Boolean before) {
+/// @param source  Where the list's items are when they aren't the JSON input's records' own ([ListItems]), worked out
+///                from the mapping; null for the JSON input's own. Never written to JSON.
+public record ListChange(String list, String name, String nameKey, String oldKey, String newKey, Boolean before,
+                         ListItems source) {
 
     /// The keys a change has.
     public static final List<String> KEYS = List.of("list", "name", "name_key", "old_key", "new_key");
@@ -75,7 +78,7 @@ public record ListChange(String list, String name, String nameKey, String oldKey
         }
         final ListChange change = new ListChange(fields.requiredString("list"), fields.optionalString("name"),
                 fields.optionalString("name_key"), fields.optionalString("old_key"),
-                fields.optionalString("new_key"), null);
+                fields.optionalString("new_key"), null, null);
         if (!fields.ok()) {
             return null;
         }
@@ -125,7 +128,20 @@ public record ListChange(String list, String name, String nameKey, String oldKey
     /// @param before True for the Before side.
     /// @return It, placed on that side.
     public ListChange onSide(final boolean before) {
-        return new ListChange(list, name, nameKey, oldKey, newKey, before);
+        return new ListChange(list, name, nameKey, oldKey, newKey, before, source);
+    }
+
+    /// @param items Where the list's items are ([ListItems]), or null for the JSON input's own.
+    /// @return It, read from there.
+    public ListChange readFrom(final ListItems items) {
+        return new ListChange(list, name, nameKey, oldKey, newKey, before, items);
+    }
+
+    // The step from an item to one of its keys.
+    private String key(final String key) {
+        return source == null
+                ? "*[@key=" + XPathText.literal(key) + "]"
+                : source.key(key);
     }
 
     /// @return True if it writes a Data per property (no name given).
@@ -147,20 +163,21 @@ public record ListChange(String list, String name, String nameKey, String oldKey
 
     /// @return The list's items, relative to the record (or a group's item): `*[@key='event']/*[@key='X']/*`.
     public String itemsXpath() {
-        return XPathText.fieldText("json", list) + "/*";
+        return source == null
+                ? XPathText.fieldText("json", list) + "/*"
+                : source.items();
     }
 
     /// @return The xpath of the property of its name's value on its side, unwrapped ([ListChange]).
     public String valueXpath() {
-        return valueOf(itemsXpath() + "[*[@key=" + XPathText.literal(nameKey) + "] = " + XPathText.literal(name)
-                       + "]");
+        return valueOf(itemsXpath() + "[" + key(nameKey) + " = " + XPathText.literal(name) + "]");
     }
 
     /// @param except The names other entries read, each written there only.
     /// @return The xpath of the items a Data per property writes: those with a name and a value on its side, but the
     /// names given.
     public String perPropertyXpath(final Collection<String> except) {
-        final String named = "*[@key=" + XPathText.literal(nameKey) + "]";
+        final String named = key(nameKey);
         final String left = except.isEmpty()
                 ? ""
                 : "[not(" + named + " = (" + except.stream().map(XPathText::literal)
@@ -172,8 +189,8 @@ public record ListChange(String list, String name, String nameKey, String oldKey
     /// the items a Data per property writes, as the record holds them, without the unwrapping of JSON text, whose
     /// function only the generated XSLT declares (read with it, the check said each change selects nothing).
     public String checkedXpath() {
-        final String side = "*[@key=" + XPathText.literal(sideKey()) + "]";
-        final String named = "*[@key=" + XPathText.literal(nameKey) + "]";
+        final String side = key(sideKey());
+        final String named = key(nameKey);
         return perProperty()
                 ? itemsXpath() + "[normalize-space(" + named + ") and normalize-space(" + side + ")]"
                 : itemsXpath() + "[" + named + " = " + XPathText.literal(name) + "]/" + side;
@@ -181,7 +198,7 @@ public record ListChange(String list, String name, String nameKey, String oldKey
 
     /// @return The xpath of an item's name, relative to the item.
     public String nameOfItem() {
-        return "string(*[@key=" + XPathText.literal(nameKey) + "])";
+        return "string(" + key(nameKey) + ")";
     }
 
     /// @return The xpath of an item's value on its side, relative to the item, unwrapped: one string.
@@ -192,7 +209,7 @@ public record ListChange(String list, String name, String nameKey, String oldKey
     // The value on its side of the items given: a JSON array (as parsed) of scalars joined, JSON text of one value
     // unwrapped, any other text as it is.
     private String valueOf(final String items) {
-        return "(" + items + "/*[@key=" + XPathText.literal(sideKey()) + "]) ! (if (*) then "
+        return "(" + items + "/" + key(sideKey()) + ") ! (if (*) then "
                + "string-join(descendant::*[not(*)], ', ') else if (matches(string(.), "
                + XPathText.literal(NameValueLists.JSON_ONE_VALUE_REGEX) + ")) then string(mcp:json-to-xml(string(.))) "
                + "else string(.))";

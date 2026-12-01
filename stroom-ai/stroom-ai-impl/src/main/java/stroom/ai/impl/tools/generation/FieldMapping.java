@@ -679,6 +679,24 @@ public record FieldMapping(String path,
                 zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
     }
 
+    /// @param items Where the pair's list's items are ([ListItems]).
+    /// @return This entry, its pair read from there.
+    public FieldMapping withPairFrom(final ListItems items) {
+        return withPair(pair.readFrom(items)).withPairRead(List.of());
+    }
+
+    /// @param items Where the change's list's items are ([ListItems]).
+    /// @return This entry, its change read from there.
+    public FieldMapping withChangeFrom(final ListItems items) {
+        return withChange(change.readFrom(items)).withChangeRead(List.of());
+    }
+
+    private FieldMapping withPair(final ListPair placed) {
+        return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
+                timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, placed, change);
+    }
+
     /// @param except The names of the list's pairs the event's other entries read.
     /// @return This Data per pair ([ListPair#perPair()]) without those pairs; any other entry as it is.
     public FieldMapping withPairsExcept(final Collection<String> except) {
