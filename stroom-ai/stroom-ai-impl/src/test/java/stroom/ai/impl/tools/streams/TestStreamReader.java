@@ -109,7 +109,7 @@ public class TestStreamReader {
 
     @Test
     void aStreamStroomCantReadSaysWhy() {
-        world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of(EVENT));
+        world.addSegmented(7, StreamTypeNames.EVENTS, 3L, null, List.of(EVENT));
         world.errors.put(7L, List.of("You cannot view locked streams."));
 
         // A stream still being written says so, and what to do: seen, five calls retrying one its processing hadn't
@@ -121,6 +121,30 @@ public class TestStreamReader {
         world.errors.put(7L, List.of("Something else went wrong."));
         assertThatThrownBy(() -> reader.readRecords(7, 0, 1, null, 1000))
                 .hasMessage("Stroom could not read stream 7: Something else went wrong.");
+    }
+
+    @Test
+    void aRawStreamStillBeingReceivedIsReadLaterNotWaitedForAsProcessing() {
+        // Seen in the live-data review (2026-12-02): a raw stream still being received was said to wait for "the
+        // processing that makes it", which there is none of.
+        world.addSegmented(7, StreamTypeNames.RAW_EVENTS, null, null, List.of("a,b"));
+        world.errors.put(7L, List.of("Unable to find meta data for id=7 with valid status"));
+
+        assertThatThrownBy(() -> reader.readRecords(7, 0, 1, null, 1000))
+                .hasMessage("Stroom could not read stream 7: Unable to find meta data for id=7 with valid status It "
+                            + "is still being received (locked): try again later, once it is written.")
+                .message().doesNotContain("wait_for_processing");
+    }
+
+    @Test
+    void aLockedStreamWhoseMetaCantBeFoundIsSaidAsAProcessingOutput() {
+        // Nothing tells it was received: the wording it had before.
+        world.errors.put(8L, List.of("You cannot view locked streams."));
+        world.addSegmented(8, StreamTypeNames.EVENTS, 3L, null, List.of(EVENT));
+        world.metas.remove(8L);
+
+        assertThatThrownBy(() -> reader.readRecords(8, 0, 1, null, 1000))
+                .hasMessageContaining("wait_for_processing");
     }
 
     @Test

@@ -767,16 +767,34 @@ public class StreamReader {
         return out;
     }
 
-    // Why a stream couldn't be read, for the agent: a stream still being written says so, and what to do. Seen:
-    // "You cannot view locked streams" and "Unable to find meta data ... with valid status" read as faults, five
-    // calls retrying a stream its processing hadn't finished writing.
-    private static StreamReadException couldNotRead(final long streamId, final String reason) {
+    // Why a stream couldn't be read, for the agent: a stream still being written says so, and what to do, by how it
+    // is made. Seen: "You cannot view locked streams" and "Unable to find meta data ... with valid status" read as
+    // faults, five calls retrying a stream its processing hadn't finished writing. A stream received (one with no
+    // parent stream, as a raw stream is) is still arriving, so it is read later: seen in the live-data review
+    // (2026-12-02), a raw stream being received was said to wait for "the processing that makes it".
+    private StreamReadException couldNotRead(final long streamId, final String reason) {
         final String said = NullSafe.string(reason);
-        final boolean locked = LOCKED.matcher(said).find();
-        return new StreamReadException("Stroom could not read stream " + streamId + ": " + said + (locked
-                ? " It is most likely still being written (locked) by the processing that makes it: "
-                  + "wait_for_processing for that pipeline and its input streams, then read it again."
-                : ""));
+        if (!LOCKED.matcher(said).find()) {
+            return new StreamReadException("Stroom could not read stream " + streamId + ": " + said);
+        }
+        return new StreamReadException("Stroom could not read stream " + streamId + ": " + said + (received(streamId)
+                ? " It is still being received (locked): try again later, once it is written."
+                : " It is most likely still being written (locked) by the processing that makes it: "
+                  + "wait_for_processing for that pipeline and its input streams, then read it again."));
+    }
+
+    // Whether a stream was received rather than made by processing: it has no parent stream. False when it can't be
+    // told.
+    private boolean received(final long streamId) {
+        try {
+            return metaRow(streamId)
+                    .map(row -> row.getMeta().getParentMetaId() == null)
+                    .orElse(false);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Unable to find the meta of stream {}: {}", streamId,
+                    e.getMessage()), e);
+            return false;
+        }
     }
 
     // Whether the call's time is up: what is read so far is given (an interrupted call stops at once).
