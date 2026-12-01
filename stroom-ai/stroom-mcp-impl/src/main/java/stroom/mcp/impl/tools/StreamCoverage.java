@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -55,7 +56,8 @@ final class StreamCoverage {
     static Optional<Map<String, Object>> of(final List<Map<String, Object>> perStream) {
         final List<Read> read = new ArrayList<>();
         for (final Map<String, Object> entry : perStream) {
-            if (entry.get("stream") instanceof final Number stream && entry.get("records") instanceof final Number records
+            if (entry.get("stream") instanceof final Number stream
+                && entry.get("records") instanceof final Number records
                 && entry.get("created") instanceof final String created) {
                 try {
                     read.add(new Read(stream.longValue(), Instant.parse(created), records.longValue()));
@@ -68,8 +70,8 @@ final class StreamCoverage {
             return Optional.empty();
         }
         read.sort(Comparator.comparing(Read::created));
-        final TreeSet<String> days = new TreeSet<>();
-        final TreeSet<Integer> hours = new TreeSet<>();
+        final Set<String> days = new TreeSet<>();
+        final Set<Integer> hours = new TreeSet<>();
         read.forEach(stream -> {
             final ZonedDateTime at = stream.created().atZone(ZoneOffset.UTC);
             days.add(LocalDate.from(at).toString());

@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -191,7 +192,7 @@ class InputDigests {
     /// @param states Survey states.
     /// @return The digest of the kinds of event they found: their shape signatures, in order.
     static String surveyDigest(final List<Map<String, Object>> states) {
-        final TreeSet<String> signatures = new TreeSet<>();
+        final Set<String> signatures = new TreeSet<>();
         states.forEach(state -> JsonValues.mapOrEmpty(state.get("shapes")).keySet()
                 .forEach(signature -> signatures.add(String.valueOf(signature))));
         return XsltCode.sha256(String.join("\n", signatures));
