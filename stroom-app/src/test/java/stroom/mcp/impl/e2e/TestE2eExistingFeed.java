@@ -174,6 +174,14 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(state).containsEntry("saturated", true);
         assertThat(record).contains("## Kinds of event", "\"action\": \"passwd_change\"", "Stream ");
 
+        // 5b. The survey found a kind of event since the catalogue was confirmed (passwd_change): the catalogue is to
+        // do again (decided by the user, 2026-12-01: a build's outputs know their inputs), and confirmed again.
+        final Map<String, Object> grown = json("build_status", args("build", BUILD));
+        assertThat(map(grown, "steps")).containsEntry("catalogue", "to do");
+        assertThat(String.valueOf(map(grown, "next").get("why"))).contains("found new kinds of event since");
+        confirmedCatalogue(BUILD);
+        assertThat(map(json("build_status", args("build", BUILD)), "steps")).containsEntry("catalogue", "done");
+
         // 6. The broad check: the head of each stream.
         final Map<String, Object> broad = json("step_sample", args("pipeline_uuid", pipelineUuid,
                 "stream_ids", ids, "records_per_stream", 2));
