@@ -221,7 +221,8 @@ class TestFetchEventsTool {
 
     @Test
     void aStreamThatCantBeReadSaysWhy() {
-        world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of("<Events/>"));
+        // Events a processing makes from its parent stream.
+        world.addSegmented(7, StreamTypeNames.EVENTS, 3L, null, List.of("<Events/>"));
         world.errors.put(7L, List.of("You cannot view locked streams."));
 
         assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"streamId\":7}"),
