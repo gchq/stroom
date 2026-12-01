@@ -106,6 +106,7 @@ reference:
           - {path: EventDetail/Description, value: A user searched an intranet site}
           - {path: EventDetail/Search/DataSources/DataSource, field: url_host}
           - {path: EventDetail/Search/Query/Raw, field: search_string}
+          - {path: EventDetail/Search/Data, data_name: Module, field: module}
           - {path: EventDetail/Search/Data, data_name: Event, field: event}
           - {path: EventDetail/Search/Data, data_name: HTTP_resource_accessed, field: url}
           - {path: EventDetail/Search/Data, data_name: Method, field: method}
@@ -126,6 +127,7 @@ reference:
           - {path: EventDetail/View/Resource/SessionId, field: session_id}
           - {path: EventDetail/View/Resource/HTTPMethod, field: method}
           - {path: EventDetail/View/Resource/ResponseCode, field: status}
+          - {path: EventDetail/View/Data, data_name: Module, field: module}
           - {path: EventDetail/View/Data, data_name: Event, field: event}
           - {path: EventDetail/View/Data, data_name: Response_size, field: response_size}
           - {path: EventDetail/View/Data, data_name: Context, field: context}
