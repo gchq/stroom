@@ -117,7 +117,7 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
   schema's elements below the action element and in EventSource that nothing writes yet, the lists with their names):
   each is placed at the element that means it, from what you know of the source, or kept as Data with why
   (`kept_as_data: {"<field>": "<why>"}` on the event type); either answers it, and nothing is refused for them. A
-  placement whose field none of the type's records fill is refused. A Data field, condition value or TypeId verb
+  placement whose field no record of the type holds is refused. A Data field, condition value or TypeId verb
   whose word names another action element (or a child few action elements have) is `worth_a_look`, never refused.
 - **Recognised by**: `recognised_by: [{when: [conditions], names: []}]`, each way an AND of conditions; a second way
   when the type is written two ways (two line formats, two loggers): one event type, not two. A condition is

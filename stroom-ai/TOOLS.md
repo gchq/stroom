@@ -5483,8 +5483,9 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
 * `typing` (2026-11-21): per event type in the sample, the fields typed (its placements, who acted, its outcome, and
   what the rule its translation starts from writes at elements other than Data) and kept as Data (those every event
   shares aside, and a text the reading's extractions read into parts: its parts are the fields, 2026-12-02, external
-  test note 6), each placed field's fill rate in its records (`fill`; a placement whose field none of the type's
-  records fill is refused, 2026-12-02), `kept_as_data` (how many it keeps as Data with why), and (decision 6,
+  test note 6), each placed field's fill rate in its records (`fill`; a placement whose field no record of the type
+  holds is refused, 2026-12-02, but one held empty, one with a `default`, and one of a type with a way no sampled
+  record takes), `kept_as_data` (how many it keeps as Data with why), and (decision 6,
   2026-12-01, restated by the user: typing pressure put fields in elements meaning something else) `to_account`, its
   Data fields not yet accounted for, whatever their share (the old note at 5 and 80% is gone: a false alarm over
   fields the build's rules typed, and silent under it). The agent accounts for each before `confirm=true`: placed at
