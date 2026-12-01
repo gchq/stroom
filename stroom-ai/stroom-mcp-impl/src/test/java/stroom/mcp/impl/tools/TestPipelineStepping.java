@@ -1,0 +1,106 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.pipeline.shared.stepping.StepLocation;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// The records stepped spread over the sample streams, as the documentation's Field mapping, build_translation_xslt's
+/// field_mapping and the other tools that read a pipeline's outputs over a sample step them.
+class TestPipelineStepping {
+
+    private static final String AN_EVENT = "<Events xmlns=\"event-logging:3\"><Event/></Events>";
+
+    private final SteppingWorld world = new SteppingWorld();
+
+    @Test
+    void aGroupsOutputsAreOfItsOwnRecordsThosePassedOverSteppedPastAndCounted() {
+        // Seen in eval case 134 (2026-12-01): the documentation of an aggregated feed's group said "Counts are of 232
+        // sample records ... 4 of them translated by this group": the group's records were in the streams' later
+        // parts, past the first records stepped.
+        world.keepsAGroupMapping();
+        groupRecordsFrom(6, 10);
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Outputs outputs = stepping.outputs(world.context(), stepping.load(SteppingWorld.UUID),
+                List.of(7L), "translationFilter", null, 3);
+
+        assertThat(outputs.outputs()).containsOnlyKeys("7:6", "7:7", "7:8");
+        assertThat(outputs.passedOver()).isEqualTo(6);
+        assertThat(outputs.stopped()).isFalse();
+    }
+
+    @Test
+    void aPipelineNotAGroupsHasItsFirstRecordsAsBefore() {
+        world.records(5, AN_EVENT);
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Outputs outputs = stepping.outputs(world.context(), stepping.load(SteppingWorld.UUID),
+                List.of(7L, 8L), "translationFilter", null, 4);
+
+        assertThat(outputs.outputs()).containsOnlyKeys("7:0", "7:1", "8:0", "8:1");
+        assertThat(outputs.passedOver()).isZero();
+    }
+
+    @Test
+    void recordsPassedOverAreSteppedPastOnlyWithinAStreamsShareOfTheLimit() {
+        // A stream holding none of the group's records isn't stepped to its end: each stream's share of the records
+        // passed over, then the next stream.
+        world.keepsAGroupMapping();
+        world.stepper = (stream, at) -> stream == 7L
+                ? SteppingWorld.passedOver(stream, 0, at.getRecordIndex(), SteppingWorld.azureRecord("SharePoint"))
+                : at.getRecordIndex() < 2
+                        ? SteppingWorld.stepFrom(stream, 0, at.getRecordIndex(),
+                        SteppingWorld.azureRecord("ExchangeOnline"), AN_EVENT)
+                        : null;
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Outputs outputs = stepping.outputs(world.context(), stepping.load(SteppingWorld.UUID),
+                List.of(7L, 8L), "translationFilter", null, 10);
+
+        assertThat(outputs.outputs()).containsOnlyKeys("8:0", "8:1");
+        assertThat(outputs.passedOver()).isEqualTo(PipelineStepping.MAX_PASSED_OVER / 2);
+    }
+
+    @Test
+    void recordsAtLocationsAGroupPassesOverAreLeftOutAndCounted() {
+        world.keepsAGroupMapping();
+        groupRecordsFrom(6, 10);
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Outputs outputs = stepping.outputsAt(stepping.load(SteppingWorld.UUID), List.of(
+                new StepLocation(7L, 0L, 1L), new StepLocation(7L, 0L, 7L)), "translationFilter", null);
+
+        assertThat(outputs.outputs()).containsOnlyKeys("7:7");
+        assertThat(outputs.passedOver()).isEqualTo(1);
+    }
+
+    // Records of another source type, passed over, then the group's own from `from` up to `end`.
+    private void groupRecordsFrom(final int from, final int end) {
+        world.stepper = (stream, at) -> at.getRecordIndex() < from
+                ? SteppingWorld.passedOver(stream, 0, at.getRecordIndex(), SteppingWorld.azureRecord("SharePoint"))
+                : at.getRecordIndex() < end
+                        ? SteppingWorld.stepFrom(stream, 0, at.getRecordIndex(),
+                        SteppingWorld.azureRecord("ExchangeOnline"), AN_EVENT)
+                        : null;
+    }
+}

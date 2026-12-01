@@ -378,6 +378,25 @@ class TestFieldMappingSections {
     }
 
     @Test
+    void aGroupsCountsAreOfItsOwnRecordsAndSayThoseOfOtherSourceTypesSteppedPast() {
+        // Seen in eval case 134 (2026-12-01): "Counts are of 232 sample records (128 of stream 5, 104 of stream 6),
+        // 4 of them translated by this group": the group's records were in the streams' later parts. Its own are
+        // stepped now, those passed over on the way left out, and said.
+        final Map<String, String> outputs = new LinkedHashMap<>();
+        final String event = "<Events xmlns=\"event-logging:3\"><Event><EventDetail><TypeId>x</TypeId>"
+                             + "</EventDetail></Event></Events>";
+        outputs.put("5:2:0", event);
+        outputs.put("6:2:0", event);
+        final TranslationMapping group = TranslationMapping.fromJson(JsonUtil.readValue("""
+                {"input": "json", "common": [{"path": "EventTime/TimeCreated", "field": "t"}],
+                 "events": [{"name": "x", "fields": [{"path": "EventDetail/TypeId", "value": "x"}]}]}""", Map.class));
+
+        assertThat(FieldMappingSections.countsLine(outputs, group, 460)).isEqualTo("Counts are of 2 of the group's "
+                + "sample records (1 of stream 5, 1 of stream 6); 460 records of other source types, which it passes "
+                + "over, were stepped past and left out.\n\n");
+    }
+
+    @Test
     void aBuildOfSeveralFeedsSaysWhichFeedsStreamsWereStepped() {
         // The many-feeds audit (2026-11-25): the documentation named no feed, nor which feeds' streams were stepped.
         final Map<String, String> outputs = new LinkedHashMap<>();

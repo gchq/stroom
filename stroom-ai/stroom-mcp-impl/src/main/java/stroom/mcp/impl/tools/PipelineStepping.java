@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.sample.SampleProfiler;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.SteppingWalks.Walk;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -94,6 +95,9 @@ class PipelineStepping {
 
     /// The most records one call steps.
     static final int MAX_SAMPLE_RECORDS = EventLocations.MAX_RECORDS;
+    /// The most records a source type group's pipeline passes over that a spread of records over the sample
+    /// streams steps past, an even share of them a stream ([#stepSpread]).
+    static final int MAX_PASSED_OVER = MAX_SAMPLE_RECORDS;
     /// The most characters of output a result gives in all.
     static final int MAX_STREAM_CHARS = 20_000;
     /// The longest one step may take.
@@ -392,6 +396,11 @@ class PipelineStepping {
     /// Up to `cap` records stepped, an even share from each stream, then what a short stream left over taken from
     /// those with more. In stream order, then record order.
     ///
+    /// A source type group's pipeline's records are its own: those it passes over (another source type's, told as
+    /// [PassedOverRecords] tells them) are stepped past, not counted nor kept, at most [#MAX_PASSED_OVER] of them, an
+    /// even share a stream. Seen in eval case 134 (2026-12-01): an aggregated stream's group documented from the
+    /// streams' first records, 4 of 232 its own; its source type was the stream's third part.
+    ///
     /// Stroom before gchq/stroom#5662 read a stream from its start for every step, so a step cost more the further
     /// in its record was (seen in production: 0.15 s near the start, 1.1 s at the 151st record), and 200 records
     /// from one stream took 132 s of a write_documentation call. Fifty from each of four are a fraction of that,
@@ -412,6 +421,8 @@ class PipelineStepping {
                       final int cap) {
         final Map<Long, SpreadState> states = new LinkedHashMap<>();
         streamIds.forEach(id -> states.put(id, new SpreadState()));
+        final PassedOverRecords passedOver = passedOver(pipeline);
+        final int pastShare = ceilDiv(MAX_PASSED_OVER, Math.max(1, streamIds.size()));
         // Told once, then now and then while stepping (seen: 200 records took 132 s of a write_documentation
         // call).
         final CallProgress progress = CallProgress.of(context);
@@ -422,7 +433,7 @@ class PipelineStepping {
         boolean stopped = false;
         for (final long streamId : streamIds) {
             stopped = take(progress, pipeline, streamId, states, code, ceilDiv(cap, Math.max(1, streamIds.size())),
-                    cap);
+                    cap, passedOver, pastShare);
             if (stopped) {
                 break;
             }
@@ -434,7 +445,8 @@ class PipelineStepping {
                 break;
             }
             for (final long streamId : more) {
-                stopped = take(progress, pipeline, streamId, states, code, ceilDiv(left, more.size()), cap);
+                stopped = take(progress, pipeline, streamId, states, code, ceilDiv(left, more.size()), cap,
+                        passedOver, pastShare);
                 if (stopped) {
                     break;
                 }
@@ -442,27 +454,35 @@ class PipelineStepping {
         }
         final List<Spread.Step> steps = new ArrayList<>();
         streamIds.forEach(id -> steps.addAll(states.get(id).steps));
-        return new Spread(steps.subList(0, Math.min(cap, steps.size())), stopped);
+        return new Spread(steps.subList(0, Math.min(cap, steps.size())), stopped, passedOver.count());
     }
 
-    // One stream's share, in a session for the share, closed with it. True if the call's time ran out.
+    // One stream's share, in a session for the share, closed with it: the records a group's pipeline passes over
+    // stepped past, not counted, until the stream's share of them is stepped (then the stream is done). True if the
+    // call's time ran out.
     private boolean take(final CallProgress progress,
                          final SteppedPipeline pipeline,
                          final long streamId,
                          final Map<Long, SpreadState> states,
                          final Map<String, String> code,
                          final int share,
-                         final int cap) {
+                         final int cap,
+                         final PassedOverRecords passedOver,
+                         final int pastShare) {
         final SpreadState state = states.get(streamId);
         int budget = share;
         try (final Walk walk = open(pipeline, streamId, code)) {
             if (state.result == null) {
                 state.result = walk.first();
             }
-            while (budget > 0 && isFound(state.result)) {
+            while (budget > 0 && isFound(state.result) && state.passedOver < pastShare) {
                 final StepLocation location = state.result.getFoundLocation();
-                state.steps.add(new Spread.Step(streamId, location, state.result));
-                budget--;
+                if (isPassedOver(passedOver, streamId, state.result)) {
+                    state.passedOver++;
+                } else {
+                    state.steps.add(new Spread.Step(streamId, location, state.result));
+                    budget--;
+                }
                 progress.nowAndThen("Stepping through " + pipeline.name() + ": " + total(states) + " of up to "
                                     + cap + " records stepped");
                 if (timeIsUp()) {
@@ -472,7 +492,7 @@ class PipelineStepping {
                 }
                 state.result = walk.forward(location);
             }
-            state.done = !isFound(state.result);
+            state.done = !isFound(state.result) || state.passedOver >= pastShare;
             return false;
         } catch (final ToolTimeoutException e) {
             if (Thread.currentThread().isInterrupted()) {
@@ -481,6 +501,15 @@ class PipelineStepping {
             state.done = true;
             return true;
         }
+    }
+
+    // Whether a group's pipeline passed over the record stepped (counted by passedOver if so).
+    private static boolean isPassedOver(final PassedOverRecords passedOver,
+                                        final long streamId,
+                                        final SteppingResult result) {
+        final StepLocation location = result.getFoundLocation();
+        return passedOver.sift(SteppingWalks.markers(result, SteppingWalks.recordKey(streamId, location)), result,
+                location).passedOver();
     }
 
     /// Each record's output at the element, up to `cap` records spread over the streams ([#stepSpread]).
@@ -501,11 +530,12 @@ class PipelineStepping {
             outputs.put(key, SteppingWalks.output(step.result(), element));
             inputs.put(key, SteppingWalks.input(step.result(), element));
         }
-        return new Outputs(outputs, inputs, spread.stopped());
+        return new Outputs(outputs, inputs, spread.stopped(), spread.passedOver());
     }
 
     /// Each record at the locations given, its output and input at the element, the locations of one stream stepped
     /// in one session (Stroom captures the stream once for them), in the order given, until the call's time is up.
+    /// The records a source type group's pipeline passes over are left out, counted.
     ///
     /// @param pipeline  The pipeline.
     /// @param locations The records, each `stream`, `part` and `record` as survey_feed's locations give them.
@@ -518,6 +548,7 @@ class PipelineStepping {
                       final Map<String, String> code) {
         final Map<String, String> outputs = new LinkedHashMap<>();
         final Map<String, String> inputs = new LinkedHashMap<>();
+        final PassedOverRecords passedOver = passedOver(pipeline);
         int at = 0;
         while (at < locations.size()) {
             final long streamId = locations.get(at).getMetaId();
@@ -528,10 +559,10 @@ class PipelineStepping {
             try (final Walk walk = open(pipeline, streamId, code)) {
                 for (final StepLocation location : locations.subList(at, end)) {
                     if (timeIsUp()) {
-                        return new Outputs(outputs, inputs, true);
+                        return new Outputs(outputs, inputs, true, passedOver.count());
                     }
                     final SteppingResult result = walk.refresh(location);
-                    if (isFound(result)) {
+                    if (isFound(result) && !isPassedOver(passedOver, streamId, result)) {
                         final String key = SteppingWalks.recordKey(streamId, result.getFoundLocation());
                         outputs.put(key, SteppingWalks.output(result, element));
                         inputs.put(key, SteppingWalks.input(result, element));
@@ -541,11 +572,11 @@ class PipelineStepping {
                 if (Thread.currentThread().isInterrupted()) {
                     throw e;
                 }
-                return new Outputs(outputs, inputs, true);
+                return new Outputs(outputs, inputs, true, passedOver.count());
             }
             at = end;
         }
-        return new Outputs(outputs, inputs, false);
+        return new Outputs(outputs, inputs, false, passedOver.count());
     }
 
     // --------------------------------------------------------------------------------
@@ -583,6 +614,13 @@ class PipelineStepping {
     /// in it checks that output.
     UnvalidatedOutput unvalidatedOutput(final SteppedPipeline pipeline) {
         return UnvalidatedOutput.of(outputSchemas, pipeline);
+    }
+
+    /// @param pipeline A pipeline.
+    /// @return The scope of the source type group whose pipeline it is (its source type field, the registry's rows
+    /// and the group's source types), where its XSLT keeps the group's mapping; empty for any other pipeline.
+    Optional<SourceTypeScope> groupScope(final SteppedPipeline pipeline) {
+        return passedOver(pipeline).scope();
     }
 
     /// @param pipeline The pipeline about to be walked.
@@ -863,9 +901,10 @@ class PipelineStepping {
 
     /// Records stepped spread over streams.
     ///
-    /// @param steps   The steps, in stream order, then record order.
-    /// @param stopped True if the call's time ran out before they were all made.
-    record Spread(List<Step> steps, boolean stopped) {
+    /// @param steps      The steps, in stream order, then record order.
+    /// @param stopped    True if the call's time ran out before they were all made.
+    /// @param passedOver How many records stepped a source type group's pipeline passed over, left out of them.
+    record Spread(List<Step> steps, boolean stopped, int passedOver) {
 
         /// One record stepped.
         ///
@@ -879,10 +918,20 @@ class PipelineStepping {
 
     /// Records' outputs at an element.
     ///
-    /// @param outputs Each record's output, by record key.
-    /// @param inputs  Each record's input at the element (null where the step gave none), by record key.
-    /// @param stopped True if the call's time ran out before every record was stepped.
-    record Outputs(Map<String, String> outputs, Map<String, String> inputs, boolean stopped) {
+    /// @param outputs    Each record's output, by record key.
+    /// @param inputs     Each record's input at the element (null where the step gave none), by record key.
+    /// @param stopped    True if the call's time ran out before every record was stepped.
+    /// @param passedOver How many records stepped a source type group's pipeline passed over, left out of them.
+    record Outputs(Map<String, String> outputs, Map<String, String> inputs, boolean stopped, int passedOver) {
+
+        /// Outputs with no record passed over.
+        ///
+        /// @param outputs Each record's output, by record key.
+        /// @param inputs  Each record's input at the element (null where the step gave none), by record key.
+        /// @param stopped True if the call's time ran out before every record was stepped.
+        Outputs(final Map<String, String> outputs, final Map<String, String> inputs, final boolean stopped) {
+            this(outputs, inputs, stopped, 0);
+        }
 
         /// Outputs whose inputs aren't known.
         ///
@@ -899,5 +948,7 @@ class PipelineStepping {
         private final List<Spread.Step> steps = new ArrayList<>();
         private SteppingResult result;
         private boolean done;
+        // The records stepped past, passed over by a group's pipeline.
+        private int passedOver;
     }
 }

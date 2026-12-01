@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.docref.DocRef;
@@ -122,7 +123,7 @@ class SteppedSamples {
                                      final Map<String, String> code,
                                      final int cap,
                                      final String build) {
-        final List<StepLocation> surveyed = surveyLocations(build);
+        final List<StepLocation> surveyed = surveyLocations(build, stepping.groupScope(pipeline).orElse(null));
         final String key = key(pipeline, streamIds, element, code, cap, surveyed);
         final String session = context.session().id();
         final Kept earlier = key == null
@@ -154,8 +155,10 @@ class SteppedSamples {
     }
 
     // The build's survey examples' locations (survey_feed's `location`s), in stream and record order, at most
-    // MAX_SURVEY_RECORDS; none without a build or a survey.
-    private List<StepLocation> surveyLocations(final String build) {
+    // MAX_SURVEY_RECORDS; none without a build or a survey. A source type group's pipeline's are those of its own
+    // source types (seen in eval case 134, 2026-12-01: 4 of 32 survey examples stepped for an aggregated feed's group
+    // were its own, the others' left out only after the limit was taken).
+    private List<StepLocation> surveyLocations(final String build, final SourceTypeScope scope) {
         if (NullSafe.isBlankString(build)) {
             return List.of();
         }
@@ -166,7 +169,7 @@ class SteppedSamples {
                     documentAccessProvider.get().read(doc.docRef(), DocumentationDoc.class)
                             .map(read -> SurveyDoc.readState(BuildRecords.bodyText(read)))
                             .ifPresent(state -> JsonValues.mapOrEmpty(state.get("shapes")).values()
-                                    .forEach(shape -> examples(shape, found)));
+                                    .forEach(shape -> examples(shape, scope, found)));
                 }
             }
         } catch (final RuntimeException e) {
@@ -187,12 +190,14 @@ class SteppedSamples {
         return new ArrayList<>(sorted.values());
     }
 
-    private static void examples(final Object shape, final Set<List<Long>> found) {
-        if (!(shape instanceof final Map<?, ?> map)) {
+    // A shape's examples' locations, those of the scope's source types where a scope is given.
+    private static void examples(final Object shape, final SourceTypeScope scope, final Set<List<Long>> found) {
+        if (!(shape instanceof final Map<?, ?> map) || scope != null && !scope.shapeInScope(map)) {
             return;
         }
         for (final Map<String, Object> example : JsonValues.maps(map.get("examples"))) {
-            if (example.get("location") instanceof final Map<?, ?> location
+            if ((scope == null || scope.exampleInScope(example))
+                && example.get("location") instanceof final Map<?, ?> location
                 && location.get("stream") instanceof final Number stream
                 && location.get("record") instanceof final Number record) {
                 final long part = location.get("part") instanceof final Number number
@@ -252,7 +257,7 @@ class SteppedSamples {
         final Map<String, String> inputs = new LinkedHashMap<>(first.inputs());
         more.outputs().forEach(outputs::putIfAbsent);
         more.inputs().forEach(inputs::putIfAbsent);
-        return new PipelineStepping.Outputs(outputs, inputs, more.stopped());
+        return new PipelineStepping.Outputs(outputs, inputs, more.stopped(), first.passedOver() + more.passedOver());
     }
 
 

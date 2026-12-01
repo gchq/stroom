@@ -512,9 +512,11 @@ class FieldMappingSections {
         final SteppedPipeline loaded = load(pipeline.getUuid());
         final Map<String, String> markedCode = Map.of(kept.element(), marked.xslt());
         // The streams' first records and the build's survey examples beyond them (asked for by the user: seen in
-        // chat 173, a stream's rarer kinds documented "(not in the sample)" from its first 200 records alone).
-        final Map<String, String> outputs = steppedOutputs(context, loaded, streamIds, kept.element(),
-                markedCode, build).outputs();
+        // chat 173, a stream's rarer kinds documented "(not in the sample)" from its first 200 records alone); a
+        // group's own records, those it passes over stepped past.
+        final PipelineStepping.Outputs sampled = steppedOutputs(context, loaded, streamIds, kept.element(),
+                markedCode, build);
+        final Map<String, String> outputs = sampled.outputs();
         final Optional<String> drift = mappingDrift.drift(kept);
         // An XSLT that isn't what its mapping generates (edited by hand) is documented as it runs: its own events,
         // each given the rule the mapping's marked XSLT gave the same record's event. Seen: a hand edit making
@@ -535,7 +537,7 @@ class FieldMappingSections {
                 ? groupLine(module)
                 : "") + countsLine(outputs, group
                 ? mapping
-                : null) + feedsLine(build, outputs) + (drift.isPresent() && unmarked * 2 > events.size()
+                : null, sampled.passedOver()) + feedsLine(build, outputs) + (drift.isPresent() && unmarked * 2 > events.size()
                 ? WrittenEventDocs.writtenEventsMarkdown(schema, events, layout, described)
                 : EventFieldDocs.fieldMappingMarkdown(group
                         ? withCommonParts(mapping)
@@ -723,11 +725,24 @@ class FieldMappingSections {
     /// @param group   The group's mapping, or null for a pipeline that is not a group's.
     /// @return The line, ending with a blank line.
     static String countsLine(final Map<String, String> outputs, final TranslationMapping group) {
+        return countsLine(outputs, group, 0);
+    }
+
+    /// As [#countsLine(Map, TranslationMapping)], for a group's own records stepped, those it passes over stepped
+    /// past and left out of the outputs, and said.
+    ///
+    /// @param outputs    The stepped outputs, keyed `stream:record`.
+    /// @param group      The group's mapping, or null for a pipeline that is not a group's.
+    /// @param passedOver How many records the group's pipeline passed over while stepping, left out of the outputs.
+    /// @return The line, ending with a blank line.
+    static String countsLine(final Map<String, String> outputs, final TranslationMapping group, final int passedOver) {
         final Map<String, Integer> perStream = new LinkedHashMap<>();
         outputs.keySet().forEach(key -> perStream.merge(key.split(":")[0], 1, Integer::sum));
         final List<String> counted = new ArrayList<>();
         perStream.forEach((stream, count) -> counted.add(count + " of stream " + stream));
-        String line = "Counts are of " + outputs.size() + " sample records (" + String.join(", ", counted) + ")";
+        String line = "Counts are of " + outputs.size() + (passedOver > 0
+                ? " of the group's"
+                : "") + " sample records (" + String.join(", ", counted) + ")";
         if (group != null) {
             final long translated = outputs.values().stream()
                     .filter(xml -> !EventFieldDocs.sampledEvents(List.of(NullSafe.string(xml))).isEmpty())
@@ -740,6 +755,10 @@ class FieldMappingSections {
                         ? ", or left untranslated"
                         : "") + ")";
             }
+        }
+        if (passedOver > 0) {
+            line += "; " + passedOver + " records of other source types, which it passes over, were stepped past "
+                    + "and left out";
         }
         return line + ".\n\n";
     }

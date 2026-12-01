@@ -19,6 +19,8 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.MergedPipeline;
+import stroom.ai.impl.tools.sample.SourceTypeRows;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
@@ -107,27 +109,10 @@ class TestSteppedSamples {
     @Test
     @SuppressWarnings("unchecked")
     void theSurveysExamplesBeyondTheFirstRecordsAreSteppedToo() {
-        final WriteGuard.BuildDoc survey = new WriteGuard.BuildDoc(DocumentationDoc.TYPE, "s1",
-                "ACME" + StroomBuildFacts.SURVEY, List.of(), BUILD, null);
-        Mockito.when(guard.folderContents(BUILD)).thenReturn(List.of(survey));
-        final Map<String, Object> result = new LinkedHashMap<>();
-        result.put("feed", "ACME");
-        result.put("format", "delimited");
-        result.put("streams_read", List.of(7));
-        result.put("saturated", true);
-        result.put("records_read", 2);
-        result.put("new_shapes", 2);
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
-        shapes.put("row:a", new LinkedHashMap<>(Map.of("signature", "row:a", "count", 1, "streams", List.of(7L),
-                "examples", List.of(Map.of("text", "a", "location", Map.of("stream", 7, "part", 0, "record", 1))))));
-        shapes.put("row:b", new LinkedHashMap<>(Map.of("signature", "row:b", "count", 1, "streams", List.of(7L),
-                "examples", List.of(Map.of("text", "b", "location", Map.of("stream", 7, "part", 0,
-                        "record", 4500))))));
-        final Map<String, Object> state = SurveyDoc.merge(null, result, shapes, 2, "2026-11-12T00:00:00Z");
-        final DocumentationDoc surveyDoc = DocumentationDoc.builder().uuid("s1").name(survey.name())
-                .data(SurveyDoc.render(state)).build();
-        Mockito.when(documentAccess.read(eq(survey.docRef()), eq(DocumentationDoc.class)))
-                .thenReturn(Optional.of(surveyDoc));
+        shapes.put("row:a", shape("row:a", "a", 1));
+        shapes.put("row:b", shape("row:b", "b", 4500));
+        keepsASurvey(shapes);
         Mockito.when(stepping.outputsAt(any(), any(), anyString(), any())).thenReturn(outputs(false, "7:4500"));
 
         final PipelineStepping.Outputs stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
@@ -138,6 +123,61 @@ class TestSteppedSamples {
         // The example among the first records isn't stepped again.
         assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(4500L);
         assertThat(stepped.outputs()).containsOnlyKeys("7:0", "7:1", "7:4500");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aGroupsPipelineStepsOnlyTheSurveysExamplesOfItsOwnSourceTypes() {
+        // Seen in eval case 134 (2026-12-01): of the 32 survey examples stepped for an aggregated feed's Identity
+        // group, 4 were its own (AuditLogs); the limit of examples taken before the others were left out.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("json:security", shape("json:security", "{\"Type\": \"SecurityEvent\", \"a\": 1}", 3));
+        shapes.put("json:audit", shape("json:audit", "{\"Type\": \"AuditLogs\", \"b\": 2}", 4500));
+        keepsASurvey(shapes);
+        Mockito.when(stepping.groupScope(pipeline)).thenReturn(Optional.of(new SourceTypeScope(null, "Type",
+                List.of(new SourceTypeRows.Row("SecurityEvent", SourceTypeRows.VALUE, "SecurityEvent"),
+                        new SourceTypeRows.Row("AuditLogs", SourceTypeRows.VALUE, "AuditLogs")),
+                List.of("AuditLogs"))));
+        Mockito.when(stepping.outputsAt(any(), any(), anyString(), any())).thenReturn(new PipelineStepping.Outputs(
+                Map.of("7:4500", "<Events/>"), Map.of(), false, 0));
+        Mockito.when(stepping.outputs(any(), any(), any(), anyString(), any(), anyInt()))
+                .thenReturn(new PipelineStepping.Outputs(Map.of("7:9", "<Events/>"), Map.of(), false, 9));
+
+        final PipelineStepping.Outputs stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+                200, BUILD);
+
+        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(stepping).outputsAt(any(), located.capture(), anyString(), any());
+        assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(4500L);
+        // The records passed over while stepping are counted, for the section to say.
+        assertThat(stepped.passedOver()).isEqualTo(9);
+    }
+
+    // Keeps the build's survey of the feed, with its shapes.
+    private void keepsASurvey(final Map<String, Map<String, Object>> shapes) {
+        final WriteGuard.BuildDoc survey = new WriteGuard.BuildDoc(DocumentationDoc.TYPE, "s1",
+                "ACME" + StroomBuildFacts.SURVEY, List.of(), BUILD, null);
+        Mockito.when(guard.folderContents(BUILD)).thenReturn(List.of(survey));
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("feed", "ACME");
+        result.put("format", "delimited");
+        result.put("streams_read", List.of(7));
+        result.put("saturated", true);
+        result.put("records_read", shapes.size());
+        result.put("new_shapes", shapes.size());
+        final Map<String, Object> state = SurveyDoc.merge(null, result, shapes, shapes.size(),
+                "2026-11-12T00:00:00Z");
+        final DocumentationDoc surveyDoc = DocumentationDoc.builder().uuid("s1").name(survey.name())
+                .data(SurveyDoc.render(state)).build();
+        Mockito.when(documentAccess.read(eq(survey.docRef()), eq(DocumentationDoc.class)))
+                .thenReturn(Optional.of(surveyDoc));
+    }
+
+    // A shape the survey kept, with one example at a record of stream 7.
+    private static Map<String, Object> shape(final String signature, final String text, final int record) {
+        return new LinkedHashMap<>(Map.of("signature", signature, "count", 1, "streams", List.of(7L),
+                "examples", List.of(Map.of("text", text, "location", Map.of("stream", 7, "part", 0,
+                        "record", record)))));
     }
 
     private static PipelineStepping.Outputs outputs(final boolean stopped, final String... keys) {

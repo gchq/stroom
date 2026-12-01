@@ -167,6 +167,12 @@ final class PassedOverRecords {
                 .toList(), true, counted);
     }
 
+    /// @return The group's scope: its source type field, the registry's rows and the source types it translates;
+    /// empty for a pipeline that isn't a group's (or whose rows aren't known).
+    Optional<SourceTypeScope> scope() {
+        return Optional.ofNullable(scope);
+    }
+
     /// @return The source types the group translates; empty for a pipeline that isn't a group's (or whose rows
     /// aren't known).
     Optional<Set<String>> groupSourceTypes() {
