@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
 ///
 /// - [#pathNamedData]: a Data element named by a path or a selector (`EventData/Data/@Name`,
 ///   `event.EventData//Data`), not by the item's own name.
-/// - [#valuesWrittenTwice]: one value written as Data under two Names in one event (a field read twice).
+/// - [#valuesWrittenTwice]: one source node's value written as Data under two Names in one event (a field read
+///   twice).
 /// - [#unreadPairs]: `k=v` pairs, `[k = v]` brackets or `{k=v,...}` braces left unread in a text some of whose pairs
 ///   were read.
 /// - [#bodiesWrittenWhole]: a text whose pairs were read into the event written whole as well.
@@ -60,8 +61,8 @@ final class EvalGenericChecks {
     // A selector's predicate, and the name one selects by.
     private static final Pattern PREDICATE = Pattern.compile("\\[[^\\]]*]");
     private static final Pattern SELECTED_NAME = Pattern.compile("\\[@[A-Za-z]+\\s*=\\s*['\"]([^'\"]+)['\"]\\s*]");
-    // A value this long, the same under two Names, is the same field read twice whatever the Names.
-    private static final int LONG_VALUE = 16;
+    // A path's steps: separated by '/' or '.'; an empty one, of '//', any number of steps.
+    private static final Pattern STEP_SEPARATOR = Pattern.compile("[/.]");
     // A key=value pair, its value quoted or up to a space, comma, semicolon, ampersand or closing bracket; the
     // key may be bracketed with spaces round the equals sign (`[Remote ip = 10.0.0.1]`).
     private static final Pattern EQUALS_PAIR = Pattern.compile(
@@ -96,8 +97,9 @@ final class EvalGenericChecks {
     }
 
     /// Values written as Data under two different Names in one event: the same value (not a short or common one)
-    /// where the Names are one field's ([#related]: `EventID` and `event_id`; `src` and `src_2`; a selector and its
-    /// alias), or a long value (16 characters or more) whatever the Names.
+    /// where the Names are one source node's ([#related]: `EventID` and `event_id`; `src` and `src_2`; a selector and
+    /// its alias). Two Names that are two nodes holding the same value (`System/Channel` and
+    /// `RenderingInfo/Channel`, `ItemName` and `DatasetName`) aren't the value read twice, however long it is.
     ///
     /// @param events The events.
     /// @return Each fault, `<TypeId>: <Name> and <Name> = <value>`, each once, in the order found.
@@ -119,7 +121,7 @@ final class EvalGenericChecks {
             namesByValue.forEach((value, names) -> {
                 for (int i = 0; i < names.size(); i++) {
                     for (int j = i + 1; j < names.size(); j++) {
-                        if (value.length() >= LONG_VALUE || related(names.get(i), names.get(j))) {
+                        if (related(names.get(i), names.get(j))) {
                             found.add(typeId(event) + ": " + names.get(i) + " and " + names.get(j) + " = "
                                       + shortened(value));
                         }
@@ -228,10 +230,12 @@ final class EvalGenericChecks {
 
     // --------------------------------------------------------------------------------
 
-    // Whether two Names are one field's: the same name without case, separators or a numbered copy's suffix
-    // (`EventID` and `event_id`, `src` and `src_2`); or one a path or selector whose last name is the other, or the
-    // other's last name (`event.EventData//Data` and `event.EventData/EventData/Data`, `ad.policyname` and
-    // `policyname`). Distinct names that merely hold one another (auditd's `AUID` and `ID`) are not one field's.
+    // Whether two Names are one source node's: the same name without case, separators or a numbered copy's suffix
+    // (`EventID` and `event_id`, `src` and `src_2`); a path or selector whose last name is the other, a plain name
+    // (`ad.policyname` and `policyname`, `Data[@Name='IpAddress']` and `IpAddress`); two selectors of one name; or two
+    // paths to one node, a `//` standing for any steps (`event.EventData//Data` and `event.EventData/EventData/Data`),
+    // not two nodes of one name (`System/Channel` and `RenderingInfo/Channel`). Distinct names that merely hold one
+    // another (auditd's `AUID` and `ID`) are not one node's.
     static boolean related(final String name, final String other) {
         final String a = plain(name);
         final String b = plain(other);
@@ -243,12 +247,62 @@ final class EvalGenericChecks {
         }
         final boolean aPath = PATH_SHAPED.matcher(name).find();
         final boolean bPath = PATH_SHAPED.matcher(other).find();
-        if (aPath && plain(lastName(name)).equals(bPath
-                ? plain(lastName(other))
-                : b)) {
-            return true;
+        if (aPath && bPath) {
+            if (SELECTED_NAME.matcher(name).find() || SELECTED_NAME.matcher(other).find()) {
+                return plain(lastName(name)).equals(plain(lastName(other)));
+            }
+            return oneNode(steps(name), steps(other));
+        }
+        if (aPath) {
+            return plain(lastName(name)).equals(b);
         }
         return bPath && plain(lastName(other)).equals(a);
+    }
+
+    // Whether two paths' steps reach one node: one's steps, a `//` (an empty step) standing for any number of
+    // steps, matching the end of the other's (either may start lower down: `Event/System/Channel` and
+    // `System/Channel`).
+    private static boolean oneNode(final List<String> path, final List<String> other) {
+        return endsAs(path, other) || endsAs(other, path);
+    }
+
+    private static boolean endsAs(final List<String> pattern, final List<String> steps) {
+        for (int start = 0; start <= steps.size(); start++) {
+            if (matchesFrom(pattern, 0, steps, start)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesFrom(final List<String> pattern, final int i, final List<String> steps, final int j) {
+        if (i == pattern.size()) {
+            return j == steps.size();
+        }
+        if (pattern.get(i).isEmpty()) {
+            for (int k = j; k <= steps.size(); k++) {
+                if (matchesFrom(pattern, i + 1, steps, k)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return j < steps.size() && pattern.get(i).equals(steps.get(j)) && matchesFrom(pattern, i + 1, steps, j + 1);
+    }
+
+    // A path's steps, each without case, separators or '@', a `//` one empty step (runs of them one).
+    private static List<String> steps(final String path) {
+        final List<String> steps = new ArrayList<>();
+        for (final String step : STEP_SEPARATOR.split(PREDICATE.matcher(path.strip()).replaceAll(""), -1)) {
+            final String plainStep = normalised(step);
+            if (!plainStep.isEmpty() || steps.isEmpty() || !steps.getLast().isEmpty()) {
+                steps.add(plainStep);
+            }
+        }
+        if (!steps.isEmpty() && steps.getLast().isEmpty()) {
+            steps.removeLast();
+        }
+        return steps;
     }
 
     // A Name without case, separators or a numbered copy's suffix (`_2`, `-3`, ` 4`).

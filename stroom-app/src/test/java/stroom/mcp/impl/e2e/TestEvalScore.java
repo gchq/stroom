@@ -133,7 +133,7 @@ class TestEvalScore {
     }
 
     @Test
-    void aValueWrittenTwiceUnderOneFieldsNamesFailsButCommonValuesDoNot() {
+    void aValueWrittenTwiceUnderOneSourceNodesNamesFailsButCommonValuesAndTwoNodesDoNot() {
         final String twice = event(TIME, "<TypeId>Network-Connect</TypeId><Network><Open>"
                                          + "<Data Name=\"src\" Value=\"10.1.2.3\"/>"
                                          + "<Data Name=\"src_2\" Value=\"10.1.2.3\"/>"
@@ -150,9 +150,37 @@ class TestEvalScore {
 
         assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(twice)))).containsExactly(
                 "Network-Connect: src and src_2 = 10.1.2.3",
-                "Network-Connect: EventID and event_id = 4624x",
-                "Network-Connect: Session and Correlation = 5f1c2a9e-0d4b-4c55-9d1e-7a0c3e2b1f00");
+                "Network-Connect: EventID and event_id = 4624x");
         assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(common)))).isEmpty();
+    }
+
+    @Test
+    void twoSourceNodesHoldingOneValueAreNotItWrittenTwice() {
+        // Cases 134, 137, 138 and 141 (2026-12-01): a long value two fields hold, and two paths ending in one name,
+        // are two nodes; a path and its `//` alias, or the same node from higher up, are one.
+        final String twoNodes = event(TIME, "<TypeId>Logon-Account</TypeId><Authenticate><Action>Logon</Action>"
+                                            + "<Data Name=\"System/Channel\" Value=\"Security\"/>"
+                                            + "<Data Name=\"RenderingInfo/Channel\" Value=\"Security\"/>"
+                                            + "<Data Name=\"ItemName\" Value=\"Headcount by Team\"/>"
+                                            + "<Data Name=\"DatasetName\" Value=\"Headcount by Team\"/>"
+                                            + "<Data Name=\"logger\" Value=\"com.example.ledger.pay.Gateway\"/>"
+                                            + "<Data Name=\"class\" Value=\"com.example.ledger.pay.Gateway\"/>"
+                                            + "</Authenticate>");
+        final String oneNode = event(TIME, "<TypeId>Fail-Logon</TypeId><Authenticate><Action>Logon</Action>"
+                                           + "<Data Name=\"EventData/DataItem/@type\" Value=\"System.XmlData\"/>"
+                                           + "<Data Name=\"EventData//@type\" Value=\"System.XmlData\"/>"
+                                           + "<Data Name=\"Event/System/Computer\" Value=\"dc01.example\"/>"
+                                           + "<Data Name=\"System/Computer\" Value=\"dc01.example\"/>"
+                                           + "</Authenticate>");
+
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(twoNodes)))).isEmpty();
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(oneNode)))).containsExactly(
+                "Fail-Logon: EventData/DataItem/@type and EventData//@type = System.XmlData",
+                "Fail-Logon: Event/System/Computer and System/Computer = dc01.example");
+        assertThat(EvalGenericChecks.related("System/Channel", "RenderingInfo/Channel")).isFalse();
+        assertThat(EvalGenericChecks.related("a//b", "c/b")).isFalse();
+        assertThat(EvalGenericChecks.related("a//b", "a/x/y/b")).isTrue();
+        assertThat(EvalGenericChecks.related("System/Channel", "Channel")).isTrue();
     }
 
     @Test
