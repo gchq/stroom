@@ -26116,7 +26116,7 @@
     "records": 6,
     "problems": [],
     "warnings": [
-     "fields in the sample that nothing reads (10 of 15): ['status', 'payload', 'payload/Envelope/Body/Login/User', 'payload/Envelope/Body/Login/Result', 'payload/Envelope/Body/GetAccount/User', 'payload/Envelope/Body/GetAccount/Account/@id', 'payload/Envelope/Body/GetAccount/Result', 'payload/Envelope/Body/UpdateAccount/User', 'payload/Envelope/Body/UpdateAccount/Account/@id', 'payload/Envelope/Body/UpdateAccount/Result']: map each to the element that means it (a Data entry if nothing else fits), or leave it out on purpose."
+     "fields in the sample that nothing reads (2 of 15): ['status', 'payload']: map each to the element that means it (a Data entry if nothing else fits), or leave it out on purpose."
     ],
     "fields_seen": [
      "time",

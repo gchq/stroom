@@ -556,8 +556,32 @@ class TestLocalCheck extends DraftFixtures {
                 .doesNotContainKeys("payload//User", "payload//Account/@id");
         assertThat(LocalCheck.valueOf(first, "payload//User")).isEqualTo("alice");
         assertThat(LocalCheck.valueOf(first, "payload//Account/@id")).isEqualTo("ACC-1");
+        // The node payload//User reads is read: not listed as a field nothing reads.
         assertThat(LocalCheck.checkMapping(mapping, records).get("warnings").toString())
-                .doesNotContain("payload//User");
+                .doesNotContain("payload//User").doesNotContain("'payload/Envelope/Body/Login/User'");
+    }
+
+    @Test
+    void aPathIntoXmlAnExtractionGivesIsFoundInTheRecords() {
+        // Eval 58 (2026-12-02): `soap//CorrelationId`, soap extracted from a text and read through xml_fields, said to
+        // be in none of the records once `//` paths stopped being fields of the list.
+        final TranslationMapping mapping = mapping(json("""
+                {"input": "json", "json_layout": "lines", "xml_fields": ["soap"],
+                 "extract": [{"field": "msg", "regex": "^.*?(<[A-Za-z_?].*>)\\\\s*$", "flags": "s",
+                              "names": ["soap"]}],
+                 "common": [{"path": "EventDetail/TypeId", "value": "x"}],
+                 "events": [{"name": "login", "fields": [
+                     {"path": "EventDetail/Authenticate/Action", "value": "Logon"},
+                     {"path": "EventDetail/Authenticate/Data", "data_name": "correlation",
+                      "field": "soap//CorrelationId"}]}]}"""));
+        final List<Object> records = records(mapping, "{\"msg\": \"call: <Envelope><Header><CorrelationId>c1"
+                                                      + "</CorrelationId></Header></Envelope>\"}\n", null);
+
+        final Map<String, Object> check = LocalCheck.checkMapping(mapping, records);
+
+        assertThat(problems(check)).isEmpty();
+        assertThat(warnings(check).toString()).doesNotContain("is in none of")
+                .doesNotContain("'soap/Envelope/Header/CorrelationId'");
     }
 
     @Test

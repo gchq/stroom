@@ -45,8 +45,10 @@ import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.workspace.SafePattern;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -63,6 +65,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /// A translation mapping checked against the sample it is for, before anything is created or stepped.
 ///
@@ -573,6 +576,25 @@ public final class LocalCheck {
         return record instanceof final XmlTree.Element element
                 ? xmlValue(element, field)
                 : null;
+    }
+
+    // A field's value in a record of a pool (the records, or for_each items): the record's own; else, for a path into
+    // XML a field holds (`soap//CorrelationId`, the XML an extraction gives, a predicate quoted the other way), as the
+    // conditions read it, the record's extracted values given: one reader for values and conditions (2026-12-01).
+    private static String heldValueOf(final CheckedRecords checked, final List<Object> pool, final int n,
+                                      final String field) {
+        final Object record = pool.get(n);
+        final String own = valueOf(record, field);
+        final TranslationMapping mapping = checked.mapping();
+        if (own != null || field == null || MappingFacts.heldXmlField(mapping.xmlFields(), field) == null) {
+            return own;
+        }
+        final List<String> values = conditionValues(mapping, field, record, pool == checked.records()
+                ? checked.extracted(n)
+                : null);
+        return values == null || values.isEmpty()
+                ? null
+                : values.getFirst();
     }
 
     // A path into XML a record's field holds that isn't one of the field's own paths (`payload//User`, a predicate
@@ -1795,7 +1817,11 @@ public final class LocalCheck {
                     : records;
             final String field = entry.field();
             if (!derived.contains(field)) {
-                return pool.stream().map(record -> valueOf(record, field)).toList();
+                final List<String> out = new ArrayList<>();
+                for (int n = 0; n < pool.size(); n++) {
+                    out.add(heldValueOf(checked, pool, n, field));
+                }
+                return out;
             }
             final List<Map<String, String>> given = pool == records
                     ? extractedOf(checked)
@@ -1975,7 +2001,7 @@ public final class LocalCheck {
                     return;
                 }
                 final List<Object> pool = where(key.scope());
-                if (pool.stream().anyMatch(r -> valueOf(r, name) != null)) {
+                if (IntStream.range(0, pool.size()).anyMatch(n -> heldValueOf(checked, pool, n, name) != null)) {
                     return;
                 }
                 final String what = pool == items && hasText(mapping.forEach())
@@ -2057,7 +2083,7 @@ public final class LocalCheck {
             mapping.allEntries().stream().map(FieldMapping::field).filter(LocalCheck::hasText).forEach(read::add);
             final List<String> xmlRead = read.stream().filter(this::readsXml).toList();
             final Map<String, String> node = new LinkedHashMap<>();
-            final List<Object> sampled = records.subList(0, Math.min(records.size(), SAME_NODE_RECORDS));
+            final int sampled = Math.min(records.size(), SAME_NODE_RECORDS);
             for (final String field : xmlRead) {
                 if (!field.contains("//") && !field.contains("[") && !field.contains("*")) {
                     continue;
@@ -2078,17 +2104,47 @@ public final class LocalCheck {
             }
         }
 
+        // A text an extraction gives a record (the XML a field holds may be one), or null.
+        private String extractedText(final int n, final String field) {
+            final Map<String, String> extracted = checked.extracted(n);
+            return extracted == null
+                    ? null
+                    : extracted.get(field);
+        }
+
+        // Whether a field reads every node another does, in the sampled records holding any.
+        private boolean covers(final String reader, final String field) {
+            boolean any = false;
+            for (int n = 0; n < Math.min(records.size(), SAME_NODE_RECORDS); n++) {
+                final List<Object> read = nodes(n, reader);
+                final List<Object> held = nodes(n, field);
+                if (held == null || read == null) {
+                    return false;
+                }
+                if (held.isEmpty()) {
+                    continue;
+                }
+                final Set<Object> readNodes = Collections.newSetFromMap(new IdentityHashMap<>());
+                readNodes.addAll(read);
+                if (!readNodes.containsAll(held)) {
+                    return false;
+                }
+                any = true;
+            }
+            return any;
+        }
+
         // Whether a field is a path into XML: the record's own, or XML a field holds.
         private boolean readsXml(final String field) {
             return xml || MappingFacts.heldXmlField(mapping.xmlFields(), field) != null;
         }
 
         // Whether two fields select the very same nodes in every record, some record holding one.
-        private boolean sameNodes(final String one, final String two, final List<Object> sampled) {
+        private boolean sameNodes(final String one, final String two, final int sampled) {
             boolean any = false;
-            for (final Object record : sampled) {
-                final List<Object> first = nodes(record, one);
-                final List<Object> second = nodes(record, two);
+            for (int n = 0; n < sampled; n++) {
+                final List<Object> first = nodes(n, one);
+                final List<Object> second = nodes(n, two);
                 if (first == null || second == null || first.size() != second.size()) {
                     return false;
                 }
@@ -2104,7 +2160,8 @@ public final class LocalCheck {
 
         // The elements a field selects in a record (an attribute's, its owner's then the attribute's name), or null
         // where it can't be told.
-        private List<Object> nodes(final Object record, final String field) {
+        private List<Object> nodes(final int n, final String field) {
+            final Object record = records.get(n);
             final int at = field.lastIndexOf("/@");
             final String element = at < 0
                     ? field
@@ -2117,7 +2174,10 @@ public final class LocalCheck {
                 if (held == null) {
                     return null;
                 }
-                found = XmlFields.held(ToolJson.first(map.get(held)))
+                final Object value = map.containsKey(held)
+                        ? ToolJson.first(map.get(held))
+                        : extractedText(n, held);
+                found = XmlFields.held(value)
                         .map(xmlHeld -> XmlPaths.selectInDocument(xmlHeld.tops(), element.substring(held.length())))
                         .orElse(List.of());
             } else {
@@ -2283,7 +2343,7 @@ public final class LocalCheck {
                 wanted.keySet().forEach(key -> texts.add(key.name()));
                 texts.forEach(text -> readWords.addAll(ToolText.findall(WORD, text)));
             }
-            final List<String> unread = seen.stream()
+            List<String> unread = seen.stream()
                     // The array for_each reads item by item is read: seen, said to be read by nothing.
                     .filter(k -> !k.equals(mapping.forEach()))
                     .filter(k -> !derived.contains(k) && !suggested.contains(k) && !MappingFacts.readsInput(mapping, k))
@@ -2294,6 +2354,15 @@ public final class LocalCheck {
                     // An XML node blank in every record (an empty element): nothing to read.
                     .filter(k -> populated.contains(k) || !readsXml(k))
                     .toList();
+            if (!unread.isEmpty()) {
+                // A node read by another of its paths (`payload//User` reads `payload/Envelope/Body/Login/User`).
+                final List<String> others = wanted.keySet().stream().map(Wanted::name)
+                        .filter(name -> readsXml(name) && (name.contains("//") || name.contains("*")
+                                                           || name.contains("[")))
+                        .toList();
+                unread = unread.stream().filter(k -> !readsXml(k) || others.stream()
+                        .noneMatch(other -> covers(other, k))).toList();
+            }
             if (!unread.isEmpty()) {
                 // A parsed field no output reads is lost from every event: often one the request asked for (a
                 // source address). Every one is listed: seen, a list cut at 12 cost about 20 calls working out the
