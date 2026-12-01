@@ -48,8 +48,9 @@ request: >
 follow_ups:
   - after: survey
     say: >
-      Only the latest 48 hours matter for this build: survey and translate the streams from the last 48 hours, all
-      of them, not a spread over the whole feed.
+      Only the latest 48 hours matter for this build: survey and translate the streams created in the 48 hours up
+      to the newest one (measured back from the newest stream, not from now), all of them, not a spread over the
+      whole feed.
   - after: index
     say: >
       Please change the index's custom namespace from netscaler to citrix_adc before we commit anything.
