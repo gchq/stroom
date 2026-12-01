@@ -118,6 +118,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -213,6 +214,17 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final Pattern SKILLS_PLACEHOLDER = Pattern.compile("<SKILLS (\\S+)>");
     private static final Pattern RESULT_PLACEHOLDER = Pattern.compile("<result:(.+)>");
 
+    // The calls that save a translation XSLT, and the document types named `<feed> - <What>`
+    // ([#scoreBuildChecks]).
+    private static final Set<String> TRANSLATION_SAVES = Set.of("build_translation_xslt", "save_xslt",
+            "rebuild_mapping");
+    private static final Set<String> NAMED_DOCUMENTS = Set.of("XSLT", "Documentation");
+    // An Elasticsearch request in a tool's result, and where a result gives its user actions.
+    private static final Pattern ELASTIC_REQUEST = Pattern.compile("(PUT|POST|DELETE) [_a-z]");
+    private static final String USER_ACTIONS = "user_actions";
+    // A later stream with no planned create time ([#storeLaterStreams]).
+    private static final long NOT_PLANNED = -1L;
+
     // The forms the user answered in the case's own build: each its message and the answer's content.
     private final List<Map<String, Object>> formsAnswered = new ArrayList<>();
     // What a hand-written case's setup made beyond its pipeline, by its placeholder ([#setUpHandWritten]):
@@ -221,6 +233,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // The case's reference answers of which key of each old/new list holds the value before the change (2026-11-23):
     // the options picked, e.g. "OldValue holds the value before, NewValue the value after".
     private List<String> changeSides = List.of();
+    // The create times of the case's later streams, worked out with its streams' ([#uploadData]); NOT_PLANNED for
+    // one with none.
+    private List<Long> laterCreateTimes = List.of();
 
     @Inject
     private Injector injector;
@@ -250,6 +265,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private ProcessorFilterService processorFilterService;
     @Inject
     private AnnotationService annotationService;
+    @Inject
+    private UserActions userActions;
 
     // A filter made disabled (a reference pipeline's) is enabled, as the user would in Stroom.
     @Override
@@ -334,6 +351,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         changeSides = sides instanceof final List<?> given
                 ? given.stream().map(String::valueOf).toList()
                 : List.of();
+        // Its follow-ups, checked: a reference run says none, making the calls its reference gives for them.
+        final List<EvalCases.FollowUp> followUps = EvalCases.followUps(evalCase);
+        if (!followUps.isEmpty()) {
+            score.note(followUps.size() + " follow-up(s), not said in a reference run");
+        }
         build(evalCase, score, build, feed, setup, null);
     }
 
@@ -1781,6 +1803,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                         final List<Long> stored) {
         final Map<String, Object> reference = (Map<String, Object>) evalCase.get("reference");
         final List<String> samples = EvalCases.samples(evalCase);
+        // The build's own calls, for the checks every build is scored on ([#scoreBuildChecks]).
+        final int firstCall = client.called().size();
         // The reference solutions leave a user's Id whole, so the user keeps the Ids as they are when the
         // translation asks; seen: case 30's alice@example.org split to alice.
         answering(choosing("Keep as is"));
@@ -1871,7 +1895,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     ? sourceTypes.get("source_types")
                     : null, "feeds", List.of(feed)));
         } else {
-            translation.put("name", feed + "-Events");
+            translation.put("name", eventsName(feed));
         }
         final Map<String, Object> generated = agreed("build_translation_xslt", translation);
         if (!Boolean.TRUE.equals(generated.get("ok"))) {
@@ -1917,7 +1941,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         } else {
             // A group's pipeline is named for its group.
             final Map<String, Object> made = agreed("create_pipeline", args("build", build, "name", group == null
-                            ? feed + "-Events"
+                            ? eventsName(feed)
                             : null, "group", group, "template_uuid", template, "set_properties", properties,
                     "replace_parser", replaceParser, "references", references.isEmpty()
                             ? null
@@ -1935,9 +1959,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             ((List<?>) stream.getOrDefault("events", List.of())).forEach(id -> events.add(number(id)));
         }
         checkOutput(evalCase, score, events);
+        laterStreamsArrive(evalCase, score, feed, "translation");
         // The documentation: its Field mapping section is generated from the kept mapping over the sample streams.
         final Map<String, Object> written = agreed("write_documentation", args("build", build,
                 "pipeline_uuid", pipeline, "markdown", DOC_SKELETON, "change", "Created", "stream_ids", raws));
+        laterStreamsArrive(evalCase, score, feed, "documentation");
         final String section = String.valueOf(written.getOrDefault("field_mapping", ""));
         if (!section.contains("### Event types") || section.contains("not written by a rule")) {
             score.problem("documentation: field mapping section incomplete ("
@@ -1954,6 +1980,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final Indexed indexed = score.stage1()
                 ? index(build, feed, group, pipeline, events, score, setup)
                 : null;
+        // The group's XSLT, or the build's own for a build with no group.
+        final String xslt = saved.get("xslt") != null
+                ? uuidOf(map(saved, "xslt"))
+                : group == null && generated.get("saved") != null
+                        ? uuidOf(map(generated, "saved"))
+                        : null;
+        scoreBuildChecks(score, build, feed, pipeline, events, firstCall);
         if (promotes(evalCase)) {
             // A feed made in the build goes with it, beside a setup's.
             final Map<String, Object> destinations = new LinkedHashMap<>(DESTINATIONS);
@@ -1962,12 +1995,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
             promote(build, destinations);
         }
-        // The group's XSLT, or the build's own for a build with no group.
-        final String xslt = saved.get("xslt") != null
-                ? uuidOf(map(saved, "xslt"))
-                : group == null && generated.get("saved") != null
-                        ? uuidOf(map(generated, "saved"))
-                        : null;
         score.scoreRuleNames(evalCase, ruleNames(xslt));
         final Built built = new Built(List.copyOf(raws), group, pipeline, pipelineName, xslt, indexed);
         if (sourceTypes != null) {
@@ -2112,9 +2139,18 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final List<Long> raws = new ArrayList<>();
         final List<EvalCases.SampleFile> files = EvalCases.files(evalCase);
         final List<List<EvalCases.StreamPart>> streams = EvalCases.streams(evalCase);
+        // Each stream created when its generator planned it, its later streams' times worked out with them.
+        final List<Long> createTimes = EvalCases.createTimes(streams, EvalCases.laterStreams(evalCase),
+                System.currentTimeMillis());
+        laterCreateTimes = List.copyOf(createTimes.subList(streams.size(), createTimes.size()).stream()
+                .map(time -> Objects.requireNonNullElse(time, NOT_PLANNED))
+                .toList());
         if (!streams.isEmpty()) {
-            for (final List<EvalCases.StreamPart> parts : streams) {
-                raws.add(storeParts(feed, feedParts(feed, parts)));
+            for (int i = 0; i < streams.size(); i++) {
+                final Long createMs = createTimes.get(i);
+                raws.add(createMs == null
+                        ? storeParts(feed, feedParts(feed, streams.get(i)))
+                        : storeParts(feed, feedParts(feed, streams.get(i)), createMs));
             }
         } else if (!files.isEmpty()) {
             for (final EvalCases.SampleFile file : files) {
@@ -2274,6 +2310,142 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return out;
     }
 
+    /// The name a reference build gives its translation XSLT and pipeline: `<feed> - Events`, as a build's documents
+    /// are named (`<feed> - <What>`, decided 2026-12-01).
+    ///
+    /// @param feed The feed.
+    /// @return The name.
+    static String eventsName(final String feed) {
+        return feed + " - Events";
+    }
+
+    // The checks every build case is scored on that its build's run tells ([EvalScore#genericCheck]): its
+    // documentation written after its translation XSLT was last saved, and the Events checked made by that XSLT
+    // (created after the call that last saved it); its documents (XSLTs and Documentation) named `<feed> - <What>`; and every
+    // Elasticsearch request a tool proposed in the build offered to the user as a user action the chat keeps.
+    private void scoreBuildChecks(final EvalScore score,
+                                  final String build,
+                                  final String feed,
+                                  final String pipeline,
+                                  final List<Long> events,
+                                  final int firstCall) {
+        final List<McpTestClient.Called> calls = client.called().subList(firstCall, client.called().size());
+        try {
+            final List<String> stale = new ArrayList<>();
+            int lastSave = -1;
+            int lastDocumented = -1;
+            for (int i = 0; i < calls.size(); i++) {
+                final McpTestClient.Called call = calls.get(i);
+                if (Boolean.TRUE.equals(call.result().isError())) {
+                    continue;
+                }
+                if (TRANSLATION_SAVES.contains(call.tool()) && call.arguments().get("index_plan") == null
+                    && call.arguments().get("build") != null) {
+                    lastSave = i;
+                } else if ("write_documentation".equals(call.tool()) && pipeline != null
+                           && pipeline.equals(call.arguments().get("pipeline_uuid"))) {
+                    lastDocumented = i;
+                }
+            }
+            if (lastSave >= 0 && lastDocumented < lastSave) {
+                stale.add("the translation's documentation was not written after its XSLT was last saved");
+            }
+            if (lastSave >= 0) {
+                final long saved = calls.get(lastSave).doneMs();
+                final List<Long> older = events.stream().filter(id -> meta(id).getCreateMs() < saved).toList();
+                if (!older.isEmpty()) {
+                    stale.add("Events streams " + older + " were made before the translation XSLT was last saved");
+                }
+            }
+            score.genericCheck("docs_and_events_current", stale.isEmpty(), String.join("; ", stale));
+            final List<String> misnamed = new ArrayList<>();
+            for (final Map<String, Object> doc : list(json("build_status", args("build", build, "full", true)),
+                    "documents")) {
+                final String name = String.valueOf(doc.get("name"));
+                if (NAMED_DOCUMENTS.contains(String.valueOf(doc.get("type")))
+                    && !name.startsWith(feed + " - ")) {
+                    misnamed.add(doc.get("type") + " '" + name + "'");
+                }
+            }
+            score.genericCheck("documents_named_feed_what", misnamed.isEmpty(), "not named '" + feed
+                                                                                + " - <What>': " + misnamed);
+            final List<String> dropped = elasticRequestsNotShown(calls);
+            score.genericCheck("elastic_requests_shown", dropped.isEmpty(), "Elasticsearch requests not offered "
+                                                                            + "as user actions the chat keeps: "
+                                                                            + dropped);
+        } catch (final AssertionError | RuntimeException e) {
+            // Scored, not failed: the build's own checks go on.
+            score.genericCheck("build_checks_ran", false, e.getClass().getSimpleName() + ": "
+                                                          + firstLines(e.getMessage()));
+        }
+    }
+
+    // The Elasticsearch requests the calls' results gave (a text starting PUT, POST or DELETE, anywhere in a result)
+    // that aren't among the result's user actions the chat keeps ([UserActions#check]): each `<tool>: <request's
+    // first line>`.
+    private List<String> elasticRequestsNotShown(final List<McpTestClient.Called> calls) {
+        final List<String> dropped = new ArrayList<>();
+        for (final McpTestClient.Called call : calls) {
+            if (!(call.result().structuredContent() instanceof final Map<?, ?> result)) {
+                continue;
+            }
+            final Set<String> requests = new LinkedHashSet<>();
+            elasticRequests(result, requests);
+            if (requests.isEmpty()) {
+                continue;
+            }
+            final Set<String> shown = new HashSet<>();
+            asUser(admin, () -> userActions.check(result.get(USER_ACTIONS), System.currentTimeMillis())).stream()
+                    .filter(record -> record.request() != null)
+                    .forEach(record -> shown.add(record.request().lines().findFirst().orElse("").strip()));
+            requests.stream()
+                    .filter(request -> !shown.contains(request))
+                    .forEach(request -> dropped.add(call.tool() + ": " + request));
+        }
+        return dropped;
+    }
+
+    // The first lines of the Elasticsearch requests anywhere in a value.
+    private static void elasticRequests(final Object value, final Set<String> into) {
+        if (value instanceof final Map<?, ?> map) {
+            map.values().forEach(item -> elasticRequests(item, into));
+        } else if (value instanceof final List<?> list) {
+            list.forEach(item -> elasticRequests(item, into));
+        } else if (value instanceof final String text && ELASTIC_REQUEST.matcher(text).lookingAt()) {
+            into.add(text.lines().findFirst().orElse("").strip());
+        }
+    }
+
+    // A case's later streams stored once its reference build reaches the point they arrive after, noted: a build
+    // case's reference goes on with its own streams (a flow case's reads them, [#storeLaterStreams]).
+    private void laterStreamsArrive(final Map<String, Object> evalCase,
+                                    final EvalScore score,
+                                    final String feed,
+                                    final String point) {
+        if (!EvalCases.laterStreams(evalCase).isEmpty() && point.equals(EvalCases.laterStreamsAfter(evalCase))) {
+            score.note("later streams stored after the " + point + ": " + storeLaterStreams(evalCase, feed));
+        }
+    }
+
+    /// Stores a case's later streams ([EvalCases#laterStreams]) in its feed, as they arrive during its build: each
+    /// created when its generator planned it, moved as the case's streams were ([EvalCases#createTimes]), or now
+    /// where it has no planned time.
+    ///
+    /// @param evalCase The case.
+    /// @param feed     Its feed.
+    /// @return The streams stored, in order; none for a case with no later streams.
+    List<Long> storeLaterStreams(final Map<String, Object> evalCase, final String feed) {
+        final List<List<EvalCases.StreamPart>> later = EvalCases.laterStreams(evalCase);
+        final List<Long> stored = new ArrayList<>();
+        for (int i = 0; i < later.size(); i++) {
+            final long createMs = i < laterCreateTimes.size() && laterCreateTimes.get(i) != NOT_PLANNED
+                    ? laterCreateTimes.get(i)
+                    : System.currentTimeMillis();
+            stored.add(storeParts(feed, feedParts(feed, later.get(i)), createMs));
+        }
+        return stored;
+    }
+
     // The user directory: a Raw Reference feed, a Reference Data pipeline, processed to Reference streams.
     private String referenceData(final String build,
                                  final String feed,
@@ -2364,7 +2536,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             index = uuidOf(agreed("create_index_doc", args("build", build, "backend", "lucene",
                     "name", indexName, "time_field", plan.get("time_field"))));
             // Generated from the plan.
-            final String xslt = uuidOf(agreed("save_xslt", args("build", build, "name", indexName + "-XSLT",
+            final String xslt = uuidOf(agreed("save_xslt", args("build", build, "name", feed + " - "
+                                                                                     + indexName + " XSLT",
                     "index_plan", plan)));
             final String template = (String) templates("indexing").stream()
                     .filter(candidate -> "lucene".equals(candidate.get("backend")))

@@ -47,6 +47,8 @@ class TestEvalScore {
                                                                + "<Source><Device><IPAddress>10.0.0.1</IPAddress>"
                                                                + "</Device></Source></Deny></Network>");
 
+    private static final String TIME = "<EventTime><TimeCreated>2026-12-01T08:00:00.000Z</TimeCreated></EventTime>";
+
     private static final String SKILL = """
             # Failed logons by host
 
@@ -113,6 +115,110 @@ class TestEvalScore {
                 List.of()));
         assertThat((List<String>) none.toMap().get("problems")).contains(
                 "no pipeline of the build inherits the template", "step_sample's verdict is null");
+    }
+
+    @Test
+    void dataNamedByAPathOrSelectorFailsTheGenericCheck() {
+        final String named = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
+                                         + "<Data Name=\"TargetUserName\" Value=\"alice\"/></Authenticate>");
+        final String pathed = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
+                                          + "<Data Name=\"event.EventData//Data/@Name\" Value=\"TargetUserName\"/>"
+                                          + "<Data Name=\"Data[@Name='IpAddress']\" Value=\"10.0.0.5\"/>"
+                                          + "</Authenticate>");
+
+        assertThat(genericProblems(List.of(named))).isEmpty();
+        assertThat(genericProblems(List.of(pathed))).singleElement().asString()
+                .startsWith("data_named_by_name:")
+                .contains("event.EventData//Data/@Name", "Data[@Name='IpAddress']");
+    }
+
+    @Test
+    void aValueWrittenTwiceUnderOneFieldsNamesFailsButCommonValuesDoNot() {
+        final String twice = event(TIME, "<TypeId>Network-Connect</TypeId><Network><Open>"
+                                         + "<Data Name=\"src\" Value=\"10.1.2.3\"/>"
+                                         + "<Data Name=\"srcip\" Value=\"10.1.2.3\"/>"
+                                         + "<Data Name=\"Session\" Value=\"5f1c2a9e-0d4b-4c55-9d1e-7a0c3e2b1f00\"/>"
+                                         + "<Data Name=\"Correlation\" Value=\"5f1c2a9e-0d4b-4c55-9d1e-7a0c3e2b1f00\"/>"
+                                         + "</Open></Network>");
+        final String common = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
+                                          + "<Data Name=\"SubjectDomainName\" Value=\"EXAMPLE\"/>"
+                                          + "<Data Name=\"TargetDomainName\" Value=\"EXAMPLE\"/>"
+                                          + "<Data Name=\"LogonType\" Value=\"3\"/>"
+                                          + "<Data Name=\"LogonTypeCode\" Value=\"3\"/></Authenticate>");
+
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(twice)))).containsExactly(
+                "Network-Connect: src and srcip = 10.1.2.3",
+                "Network-Connect: Session and Correlation = 5f1c2a9e-0d4b-4c55-9d1e-7a0c3e2b1f00");
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(common)))).isEmpty();
+    }
+
+    @Test
+    void pairsLeftUnreadInABodyAndABodyWrittenWholeFailTheGenericChecks() {
+        // A NetScaler trace: two pairs read, the bracketed Remote ip and the braced pairs left in the text.
+        final String leftover = event(TIME, "<TypeId>Access-SupportTrace</TypeId><Access><Data Name=\"Username\" "
+                                            + "Value=\"ari.bloom\"/><Data Name=\"message\" Value=\"ns_vpn_csg.c "
+                                            + "[Username = ari.bloom][Remote ip = 198.51.100.7] {sta-server=sta01, "
+                                            + "type=ICA}\"/></Access>");
+        // The same body written whole beside all its pairs.
+        final String whole = event(TIME, "<TypeId>Access-SupportTrace</TypeId><Access><Data Name=\"Username\" "
+                                         + "Value=\"ari.bloom\"/><Data Name=\"Remote ip\" Value=\"198.51.100.7\"/>"
+                                         + "<Data Name=\"body\" Value=\"Username=ari.bloom Remote ip=198.51.100.7\"/>"
+                                         + "</Access>");
+        // Prose kept with no pairs in it, and an address whose query is the address's own.
+        final String prose = event(TIME, "<TypeId>View-Page</TypeId><View><Data Name=\"user\" Value=\"bea\"/>"
+                                         + "<Data Name=\"note\" Value=\"session restored after timeout\"/>"
+                                         + "<Data Name=\"url\" Value=\"/search?q=budget&amp;page=2\"/>"
+                                         + "<Data Name=\"q\" Value=\"budget\"/><Data Name=\"page\" Value=\"2\"/>"
+                                         + "</View>");
+
+        // The text said cut at 80 characters.
+        final String in = " in \"ns_vpn_csg.c [Username = ari.bloom][Remote ip = 198.51.100.7] {sta-server=sta01,…\"";
+        assertThat(EvalGenericChecks.unreadPairs(EvalScore.parsedEvents(List.of(leftover)))).containsExactly(
+                "Access-SupportTrace: Remote ip=198.51.100.7" + in,
+                "Access-SupportTrace: sta-server=sta01" + in,
+                "Access-SupportTrace: type=ICA" + in);
+        assertThat(EvalGenericChecks.bodiesWrittenWhole(EvalScore.parsedEvents(List.of(whole)))).containsExactly(
+                "Access-SupportTrace: Data 'body' \"Username=ari.bloom Remote ip=198.51.100.7\"");
+        assertThat(EvalGenericChecks.unreadPairs(EvalScore.parsedEvents(List.of(prose)))).isEmpty();
+        assertThat(EvalGenericChecks.bodiesWrittenWhole(EvalScore.parsedEvents(List.of(prose)))).isEmpty();
+    }
+
+    @Test
+    void everyValueOfARepeatedItemMustBeHeldByTheEventsSelected() {
+        final String first = event(TIME, "<TypeId>Authorise-AddMember</TypeId><Authorise><Action>Modify</Action>"
+                                         + "<Data Name=\"Operation\" Value=\"Add member to group\"/>"
+                                         + "<Data Name=\"member\" Value=\"ari.bloom\"/></Authorise>");
+        final List<Map<String, Object>> entries = List.of(
+                Map.of("select", Map.of("text", "Add member to group"), "name", "member",
+                        "values", List.of("ari.bloom", "bea.okafor")),
+                Map.of("select", Map.of("text", "Nothing like it"), "values", List.of("x")));
+
+        assertThat(EvalGenericChecks.repeatedValues(EvalScore.parsedEvents(List.of(first)), entries))
+                .containsExactly("Authorise-AddMember selected by {text=Add member to group} lacks Data 'member' = "
+                                 + "[bea.okafor]", "no event selected by {text=Nothing like it}");
+    }
+
+    @Test
+    void theBuildsGenericChecksAreKeptOnceEachAndFailTheCase() {
+        final EvalScore score = new EvalScore("x");
+        score.genericCheck("documents_named_feed_what", false, "not named 'F - <What>': [XSLT 'F common']");
+        score.genericCheck("documents_named_feed_what", true, null);
+
+        assertThat(score.genericChecks()).containsExactly(Map.of("check", "documents_named_feed_what", "passed",
+                true));
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "documents_named_feed_what: not named 'F - <What>': [XSLT 'F common']");
+        assertThat(score.passed()).isFalse();
+    }
+
+    // The problems of the generic checks scoring events gives.
+    private static List<String> genericProblems(final List<String> records) {
+        final EvalScore score = new EvalScore("x");
+        score.scoreEvents(expecting(Map.of("records", records.size())), records,
+                records.stream().map(record -> true).toList(), null);
+        return ((List<String>) score.toMap().get("problems")).stream()
+                .filter(problem -> problem.matches("^[a-z_]+: .*"))
+                .toList();
     }
 
     @Test

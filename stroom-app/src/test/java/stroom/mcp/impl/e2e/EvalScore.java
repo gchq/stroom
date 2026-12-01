@@ -166,6 +166,8 @@ final class EvalScore {
     // The checks of what the events hold typed rather than in Data, each with whether it passed: none for a case
     // that expects none.
     private final List<Map<String, Object>> typedChecks = new ArrayList<>();
+    // The checks every build case is scored on ([#genericCheck]), each with whether it passed.
+    private final List<Map<String, Object>> genericChecks = new ArrayList<>();
     // The share of the EventDetail values held in Data, over every event but the Unknown ones and by TypeId: null
     // for a case that expects neither typed paths nor a share.
     private Map<String, Object> dataShare;
@@ -284,10 +286,62 @@ final class EvalScore {
         final boolean described = scoreDescriptions(expected, read);
         final boolean fewUnknown = scoreUnknown(expected, read);
         final boolean typedHeld = scoreTyped(expected, read);
+        scoreGeneric(expected, read);
         stage1 = counted == records1 && !validity.isEmpty() && validEvents == validity.size()
                  && missingTypes.isEmpty() && missingPaths.isEmpty() && !valuesMissing && !heldWrongly
                  && forbidden.isEmpty() && !misplaced && textsAbsent.isEmpty() && textsWrong.isEmpty()
                  && typeIdsHeld && described && fewUnknown && typedHeld && !repeated;
+    }
+
+    // The checks every build case's Events are scored on, whatever it expects ([EvalGenericChecks]).
+    private void scoreGeneric(final Map<String, Object> expected, final List<Element> read) {
+        final List<String> pathNamed = EvalGenericChecks.pathNamedData(read);
+        genericCheck("data_named_by_name", pathNamed.isEmpty(), "Data named by a path or selector, not the item's "
+                                                                 + "name: " + EvalGenericChecks.examples(pathNamed));
+        final List<String> twice = EvalGenericChecks.valuesWrittenTwice(read);
+        genericCheck("value_written_once", twice.isEmpty(), twice.size() + " value(s) written as Data under two "
+                                                            + "Names in one event: "
+                                                            + EvalGenericChecks.examples(twice));
+        final List<Map<String, Object>> repeated = (List<Map<String, Object>>) expected.getOrDefault(
+                "repeated_values", List.of());
+        if (!repeated.isEmpty()) {
+            final List<String> lacking = EvalGenericChecks.repeatedValues(read, repeated);
+            genericCheck("repeated_values_all_held", lacking.isEmpty(), lacking.size() + " event(s) without every "
+                                                                        + "value of a repeated item: "
+                                                                        + EvalGenericChecks.examples(lacking));
+        }
+        final List<String> unread = EvalGenericChecks.unreadPairs(read);
+        genericCheck("no_unread_pairs", unread.isEmpty(), unread.size() + " pair(s) left unread in a body whose "
+                                                          + "other pairs were read: "
+                                                          + EvalGenericChecks.examples(unread));
+        final List<String> whole = EvalGenericChecks.bodiesWrittenWhole(read);
+        genericCheck("no_body_written_whole", whole.isEmpty(), whole.size() + " body/bodies written whole beside "
+                                                               + "the parts read from them: "
+                                                               + EvalGenericChecks.examples(whole));
+    }
+
+    /// Records one of the checks every build case is scored on, whatever it expects ([EvalGenericChecks], and those
+    /// of its build made by its run: its documents current, their names, the Elasticsearch requests shown): a
+    /// failing one is a problem of the case.
+    ///
+    /// @param check   The check's name.
+    /// @param passed  Whether it passed.
+    /// @param problem What is wrong, when it didn't.
+    void genericCheck(final String check, final boolean passed, final String problem) {
+        final Map<String, Object> made = new LinkedHashMap<>();
+        made.put("check", check);
+        made.put("passed", passed);
+        if (!passed) {
+            made.put("problem", problem);
+            problems.add(check + ": " + problem);
+        }
+        genericChecks.removeIf(earlier -> check.equals(earlier.get("check")));
+        genericChecks.add(made);
+    }
+
+    /// @return The checks every build case is scored on, as run so far, each with whether it passed.
+    List<Map<String, Object>> genericChecks() {
+        return List.copyOf(genericChecks);
     }
 
     // expected.not_repeated_as_data: paths (from the event, alternatives a|b, * any one element) whose value, where
@@ -491,7 +545,7 @@ final class EvalScore {
     // event's TypeId matches whole; `action`, the event's action element (EventDetail's child, alternatives a|b);
     // `text`, a text the event holds anywhere (an element's text or a Data Value, as `texts` reads them); `data`,
     // Data fields with their values, as type_ids.same's selectors ([#matches]).
-    private static boolean selected(final Element event, final Map<String, Object> selector) {
+    static boolean selected(final Element event, final Map<String, Object> selector) {
         for (final Map.Entry<String, Object> key : selector.entrySet()) {
             final String value = String.valueOf(key.getValue());
             final boolean holds = switch (key.getKey()) {
@@ -2715,6 +2769,9 @@ final class EvalScore {
         if (!catalogueChecks.isEmpty()) {
             map.put("catalogue_checks", List.copyOf(catalogueChecks));
         }
+        if (!genericChecks.isEmpty()) {
+            map.put("generic_checks", List.copyOf(genericChecks));
+        }
         if (dataShare != null) {
             map.put("typed_checks", List.copyOf(typedChecks));
             map.put("data_share", dataShare);
@@ -2726,6 +2783,12 @@ final class EvalScore {
     }
 
     // --------------------------------------------------------------------------------
+
+    /// @param records Events records, as XML.
+    /// @return Their Event elements (records that aren't XML left out).
+    static List<Element> parsedEvents(final List<String> records) {
+        return events(records);
+    }
 
     // event_facts: the Events records' Event elements (records that aren't XML are left out).
     private static List<Element> events(final List<String> records) {

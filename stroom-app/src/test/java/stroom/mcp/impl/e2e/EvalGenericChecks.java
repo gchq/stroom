@@ -1,0 +1,373 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.e2e;
+
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/// The checks scored on every build case's Events, whatever the case expects ([EvalScore#scoreEvents]), each a
+/// fault seen in testing on 2026-12-01 that no case's own expectations caught. Each finds the events at fault and
+/// says a few of them; none fails on events it can't read.
+///
+/// - [#pathNamedData]: a Data element named by a path or a selector (`EventData/Data/@Name`,
+///   `event.EventData//Data`), not by the item's own name.
+/// - [#valuesWrittenTwice]: one value written as Data under two Names in one event (a field read twice).
+/// - [#unreadPairs]: `k=v` pairs, `[k = v]` brackets or `{k=v,...}` braces left unread in a text some of whose pairs
+///   were read.
+/// - [#bodiesWrittenWhole]: a text whose pairs were read into the event written whole as well.
+/// - [#repeatedValues]: the values of a repeated item, each in the events the case says.
+final class EvalGenericChecks {
+
+    /// The most events (or names) a check names when it fails.
+    static final int EXAMPLES = 5;
+
+    private static final String EVT = "event-logging:3";
+    private static final String DATA = "Data";
+    // A Data Name that is a path or a selector rather than a name.
+    private static final Pattern PATH_NAME = Pattern.compile("[/@\\[]");
+    // A value too common to say two Names read the same field: short, a small number, or a truth value.
+    private static final Pattern TRIVIAL = Pattern.compile("(?i)-?\\d{1,5}(\\.\\d+)?|true|false|yes|no|null|none|n/a");
+    private static final int SHORTEST_VALUE = 4;
+    // A value this long, the same under two Names, is the same field read twice whatever the Names.
+    private static final int LONG_VALUE = 16;
+    // A key=value pair, its value quoted or up to a space, comma, semicolon, ampersand or closing bracket; the
+    // key may be bracketed with spaces round the equals sign (`[Remote ip = 10.0.0.1]`).
+    private static final Pattern EQUALS_PAIR = Pattern.compile(
+            "([A-Za-z_][\\w.()-]*(?: [A-Za-z_][\\w.()-]*)?)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|[^\\s,;&\\]}{\"']+)");
+    // A JSON member with a plain value.
+    private static final Pattern JSON_MEMBER = Pattern.compile(
+            "\"([A-Za-z_][\\w.-]*)\"\\s*:\\s*(\"([^\"\\\\]*)\"|-?\\d+(?:\\.\\d+)?|true|false)");
+    // An address with a query: one word holding a '?'.
+    private static final Pattern ADDRESS = Pattern.compile("\\S*\\?\\S*");
+    // The shortest text a body may be.
+    private static final int SHORTEST_BODY = 20;
+
+    private EvalGenericChecks() {
+        // Static only.
+    }
+
+    /// Data elements named by a path or a selector: a Name holding `/`, `@` or `[` (and so `//`).
+    ///
+    /// @param events The events.
+    /// @return The Names at fault, each once, in the order found.
+    static List<String> pathNamedData(final List<Element> events) {
+        final Set<String> found = new LinkedHashSet<>();
+        for (final Element event : events) {
+            for (final Element data : dataElements(event)) {
+                final String name = data.getAttribute("Name");
+                if (PATH_NAME.matcher(name).find()) {
+                    found.add(name);
+                }
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /// Values written as Data under two different Names in one event: the same value (not a short or common one)
+    /// where one Name is the other's spelling or holds it (`EventID` and `event_id`; `src` and `srcip`), or a long
+    /// value (16 characters or more) whatever the Names.
+    ///
+    /// @param events The events.
+    /// @return Each fault, `<TypeId>: <Name> and <Name> = <value>`, each once, in the order found.
+    static List<String> valuesWrittenTwice(final List<Element> events) {
+        final Set<String> found = new LinkedHashSet<>();
+        for (final Element event : events) {
+            final Map<String, List<String>> namesByValue = new LinkedHashMap<>();
+            for (final Element data : dataElements(event)) {
+                final String value = data.getAttribute("Value").strip();
+                if (value.length() < SHORTEST_VALUE || TRIVIAL.matcher(value).matches()) {
+                    continue;
+                }
+                final List<String> names = namesByValue.computeIfAbsent(value, key -> new ArrayList<>());
+                final String name = data.getAttribute("Name");
+                if (!names.contains(name)) {
+                    names.add(name);
+                }
+            }
+            namesByValue.forEach((value, names) -> {
+                for (int i = 0; i < names.size(); i++) {
+                    for (int j = i + 1; j < names.size(); j++) {
+                        if (value.length() >= LONG_VALUE || related(names.get(i), names.get(j))) {
+                            found.add(typeId(event) + ": " + names.get(i) + " and " + names.get(j) + " = "
+                                      + shortened(value));
+                        }
+                    }
+                }
+            });
+        }
+        return List.copyOf(found);
+    }
+
+    /// Pairs left unread in a body some of whose pairs were read: in a text of the event (an element's own text or
+    /// a Data Value) with `k=v` pairs (quoted, bracketed `[k = v]` or in braces `{k=v,...}`) or JSON members, at
+    /// least one of which was read, those that weren't. A pair is read when its key is the Name of a Data of the
+    /// event (compared without case or punctuation) or its value is some other element's text or Data Value.
+    ///
+    /// @param events The events.
+    /// @return Each fault, `<TypeId>: <key>=<value> in "<text>"`, each once, in the order found.
+    static List<String> unreadPairs(final List<Element> events) {
+        final Set<String> found = new LinkedHashSet<>();
+        for (final Element event : events) {
+            final Facts facts = facts(event);
+            for (final Text text : facts.texts()) {
+                final List<Pair> pairs = pairs(text.value());
+                final List<Pair> read = pairs.stream().filter(pair -> facts.reads(pair, text)).toList();
+                if (read.isEmpty()) {
+                    continue;
+                }
+                for (final Pair pair : pairs) {
+                    if (!read.contains(pair)) {
+                        found.add(typeId(event) + ": " + pair.key() + "=" + shortened(pair.value()) + " in \""
+                                  + shortened(text.value()) + "\"");
+                    }
+                }
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /// Bodies written whole beside their parts: a text of the event (an element's own text or a Data Value, 20
+    /// characters or more) two or more of whose pairs ([#unreadPairs]) were read into the event elsewhere.
+    ///
+    /// @param events The events.
+    /// @return Each fault, `<TypeId>: <where> "<text>"`, each once, in the order found.
+    static List<String> bodiesWrittenWhole(final List<Element> events) {
+        final Set<String> found = new LinkedHashSet<>();
+        for (final Element event : events) {
+            final Facts facts = facts(event);
+            for (final Text text : facts.texts()) {
+                if (text.value().length() < SHORTEST_BODY) {
+                    continue;
+                }
+                final long read = pairs(text.value()).stream()
+                        .filter(pair -> facts.readElsewhere(pair, text))
+                        .count();
+                if (read >= 2) {
+                    found.add(typeId(event) + ": " + text.where() + " \"" + shortened(text.value()) + "\"");
+                }
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /// The values of a repeated item the case says the events hold (`expected.repeated_values`: each `select`ing
+    /// events as `expected.typed` does, and listing `values` every one of them must hold, as an element's text or a
+    /// Data Value; with `name`, as the Value of a Data of that Name): every value of the item, not only its first.
+    ///
+    /// @param events  The events.
+    /// @param entries The case's entries.
+    /// @return Each fault: an entry selecting no event, or an event lacking a value.
+    static List<String> repeatedValues(final List<Element> events, final List<Map<String, Object>> entries) {
+        final List<String> found = new ArrayList<>();
+        for (final Map<String, Object> entry : entries) {
+            final Map<String, Object> selector = EvalCases.map(entry.get("select"));
+            final List<Element> selected = events.stream()
+                    .filter(event -> EvalScore.selected(event, selector))
+                    .toList();
+            if (selected.isEmpty()) {
+                found.add("no event selected by " + selector);
+                continue;
+            }
+            final String name = entry.get("name") == null
+                    ? null
+                    : String.valueOf(entry.get("name"));
+            for (final Element event : selected) {
+                final Set<String> held = name == null
+                        ? allTexts(event)
+                        : dataValues(event, name);
+                final List<String> missing = EvalCases.strings(entry.get("values")).stream()
+                        .filter(value -> !held.contains(value))
+                        .toList();
+                if (!missing.isEmpty()) {
+                    found.add(typeId(event) + " selected by " + selector + " lacks " + (name == null
+                            ? ""
+                            : "Data '" + name + "' = ") + missing);
+                }
+            }
+        }
+        return found;
+    }
+
+    /// @param found What a check found.
+    /// @return Its first few, for a problem's text.
+    static List<String> examples(final List<String> found) {
+        return found.subList(0, Math.min(EXAMPLES, found.size()));
+    }
+
+    // --------------------------------------------------------------------------------
+
+    // Whether two Names are one field's: one, without case or punctuation, holding the other.
+    private static boolean related(final String name, final String other) {
+        final String a = normalised(name);
+        final String b = normalised(other);
+        return !a.isEmpty() && !b.isEmpty() && (a.contains(b) || b.contains(a));
+    }
+
+    private static String normalised(final String name) {
+        return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    // The pairs a text holds: key=value pairs, then JSON members; none in an address (one word holding a '?':
+    // its query is the address's, a value of its own).
+    private static List<Pair> pairs(final String text) {
+        final List<Pair> pairs = new ArrayList<>();
+        if (ADDRESS.matcher(text).matches()) {
+            return pairs;
+        }
+        final Matcher equals = EQUALS_PAIR.matcher(text);
+        while (equals.find()) {
+            pairs.add(new Pair(equals.group(1).strip(), unquoted(equals.group(2), equals.group(3),
+                    equals.group(4))));
+        }
+        final Matcher json = JSON_MEMBER.matcher(text);
+        while (json.find()) {
+            pairs.add(new Pair(json.group(1), json.group(3) != null
+                    ? json.group(3)
+                    : json.group(2)));
+        }
+        return pairs.stream().filter(pair -> !pair.value().isBlank()).toList();
+    }
+
+    private static String unquoted(final String value, final String doubleQuoted, final String singleQuoted) {
+        if (doubleQuoted != null) {
+            return doubleQuoted;
+        }
+        return singleQuoted != null
+                ? singleQuoted
+                : value;
+    }
+
+    // What an event holds: its texts (each element's own text, each Data Value, with where it is) and its Data
+    // Names.
+    private static Facts facts(final Element event) {
+        final List<Text> texts = new ArrayList<>();
+        final Set<String> names = new LinkedHashSet<>();
+        final NodeList all = event.getElementsByTagNameNS(EVT, "*");
+        for (int i = 0; i < all.getLength(); i++) {
+            final Element element = (Element) all.item(i);
+            if (DATA.equals(element.getLocalName())) {
+                names.add(normalised(element.getAttribute("Name")));
+                final String value = element.getAttribute("Value").strip();
+                if (!value.isEmpty()) {
+                    texts.add(new Text("Data '" + element.getAttribute("Name") + "'", value));
+                }
+            } else {
+                final String value = directText(element).strip();
+                if (!value.isEmpty()) {
+                    texts.add(new Text(element.getLocalName(), value));
+                }
+            }
+        }
+        return new Facts(texts, names);
+    }
+
+    private static List<Element> dataElements(final Element event) {
+        final List<Element> data = new ArrayList<>();
+        final NodeList all = event.getElementsByTagNameNS(EVT, DATA);
+        for (int i = 0; i < all.getLength(); i++) {
+            data.add((Element) all.item(i));
+        }
+        return data;
+    }
+
+    private static Set<String> allTexts(final Element event) {
+        final Set<String> texts = new LinkedHashSet<>();
+        facts(event).texts().forEach(text -> texts.add(text.value()));
+        return texts;
+    }
+
+    private static Set<String> dataValues(final Element event, final String name) {
+        final Set<String> values = new LinkedHashSet<>();
+        for (final Element data : dataElements(event)) {
+            if (name.equals(data.getAttribute("Name"))) {
+                values.add(data.getAttribute("Value").strip());
+            }
+        }
+        return values;
+    }
+
+    private static String typeId(final Element event) {
+        final NodeList ids = event.getElementsByTagNameNS(EVT, "TypeId");
+        return ids.getLength() == 0
+                ? "(no TypeId)"
+                : ids.item(0).getTextContent().strip();
+    }
+
+    // The element's own text before its first child.
+    private static String directText(final Element element) {
+        final StringBuilder sb = new StringBuilder();
+        for (Node node = element.getFirstChild(); node != null && node.getNodeType() != Node.ELEMENT_NODE;
+                node = node.getNextSibling()) {
+            if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
+                sb.append(node.getNodeValue());
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String shortened(final String text) {
+        final String oneLine = text.replaceAll("\\s+", " ");
+        return oneLine.length() > 80
+                ? oneLine.substring(0, 80) + "…"
+                : oneLine;
+    }
+
+    /// A pair in a text.
+    ///
+    /// @param key   Its key, as written.
+    /// @param value Its value, unquoted.
+    private record Pair(String key, String value) {
+
+    }
+
+    /// A text of an event.
+    ///
+    /// @param where The element holding it, or the Data's Name.
+    /// @param value The text.
+    private record Text(String where, String value) {
+
+    }
+
+    /// What an event holds.
+    ///
+    /// @param texts Its texts.
+    /// @param names Its Data Names, without case or punctuation.
+    private record Facts(List<Text> texts, Set<String> names) {
+
+        // A pair is read when its key names a Data of the event, or its value is read elsewhere.
+        boolean reads(final Pair pair, final Text in) {
+            return names.contains(normalised(pair.key())) || readElsewhere(pair, in);
+        }
+
+        // Whether the pair's value is another text of the event, whole.
+        boolean readElsewhere(final Pair pair, final Text in) {
+            final String value = pair.value().strip();
+            return texts.stream().anyMatch(text -> text != in && text.value().equals(value));
+        }
+    }
+}

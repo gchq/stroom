@@ -61,6 +61,7 @@ public final class McpTestClient {
     private final McpAsyncServerExchange exchange = Mockito.mock(McpAsyncServerExchange.class);
     private final List<ElicitFormRequest> forms = Collections.synchronizedList(new ArrayList<>());
     private final List<CreateMessageRequest> samplingRequests = Collections.synchronizedList(new ArrayList<>());
+    private final List<Called> called = Collections.synchronizedList(new ArrayList<>());
     private Function<ElicitFormRequest, ElicitResult> user = McpTestClient::agree;
 
     /// A client that doesn't offer sampling.
@@ -136,6 +137,13 @@ public final class McpTestClient {
         }
     }
 
+    /// @return Every tool call made, in order, each with its result.
+    public List<Called> called() {
+        synchronized (called) {
+            return List.copyOf(called);
+        }
+    }
+
     /// @return The tools the session is offered (`tools/list`).
     public List<String> toolNames() {
         return securityContext.asUserResult(session.owner(), () -> mcpTools.list(session)).stream()
@@ -153,6 +161,7 @@ public final class McpTestClient {
         final CallToolResult result = securityContext.asUserResult(session.owner(),
                 () -> mcpTools.call(session, exchange, request));
         LOGGER.info(() -> LogUtil.message("{} {} -> {}", tool, arguments, abbreviated(text(result))));
+        called.add(new Called(tool, arguments, result, System.currentTimeMillis()));
         return result;
     }
 
@@ -277,5 +286,15 @@ public final class McpTestClient {
         return text.length() > 4_000
                 ? text.substring(0, 4_000) + "…"
                 : text;
+    }
+
+    /// A tool call made, with its result.
+    ///
+    /// @param tool      The tool.
+    /// @param arguments Its arguments.
+    /// @param result    Its result.
+    /// @param doneMs    When it returned, in epoch milliseconds.
+    public record Called(String tool, Map<String, Object> arguments, CallToolResult result, long doneMs) {
+
     }
 }

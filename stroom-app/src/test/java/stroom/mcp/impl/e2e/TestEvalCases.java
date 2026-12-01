@@ -70,6 +70,81 @@ class TestEvalCases {
     }
 
     @Test
+    void streamsAreCreatedWhenPlannedMovedSoTheNewestOfAllIsJustBeforeNow() {
+        final long now = Instant.parse("2026-12-01T10:00:00Z").toEpochMilli();
+        final List<List<EvalCases.StreamPart>> streams = List.of(
+                List.of(part("2026-11-22T07:00:00.000Z"), part(null)),
+                List.of(part("2026-11-22T07:10:00.000Z")));
+        final List<List<EvalCases.StreamPart>> later = List.of(List.of(part("2026-11-22T07:30:00.000Z")));
+
+        final List<Long> times = EvalCases.createTimes(streams, later, now);
+
+        // The later stream is the newest: a second before now; the others keep their spacing from it.
+        assertThat(times).containsExactly(now - 1_000L - Duration.ofMinutes(30).toMillis(),
+                now - 1_000L - Duration.ofMinutes(20).toMillis(), now - 1_000L);
+    }
+
+    @Test
+    void aStreamWithNoReceivedTimeIsCreatedWhenStored() {
+        final long now = Instant.parse("2026-12-01T10:00:00Z").toEpochMilli();
+        final List<List<EvalCases.StreamPart>> streams = List.of(List.of(part(null)),
+                List.of(part("2026-11-22T07:10:00.000Z")));
+
+        assertThat(EvalCases.createTimes(streams, List.of(), now)).containsExactly(null, now - 1_000L);
+        assertThat(EvalCases.createTimes(List.of(List.of(part(null))), List.of(), now)).containsExactly((Long) null);
+    }
+
+    @Test
+    void theCasesStreamsBeforeTodayKeepTheirOrderAndAreCreatedWhenStored() {
+        // The cases with streams before 2026-12-01 have no ReceivedTime: stored as they were, when stored.
+        final List<String> withStreams = EvalCases.IDS.stream()
+                .filter(id -> Integer.parseInt(id.split("_", 2)[0]) < 133)
+                .filter(id -> !EvalCases.streams(EvalCases.load(id)).isEmpty())
+                .toList();
+
+        assertThat(withStreams).isNotEmpty();
+        for (final String id : withStreams) {
+            final Map<String, Object> evalCase = EvalCases.load(id);
+            assertThat(EvalCases.createTimes(EvalCases.streams(evalCase), EvalCases.laterStreams(evalCase), 0L))
+                    .as(id).allMatch(Objects::isNull);
+        }
+    }
+
+    @Test
+    void followUpsAreTheOneFollowUpOrAListEachSaidAfterAPoint() {
+        final Map<String, Object> evalCase = Map.of("id", "x", "follow_up", "Anything else?", "follow_ups", List.of(
+                "Index it too.", Map.of("after", "survey", "say", " Use the latest 48 hours. ")));
+
+        assertThat(EvalCases.followUps(evalCase)).containsExactly(
+                new EvalCases.FollowUp("done", "Anything else?"),
+                new EvalCases.FollowUp("done", "Index it too."),
+                new EvalCases.FollowUp("survey", "Use the latest 48 hours."));
+        assertThat(EvalCases.followUps(Map.of("id", "y"))).isEmpty();
+    }
+
+    @Test
+    void aFollowUpWithNoMessageOrAnUnknownPointIsRefused() {
+        assertThatThrownBy(() -> EvalCases.followUps(Map.of("id", "x", "follow_ups", List.of(Map.of("after",
+                "survey"))))).hasMessageContaining("no message");
+        assertThatThrownBy(() -> EvalCases.followUps(Map.of("id", "x", "follow_ups", List.of(Map.of("after",
+                "lunch", "say", "Hello"))))).hasMessageContaining("not one of");
+        assertThatThrownBy(() -> EvalCases.followUps(Map.of("id", "x", "follow_ups", "Hello")))
+                .hasMessageContaining("not a list");
+    }
+
+    @Test
+    void everyCasesFollowUpsAndLaterStreamsRead() {
+        for (final String id : EvalCases.IDS) {
+            final Map<String, Object> evalCase = EvalCases.load(id);
+            assertThat(EvalCases.followUps(evalCase)).as(id).isNotNull();
+            if (evalCase.get("later_streams") != null) {
+                assertThat(EvalCases.laterStreams(evalCase)).as(id + " later streams").isNotEmpty();
+                assertThat(EvalCases.LATER_POINTS).as(id).contains(EvalCases.laterStreamsAfter(evalCase));
+            }
+        }
+    }
+
+    @Test
     void theSkillCasesRunInTheChatAndTheHandWrittenCaseStartsFromItsPipeline() {
         final List<String> skills = EvalCases.IDS.stream()
                 .filter(id -> EvalCases.isSkill(EvalCases.load(id)) && !EvalCases.isInstructions(EvalCases.load(id))
@@ -831,5 +906,15 @@ class TestEvalCases {
     private static List<List<Object>> expectedRows(final Map<String, Object> evalCase) {
         return (List<List<Object>>) ((Map<String, Object>) ((Map<String, Object>) evalCase.get("expected"))
                 .get("answer")).get("rows");
+    }
+
+    // A stream's part with a ReceivedTime header, or none.
+    private static EvalCases.StreamPart part(final String receivedTime) {
+        final Map<String, String> meta = new LinkedHashMap<>();
+        meta.put("Feed", "F");
+        if (receivedTime != null) {
+            meta.put("ReceivedTime", receivedTime);
+        }
+        return new EvalCases.StreamPart(meta, "line\n");
     }
 }

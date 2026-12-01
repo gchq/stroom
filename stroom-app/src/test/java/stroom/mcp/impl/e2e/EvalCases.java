@@ -96,7 +96,18 @@ final class EvalCases {
             "129_skill_how_to_find_and_run",
             "130_skill_removable_media_new_device",
             "131_skill_external_email_personal_domain",
-            "132_skill_print_volume_out_of_hours");
+            "132_skill_print_volume_out_of_hours",
+            "133_jsonl_law_security_events_group",
+            "134_jsonl_law_entra_audit_group",
+            "135_jsonl_law_windows_event_logs_group",
+            "136_jsonl_law_network_cef_syslog_group",
+            "137_xml_wef_security_and_sysmon",
+            "138_xml_fragments_log4j_xmllayout",
+            "139_xml_soap_json_element_mixed_content",
+            "140_syslog_kv_bodies_many_devices",
+            "141_jsonl_m365_action_words",
+            "142_syslog_netscaler_survey_growth",
+            "143_jsonl_law_import_through_common_module");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");
@@ -104,6 +115,15 @@ final class EvalCases {
     // lines.
     private static final int SHOWN_PARTS = 3;
     private static final int SHOWN_PART_LINES = 3;
+    /// The points of a build at which a case's later streams may arrive ([#laterStreams]), the default first.
+    static final List<String> LATER_POINTS = List.of("translation", "documentation");
+    /// A follow-up said when the agent first says it is done ([#followUps]).
+    static final String DONE = "done";
+    /// The points of a build after which a follow-up may be said ([#followUps]).
+    static final List<String> FOLLOW_UP_POINTS = List.of("survey", "translation", "later_streams", "index", DONE);
+    // The receipt header a stream's planned create time is in, and how long before now the newest stream falls.
+    private static final String RECEIVED_TIME = "ReceivedTime";
+    private static final long NEWEST_BEFORE_NOW_MS = 1_000L;
     // The Secret Server export is made of case 35's records.
     private static final String SECRET_SERVER_KINDS = "35_xml_fragments_secretserver_messages";
 
@@ -369,8 +389,114 @@ final class EvalCases {
         if (!(evalCase.get("streams") instanceof final Map<?, ?> spec)) {
             return List.of();
         }
-        final Map<String, Object> laidOut = JsonUtil.readValue(slice((String) spec.get("resource"), 0,
-                Integer.MAX_VALUE), Map.class);
+        return streamsIn((String) spec.get("resource"));
+    }
+
+    /// A case's later streams (`later_streams: {resource: ..., after: ...}`): streams laid out as `streams` are, that
+    /// reach the case's feed while its build is under way, not before it starts. The reference run stores them once
+    /// its build reaches the point `after` names ([#LATER_POINTS]: `translation`, once the translation XSLT is saved
+    /// and its Events checked, the default; `documentation`, once the translation is documented), each stream with its
+    /// create time ([#createTimes]), and processes them as the case's own reference says (a flow case,
+    /// [AbstractEvalTest]); otherwise they are only stored. An agent harness stores them when the agent first
+    /// reaches that point (its first `build_translation_xslt` that saves, or `write_documentation`), so the agent
+    /// finds them by reading on, as a user's new data arrives.
+    ///
+    /// @param evalCase The case.
+    /// @return Its later streams, each a list of parts; none if it has none.
+    static List<List<StreamPart>> laterStreams(final Map<String, Object> evalCase) {
+        if (!(evalCase.get("later_streams") instanceof final Map<?, ?> spec)) {
+            return List.of();
+        }
+        return streamsIn((String) spec.get("resource"));
+    }
+
+    /// @param evalCase The case.
+    /// @return The point of its build at which its later streams arrive ([#laterStreams]): `translation` unless it
+    /// says otherwise.
+    static String laterStreamsAfter(final Map<String, Object> evalCase) {
+        final Object after = map(evalCase.get("later_streams")).get("after");
+        return after == null
+                ? LATER_POINTS.getFirst()
+                : String.valueOf(after);
+    }
+
+    /// When each of a case's streams is created ([#streams], then [#laterStreams], in that order): from its first
+    /// part's `ReceivedTime` receipt header, the time its generator planned for it, all moved by the same amount so
+    /// that the newest stream, of either, falls just before `nowMs` (a second before), so their order and the
+    /// spacing between them (which a survey's spread pick depends on) hold. A stream whose first part has no
+    /// `ReceivedTime` (every case's before 2026-12-01) gets null: created when stored, as before.
+    ///
+    /// @param streams The streams in the feed when the build starts.
+    /// @param later   The streams that arrive during the build.
+    /// @param nowMs   Now, in epoch milliseconds.
+    /// @return Each stream's create time in epoch milliseconds, or null, the streams' first, then the later ones'.
+    static List<Long> createTimes(final List<List<StreamPart>> streams,
+                                  final List<List<StreamPart>> later,
+                                  final long nowMs) {
+        final List<List<StreamPart>> all = new ArrayList<>(streams);
+        all.addAll(later);
+        final List<Long> received = all.stream().map(EvalCases::receivedMs).toList();
+        final long newest = received.stream().filter(Objects::nonNull).mapToLong(Long::longValue).max()
+                .orElse(nowMs);
+        final long shift = nowMs - NEWEST_BEFORE_NOW_MS - newest;
+        final List<Long> times = new ArrayList<>();
+        for (final Long ms : received) {
+            times.add(ms == null
+                    ? null
+                    : ms + shift);
+        }
+        return times;
+    }
+
+    /// A case's follow-ups: what the user says later in the chat, once, each when the agent reaches its point
+    /// (`follow_ups`: a list, each a message or `{after: <point>, say: <message>}`, the point one of
+    /// [#FOLLOW_UP_POINTS]; or, as before, one `follow_up` message, said when the agent first says it is done). The
+    /// reference run doesn't chat: it makes the calls its reference gives for them. An agent harness says each one
+    /// as the user's next message the first time the agent reaches its point: `survey`, after its first survey_feed;
+    /// `translation`, after its first translation XSLT saved; `later_streams`, once the case's later streams have
+    /// arrived ([#laterStreams]); `index`, after its first indexing pipeline; `done`, when it first says it is done.
+    ///
+    /// @param evalCase The case.
+    /// @return Its follow-ups, in order; none if it has none.
+    /// @throws IllegalStateException For a follow-up with no message or an unknown point.
+    static List<FollowUp> followUps(final Map<String, Object> evalCase) {
+        final List<FollowUp> followUps = new ArrayList<>();
+        if (evalCase.get("follow_up") instanceof final String said && !said.isBlank()) {
+            followUps.add(new FollowUp(DONE, said.strip()));
+        }
+        if (evalCase.get("follow_ups") != null && !(evalCase.get("follow_ups") instanceof List<?>)) {
+            throw new IllegalStateException(evalCase.get("id") + ": follow_ups is not a list");
+        }
+        for (final Object item : evalCase.get("follow_ups") instanceof final List<?> items
+                ? items
+                : List.of()) {
+            final String after;
+            final Object say;
+            if (item instanceof final Map<?, ?> given) {
+                after = given.get("after") == null
+                        ? DONE
+                        : String.valueOf(given.get("after"));
+                say = given.get("say");
+            } else {
+                after = DONE;
+                say = item;
+            }
+            if (!(say instanceof final String message) || message.isBlank()) {
+                throw new IllegalStateException(evalCase.get("id") + ": a follow-up with no message: " + item);
+            }
+            if (!FOLLOW_UP_POINTS.contains(after)) {
+                throw new IllegalStateException(evalCase.get("id") + ": a follow-up after '" + after
+                                                + "', not one of " + FOLLOW_UP_POINTS);
+            }
+            followUps.add(new FollowUp(after, message.strip()));
+        }
+        return followUps;
+    }
+
+    // The streams laid out in a test resource next to the e2e tests: `streams`, each a list of parts, each part its
+    // receipt headers, `meta`, and its records, `lines`.
+    private static List<List<StreamPart>> streamsIn(final String resource) {
+        final Map<String, Object> laidOut = JsonUtil.readValue(slice(resource, 0, Integer.MAX_VALUE), Map.class);
         final List<List<StreamPart>> streams = new ArrayList<>();
         for (final List<Map<String, Object>> parts : (List<List<Map<String, Object>>>) laidOut.get("streams")) {
             final List<StreamPart> stream = new ArrayList<>();
@@ -487,6 +613,14 @@ final class EvalCases {
         return moved;
     }
 
+    // A stream's first part's ReceivedTime header in epoch milliseconds, or null where it has none.
+    private static Long receivedMs(final List<StreamPart> stream) {
+        if (stream.isEmpty() || stream.getFirst().meta().get(RECEIVED_TIME) == null) {
+            return null;
+        }
+        return Instant.parse(stream.getFirst().meta().get(RECEIVED_TIME)).toEpochMilli();
+    }
+
     // So many lines of a test resource next to the e2e tests, from a line, each ending in a new line.
     private static String slice(final String resource, final int from, final int lines) {
         try (final InputStream in = EvalCases.class.getResourceAsStream(resource)) {
@@ -524,6 +658,14 @@ final class EvalCases {
                     .findFirst()
                     .orElse(null);
         }
+    }
+
+    /// A case's follow-up ([#followUps]).
+    ///
+    /// @param after The point of the build after which the user says it.
+    /// @param say   What the user says.
+    record FollowUp(String after, String say) {
+
     }
 
     /// A part of a stream in the feed.
