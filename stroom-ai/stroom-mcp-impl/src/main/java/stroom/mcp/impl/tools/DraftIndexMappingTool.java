@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -327,7 +328,15 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         try {
             // The plan's fields shown to the user before anything is built from them.
             final boolean shownByChat = context.session() != null && context.session().isChat();
-            return JsonResults.of(IndexPlans.withShownPlan(draft(call, context), shownByChat));
+            final Map<String, Object> result = IndexPlans.withShownPlan(draft(call, context), shownByChat);
+            // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
+            // and gives its model the outline in the result's stub.
+            final String key = LargeResults.keyOf(stringArg(call, INDEX_NAME_ARG), stringArg(call, PIPELINE_UUID_ARG),
+                    NAME);
+            final Map<String, Object> chatOutline = LargeResults.forCaller(context.caller(), result,
+                    (caller, said, limit) -> IndexMappingOutline.outlineIfLarge(caller, context.workspace(), key,
+                            said, limit));
+            return JsonResults.of(result).withChatOutline(chatOutline);
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         } catch (final IllegalArgumentException e) {
