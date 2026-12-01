@@ -5594,7 +5594,10 @@ it means, how it is recognised, why it is grouped so) it answers in the chat fro
 user again (`confirm: true`; after words in the form, `confirm: true answered: true`, which only shows the set again,
 never accepts it); only a change asked for is proposed; if it can't tell, it asks the user. Last, the catch-all: the uncatalogued records' count
 and shapes shown (kept with it once confirmed, as records per shape, `caught`; a later change that leaves no shape
-with more records uncatalogued keeps it confirmed, a new shape or more of one puts it to the user again), then a form to keep them as Unknown events, their fields kept as Data, with the agreement given as
+with more records uncatalogued keeps it confirmed, a new shape or more of one puts it to the user again; `confirm:
+true` over a catalogue confirmed before puts it to them again where the check finds a kind of uncatalogued record it
+wasn't confirmed for, as after the survey finds a new kind, more records of its kinds not, `CatchAll.coversKinds`;
+decided by the user, 2026-12-02), then a form to keep them as Unknown events, their fields kept as Data, with the agreement given as
 `catch_all: {allow_unknown: <why>}` on any confirm call (used at its turn). Declined, the result says the user wants
 something else for those records: the agent asks them in the chat, then proposes event types for them (`op: add`,
 `drop: true` where they say to drop them) or another event for all of them (`catch_all: {translation: {type_id,
@@ -7645,8 +7648,15 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     |`), the same table and `review_id` from call to call while the mapping is unchanged, then
     a form: "Keep the mapping's change" (kept with the XSLT, `TranslationBuilds.CONFIRMED_CHANGED`, so asked once,
     its warnings dropped) or "Follow what I confirmed" (nothing saved: `ok: false`, `confirmed`, `hint`), or the
-    user's own words (`user_says`). Without forms the warnings are left for the agent. The Unknown review lists,
-    under a rule, the confirmed event types among its records.
+    user's own words (`user_says`). Without forms the warnings are left for the agent, and the review, its id come
+    back, is kept as passed for the table it showed (`confirmed event types reviewed`), so the Unknown review's id,
+    the one `reviewed` argument, doesn't bring it back (seen in lane 5b's review: the two asked in turn for up to 40
+    rounds; decided by the user, 2026-12-02). The Unknown review lists, under a rule, the confirmed event types among
+    its records.
+  * **Field-name notes** (`WrittenFieldNameNotes`, decided by the user 2026-12-02): a Data field a rule writes whose
+    name names another action element (`SearchString` under View) or a child of its own few action elements have is
+    a `worth a look: rule '<rule>': ...` warning, never a refusal; fields of only numbers or true/false, and those
+    the catalogue's `kept_as_data` accounts for, are passed over.
   * **After a failed build**, `next_changes_apply_to` says what the next `changes=` start from: this call's mapping,
     kept for its uuid or build and name, not the draft or the saved XSLT; or nothing, without either.
   * **Unknown agreed per rule** (`agreeUnknown`). A rule kept as Unknown (`allow_unknown`) is put to the user with
@@ -8652,7 +8662,16 @@ used to be code the agent never read. Every drafted or amended plan is kept for 
 and `save_xslt`, `create_index_doc` and `propose_index_template` take it from there when not given (seen in Ask
 Stroom AI: a 50-field plan pasted inline five times, and extra fields lost after the client's step cap).
 
-**A plan from Events.** The streams must be Events (`IndexingInputs.requireEvents`, checked first). For
+**A plan from Events.** The streams must be Events (`IndexingInputs.requireEvents`, checked first). Where the
+build's latest plan for the index predates the translation's current mapping (`InputDigests`, the plan's
+`indexing_pipeline` step reopened), the plan is drafted again from it (`IndexPlanRedraft`; decided by the user,
+2026-12-02): its fields, names, types, transforms, custom namespaces, `drop_when` and stand-ins stand; a field
+whose source neither the Events read nor the translation writes is removed; a field of the fresh draft whose source
+it lacks is added, unless the draft it grew from proposed that source too (the user left it out: `still_left_out`;
+each draft's sources are kept in the build record, `index_plan_proposals`) or its name is taken
+(`not_added_name_taken`). Custom namespaces given with the call replace the latest plan's, its fields under a
+replaced one renamed under the first given (`renamed`; eval case 142's change of namespace). `redrafted` says what
+was added, removed and renamed. For
 Elasticsearch with no example, the naming is settled first: a convention the user chose in `get_field_conventions`'
 form goes ahead; otherwise the choice is put to the user here (the same form), and drafted as they answer; without
 forms the reply is `drafted: false` with the options. `without_example=true` is confirmed by the user in a form
