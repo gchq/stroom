@@ -115,9 +115,6 @@ expected:
 # What the tools refuse of this case's reference today (tool defects, the case's point, with their root causes):
 # the eval's own checks of the reference (TestEvalCatalogues) record these and go on (EvalCases.toolLimits).
 tool_limits:
-  reference_mapping_refused: >
-    B: a pair (name/value list) over a JSON text column (json_fields) is refused: 'read the pair with an xpath over
-    json-to-xml()' (2026-12-01)
   reference_catalogue_refused: >
     A/B: a held top-level array (TargetResources) gives no fields, and change/pair over a held JSON column's old/new
     and name/value lists are refused (2026-12-01)
