@@ -7147,6 +7147,20 @@ shallowest path the schema has for it outside EventDetail where no other is as s
     (`XmlPaths`: steps by local name, `//`, `[@attr='v']` either quote, `[n]`, `@name`/`@*:name`), held or not; the
     generator reads a field through the innermost held field of either kind. Two fields reading one node by
     different paths, both written, are warned of as one value written twice (`WrittenTwice.sameNodeWarnings`).
+  * **List shapes per field, whatever holds it** (`ListItems`, `XmlPairs`, 2026-12-01): `repeat`, `for_each`
+    arrays, `pair` and `change` read the same over the record's own JSON or XML, JSON held as text (a key of it, or
+    the array the text itself is, double encoded too: such a field is drafted into `json_fields` and stays mapped,
+    its items drafted as a JSON record's array's are) and held XML; only a Data Splitter's input has no list shape.
+    XML siblings no attribute tells apart get `repeat: true` (a Data per value, positional items with no name
+    included). An XML name/value list (siblings keyed by a naming attribute, each holding one value: its text or
+    another attribute) is drafted as a Data per pair, `{"list": "EventData/Data", "name_key": "@Name",
+    "value_key": "."}` (XML keys are steps: `@Name`, `@*:Name`, `.`, a child's name); a pair placed by its keyed
+    field (`EventData/Data[@Name='TargetUserName']` into User/Id) is written there only. A record's element in a
+    namespace other than the record's is a field `*:Name`, as the XSLT must read it. The draft maps a field to
+    `EventSource/EventId` when one field alone is the record's own id by shape (a name ending in id, a value in nine
+    records in ten, every value different, at least 8 characters with a digit); several are named in a note for the
+    agent. An address home (`.../IPAddress`) is proposed by name only where most values (placeholders aside) are IP
+    addresses; otherwise a "Worth a look" note says so and the field is left for the agent.
   * **Data names** (`DataNames`, 2026-12-01): a draft names each Data by the item its field holds
     (`TargetUserName`, `Name` for `System/Provider/@Name`), told apart by the steps before them where two would be
     alike (`actor.name`, `target.name`); a `data_name` holding `/`, `@`, `[`, `(` or `*` is refused by the mapping's
