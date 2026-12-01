@@ -18,7 +18,6 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
-import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -28,7 +27,6 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
-import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
@@ -389,7 +387,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                     NAME, ToolArgs.flag(call, TEMPLATE_COMMITTED_BY_USER_ARG));
             details.put(ProcessingApprovals.INDEX_TEMPLATE, committed.text());
             pipeline = committed.pipeline();
-            refuseWithoutTemplateOnCluster(pipeline, destination);
+            if (clusterTemplatesProvider != null) {
+                clusterTemplatesProvider.get().refuseWithoutTemplate(pipeline, destination, NAME);
+            }
         }
         // After the template's condition, which the user must act on: a long note before it cut it from the form.
         if (existingNote != null) {
@@ -436,34 +436,6 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         result.putAll(ProcessingApprovals.forTheUser(context.links(), ref, created.getId(), details,
                 ProcessingApprovals.beforeActions(context.links(), pipeline, destination, lucene, details)));
         return plan.nextFor(context, ref, result);
-    }
-
-    // Decided by the user (2026-12-01): an Elasticsearch indexing run is refused while no index template matching the
-    // index is on the cluster, naming the one to commit. Seen: the approval said "only once the template is
-    // committed", was accepted before it was, and the documents were indexed with a dynamic mapping the template
-    // could no longer change. Where the cluster's templates can't be read, the approval still asks the user.
-    private void refuseWithoutTemplateOnCluster(final PipelineDoc pipeline, final Map<String, Object> destination) {
-        if (clusterTemplatesProvider == null) {
-            return;
-        }
-        final ClusterTemplates.OnCluster onCluster = clusterTemplatesProvider.get().read(destination);
-        if (onCluster.state() != ClusterTemplates.State.NONE) {
-            return;
-        }
-        final Map<String, Object> agreed = KeptMapping.readAgreedTemplate(pipeline.getDescription())
-                .orElse(Map.of());
-        final String devTools = NullSafe.string(NullSafe.get(agreed.get("dev_tools"), String::valueOf));
-        final String toCommit = JsonValues.truthy(agreed.get("by_user"))
-                ? "the user's own index template (they said it was committed)"
-                : "the agreed index template '" + agreed.get("name") + "'" + (devTools.isEmpty()
-                        ? ""
-                        : " (" + devTools.lines().findFirst().orElse("") + ", the request propose_index_template "
-                          + "or check_index_template showed for the cluster admin to copy)");
-        throw new ToolRefusal("No index template matching Elasticsearch index '" + destination.get("index name")
-                              + "' is on cluster " + destination.get("cluster") + " (read through Elastic Index '"
-                              + onCluster.readThrough() + "'): indexing now would make the index with a dynamic "
-                              + "mapping that the template can't change later. The cluster admin commits "
-                              + toCommit + " first; then " + NAME + " again. Nothing was processed.");
     }
 
     // The build's sample, or a feed's streams, through an events or indexing pipeline: processed once the user

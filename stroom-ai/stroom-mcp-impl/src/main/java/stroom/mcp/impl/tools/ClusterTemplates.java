@@ -22,9 +22,13 @@ import stroom.ai.api.ElasticIndexTemplates.IndexTemplates;
 import stroom.ai.api.ElasticIndexTemplates.OverlappingTemplate;
 import stroom.ai.api.ElasticIndexTemplates.ReadException;
 import stroom.ai.api.ElasticIndexTemplates.Status;
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.docref.DocRef;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -115,6 +119,37 @@ class ClusterTemplates {
         }
         return OnCluster.unknown("Stroom couldn't read the cluster's index templates: " + String.join("; ",
                 unknown.stream().distinct().toList()));
+    }
+
+    /// Refuses an Elasticsearch indexing run (create_processor_filter, reprocess_streams) while no index template
+    /// matching the index is on the cluster, naming the one to commit (decided by the user, 2026-12-01). Seen: the
+    /// approval said "only once the template is committed", was accepted before it was, and the documents were
+    /// indexed with a dynamic mapping the template could no longer change. Where the cluster's templates can't be
+    /// read, nothing is refused: the approval still asks the user.
+    ///
+    /// @param pipeline    The indexing pipeline, its agreed template in its description.
+    /// @param destination Where it writes ([IndexTemplateAgreements#elasticDestination]).
+    /// @param tool        The tool to call again once the template is committed.
+    /// @throws ToolRefusal when no template matching the index is on the cluster.
+    void refuseWithoutTemplate(final PipelineDoc pipeline, final Map<String, Object> destination, final String tool) {
+        final OnCluster onCluster = read(destination);
+        if (onCluster.state() != State.NONE) {
+            return;
+        }
+        final Map<String, Object> agreed = KeptMapping.readAgreedTemplate(pipeline.getDescription())
+                .orElse(Map.of());
+        final String devTools = NullSafe.string(NullSafe.get(agreed.get("dev_tools"), String::valueOf));
+        final String toCommit = JsonValues.truthy(agreed.get("by_user"))
+                ? "the user's own index template (they said it was committed)"
+                : "the agreed index template '" + agreed.get("name") + "'" + (devTools.isEmpty()
+                        ? ""
+                        : " (" + devTools.lines().findFirst().orElse("") + ", the request propose_index_template "
+                          + "or check_index_template showed for the cluster admin to copy)");
+        throw new ToolRefusal("No index template matching Elasticsearch index '" + destination.get("index name")
+                              + "' is on cluster " + destination.get("cluster") + " (read through Elastic Index '"
+                              + onCluster.readThrough() + "'): indexing now would make the index with a dynamic "
+                              + "mapping that the template can't change later. The cluster admin commits "
+                              + toCommit + " first; then " + tool + " again. Nothing was processed.");
     }
 
     // The Elastic Index docs on the cluster that name the index the pipeline writes to.

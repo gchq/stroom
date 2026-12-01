@@ -71,6 +71,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
     private Provider<IndexingHolds> holdsProvider;
     // Dates the code processed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
+    // Reads the cluster's index templates; none in tests that make the tool themselves.
+    private Provider<ClusterTemplates> clusterTemplatesProvider;
 
     @Inject
     ReprocessStreamsTool(final ProcessorFilterWrites filterWrites,
@@ -103,6 +105,15 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
     @Inject
     void setFreshness(final Provider<EventsFreshness> freshness) {
         this.freshnessProvider = freshness;
+    }
+
+    /// Where the cluster's index templates are read (set by injection; none in tests that make the tool
+    /// themselves, where no template is read).
+    ///
+    /// @param clusterTemplates Reads which template applies to an index on its cluster.
+    @Inject
+    void setClusterTemplates(final Provider<ClusterTemplates> clusterTemplates) {
+        this.clusterTemplatesProvider = clusterTemplates;
     }
 
     @Override
@@ -257,6 +268,10 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                             CreateProcessorFilterTool.TEMPLATE_COMMITTED_BY_USER_ARG));
             details.put(ProcessingApprovals.INDEX_TEMPLATE, committed.text());
             pipeline = committed.pipeline();
+            // As create_processor_filter: not while no template matching the index is on the cluster.
+            if (clusterTemplatesProvider != null) {
+                clusterTemplatesProvider.get().refuseWithoutTemplate(pipeline, destination, NAME);
+            }
         }
         // Stroom's purgeOnReprocess does not apply to a second filter on the same streams, nor does it remove a
         // Lucene index's documents (seen: an eval build's index held each event twice after its indexing XSLT was

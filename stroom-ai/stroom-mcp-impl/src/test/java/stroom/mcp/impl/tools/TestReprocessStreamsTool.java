@@ -216,6 +216,60 @@ class TestReprocessStreamsTool {
     }
 
     @Test
+    void reprocessingIntoElasticsearchIsRefusedWhileNoMatchingTemplateIsOnTheCluster() {
+        // As create_processor_filter (decision 13, 2026-12-01): indexing before the template is committed makes the
+        // index with a dynamic mapping the template can't change later.
+        elasticReprocess();
+        w.elasticIndexDoc("ecs-acme-v2", null);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final ToolResult result = call(Map.of("stream_ids", List.of(5), "source_pipeline_uuid", "ev"),
+                user.context());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("No index template matching Elasticsearch index 'ecs-acme-v2' is on "
+                                           + "cluster ES_DEV (read through Elastic Index 'ecs-acme-v2')")
+                .contains("the agreed index template 'ecs-acme-v2' (PUT _index_template/ecs-acme-v2,")
+                .contains("then " + ReprocessStreamsTool.NAME + " again. Nothing was processed.");
+        assertThat(user.forms()).isEmpty();
+        assertThat(w.created).isEmpty();
+    }
+
+    @Test
+    void reprocessingIntoElasticsearchGoesOnWhenATemplateMatchingTheIndexIsOnTheCluster() {
+        elasticReprocess();
+        w.elasticIndexDoc("ecs-acme-v2", "ecs-acme-v2");
+
+        final Gated gated = reprocessed(Map.of("stream_ids", List.of(5), "source_pipeline_uuid", "ev"));
+
+        assertThat(gated.statuses()).containsExactly("drop_first", "needs_approval");
+        assertThat(w.created.getLast().isEnabled()).isTrue();
+    }
+
+    @Test
+    void reprocessingIntoElasticsearchWhoseTemplatesCantBeReadLeavesItToTheApproval() {
+        // No Elastic Index doc names the index: the cluster's templates can't be read, and the approval asks.
+        elasticReprocess();
+
+        final Gated gated = reprocessed(Map.of("stream_ids", List.of(5), "source_pipeline_uuid", "ev"));
+
+        assertThat(gated.statuses()).last().isEqualTo("needs_approval");
+        assertThat(w.created.getLast().isEnabled()).isTrue();
+    }
+
+    // An Elasticsearch indexing pipeline of the build, its agreed template, that indexed Events stream 5 before.
+    private void elasticReprocess() {
+        w.pipeline(P1, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed(
+                "PUT _index_template/ecs-acme-v2\n{}")));
+        w.elastic("p1");
+        w.pipeline(EV, true, null);
+        w.translation("ev");
+        w.stream(5, "ACME-EVENTS", "Events", "ev", 4L);
+        w.idFilter("p1", 3, 5);
+        w.steppedClean(P1);
+    }
+
+    @Test
     void anElasticsearchIndexSaidDroppedThatStillHoldsDocumentsIsNotReprocessedInto() {
         // index_dropped is checked, not taken on trust: an index still holding documents would mix the earlier
         // run's documents with the new ones.
