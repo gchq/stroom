@@ -93,12 +93,6 @@ expected:
       - {match: value, value: Event, status: parked}
       - {match: value, value: AuditLogs, status: parked}
     passed_over: 371
-# What the tools refuse of this case's reference today (tool defects, the case's point, with their root causes):
-# the eval's own checks of the reference (TestEvalCatalogues) record these and go on (EvalCases.toolLimits).
-tool_limits:
-  reference_catalogue_refused: >
-    B: a NetScaler trace's bracketed [Username = ..] pairs are not read as pairs over a held Syslog body, so the
-    placements on ts_username are refused and Authenticate left unplaced (2026-12-01)
 streams: {resource: eval-1201/law/law.json}
 reference:
   source_types:
