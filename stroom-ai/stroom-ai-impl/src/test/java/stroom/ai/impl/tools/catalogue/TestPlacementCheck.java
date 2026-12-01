@@ -84,6 +84,28 @@ class TestPlacementCheck {
     }
 
     @Test
+    void aPlacementWhoseFieldItsRecordsHoldEmptyOrAnUnseenWayMayHoldIsNotRefused() {
+        // Eval case 76: a reason only failures give, empty in every sampled record of the type. Eval case 70: a type
+        // recognised two ways, one no sampled record takes, whose records hold the field the other's don't.
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 3; n++) {
+            lines.add(line("Disable", "UserId", "jo@acme.com", "Reason", ""));
+        }
+        lines.add(line("Enable", "UserId", "jo@acme.com", "Reason", "Insufficient privileges"));
+        final CatalogueSample sample = CatalogueSample.read(READING, String.join("\n", lines), null,
+                LocalCheck.JSON_PARSER_CUT, null);
+        final EventType disable = type("Update-Account", "Update", "Disable", List.of(
+                placement("After/User/Id", "event.UserId"), placement("Outcome/Description", "event.Reason")));
+        final EventType twoWays = type("Send-Mail", "Send", "Send", List.of(
+                placement("Source/User/EmailAddress", "event.UserId"),
+                placement("Payload/Email/Subject", "event.Size"))).copy()
+                .recognisedBy(List.of(way("Send"), way("SendAs"))).build();
+
+        assertThat(said(CatalogueCheck.check(catalogue(disable), sample, SCHEMA).problems())).isEmpty();
+        assertThat(said(check(twoWays).problems())).isEmpty();
+    }
+
+    @Test
     void aSearchsQueryWhoseAdvancedTermsHoldThemselvesIsCheckedWithoutEndlessExamples() {
         // A search's advanced query holds And, Or and Not, which hold themselves and need nothing more: the example
         // of where a value goes below Query recursed without end (a StackOverflowError in the Pega e2e,

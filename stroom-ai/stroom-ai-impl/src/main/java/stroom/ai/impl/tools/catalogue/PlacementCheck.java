@@ -224,7 +224,7 @@ final class PlacementCheck {
             final int before = problems.size();
             placementProblems(said, detail, placement, recognised, problems);
             if (problems.size() == before) {
-                emptyProblem(placement, recognised).ifPresent(problem -> problems.add(said + ": " + problem));
+                emptyProblem(type, placement, recognised).ifPresent(problem -> problems.add(said + ": " + problem));
             }
             if (problems.size() == before && placement.readElsewhere()) {
                 notChecked.add(said + ": its values aren't checked here (read by an xpath or a lookup, which only "
@@ -468,17 +468,30 @@ final class PlacementCheck {
         valueProblems(said, base, below, completed(placement), recognised, leaves).ifPresent(problems::add);
     }
 
-    // A placement whose field none of the event type's records fill (other event types' records may): it writes
-    // nothing for any of them, so it is refused. Its default written instead, or a field whose values can't be told
-    // here, aside.
-    private Optional<String> emptyProblem(final Placement placement, final BitSet recognised) {
+    // A placement whose field none of the event type's records hold (other event types' records may): it writes
+    // nothing for any of them, so it is refused. Its default written instead, a field whose values can't be told
+    // here, one its records hold empty (a reason only failures give: eval case 76's resultReason), and an event type
+    // with a way no sampled record takes (that way's records, unseen, may hold it: eval case 70's session end) aside.
+    private Optional<String> emptyProblem(final EventType type, final Placement placement, final BitSet recognised) {
         final String field = placement.field();
         if (field == null || recognised.isEmpty() || placement.entry().get("default") != null || index.untold(field)
-            || !index.anyHas(field) || filled(field, recognised) > 0) {
+            || !index.anyHas(field) || held(field, recognised)
+            || type.recognisedBy().stream().anyMatch(way -> recognises.apply(way.when()).isEmpty())) {
             return Optional.empty();
         }
         return Optional.of(field + " fills 0 of its " + recognised.cardinality() + " records in the sample, so it "
-                           + "writes nothing for any of them: place a field its records fill, or leave it out");
+                           + "writes nothing for any of them: place a field its records hold, or leave it out");
+    }
+
+    // Whether any of the records given holds the field, empty or not.
+    private boolean held(final String field, final BitSet recognised) {
+        final List<List<String>> values = index.values(field);
+        for (int n = recognised.nextSetBit(0); n >= 0; n = recognised.nextSetBit(n + 1)) {
+            if (!values.get(n).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The mapping's own reading of the entry (its for_each form, its conversions); null when it reads.
