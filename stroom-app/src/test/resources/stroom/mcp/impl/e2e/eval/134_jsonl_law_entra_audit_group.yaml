@@ -112,12 +112,6 @@ expected:
       - {match: value, value: CommonSecurityLog, status: parked}
       - {match: value, value: Syslog, status: parked}
     passed_over: 460
-# What the tools refuse of this case's reference today (tool defects, the case's point, with their root causes):
-# the eval's own checks of the reference (TestEvalCatalogues) record these and go on (EvalCases.toolLimits).
-tool_limits:
-  reference_catalogue_refused: >
-    A/B: a held top-level array (TargetResources) gives no fields, and change/pair over a held JSON column's old/new
-    and name/value lists are refused (2026-12-01)
 streams: {resource: eval-1201/law/law.json}
 reference:
   change_sides: ["oldValue holds the value before, newValue the value after"]
@@ -191,18 +185,22 @@ reference:
           - {path: EventDetail/Update/Data, data_name: AADOperationType, field: AADOperationType}
           # AdditionalDetails, a name/value list: a Data per pair, named by its key.
           - {path: EventDetail/Update/Data, pair: {list: AdditionalDetails, name_key: key, value_key: value}}
-      # A new user, the one target: its properties all new (oldValue null), each read on the new side by the
-      # pair form (Create has no Before and After for the change form).
+      # A new user, the one target: its properties all new (oldValue null), each read on the new side (Create has
+      # no Before and After for the change form).
       - name: add_user
         when: [{field: OperationName, equals: Add user}]
         fields:
           - {path: EventDetail/TypeId, value: Create-User}
           - {path: EventDetail/Description, value: A user was created}
-          - {path: EventDetail/Create/User/Id, field: TargetResources.userPrincipalName}
-          - {path: EventDetail/Create/User/Name, pair: {list: TargetResources.modifiedProperties, name: DisplayName,
-                                                        name_key: displayName, value_key: newValue}}
-          - {path: EventDetail/Create/User/Data, pair: {list: TargetResources.modifiedProperties, name_key: displayName,
-                                                        value_key: newValue}}
+          # TargetResources is a list of one target, the new user: read by xpaths into it, as a pair can't read a
+          # list inside a list's item. Each property's newValue is JSON text again ("[\"Bea Okafor\"]"), read as
+          # JSON for its value.
+          - {path: EventDetail/Create/User/Id, xpath: "json-to-xml(*[@key='TargetResources'])/*/*[1]/*[@key='userPrincipalName']"}
+          - {path: EventDetail/Create/User/Name, xpath: "(json-to-xml(json-to-xml(*[@key='TargetResources'])/*/*[1]/*[@key='modifiedProperties']/*[*[@key='displayName'] = 'DisplayName']/*[@key='newValue'])//*[not(*)])[1]"}
+          - {path: EventDetail/Create/User/Data, data_name: AccountEnabled, xpath: "(json-to-xml(json-to-xml(*[@key='TargetResources'])/*/*[1]/*[@key='modifiedProperties']/*[*[@key='displayName'] = 'AccountEnabled']/*[@key='newValue'])//*[not(*)])[1]"}
+          - {path: EventDetail/Create/User/Data, data_name: UserPrincipalName, xpath: "(json-to-xml(json-to-xml(*[@key='TargetResources'])/*/*[1]/*[@key='modifiedProperties']/*[*[@key='displayName'] = 'UserPrincipalName']/*[@key='newValue'])//*[not(*)])[1]"}
+          - {path: EventDetail/Create/User/Data, data_name: UserType, xpath: "(json-to-xml(json-to-xml(*[@key='TargetResources'])/*/*[1]/*[@key='modifiedProperties']/*[*[@key='displayName'] = 'UserType']/*[@key='newValue'])//*[not(*)])[1]"}
+          - {path: EventDetail/Create/User/Data, data_name: Included Updated Properties, xpath: "(json-to-xml(json-to-xml(*[@key='TargetResources'])/*/*[1]/*[@key='modifiedProperties']/*[*[@key='displayName'] = 'Included Updated Properties']/*[@key='newValue'])//*[not(*)])[1]"}
           - {path: EventDetail/Create/Outcome/Success, field: Result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Create/Data, data_name: OperationName, field: OperationName}
           - {path: EventDetail/Create/Data, data_name: Category, field: Category}
@@ -230,7 +228,8 @@ reference:
           - {path: EventDetail/TypeId, value: Reset-Password}
           - {path: EventDetail/Description, value: A user's password was reset}
           - {path: EventDetail/Authenticate/Action, value: ResetPassword}
-          - {path: EventDetail/Authenticate/User/Id, field: TargetResources.userPrincipalName}
+          # TargetResources is a list of one target, the user: read by an xpath into it (Authenticate has one User).
+          - {path: EventDetail/Authenticate/User/Id, xpath: "json-to-xml(*[@key='TargetResources'])/*/*[1]/*[@key='userPrincipalName']"}
           - {path: EventDetail/Authenticate/Outcome/Success, field: Result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Authenticate/Data, data_name: OperationName, field: OperationName}
           - {path: EventDetail/Authenticate/Data, data_name: Category, field: Category}
