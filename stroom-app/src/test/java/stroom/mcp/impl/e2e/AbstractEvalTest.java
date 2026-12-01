@@ -2885,10 +2885,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final String pipeline;
         if (joins) {
             index = before.index();
-            // The group's indexing pipeline as its new version, under the names proposed, writing to the
-            // group's index.
+            // The group's indexing pipeline as its new version, named as a new version of its predecessor (its
+            // name with -V1.1 after it, as it has no version token), writing to the group's index.
             final Map<String, Object> copied = agreed("copy_pipeline", args("build", build, "source_uuid",
-                    before.pipeline(), "new_name", indexingName));
+                    before.pipeline(), "new_name", nameOf(before.pipeline()) + "-V1.1"));
             pipeline = uuidOf(copied);
             final String xslt = list(copied, "copied_documents").stream()
                     .filter(doc -> "XSLT".equals(doc.get("type")))
