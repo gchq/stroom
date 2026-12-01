@@ -135,6 +135,22 @@ final class UserActionEntries {
     /// @param why      What it does, in words.
     /// @return The action, or null for a request not of a shape offered.
     static Map<String, Object> esRequest(final String actionId, final String request, final String why) {
+        return esRequest(actionId, request, why, null);
+    }
+
+    /// As [#esRequest(String, String, String)], naming the indexing pipeline whose index the request is for (its
+    /// `doc`), so a client that checks an MCP server's requests against the pipelines a result names (as Stroom AI's
+    /// chat does another Stroom's) can show it too.
+    ///
+    /// @param actionId The action's id.
+    /// @param request  The Dev Tools request.
+    /// @param why      What it does, in words.
+    /// @param pipeline The indexing pipeline, or null.
+    /// @return The action, or null for a request not of a shape offered.
+    static Map<String, Object> esRequest(final String actionId,
+                                         final String request,
+                                         final String why,
+                                         final DocRef pipeline) {
         final String stripped = NullSafe.string(request).strip();
         if (!ES_REQUEST.matcher(stripped).matches()) {
             // The result's text still gives the request, but the chat shows no step for it.
@@ -149,6 +165,9 @@ final class UserActionEntries {
         entry.put("by", "cluster admin");
         entry.put("request", stripped);
         entry.put("summary", why);
+        if (pipeline != null && NullSafe.isNonBlankString(pipeline.getUuid())) {
+            entry.put("doc", doc(pipeline, PipelineDoc.TYPE));
+        }
         return entry;
     }
 

@@ -300,7 +300,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
             return TemplateReviews.asking(gate.get(), result);
         }
         result.put("agreed", true);
-        return reviews.afterAgreement(context, result, templateName, destination, streamIds);
+        return reviews.afterAgreement(context, result, pipelineUuid, templateName, destination, streamIds);
     }
 
     private int maxRecords(final ToolCall call) {

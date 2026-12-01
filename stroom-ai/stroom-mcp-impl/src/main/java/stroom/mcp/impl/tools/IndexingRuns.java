@@ -307,7 +307,7 @@ class IndexingRuns {
                             : actionId + "-" + (n + 1), drop.request(),
                     "Drop '" + indexName + "' so it starts fresh" + (requests.size() == 1
                             ? ""
-                            : ", if it is " + drop.kind())));
+                            : ", if it is " + drop.kind()), pipeline.asDocRef()));
         }
         return actions;
     }

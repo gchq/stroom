@@ -230,7 +230,8 @@ class ProcessingApprovals {
                 out.add(UserActionEntries.esRequest(COMMIT_TEMPLATE, devTools, "Commit the agreed index template '"
                                                                                + agreed.get("name") + "' to cluster "
                                                                                + destination.get("cluster")
-                                                                               + ", if it isn't already"));
+                                                                               + ", if it isn't already",
+                        pipeline.asDocRef()));
             }
             if (details.containsKey(IndexingRuns.ALREADY_INDEXED)) {
                 final String index = String.valueOf(destination.get("index name"));
@@ -243,8 +244,8 @@ class ProcessingApprovals {
         return out;
     }
 
-    /// The step before processing into an index this pipeline wrote to: the user has it dropped, from a request shown for
-    /// the cluster admin to copy (or, for Lucene, a button that opens the index). Asked for by
+    /// The step before processing into an index this pipeline wrote to: the user has it dropped, from a request shown
+    /// for the cluster admin to copy (or, for Lucene, a button that opens the index). Asked for by
     /// the user: the drop was only a line in the approval form, which carries no button, and an updated indexing
     /// pipeline went on into the index it had written to, with that index's earlier documents and mapping.
     ///
@@ -272,7 +273,8 @@ class ProcessingApprovals {
         out.put("hint", "Nothing has been processed. Before this pipeline indexes again, the index it wrote to must "
                         + "be dropped, so it starts fresh with the agreed template's mapping: an existing index (or "
                         + "data stream) keeps the mapping it was made with. Show the user already_indexed and the "
-                        + "request shown for the cluster admin to copy, ask them to have it dropped and to tell you when it is; then " + tool + " again "
+                        + "request shown for the cluster admin to copy, ask them to have it dropped and to tell you "
+                        + "when it is; then " + tool + " again "
                         + "with the same arguments and index_dropped=true, whose approval follows. Don't pass "
                         + "index_dropped before they say so.");
         return out;

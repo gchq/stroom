@@ -431,7 +431,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             return TemplateReviews.asking(gate.get(), result);
         }
         result.put("agreed", true);
-        return reviews.afterAgreement(context, result, name, destination, streamIds);
+        return reviews.afterAgreement(context, result, pipelineUuid, name, destination, streamIds);
     }
 
     private Map<String, Map<String, Object>> components(final Object given,

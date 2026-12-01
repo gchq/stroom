@@ -487,7 +487,9 @@ class TestPromotionProcessing {
         drop.put("by", "cluster admin");
         drop.put("request", "DELETE _data_stream/ecs-acme-v2");
         drop.put("summary", "Drop 'ecs-acme-v2' so it starts fresh");
-        assertThat(actions.getFirst()).isEqualTo(drop);
+        // Naming its pipeline, for a client that checks requests against the pipelines a result names.
+        assertThat(actions.getFirst()).containsAllEntriesOf(drop);
+        assertThat(((Map<?, ?>) actions.getFirst().get("doc")).get("type")).isEqualTo("Pipeline");
         assertThat(actions.getLast().get("action")).isEqualTo("enable_processor_filter");
         assertThat(actions.getLast().get("filter_id")).isEqualTo(23);
         assertThat(actions.getLast().get("after")).isEqualTo(List.of("drop-ecs-acme-v2"));

@@ -1899,8 +1899,8 @@ public class BuildPlan {
                 }
                 yield call("create_processor_filter", arguments, APPROVE + " (Elasticsearch: once the agreed "
                         + "template is committed; an index this pipeline wrote to before is dropped first, by the "
-                        + "request the drop_first reply shows for the cluster admin to copy); then wait_for_processing expect_events=false, and "
-                        + "verify_index");
+                        + "request the drop_first reply shows for the cluster admin to copy); then "
+                        + "wait_for_processing expect_events=false, and verify_index");
             }
             case "indexed:disabled" -> call("wait_for_processing", args("pipeline_uuid", ix, "stream_ids", events,
                             "expect_events", false),

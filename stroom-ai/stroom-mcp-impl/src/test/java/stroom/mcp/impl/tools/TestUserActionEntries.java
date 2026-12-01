@@ -103,13 +103,31 @@ class TestUserActionEntries {
     void theAgreedTemplatesCommitRequestIsShownInTheChat() {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("dev_tools", "PUT _index_template/acme-v1\n{\"index_patterns\": [\"acme-v1*\"]}");
-        TemplateReviews.withCommitAction(result, "acme-v1", Map.of("cluster", "ES", "index name", "acme-v1"));
+        TemplateReviews.withCommitAction(result, PIPELINE.asDocRef(), "acme-v1", Map.of("cluster", "ES",
+                "index name", "acme-v1"));
 
         assertThat(shown(result)).singleElement().satisfies(action -> {
             assertThat(action.request()).startsWith("PUT _index_template/acme-v1");
             assertThat(action.label()).isEqualTo("Elasticsearch request, for the cluster admin to run");
             assertThat(action.details()).isEqualTo("Commit the agreed index template 'acme-v1' to cluster ES");
         });
+    }
+
+    // A client checking them as another server's (as the eval scorer and Stroom AI's chat reading another Stroom's
+    // /mcp do) needs the pipeline named, whose index the request is for.
+    @Test
+    void theCommitRequestNamesItsPipelineForAClientCheckingAnotherServersRequests() {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("dev_tools", "PUT _index_template/acme-v1\n{\"index_patterns\": [\"acme-v1*\"]}");
+        TemplateReviews.withCommitAction(result, PIPELINE.asDocRef(), "acme-v1", Map.of("cluster", "ES",
+                "index name", "acme-v1"));
+        final UserActionLookup lookup = Mockito.mock(UserActionLookup.class);
+        Mockito.when(lookup.elasticIndexNames(new DocRef(PipelineDoc.TYPE, PIPELINE.getUuid())))
+                .thenReturn(Set.of("acme-v1"));
+
+        assertThat(new UserActions(lookup).check(result.get(UserActionEntries.USER_ACTIONS), NOW))
+                .singleElement()
+                .satisfies(action -> assertThat(action.request()).startsWith("PUT _index_template/acme-v1"));
     }
 
     // create_processor_filter's existing_index stop: each delete_first request is shown.
@@ -165,7 +183,8 @@ class TestUserActionEntries {
         final String name = IndexingHelpers.templateTarget("ecs-acme-v1-{year}").name();
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("dev_tools", "PUT _index_template/" + name + "\n{\"index_patterns\": [\"ecs-acme-v1-*\"]}");
-        TemplateReviews.withCommitAction(result, name, Map.of("cluster", "ES", "index name", "ecs-acme-v1-{year}"));
+        TemplateReviews.withCommitAction(result, PIPELINE.asDocRef(), name, Map.of("cluster", "ES",
+                "index name", "ecs-acme-v1-{year}"));
 
         assertThat(name).isEqualTo("ecs-acme-v1");
         assertThat(shown(result)).singleElement().satisfies(action ->

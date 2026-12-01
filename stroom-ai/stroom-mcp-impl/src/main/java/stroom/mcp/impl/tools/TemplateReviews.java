@@ -289,14 +289,16 @@ class TemplateReviews {
     /// turn asking the user, in a form, whether it is committed (decided by the user, 2026-12-01: seen, the agent
     /// went on as though it were, and the approval that asked was accepted before it was).
     ///
-    /// @param context     The call's context.
-    /// @param result      The tool's result, with `dev_tools`.
-    /// @param name        The template's name.
-    /// @param destination Where the pipeline writes.
-    /// @param streamIds   The Events streams the template was checked over.
+    /// @param context      The call's context.
+    /// @param result       The tool's result, with `dev_tools`.
+    /// @param pipelineUuid The indexing pipeline.
+    /// @param name         The template's name.
+    /// @param destination  Where the pipeline writes.
+    /// @param streamIds    The Events streams the template was checked over.
     /// @return The result, with `on_cluster`, the hint, and the request in `user_actions` when not yet committed.
     Map<String, Object> afterAgreement(final ToolCallContext context,
                                        final Map<String, Object> result,
+                                       final String pipelineUuid,
                                        final String name,
                                        final Map<String, Object> destination,
                                        final List<Long> streamIds) {
@@ -325,7 +327,7 @@ class TemplateReviews {
                                + "over it (on_cluster): tell the user, and index only once they say which is meant.");
             return result;
         }
-        withCommitAction(result, name, destination);
+        withCommitAction(result, new DocRef(PipelineDoc.TYPE, pipelineUuid), name, destination);
         // Kept for the session, so check_index_template can be given its review id rather than the template.
         memory.showTemplate(devTools);
         final String reviewId = Consent.reviewId(devTools);
@@ -346,16 +348,18 @@ class TemplateReviews {
     /// The agreed template's request, shown for the cluster admin to copy (asked for by the user).
     ///
     /// @param result      The tool's result, with `dev_tools`.
+    /// @param pipeline    The indexing pipeline the template is for.
     /// @param name        The template's name.
     /// @param destination Where the pipeline writes.
     /// @return The result, with the request in `user_actions`.
     static Map<String, Object> withCommitAction(final Map<String, Object> result,
+                                                final DocRef pipeline,
                                                 final String name,
                                                 final Map<String, Object> destination) {
         return UserActionEntries.withEntries(result, Collections.singletonList(
                 UserActionEntries.esRequest("commit-template", NullSafe.string((String) result.get("dev_tools")),
                         "Commit the agreed index template '" + name + "' to cluster "
-                        + destination.get("cluster"))));
+                        + destination.get("cluster"), pipeline)));
     }
 
     // Whether the template kept with the pipeline is this one, for the same index, cluster, components and code.

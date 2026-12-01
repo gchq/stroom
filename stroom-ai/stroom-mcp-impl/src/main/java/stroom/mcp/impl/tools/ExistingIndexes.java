@@ -165,7 +165,7 @@ class ExistingIndexes {
             final String request = requests.get(n);
             final String name = request.replaceFirst("^DELETE (_data_stream/)?", "");
             shown.add(UserActionEntries.esRequest("delete-first-" + (n + 1), request,
-                    "Delete '" + name + "' first, so the build's index starts fresh"));
+                    "Delete '" + name + "' first, so the build's index starts fresh", pipeline.asDocRef()));
         }
         UserActionEntries.withEntries(out, shown);
         out.put("hint", "Nothing has been processed. This is not a translation problem: don't change the "

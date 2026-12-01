@@ -17,11 +17,11 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexTemplates;
 import stroom.ai.api.ElasticIndexTemplates.IndexTemplate;
 import stroom.ai.api.ElasticIndexTemplates.IndexTemplates;
-import stroom.ai.api.ElasticIndexTemplates.Reason;
 import stroom.ai.api.ElasticIndexTemplates.ReadException;
-import stroom.ai.api.ElasticIndexTemplates;
+import stroom.ai.api.ElasticIndexTemplates.Reason;
 import stroom.ai.impl.AiBuildsConfig;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -216,8 +216,8 @@ final class ProcessingWorld {
         }
     }
 
-    /// Adds the build's Elastic Index doc for an index on ES_DEV, listed with every pipeline and Elastic Index doc, with
-    /// the index template Stroom reads as applying to its index.
+    /// Adds the build's Elastic Index doc for an index on ES_DEV, listed with every pipeline and Elastic Index doc,
+    /// with the index template Stroom reads as applying to its index.
     ///
     /// @param indexName The doc's index name.
     /// @param applies   The template that applies, or null for none matching.
@@ -227,8 +227,8 @@ final class ProcessingWorld {
                 .indexName(indexName).clusterRef(CLUSTER).build());
         listsEveryPipelineAndIndexDoc();
         clusterTemplatesRead.put(ref.getUuid(), applies == null
-                ? new IndexTemplate(ElasticIndexTemplates.Status.NOT_FOUND, null, null, List.of(), "No index template matches '"
-                                                                           + indexName + "'")
+                ? new IndexTemplate(ElasticIndexTemplates.Status.NOT_FOUND, null, null, List.of(),
+                        "No index template matches '" + indexName + "'")
                 : new IndexTemplate(ElasticIndexTemplates.Status.OK, applies, "{}", List.of(), null));
     }
 
