@@ -4716,7 +4716,12 @@ shapes only some files have. XML fragments come with the environment's own wrapp
 with `FragmentWrappers`): an existing XML_FRAGMENT converter outside the workspace (an event-logging:3 one for
 fragments that are Events already, else the most used), else the standard one, an `<Events>` wrapper in the build's
 chosen event-logging version or the newest held (seen: a records:2 wrapper proposed where every wrapper in the
-environment was an event-logging:3 one).
+environment was an event-logging:3 one). Fragments using a namespace prefix they never declare (log4j's XMLLayout
+writes `log4j:` so) are read with it declared in a placeholder namespace (`urn:undeclared-prefix:<prefix>`,
+`XmlFragmentWrap`), by the profile, survey, catalogue and checks alike: the profile lists them as
+`undeclared_prefixes`, the wrapper proposed (whichever) declares them, and `text_converter.undeclared_prefixes` says
+to put the source's own namespace in the placeholder's place in the wrapper and `xml_namespace` alike. A draft over
+a build with a saved XML_FRAGMENT wrapper reads the fragments in the namespaces that wrapper declares.
 
 * **Arguments**: `sample` (one file's text), `samples` (several files: a list, or a map by file name), `stream_ids`
   (read instead of text). Text is about 10 records and at most 8,000 characters a file.
@@ -5256,7 +5261,9 @@ Replaces classify_kinds (DESIGN.md, Event type catalogue, built 2026-11-19). Bef
 source's **event types** are catalogued: what types of event it writes, what each means, and how a **record** of each
 is **recognised**. The agent proposes them from the evidence and what it knows of the product; the tool checks every
 proposal mechanically against every sampled record of the build's scope; the user confirms them. The tool holds no
-product knowledge: what a product writes is the agent's, kept as data in the source notes.
+product knowledge: what a product writes is the agent's, kept as data in the source notes. A sample of which no
+record could be read says why in place of "no record has the field" (`CatalogueSample.unread`, e.g. "the sample is
+not XML a parser could read").
 
 **Survey first.** A build catalogues only once `survey_feed` has run for it (the survey alone finds an aggregated
 feed's source type field): refused until then, naming the `survey_feed` call (its feed, or the build's own sample
@@ -7199,7 +7206,11 @@ through the model. A call runs in this order:
    styling, a vendor code's short name), and its place in a rule's `data`, from every rule a common entry reaches (not one writing the element
    from another field) or the rule of a rule's entry, and from common for a common entry; a Data entry given in the
    same changes is kept on purpose, and `changes_applied` says what was removed (chat 194: `prefix2` placed at
-   Device/HostName stayed Data in all 12 rules, and took four more builds to remove).
+   Device/HostName stayed Data in all 12 rules, and took four more builds to remove). `changes.pairs` replaces the
+   pairs whole and, as the kept mapping holds earlier pairs as extract entries a key each, the extract entries that
+   read one of the new pairs' keys from the same text as a pairs entry would (any style; `changes_applied` names
+   them); an entry of another shape giving the same name is still refused as two fields of one name (eval case 140:
+   pairs over extracted texts refused five calls running, "'devname' is the name of two extracted fields").
 2. **The version**: a saved XSLT's own (kept with it), else `EventVersions.target`.
 3. **Generation** (`TranslationBuilds.generated`): `XsltGenerator.generate` with the imports standing instructions
    require added, then compiled as Stroom compiles it (`XsltCompileCheck`): one that doesn't compile is a problem
