@@ -113,6 +113,9 @@ public final class SampleProfiler {
     public static final String JSON_LINES_SPEC =
             "build_data_splitter spec {'kind': 'regex', 'pattern': '" + JSON_LINE_PATTERN + "', 'names': "
             + "['json']}";
+    /// In a profile of XML fragments: the prefixes they use without declaring them, each with the placeholder
+    /// namespace the tools read it in ([XmlFragmentWrap#undeclaredPrefixes]).
+    public static final String UNDECLARED_PREFIXES = "undeclared_prefixes";
     /// The wrapper an XMLFragmentParser puts round XML fragments (its text converter, type XML_FRAGMENT): the entity
     /// `fragment` is the stream. Fragments that declare no namespace of their own take the wrapper's default,
     /// records:2.
@@ -148,6 +151,8 @@ public final class SampleProfiler {
             "\\d{2}/[A-Z][a-z]{2}/\\d{4}:\\d{2}:\\d{2}:\\d{2}", "\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2}");
 
     static final Pattern XML_DECL = ToolText.re("^\\s*<\\?xml[^>]*\\?>");
+    private static final String UNDECLARED_EXAMPLE = "xmlns:{prefix}=\"" + XmlFragmentWrap.UNDECLARED_NAMESPACE
+                                                     + "{prefix}\"";
 
     private static final String XML_PARSER = "XMLParser (a translation template with one: find_pipeline_templates)";
     private static final String XML_TEXT_CONVERTER = "none: the XMLParser reads the document";
@@ -322,13 +327,15 @@ public final class SampleProfiler {
 
     /// @param text A text.
     /// @return The top-level elements of text that is XML fragments (several root elements, e.g. one `<Event>` a
-    /// line); null for a single document or anything that isn't XML.
+    /// line), a prefix they use undeclared read in its placeholder namespace ([XmlFragmentWrap]); null for a single
+    /// document or anything that isn't XML.
     public static List<XmlTree.Element> xmlFragments(final String text) {
         final String body = ToolText.subFirst(XML_DECL, "", text);
         final XmlTree.Element root;
         try {
-            // Fragments of XML 1.1 (as Stroom writes them) read in a wrapper of the same version.
-            root = XmlTree.parse(XmlTree.xml11Declaration(text) + "<fragments>" + body + "</fragments>");
+            // Fragments of XML 1.1 (as Stroom writes them) read in a wrapper of the same version, declaring the
+            // prefixes they use undeclared (XmlFragmentWrap).
+            root = XmlTree.parse(XmlTree.xml11Declaration(text) + XmlFragmentWrap.wrapped(body));
         } catch (final XmlTree.XmlException e) {
             return null;
         }
@@ -362,17 +369,45 @@ public final class SampleProfiler {
                                                        final String record,
                                                        final Map<String, ?> wrapper,
                                                        final List<? extends Map<String, ?>> others) {
+        return xmlFragmentSetup(namespace, record, wrapper, others, Map.of());
+    }
+
+    /// As [#xmlFragmentSetup(String, String, Map, List)], for fragments that use namespace prefixes they never
+    /// declare (log4j's XMLLayout writes `log4j:` so): the wrapper declares each it doesn't already, in its
+    /// placeholder namespace ([XmlFragmentWrap]), said; one the wrapper declares is read in the wrapper's namespace.
+    ///
+    /// @param namespace  The fragments' own namespace (a placeholder for an undeclared prefix), or null if none.
+    /// @param record     The fragments' element name.
+    /// @param wrapper    The environment's own wrapper, or the build's saved one (`code`, and `name`, `uuid`,
+    ///                   `path` for the environment's), or null.
+    /// @param others     The environment's other wrappers, or an empty list.
+    /// @param undeclared The prefixes the fragments use undeclared, each with its placeholder namespace
+    ///                   ([XmlFragmentWrap#undeclaredPrefixes]); none for none.
+    /// @return `text_converter`, `parser` and `xslt_input`.
+    public static Map<String, Object> xmlFragmentSetup(final String namespace,
+                                                       final String record,
+                                                       final Map<String, ?> wrapper,
+                                                       final List<? extends Map<String, ?>> others,
+                                                       final Map<String, String> undeclared) {
         final Object wrapperCode = wrapper == null
                 ? null
                 : wrapper.get("code");
-        final String code = wrapperCode instanceof final String given && !given.isEmpty()
-                ? cleanWrapper(given)
+        final String given = wrapperCode instanceof final String text && !text.isEmpty()
+                ? cleanWrapper(text)
                 : XML_FRAGMENT_WRAPPER;
+        final Map<String, String> declared = XmlFragmentWrap.declaredBy(given);
+        final String code = XmlFragmentWrap.declaring(given, undeclared);
         final String[] root = wrapperRoot(code);
         final String wrapperNs = root[1];
-        final String effective = namespace != null && !namespace.isEmpty()
-                ? namespace
-                : wrapperNs;
+        final String placeheld = XmlFragmentWrap.placeholderPrefix(namespace);
+        final String effective;
+        if (placeheld != null && declared.containsKey(placeheld)) {
+            effective = declared.get(placeheld);
+        } else if (namespace != null && !namespace.isEmpty()) {
+            effective = namespace;
+        } else {
+            effective = wrapperNs;
+        }
         final Map<String, Object> converter = map("type", "XML_FRAGMENT", "code", code, "root", root[0],
                 "namespace", wrapperNs);
         if (wrapper != null && wrapper.get("uuid") != null && !"".equals(wrapper.get("uuid"))) {
@@ -390,6 +425,17 @@ public final class SampleProfiler {
         } else {
             converter.put("note", "The wrapper the XMLFragmentParser puts round the fragments (its textConverter); "
                                   + "use the template's own wrapper if it already sets one.");
+        }
+        final List<String> added = undeclared.keySet().stream().filter(prefix -> !declared.containsKey(prefix))
+                .toList();
+        if (!added.isEmpty()) {
+            converter.put("undeclared_prefixes", ToolText.repr(added) + ": the fragments use "
+                    + (added.size() == 1
+                    ? "this prefix"
+                    : "these prefixes") + " without declaring it, as the reader's wrapper is left to; the code above "
+                    + "declares each in a placeholder namespace (" + UNDECLARED_EXAMPLE.replace("{prefix}",
+                    added.getFirst()) + "), as the tools read them. Where the source's own namespace is known, put it "
+                    + "in its place here and in xml_namespace alike.");
         }
         if (others != null && !others.isEmpty()) {
             final List<Map<String, Object>> otherWrappers = new ArrayList<>();
@@ -1449,7 +1495,13 @@ public final class SampleProfiler {
                 found.put("fields", inventory(xmlFieldsOf(fragments, maxRecords)));
                 found.put("suggested_parser", "XMLFragmentParser with an XML_FRAGMENT text converter (the wrapper "
                                               + "below); no root element, so the XMLParser cannot read it");
-                found.putAll(xmlFragmentSetup(namespace, recordTag, wrapper, List.of()));
+                final Map<String, String> undeclared = XmlFragmentWrap.undeclaredPrefixes(
+                        ToolText.subFirst(XML_DECL, "", text));
+                if (!undeclared.isEmpty()) {
+                    // For the environment's wrapper, or the build's, to declare them too (SampleProfiling).
+                    found.put(UNDECLARED_PREFIXES, undeclared);
+                }
+                found.putAll(xmlFragmentSetup(namespace, recordTag, wrapper, List.of(), undeclared));
                 return found;
             }
             result.put("note", "Starts with < but is not well-formed XML, as a document or as fragments");

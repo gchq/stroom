@@ -883,6 +883,43 @@ class TestCatalogueCheck {
         return ToolJson.dumps(outer);
     }
 
+    // Seen in eval case 138: log4j's XMLLayout fragments use the log4j: prefix and never declare it (the reader's
+    // wrapper does), so the catalogue read no record, and said of every field "no record has the field".
+    @Test
+    void fragmentsUsingAPrefixTheyNeverDeclareAreReadAsTheirRecords() {
+        final TranslationMapping reading = CatalogueSample.reading("xml_fragments", "event", null, null, null, null,
+                null);
+        final String fragments = """
+                <log4j:event logger="pay.GatewayClient" level="ERROR"><log4j:message><![CDATA[Call failed]]>\
+                </log4j:message></log4j:event>
+                <log4j:event logger="sync.SyncJob" level="INFO"><log4j:message><![CDATA[Sync done]]>\
+                </log4j:message></log4j:event>
+                """;
+
+        final CatalogueSample sample = CatalogueSample.read(reading, fragments, null, 0, null);
+
+        assertThat(sample.records()).hasSize(2);
+        assertThat(sample.unread()).isNull();
+    }
+
+    @Test
+    void aSampleOfNoRecordSaysWhyRatherThanThatNoRecordHasTheField() {
+        final TranslationMapping reading = CatalogueSample.reading("xml_fragments", "event", null, null, null, null,
+                null);
+        final CatalogueSample sample = CatalogueSample.read(reading, "<a><b>not closed\n<c>", null, 0, null);
+        final EventType call = type("Call-Gateway", "Gateway call", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("@logger", "pay.GatewayClient")));
+
+        final List<String> said = said(CatalogueCheck.check(catalogue(call), sample, null));
+
+        assertThat(sample.records()).isEmpty();
+        assertThat(sample.unread()).isEqualTo("the sample is not XML a parser could read");
+        assertThat(said).anySatisfy(problem -> assertThat(problem).contains("no record was read from the sample "
+                                                                          + "(the sample is not XML a parser could "
+                                                                          + "read)"))
+                .noneSatisfy(problem -> assertThat(problem).contains("no record has the field"));
+    }
+
     private static CatalogueCheckResult check(final Catalogue catalogue, final List<String> lines) {
         return CatalogueCheck.check(catalogue, CatalogueSample.read(READING, String.join("\n", lines), null,
                 LocalCheck.JSON_PARSER_CUT, null), null);

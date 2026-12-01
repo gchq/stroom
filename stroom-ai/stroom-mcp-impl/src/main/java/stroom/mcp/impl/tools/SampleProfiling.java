@@ -156,9 +156,14 @@ public interface SampleProfiling {
         found.stream().filter(other -> other != wrapper).forEach(others::add);
         final Object namespace = first.get("namespace");
         final Map<String, Object> out = new LinkedHashMap<>(profiled);
+        // The prefixes the fragments use undeclared: whichever wrapper is chosen declares them too.
+        final Map<String, String> undeclared = new LinkedHashMap<>();
+        if (first.get(SampleProfiler.UNDECLARED_PREFIXES) instanceof final Map<?, ?> prefixes) {
+            prefixes.forEach((prefix, uri) -> undeclared.put(String.valueOf(prefix), String.valueOf(uri)));
+        }
         out.putAll(SampleProfiler.xmlFragmentSetup(namespace == null
                 ? null
-                : String.valueOf(namespace), String.valueOf(record), wrapper, others));
+                : String.valueOf(namespace), String.valueOf(record), wrapper, others, undeclared));
         return out;
     }
 

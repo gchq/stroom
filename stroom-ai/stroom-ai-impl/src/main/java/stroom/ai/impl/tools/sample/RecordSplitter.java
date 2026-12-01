@@ -390,7 +390,7 @@ public final class RecordSplitter {
     // Children of the root element that are complete, even if the document is cut off; or, for XML fragments
     // (several root elements, one <Event> per line), the complete fragments themselves.
     private static Chunk xmlRecords(final String text, final int maxRecords) {
-        final String wrapped = "<fragments>" + ToolText.subFirst(SampleProfiler.XML_DECL, "", text) + "</fragments>";
+        final String wrapped = XmlFragmentWrap.wrapped(ToolText.subFirst(SampleProfiler.XML_DECL, "", text));
         final List<XmlTree.Element> fragments = XmlTree.pull(wrapped, maxRecords).records();
         if (fragments.size() > 1) {
             // A fragment's own namespace is kept in its text: seen in Ask Stroom AI, Windows events shown without

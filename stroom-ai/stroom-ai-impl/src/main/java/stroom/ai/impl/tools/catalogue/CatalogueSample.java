@@ -46,6 +46,9 @@ import java.util.Objects;
 /// @param matches              The call's regex matches, each extraction's first in a text found once for every
 ///                             check of these records and the call's other parts that read the same texts; null for
 ///                             matches of the sample's own.
+/// @param unread               Why no record could be read from the sample (not XML a parser could read, say), or
+///                             null: the check says so rather than that no record has a condition's field (seen in
+///                             eval case 138, every field "no record has" of fragments that failed to parse).
 public record CatalogueSample(TranslationMapping reading,
                               List<Object> records,
                               List<Object> whole,
@@ -53,7 +56,8 @@ public record CatalogueSample(TranslationMapping reading,
                               String variantField,
                               int stringTruncateLength,
                               Duration regexBudget,
-                              PairMatches matches) {
+                              PairMatches matches,
+                              String unread) {
 
     /// The longest one condition's regex may take over the sample's records, by default: a way of recognising an
     /// event type tells records by a short pattern, which runs over a sample in a few milliseconds; one that takes
@@ -110,12 +114,15 @@ public record CatalogueSample(TranslationMapping reading,
                                        final String variantField,
                                        final PairMatches matches) {
         final int cut = Math.max(0, stringTruncateLength);
-        final List<Object> records = items(reading, LocalCheck.sampleRecords(reading, sample, splitter, cut)
-                .records());
+        final LocalCheck.SampleRecords read = LocalCheck.sampleRecords(reading, sample, splitter, cut);
+        final List<Object> records = items(reading, read.records());
         final List<Object> whole = cut > 0 && "json".equals(reading.input())
                 ? items(reading, LocalCheck.sampleRecords(reading, sample, splitter, 0).records())
                 : null;
-        return new CatalogueSample(reading, records, whole, null, variantField, cut, null, matches);
+        return new CatalogueSample(reading, records, whole, null, variantField, cut, null, matches,
+                records.isEmpty()
+                        ? read.note()
+                        : null);
     }
 
     // A reading of repeated groups (for_each): each record's items, the records the translation's rules take (the
@@ -155,13 +162,13 @@ public record CatalogueSample(TranslationMapping reading,
     /// @return It with that budget.
     public CatalogueSample withRegexBudget(final Duration budget) {
         return new CatalogueSample(reading, records, whole, texts, variantField, stringTruncateLength, budget,
-                matches);
+                matches, unread);
     }
 
     /// @param texts Each record's text, one for one.
     /// @return It with those texts for excerpts.
     public CatalogueSample withTexts(final List<String> texts) {
         return new CatalogueSample(reading, records, whole, texts, variantField, stringTruncateLength, regexBudget,
-                matches);
+                matches, unread);
     }
 }

@@ -907,6 +907,30 @@ class TranslationBuilds {
                 : Optional.empty();
     }
 
+    /// The build's saved XML fragment wrapper (an XML_FRAGMENT text converter), when it has exactly one: the
+    /// fragments are read in the namespaces it declares, as its XMLFragmentParser reads them.
+    ///
+    /// @param build The build, or null.
+    /// @return The converter's code; empty without a build, or with none or several fragment wrappers.
+    public Optional<String> fragmentWrapper(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Optional.empty();
+        }
+        final List<String> found = new ArrayList<>();
+        for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
+            if (TextConverterDoc.TYPE.equals(doc.type())) {
+                documentAccess.read(doc.docRef(), TextConverterDoc.class)
+                        .filter(converter -> converter.getConverterType() == TextConverterType.XML_FRAGMENT)
+                        .map(TextConverterDoc::getData)
+                        .filter(NullSafe::isNonBlankString)
+                        .ifPresent(found::add);
+            }
+        }
+        return found.size() == 1
+                ? Optional.of(found.getFirst())
+                : Optional.empty();
+    }
+
     // --------------------------------------------------------------------------------
 
 

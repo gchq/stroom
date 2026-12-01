@@ -715,6 +715,10 @@ public final class CatalogueCheck {
 
         // A field no record has, with the record fields its name could have meant.
         private String missing(final String field) {
+            if (index.sample().records().isEmpty() && index.sample().unread() != null) {
+                return "no record was read from the sample (" + index.sample().unread() + "), so the field " + field
+                       + " can't be checked: read the records as the build's text converter reads them";
+            }
             final String last = lastName(field);
             final List<String> close = index.fieldNames().stream()
                     .filter(name -> !name.equals(field) && lastName(name).equalsIgnoreCase(last))

@@ -324,6 +324,62 @@ class TestSampleProfiler {
                 .doesNotContainKey("header_directive");
     }
 
+    // Seen in eval case 138: log4j's XMLLayout writes <log4j:event> fragments and never declares log4j: (the
+    // reader's wrapper does), so the profile said "Starts with < but is not well-formed XML" and read them as
+    // key=value text.
+    @Test
+    void fragmentsUsingAPrefixTheyNeverDeclareAreProfiledAsFragmentsWithAWrapperDeclaringIt() {
+        final String fragments = """
+                <log4j:event logger="pay.GatewayClient" level="ERROR"><log4j:message><![CDATA[Call failed]]>\
+                </log4j:message><log4j:properties><log4j:data name="user" value="jun"/></log4j:properties>\
+                </log4j:event>
+                <log4j:event logger="sync.SyncJob" level="INFO"><log4j:message><![CDATA[Sync done]]>\
+                </log4j:message></log4j:event>
+                """;
+
+        final Map<String, Object> result = SampleProfiler.profile(fragments);
+
+        assertThat(result).containsEntry("format", "xml fragments").containsEntry("record_element", "event")
+                .containsEntry("records", 2)
+                .containsEntry("namespace", XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j")
+                .containsEntry(SampleProfiler.UNDECLARED_PREFIXES,
+                        Map.of("log4j", XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j"));
+        assertThat(fields(result)).containsKeys("event@logger", "message");
+        final Map<?, ?> converter = (Map<?, ?>) result.get("text_converter");
+        assertThat((String) converter.get("code"))
+                .contains("<records xmlns:log4j=\"" + XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j\"");
+        assertThat((String) converter.get("undeclared_prefixes")).contains("'log4j'", "placeholder namespace",
+                "xml_namespace");
+        // The wrapper's code, as proposed, reads the fragments.
+        assertThat(XmlTree.parse(((String) converter.get("code")).replaceAll("(?s)<!DOCTYPE.*?]>", "")
+                .replace("&fragment;", fragments)).elements()).hasSize(2);
+        assertThat(((Map<?, ?>) result.get("xslt_input")).get("namespace"))
+                .isEqualTo(XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j");
+    }
+
+    @Test
+    void aWrapperDeclaringAnUndeclaredPrefixGivesItsNamespace() {
+        final String saved = """
+                <?xml version="1.1" encoding="UTF-8"?>
+                <!DOCTYPE records [
+                <!ENTITY fragment SYSTEM "fragment">
+                ]>
+                <records xmlns:log4j="http://jakarta.apache.org/log4j/">
+                &fragment;
+                </records>
+                """;
+
+        final Map<String, Object> setup = SampleProfiler.xmlFragmentSetup(XmlFragmentWrap.UNDECLARED_NAMESPACE
+                                                                          + "log4j", "event", Map.of("code", saved),
+                List.of(), Map.of("log4j", XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j"));
+
+        assertThat(((Map<?, ?>) setup.get("xslt_input")).get("namespace"))
+                .isEqualTo("http://jakarta.apache.org/log4j/");
+        final Map<?, ?> converter = (Map<?, ?>) setup.get("text_converter");
+        assertThat((String) converter.get("code")).doesNotContain(XmlFragmentWrap.UNDECLARED_NAMESPACE);
+        assertThat(converter.containsKey("undeclared_prefixes")).isFalse();
+    }
+
     @Test
     void profileRecognisesFragmentsAndSaysHowTheyAreRead() {
         final Map<String, Object> result = SampleProfiler.profile(SampleFixtures.eval("12_xml_fragments_events")

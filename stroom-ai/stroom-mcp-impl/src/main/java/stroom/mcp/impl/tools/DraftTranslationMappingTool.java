@@ -763,7 +763,25 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     }
 
     private Optional<String> fragmentNamespace(final ToolCallContext context, final String build, final String text) {
-        final Map<String, Object> setup = sampleProfiling.withFragmentSetup(sampleProfiling.profile(text),
+        final Map<String, Object> profile = sampleProfiling.profile(text);
+        final Optional<String> saved = builds.fragmentWrapper(build);
+        if (saved.isPresent() && SampleProfiler.XML_FRAGMENTS.equals(profile.get("format"))) {
+            // The build's own wrapper, as its XMLFragmentParser reads the fragments: in the namespaces it declares
+            // (seen in eval case 138: a wrapper declaring log4j's undeclared prefix).
+            final Map<String, String> undeclared = new LinkedHashMap<>();
+            if (profile.get(SampleProfiler.UNDECLARED_PREFIXES) instanceof final Map<?, ?> prefixes) {
+                prefixes.forEach((prefix, uri) -> undeclared.put(String.valueOf(prefix), String.valueOf(uri)));
+            }
+            final Map<String, Object> setup = SampleProfiler.xmlFragmentSetup(
+                    profile.get("namespace") instanceof final String namespace
+                            ? namespace
+                            : null, String.valueOf(profile.get("record_element")), Map.of("code", saved.get()),
+                    List.of(), undeclared);
+            return setup.get("xslt_input") instanceof final Map<?, ?> input && input.get("namespace") != null
+                    ? Optional.of(String.valueOf(input.get("namespace")))
+                    : Optional.empty();
+        }
+        final Map<String, Object> setup = sampleProfiling.withFragmentSetup(profile,
                 eventVersions.chosen(context, build).orElse(null),
                 eventVersions.chosenFork(context, build).orElse(null));
         return setup.get("xslt_input") instanceof final Map<?, ?> input && input.get("namespace") != null
