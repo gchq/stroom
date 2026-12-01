@@ -54,13 +54,13 @@ expected:
     - {at: EventDetail/Network/Permit, name: FilterRTID, every: false}
     - {at: EventDetail/Create, name: SamAccountName, every: false}
   typed:
-    - select: {type_id: Authenticate-Logon}
+    - select: {action: Authenticate, text: "4624"}
       paths: ["Authenticate/User/Id", "Authenticate/LogonType"]
-    - select: {type_id: Process-Create}
+    - select: {action: Process, text: "4688"}
       paths: ["Process/Command", "Process/Arguments|Process/Command", "Process/ProcessId"]
-    - select: {type_id: Permit-Connection}
+    - select: {action: Network, text: "5156"}
       paths: ["Network/Permit/Source/Device/IPAddress", "Network/Permit/Destination/Device/IPAddress", "Network/Permit/Destination/Port"]
-    - select: {type_id: Create-UserAccount}
+    - select: {action: Create, text: "4720"}
       paths: ["Create/User/Id"]
   # Every EventData item's value, in the event of its record (selected by its _ItemId, EventSource/EventId): one
   # record of each event id; values holding line breaks (AccessList, UserAccountControl) left out, their white space

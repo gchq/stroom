@@ -145,6 +145,29 @@ class TestEvalCases {
     }
 
     @Test
+    void noCaseSelectsTheEventsItScoresByTheTypeIdsItsReferenceGives() {
+        // An agent's TypeIds are its own (Logon-SSLVPN where the reference wrote Authenticate-VpnLogon): a typed or
+        // repeated-values selector by the reference's TypeId selects none of an agent's events (cases 133, 135, 140).
+        for (final String id : EvalCases.IDS) {
+            final Map<String, Object> evalCase = EvalCases.load(id);
+            final Set<String> referenceTypeIds = new LinkedHashSet<>();
+            typeIdsWritten(evalCase.get("reference"), referenceTypeIds);
+            final Map<String, Object> expected = EvalCases.map(evalCase.get("expected"));
+            for (final String entries : List.of("typed", "repeated_values")) {
+                for (final Map<String, Object> entry : EvalCases.maps(expected.get(entries))) {
+                    final Object typeId = EvalCases.map(entry.get("select")).get("type_id");
+                    if (typeId != null) {
+                        final Pattern pattern = Pattern.compile(String.valueOf(typeId));
+                        assertThat(referenceTypeIds.stream().filter(written -> pattern.matcher(written).matches()))
+                                .as("%s %s selects by the reference's TypeId %s", id, entries, typeId)
+                                .isEmpty();
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void theSkillCasesRunInTheChatAndTheHandWrittenCaseStartsFromItsPipeline() {
         final List<String> skills = EvalCases.IDS.stream()
                 .filter(id -> EvalCases.isSkill(EvalCases.load(id)) && !EvalCases.isInstructions(EvalCases.load(id))
@@ -916,5 +939,17 @@ class TestEvalCases {
             meta.put("ReceivedTime", receivedTime);
         }
         return new EvalCases.StreamPart(meta, "line\n");
+    }
+
+    // The TypeIds a case's reference writes: every value an entry gives EventDetail/TypeId, anywhere in it.
+    private static void typeIdsWritten(final Object value, final Set<String> into) {
+        if (value instanceof final Map<?, ?> map) {
+            if ("EventDetail/TypeId".equals(map.get("path")) && map.get("value") != null) {
+                into.add(String.valueOf(map.get("value")));
+            }
+            map.values().forEach(item -> typeIdsWritten(item, into));
+        } else if (value instanceof final List<?> list) {
+            list.forEach(item -> typeIdsWritten(item, into));
+        }
     }
 }

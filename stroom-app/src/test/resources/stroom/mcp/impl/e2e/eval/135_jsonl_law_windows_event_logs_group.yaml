@@ -46,9 +46,9 @@ expected:
     - {at: "EventDetail/Install", name: ImagePath, value: "%SystemRoot%\\PSEXESVC.exe", every: false}
     - {at: "EventDetail/Alert", name: QueryName, value: updates.example.com, every: false}
   typed:
-    - select: {type_id: Authenticate-FailedLogon}
+    - select: {action: Authenticate, text: "18456"}
       paths: ["Authenticate/User/Id", "Authenticate/Outcome/Success"]
-    - select: {type_id: Install-Service}
+    - select: {action: Install, text: "7045"}
       paths: ["Install/Software/Name|Install/Object/Name"]
   # Every item's value, in its record's event (selected by its _ItemId): one record of each event.
   repeated_values:

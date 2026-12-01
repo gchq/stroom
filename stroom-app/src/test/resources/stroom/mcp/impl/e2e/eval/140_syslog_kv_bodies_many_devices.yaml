@@ -67,9 +67,9 @@ expected:
   # A query string's repeated key: every tag of a search in its event (each event selected by its second tag, which
   # its first, finance, must be beside).
   repeated_values:
-    - {select: {type_id: Search-Portal, text: q3}, name: tag, values: [finance, q3]}
-    - {select: {type_id: Search-Portal, text: q4}, name: tag, values: [finance, q4]}
-    - {select: {type_id: Search-Portal, text: draft}, name: tag, values: [finance, draft]}
+    - {select: {action: Search, text: q3}, name: tag, values: [finance, q3]}
+    - {select: {action: Search, text: q4}, name: tag, values: [finance, q4]}
+    - {select: {action: Search, text: draft}, name: tag, values: [finance, draft]}
   # Each kind's pairs as Data named by their keys, where nothing typed holds them.
   data:
     - {at: EventDetail/Authenticate, name: SessionId, every: false}
@@ -85,18 +85,18 @@ expected:
     - {at: EventDetail/Search, name: owner, every: false}
   # The typed homes of what each kind is about.
   typed:
-    - select: {type_id: Close-VpnTcpConnection}
+    - select: {action: Network, text: TCPCONNSTAT}
       paths: [Network/Close/Source/Device/IPAddress, Network/Close/Source/Port, Network/Close/Destination/Device/IPAddress,
               Network/Close/Destination/Port]
-    - select: {type_id: Authenticate-FailedVpnLogon}
+    - select: {action: Authenticate, text: LOGIN_FAILED}
       paths: [Authenticate/User/Id, "Authenticate/Outcome/Success|Authenticate/Outcome/Description"]
-    - select: {type_id: Open-IcaLaunch}
+    - select: {action: Network, text: Launch requested}
       paths: ["Network/Open/Destination/Device/HostName|Network/Open/Destination/Device/Name"]
-    - select: {type_id: Deny-WebRequest}
+    - select: {action: Network, text: webfilter}
       paths: ["Network/Deny/Destination/Device/HostName|Network/Deny/Destination/Device/IPAddress"]
-    - select: {type_id: Process-UserCommand}
+    - select: {action: Process, text: USER_CMD}
       paths: [Process/Command]
-    - select: {type_id: Search-Portal}
+    - select: {action: Search}
       paths: ["Search/Query/Raw|Search/Query/Simple/Include"]
 files:
   - {name: syslog-central.log, resource: eval-1201/kv-bodies/kv-bodies.log}
