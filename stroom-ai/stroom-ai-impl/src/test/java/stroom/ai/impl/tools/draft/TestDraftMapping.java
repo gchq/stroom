@@ -1076,6 +1076,24 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aRecordsOwnArrayStaysOutOfJsonFieldsBesideHeldJson() {
+        // Eval case 61: beside a field holding JSON text, the records' own arrays of objects (event.Parameters, a
+        // name/value list) were taken for arrays held as text and put in json_fields, so the catalogue's pair over
+        // event.Parameters was refused as not a list of a JSON input's records.
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 4; n++) {
+            lines.add(ToolJson.dumps(Map.of("Operation", "New-InboxRule", "UserId", "u" + n,
+                    "event", Map.of("Parameters", List.of(Map.of("Name", "Name", "Value", "rule " + n),
+                            Map.of("Name", "MoveToFolder", "Value", "Archive"))),
+                    "Extra", ToolJson.dumps(Map.of("client", "c" + n, "build", "b" + n)))));
+        }
+        final Map<String, Object> mapping = mappingOf(DraftMapping.draft(String.join("\n", lines), "App", "App",
+                "Prod", null, null, null));
+
+        assertThat(JsonValues.strings(mapping.get("json_fields"))).containsExactly("Extra");
+    }
+
+    @Test
     void oneShapeDraftsAsBefore() {
         final Map<String, Object> draft = DraftMapping.draft(samples("test one shape"), "App", "App",
                 "Prod", null, null, null);

@@ -1446,13 +1446,21 @@ public final class DraftMapping {
 
         // The fields JSON and XML held in the records' fields give them, read as the checks read them (the one reader,
         // LocalCheck.withHeldFields), each value as the draft's records hold values: as text, a repeated one's first.
+        // A field the record had before (its own array, already written as text here) is no held array (eval case 61:
+        // event.Parameters, the record's own list, put in json_fields beside a field holding JSON).
         private void readHeld(final List<String> json, final List<String> xml) {
+            final List<Set<String>> before = records.stream()
+                    .map(record -> Set.copyOf(record.keySet()))
+                    .toList();
             LocalCheck.withHeldFields(new ArrayList<>(records), json, xml);
-            for (final Map<String, Object> record : records) {
+            for (int n = 0; n < records.size(); n++) {
+                final Map<String, Object> record = records.get(n);
+                final Set<String> own = before.get(n);
                 record.forEach((name, value) -> {
                     if (value instanceof ToolJson.Repeated) {
                         repeatedFields.add(name);
-                    } else if (heldArray(value) && !(json.contains(name) || xml.contains(name))) {
+                    } else if (!own.contains(name) && heldArray(value) && !(json.contains(name)
+                                                                             || xml.contains(name))) {
                         heldArrayFields.add(name);
                     }
                 });
