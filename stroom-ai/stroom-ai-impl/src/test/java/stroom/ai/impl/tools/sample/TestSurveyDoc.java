@@ -124,6 +124,35 @@ class TestSurveyDoc {
     }
 
     @Test
+    void anUnreadableStreamReadSinceLeavesTheUnreadableStreamsWithItsStatus() {
+        // Tried again once its status changed (written since): read now, it is unreadable no more.
+        final Map<String, Object> first = new LinkedHashMap<>(result(List.of(4L, 5L, 6L), 2, false));
+        first.put(SurveyDoc.UNREADABLE, List.of(5L, 6L));
+        first.put(SurveyDoc.UNREADABLE_STATUS, Map.of("5", "Locked", "6", "Unlocked"));
+        final Map<String, Object> state = SurveyDoc.merge(null, first, Map.of(), 2, "now");
+
+        assertThat(state).containsEntry(SurveyDoc.UNREADABLE, List.of(5L, 6L))
+                .containsEntry(SurveyDoc.UNREADABLE_STATUS, Map.of("5", "Locked", "6", "Unlocked"));
+
+        final Map<String, Object> merged = SurveyDoc.merge(SurveyDoc.readState(SurveyDoc.render(state)),
+                result(List.of(5L), 3, false), Map.of(), 2, "later");
+
+        assertThat(merged).containsEntry(SurveyDoc.UNREADABLE, List.of(6L))
+                .containsEntry(SurveyDoc.UNREADABLE_STATUS, Map.of("6", "Unlocked"));
+
+        // Failed again: kept, with its status now.
+        final Map<String, Object> again = new LinkedHashMap<>(result(List.of(6L), 0, false));
+        again.put(SurveyDoc.UNREADABLE, List.of(6L));
+        again.put(SurveyDoc.UNREADABLE_STATUS, Map.of("6", "Unlocked"));
+        SurveyDoc.merge(merged, again, Map.of(), 2, "later");
+        assertThat(merged).containsEntry(SurveyDoc.UNREADABLE, List.of(6L));
+
+        // Read at last: none left, and neither key kept.
+        SurveyDoc.merge(merged, result(List.of(6L), 1, false), Map.of(), 2, "later");
+        assertThat(merged).doesNotContainKeys(SurveyDoc.UNREADABLE, SurveyDoc.UNREADABLE_STATUS);
+    }
+
+    @Test
     void kindsLeftUntranslatedAreRecordedAndShown() {
         final Map<String, Object> shapes = new LinkedHashMap<>();
         shapes.put("fields:a | loggerName=org.jgroups.TCP", SampleProfiler.map("count", 3, "streams", List.of(1),

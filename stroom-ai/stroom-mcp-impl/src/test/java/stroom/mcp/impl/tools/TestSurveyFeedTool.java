@@ -153,8 +153,9 @@ class TestSurveyFeedTool {
                 // The survey's own reading: nothing more is needed here.
                 return ResultPage.empty();
             }
-            // Whether the feed holds more than 2: only with its deleted streams counted.
-            final int held = String.valueOf((Object) find.getArgument(0)).contains("Deleted")
+            // Whether the feed holds more than 2: only with its deleted streams counted (the search keeps the
+            // streams there to read, Unlocked).
+            final int held = String.valueOf((Object) find.getArgument(0)).contains("Unlocked")
                     ? 2
                     : 6;
             return new ResultPage<>(IntStream.range(0, Math.min(held, limit))

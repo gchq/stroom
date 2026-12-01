@@ -21,6 +21,7 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
@@ -37,6 +38,7 @@ import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -284,6 +286,108 @@ class TestSurveyFeedToolWindow {
     }
 
     @Test
+    void aStreamStillBeingWrittenInAWindowIsLeftOutAndReadOnceWritten() {
+        // Seen in the live-data review (2026-12-02): a stream still being written was found by the window's search,
+        // failed to read, and was kept unreadable for good: once written it was never read.
+        sampleFeedInABuild();
+        for (int i = 0; i < 4; i++) {
+            stream(10 + i, NEWEST - Duration.ofMinutes(10L * (4 - i)).toMillis(), logins(2));
+        }
+        beingWritten(14, NEWEST);
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 2}";
+
+        final Map<String, Object> first = json(call(args, BuildToolCalls.context()));
+
+        assertThat(first.get("streams_read")).isEqualTo(List.of(10, 11, 12, 13));
+        assertThat(first).doesNotContainKey(SurveyDoc.UNREADABLE).containsEntry(SurveyFeedTool.BEING_WRITTEN, 1);
+        assertThat(map(first.get("window"))).containsEntry("streams", 4).containsEntry("left", 0)
+                .containsEntry(SurveyFeedTool.BEING_WRITTEN, 1);
+        assertThat((String) first.get("coverage")).startsWith("covered: every one of the 4 stream(s) created in")
+                .endsWith("; 1 stream(s) still being written left out (not read until written: survey again later "
+                          + "to read them)");
+
+        written(14, logins(2));
+        final Map<String, Object> again = json(call(args, BuildToolCalls.context()));
+
+        assertThat(again.get("streams_read")).isEqualTo(List.of(14));
+        assertThat(again).doesNotContainKey(SurveyFeedTool.BEING_WRITTEN);
+        assertThat((String) again.get("coverage")).startsWith("covered: every one of the 5 stream(s) created in");
+    }
+
+    @Test
+    void aWindowWhoseEveryStreamIsStillBeingWrittenIsRefusedSayingSo() {
+        beingWritten(10, NEWEST);
+
+        final ToolResult result = call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 2}");
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("are still being written: survey the window once they are written");
+    }
+
+    @Test
+    void aSpreadLeavesOutAStreamStillBeingWrittenAndSaysSo() {
+        // Seen in the live-data review (2026-12-02): a spread picked a stream still being written, put it in
+        // streams_read, and said every stream was read whole.
+        sampleFeedInABuild();
+        for (int i = 0; i < 3; i++) {
+            stream(10 + i, NEWEST - Duration.ofMinutes(10L * (3 - i)).toMillis(), logins(2));
+        }
+        beingWritten(13, NEWEST);
+
+        final Map<String, Object> result = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}",
+                BuildToolCalls.context()));
+
+        assertThat(result.get("streams_read")).asInstanceOf(InstanceOfAssertFactories.LIST)
+                .containsExactlyInAnyOrder(10, 11, 12);
+        assertThat(result).containsEntry(SurveyFeedTool.BEING_WRITTEN, 1);
+        assertThat((String) result.get("coverage")).isEqualTo("covered: every stream in the feed has been read "
+                                                              + "whole; 1 stream(s) still being written left out "
+                                                              + "(not read until written: survey again later to read "
+                                                              + "them)");
+        Mockito.verify(streamReader, Mockito.never()).readHead(eq(13L), anyInt(), anyInt());
+    }
+
+    @Test
+    void aStreamASpreadCouldntReadIsNotCountedAsReadWhole() {
+        sampleFeedInABuild();
+        for (int i = 0; i < 4; i++) {
+            stream(10 + i, NEWEST - Duration.ofMinutes(10L * (4 - i)).toMillis(), logins(2));
+        }
+        Mockito.when(streamReader.readHead(eq(13L), anyInt(), anyInt()))
+                .thenThrow(new StreamReader.StreamReadException("its volume is gone"));
+
+        final Map<String, Object> result = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}",
+                BuildToolCalls.context()));
+
+        assertThat((String) result.get("coverage")).isEqualTo("covered: every stream in the feed has been read whole "
+                                                              + "but the 1 unreadable (Stroom couldn't read them)");
+        assertThat(result.get(SurveyDoc.UNREADABLE)).isEqualTo(List.of(13));
+        assertThat(surveyState(result)).containsEntry(SurveyDoc.UNREADABLE, List.of(13L))
+                .containsEntry(SurveyDoc.UNREADABLE_STATUS, Map.of("13", "Unlocked"));
+    }
+
+    @Test
+    void anUnreadableStreamIsTriedAgainOnceItsStatusChanges() {
+        // A stream named while still being written fails to read, and is kept unreadable as Locked; written since,
+        // the window's call reads it.
+        sampleFeedInABuild();
+        stream(10, NEWEST - Duration.ofMinutes(10).toMillis(), logins(2));
+        beingWritten(11, NEWEST);
+        final Map<String, Object> named = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
+                                                    + "\"stream_ids\": [10, 11]}", BuildToolCalls.context()));
+        assertThat(surveyState(named)).containsEntry(SurveyDoc.UNREADABLE, List.of(11L))
+                .containsEntry(SurveyDoc.UNREADABLE_STATUS, Map.of("11", "Locked"));
+
+        written(11, logins(2));
+        final Map<String, Object> window = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
+                                                     + "\"latest_hours\": 2}", BuildToolCalls.context()));
+
+        assertThat(window.get("streams_read")).isEqualTo(List.of(11));
+        assertThat(window).doesNotContainKey(SurveyDoc.UNREADABLE);
+        assertThat(surveyState(window)).doesNotContainKeys(SurveyDoc.UNREADABLE, SurveyDoc.UNREADABLE_STATUS);
+    }
+
+    @Test
     void theGoAheadForAWindowIsKeptForItsLaterCallsButNotForAnotherWindow() {
         // Seen in lane 5b's review: the go-ahead was asked while none of the window had been read, so a first call
         // that kept nothing (stopped before a stream was read) had the user asked again.
@@ -324,8 +428,8 @@ class TestSurveyFeedToolWindow {
         assertThat(again.shown()).singleElement();
     }
 
-    // Whether a stream's meta matches the find's terms: its create time, the others taken as matched (the feed,
-    // its type, not deleted).
+    // Whether a stream's meta matches the find's terms: its create time and status, the others taken as matched (the
+    // feed, its type, not deleted).
     private static boolean matches(final ExpressionItem item, final Meta meta) {
         if (item instanceof final ExpressionOperator operator) {
             if (operator.getOp() == Op.NOT) {
@@ -339,6 +443,10 @@ class TestSurveyFeedToolWindow {
                     : children.stream().allMatch(child -> matches(child, meta));
         }
         final ExpressionTerm term = (ExpressionTerm) item;
+        if (MetaFields.STATUS.getFldName().equals(term.getField())) {
+            return term.getCondition() != ExpressionTerm.Condition.EQUALS
+                   || meta.getStatus().getDisplayValue().equals(term.getValue());
+        }
         if (!MetaFields.CREATE_TIME.getFldName().equals(term.getField())) {
             return true;
         }
@@ -363,6 +471,35 @@ class TestSurveyFeedToolWindow {
         Mockito.when(streamReader.meta(id)).thenReturn(meta);
         Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt()))
                 .thenReturn(new StreamReader.RawHead(text, false, 1));
+    }
+
+    // A stream still being received: Locked, and Stroom refuses to read it, as its store does.
+    private void beingWritten(final long id, final long createMs) {
+        stream(id, createMs, "");
+        status(id, Status.LOCKED);
+        Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt()))
+                .thenThrow(new StreamReader.StreamReadException("Stroom could not read stream " + id + ": Unable to "
+                                                                + "find meta data for id=" + id + " with valid "
+                                                                + "status"));
+    }
+
+    // The stream written now: Unlocked, and read.
+    private void written(final long id, final String text) {
+        status(id, Status.UNLOCKED);
+        Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(text, false, 1));
+    }
+
+    private void status(final long id, final Status status) {
+        final Meta before = metas.stream().filter(meta -> meta.getId() == id).findFirst().orElseThrow();
+        final Meta after = Meta.builder().id(id).feedName(FEED).typeName(before.getTypeName()).status(status)
+                .createMs(before.getCreateMs()).build();
+        metas.set(metas.indexOf(before), after);
+        Mockito.when(streamReader.meta(id)).thenReturn(after);
+    }
+
+    private Map<String, Object> surveyState(final Map<String, Object> result) {
+        return SurveyDoc.readState(world.body(String.valueOf(map(result.get("survey_doc")).get("uuid"))));
     }
 
     private static SourceTypeRegistries besideFeed() {

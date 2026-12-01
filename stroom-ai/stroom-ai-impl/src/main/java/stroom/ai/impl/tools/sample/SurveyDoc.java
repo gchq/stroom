@@ -70,9 +70,12 @@ public final class SurveyDoc {
     /// The state's key for the streams read only in part that couldn't be read further in a call, which the user
     /// chose to stop at: settled, as a part read deeper and stopped is.
     public static final String STOPPED_STREAMS = "stopped_streams";
-    /// The key, in a survey_feed window call's result and the state, for the streams of a window Stroom couldn't
-    /// read (every part tried failed): tried, so not read again, and said apart from those read.
+    /// The key, in a survey_feed call's result and the state, for the streams Stroom couldn't read (every part
+    /// tried failed): tried, so not read again while their status stays as it was, and said apart from those read.
     public static final String UNREADABLE = "unreadable";
+    /// The key, in a survey_feed call's result and the state, for the status each [#UNREADABLE] stream had when
+    /// it was tried (e.g. `Unlocked`), by stream id: one whose status has changed since is tried again.
+    public static final String UNREADABLE_STATUS = "unreadable_status";
     /// The state's key for the user's going ahead with the survey as it is (`at`, `streams_read`): covered as far
     /// as they chose, until reading on finds a new kind of event.
     public static final String ACCEPTED = "accepted";
@@ -329,10 +332,7 @@ public final class SurveyDoc {
             final List<Object> before = new ArrayList<>(JsonValues.listOrEmpty(merged.get(STOPPED_STREAMS)));
             merged.put(STOPPED_STREAMS, sortedUnion(before, new ArrayList<>(stopped)));
         }
-        if (result.get(UNREADABLE) instanceof final List<?> unreadable && !unreadable.isEmpty()) {
-            final List<Object> before = new ArrayList<>(JsonValues.listOrEmpty(merged.get(UNREADABLE)));
-            merged.put(UNREADABLE, sortedUnion(before, new ArrayList<>(unreadable)));
-        }
+        mergeUnreadable(merged, result, resultStreams);
         if (result.get(FEWER_STREAMS) != null) {
             merged.put(FEWER_STREAMS, result.get(FEWER_STREAMS));
         }
@@ -455,6 +455,34 @@ public final class SurveyDoc {
         JsonValues.listOrEmpty(merged.get(STREAMS_IN_PART)).forEach(id -> out.add(((Number) id).longValue()));
         out.removeAll(readWhole);
         return new ArrayList<>(out);
+    }
+
+    // The streams Stroom couldn't read, and their status then: a stream read in this call leaves them (tried again,
+    // as its status changed), unless it failed again; the call's own are added.
+    private static void mergeUnreadable(final Map<String, Object> merged,
+                                        final Map<String, Object> result,
+                                        final List<Object> resultStreams) {
+        final List<Object> now = JsonValues.listOrEmpty(result.get(UNREADABLE));
+        final Set<Long> tried = new TreeSet<>();
+        resultStreams.forEach(id -> tried.add(((Number) id).longValue()));
+        final Set<Long> kept = new TreeSet<>();
+        JsonValues.listOrEmpty(merged.get(UNREADABLE)).forEach(id -> kept.add(((Number) id).longValue()));
+        kept.removeAll(tried);
+        now.forEach(id -> kept.add(((Number) id).longValue()));
+        final Map<String, Object> statuses = new LinkedHashMap<>(JsonValues.mapOrEmpty(merged.get(UNREADABLE_STATUS)));
+        statuses.putAll(JsonValues.mapOrEmpty(result.get(UNREADABLE_STATUS)));
+        statuses.keySet().removeIf(id -> !kept.contains(Long.parseLong(id)));
+        if (kept.isEmpty()) {
+            merged.remove(UNREADABLE);
+            merged.remove(UNREADABLE_STATUS);
+            return;
+        }
+        merged.put(UNREADABLE, new ArrayList<Object>(kept));
+        if (statuses.isEmpty()) {
+            merged.remove(UNREADABLE_STATUS);
+        } else {
+            merged.put(UNREADABLE_STATUS, statuses);
+        }
     }
 
     // sorted(set(a) | set(b)), of stream ids.

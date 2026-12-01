@@ -17,9 +17,11 @@
 package stroom.ai.impl.tools.sample;
 
 import stroom.meta.shared.Meta;
+import stroom.meta.shared.MetaFields;
 import stroom.meta.shared.Status;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -47,11 +49,34 @@ class TestFeedSampling {
         }
         for (final ExpressionItem item : expression.getChildren()) {
             if (item instanceof final ExpressionOperator operator
-                && (operator.equals(FeedSampling.notDeleted()) || leavesOutDeleted(operator))) {
+                && (operator.equals(FeedSampling.notDeleted()) || operator.equals(FeedSampling.available())
+                    || leavesOutDeleted(operator))) {
                 return true;
             }
         }
         return false;
+    }
+
+    // The status a stream search asks for, if any.
+    private static Optional<Status> statusAsked(final ExpressionItem item) {
+        if (item instanceof final ExpressionOperator operator) {
+            return operator.getOp() == ExpressionOperator.Op.NOT || operator.getChildren() == null
+                    ? Optional.empty()
+                    : operator.getChildren().stream()
+                            .map(TestFeedSampling::statusAsked)
+                            .flatMap(Optional::stream)
+                            .findFirst();
+        }
+        final ExpressionTerm term = (ExpressionTerm) item;
+        if (!MetaFields.STATUS.getFldName().equals(term.getField())) {
+            return Optional.empty();
+        }
+        for (final Status status : Status.values()) {
+            if (status.getDisplayValue().equals(term.getValue())) {
+                return Optional.of(status);
+            }
+        }
+        return Optional.empty();
     }
 
     @Test
@@ -88,6 +113,42 @@ class TestFeedSampling {
         assertThat(spread.picked()).containsExactly(live);
         assertThat(spread.span().get("oldest")).isEqualTo(spread.span().get("newest"))
                 .isEqualTo("2023-11-14T22:13:20.000Z");
+    }
+
+    @Test
+    void aFeedsStreamsStillBeingWrittenAreLeftOutAndCounted() {
+        // Seen in the live-data review (2026-12-02): a stream still being written was picked, failed to read, and
+        // was counted as read.
+        final Meta written = meta(10, 1_700_000_000_000L, Status.UNLOCKED);
+        final Meta writing = meta(11, 1_700_000_100_000L, Status.LOCKED);
+        final Meta another = meta(12, 1_700_000_200_000L, Status.LOCKED);
+        final List<Meta> all = List.of(another, writing, written);
+        // A finder that honours the status asked for, as Stroom does.
+        final FeedSampling.StreamFinder finder = (expression, limit, newestFirst) -> all.stream()
+                .filter(meta -> statusAsked(expression).map(meta.getStatus()::equals).orElse(true))
+                .limit(limit)
+                .toList();
+
+        final FeedSampling.Spread spread = FeedSampling.pickSpread(finder, ExpressionOperator.builder().build(), 3,
+                Set.of(), message -> {
+                });
+
+        assertThat(spread.picked()).containsExactly(written);
+        assertThat(spread.beingWritten()).isEqualTo(2);
+        assertThat(spread.span()).containsEntry("newest", "2023-11-14T22:13:20.000Z");
+    }
+
+    @Test
+    void aFeedWhoseEveryStreamIsStillBeingWrittenHasNoneToPick() {
+        final List<Meta> all = List.of(meta(11, 1_700_000_100_000L, Status.LOCKED));
+
+        final FeedSampling.Spread spread = FeedSampling.pickSpread((expression, limit, newestFirst) -> all,
+                ExpressionOperator.builder().build(), 3, Set.of(), message -> {
+                });
+
+        assertThat(spread.picked()).isEmpty();
+        assertThat(spread.span()).isEmpty();
+        assertThat(spread.beingWritten()).isEqualTo(1);
     }
 
     @Test

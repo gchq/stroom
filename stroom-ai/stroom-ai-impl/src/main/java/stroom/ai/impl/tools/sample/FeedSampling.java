@@ -42,6 +42,8 @@ public final class FeedSampling {
 
     /// Streams a survey call reads unless the user says otherwise.
     public static final int SURVEY_STREAMS = 10;
+    /// The most streams still being written that are counted.
+    public static final int MOST_COUNTED_BEING_WRITTEN = 1_000;
     /// The characters of a feed's stream read (any size), shared by the heads of its parts. A sample stream
     /// (stream_ids) is read up to the most a stream's sample holds (`ai.sampling.maxCharsPerStream`).
     public static final int FEED_CHARS = 250_000;
@@ -107,6 +109,23 @@ public final class FeedSampling {
                 .build();
     }
 
+    /// The term that keeps only the streams there to read: written (Unlocked), not still being written (Locked)
+    /// nor deleted. Seen in the live-data review (2026-12-02): a stream still being received was picked, failed to
+    /// read, and was counted as read.
+    ///
+    /// @return The term.
+    public static ExpressionOperator available() {
+        return ExpressionOperator.builder().op(Op.AND)
+                .addTextTerm(MetaFields.STATUS, Condition.EQUALS, Status.UNLOCKED.getDisplayValue())
+                .build();
+    }
+
+    /// @param meta A stream's meta.
+    /// @return True if it is there to read: written (Unlocked).
+    public static boolean isAvailable(final Meta meta) {
+        return meta.getStatus() == Status.UNLOCKED;
+    }
+
     /// Up to `count` unread streams spread over the feed's lifetime, in bisection order. A stream search takes a
     /// slice of time (seen: 28 of them, 2.4 s each, most of a 35 s survey_feed call): progress is said now and
     /// then.
@@ -116,23 +135,26 @@ public final class FeedSampling {
     /// @param count    The most streams to pick.
     /// @param skip     The streams already read.
     /// @param progress Where how it is getting on is said.
-    /// @return The streams picked, and the feed's time range (`oldest`, `newest`), empty when it has no streams.
+    /// @return The streams picked, the feed's time range (`oldest`, `newest`), empty when it has no streams, and how
+    /// many of its streams are still being written (left out).
     public static Spread pickSpread(final StreamFinder finder,
                                     final ExpressionOperator terms,
                                     final int count,
                                     final Set<Long> skip,
                                     final Consumer<String> progress) {
         // Deleted streams left out by Stroom, not after: seen in Ask Stroom AI, TWITTER's oldest stream was deleted,
-        // the one row asked for was dropped, and the survey failed with "list index out of range".
+        // the one row asked for was dropped, and the survey failed with "list index out of range". Streams still
+        // being written are left out the same way, and counted.
         final ExpressionOperator live = ExpressionOperator.builder().op(Op.AND)
                 .addOperator(terms)
-                .addOperator(notDeleted())
+                .addOperator(available())
                 .build();
         progress.accept("Finding up to " + count + " streams spread over the feed's time range");
+        final int beingWritten = beingWritten(finder, terms);
         final List<Meta> newest = live(finder.find(live, 1, true));
         final List<Meta> oldest = live(finder.find(live, 1, false));
         if (newest.isEmpty() || oldest.isEmpty()) {
-            return new Spread(List.of(), Map.of());
+            return new Spread(List.of(), Map.of(), beingWritten);
         }
         final Map<String, String> span = new LinkedHashMap<>();
         span.put("oldest", iso(oldest.getFirst().getCreateMs()));
@@ -169,11 +191,24 @@ public final class FeedSampling {
                 }
             }
         }
-        return new Spread(picked, span);
+        return new Spread(picked, span, beingWritten);
+    }
+
+    /// @param finder Finds streams, as the user.
+    /// @param terms  The streams to count among (a feed's, of a type).
+    /// @return How many of them are still being written (Locked), up to [#MOST_COUNTED_BEING_WRITTEN].
+    public static int beingWritten(final StreamFinder finder, final ExpressionOperator terms) {
+        final ExpressionOperator locked = ExpressionOperator.builder().op(Op.AND)
+                .addOperator(terms)
+                .addTextTerm(MetaFields.STATUS, Condition.EQUALS, Status.LOCKED.getDisplayValue())
+                .build();
+        return (int) finder.find(locked, MOST_COUNTED_BEING_WRITTEN, true).stream()
+                .filter(meta -> meta.getStatus() == Status.LOCKED)
+                .count();
     }
 
     private static List<Meta> live(final List<Meta> metas) {
-        return metas.stream().filter(meta -> meta.getStatus() != Status.DELETED).toList();
+        return metas.stream().filter(FeedSampling::isAvailable).toList();
     }
 
     private static Set<Long> ids(final List<Meta> metas) {
@@ -313,9 +348,11 @@ public final class FeedSampling {
 
     /// Streams picked spread over a feed's lifetime.
     ///
-    /// @param picked The streams, in bisection order.
-    /// @param span   The feed's time range: `oldest` and `newest`, or empty when it has no streams.
-    public record Spread(List<Meta> picked, Map<String, String> span) {
+    /// @param picked       The streams, in bisection order.
+    /// @param span         The feed's time range: `oldest` and `newest`, or empty when it has no streams.
+    /// @param beingWritten How many of the feed's streams are still being written (Locked), left out: up to
+    ///                     [#MOST_COUNTED_BEING_WRITTEN].
+    public record Spread(List<Meta> picked, Map<String, String> span, int beingWritten) {
 
     }
 }

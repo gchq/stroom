@@ -88,6 +88,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -114,6 +115,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     static final String MAX_STREAMS_ARG = "max_streams";
     static final String SKIP_STREAM_IDS_ARG = "skip_stream_ids";
     static final String KNOWN_SIGNATURES_ARG = "known_signatures";
+    /// The result's key for how many streams were left out as still being written (Locked).
+    static final String BEING_WRITTEN = "being_written";
     /// Said when a stream's delimited records hold quoted values over several lines (seen in testing: a Data
     /// Splitter built from the first lines, which held none, split each such record into pieces in processing).
     static final String QUOTED_NEWLINES_NOTE = "Some quoted values in streams {streams} run over several lines. "
@@ -592,11 +595,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     private boolean holdsMore(final String feed, final String streamType, final int count) {
         try {
             // Deleted streams left out, as the survey reads none (seen in chat 183: a feed of 2 streams surveyed 2 a
-            // call asked the user to agree to fewer, its 4 deleted streams counted).
+            // call asked the user to agree to fewer, its 4 deleted streams counted); and those still being written.
             final ExpressionOperator terms = ExpressionOperator.builder().op(Op.AND)
                     .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                     .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
-                    .addOperator(FeedSampling.notDeleted())
+                    .addOperator(FeedSampling.available())
                     .build();
             return find(terms, count + 1, true).size() > count;
         } catch (final RuntimeException e) {
@@ -703,17 +706,26 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     signature)));
         }
         final CallProgress progress = CallProgress.of(context);
-        final WindowRead windowRead = windowRead(call, context, feed, request, skip, unreadableIn(state), progress);
+        // A stream Stroom couldn't read is tried again once its status has changed (written since, say).
+        final Map<Long, String> unreadableBefore = unreadableIn(state);
+        final Set<Long> again = statusChanged(unreadableBefore);
+        skip.removeAll(again);
+        unreadableBefore.keySet().removeAll(again);
+        final WindowRead windowRead = windowRead(call, context, feed, request, skip, unreadableBefore.keySet(),
+                progress);
         final List<Meta> streams;
         final Map<String, String> span;
+        final int beingWritten;
         if (windowRead != null) {
             streams = windowRead.batch();
             span = windowRead.span();
+            beingWritten = windowRead.beingWritten();
         } else if (!chosen.isEmpty()) {
             // Streams named are read, even ones the build's survey record read before (in part, say): only the
             // ones the call says to skip are not.
             streams = chosen.stream().filter(meta -> !request.skipStreamIds().contains(meta.getId())).toList();
             span = span(chosen);
+            beingWritten = 0;
         } else {
             final ExpressionOperator terms = ExpressionOperator.builder().op(Op.AND)
                     .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
@@ -723,6 +735,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     skip, finding(progress));
             streams = spread.picked();
             span = spread.span();
+            beingWritten = spread.beingWritten();
         }
         // Fewer streams left than a call reads: the feed's last ones, so each is read whole where it can be, as a
         // sample's are. Seen in production: a 750 KB sample read only to its 108th record of 1,000 hid most of its
@@ -735,7 +748,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final Limits limits = limits(request, !chosen.isEmpty() || exhausted || windowRead != null);
         final SurveyRecords kept = new SurveyRecords(build, record, state, request.examples(), fewer);
         if (windowRead != null && streams.isEmpty()) {
-            return keep(context, kept, windowAllRead(feed, windowRead), Map.of());
+            final Map<String, Object> result = windowAllRead(feed, windowRead);
+            noteBeingWritten(result, beingWritten);
+            return keep(context, kept, result, Map.of());
         }
         if (streams.isEmpty() && !skip.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();
@@ -764,10 +779,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                    + "asked how far).");
             }
             noteGone(result, gone, dropped);
+            noteBeingWritten(result, beingWritten);
             return keep(context, kept, result, Map.of());
         }
         if (streams.isEmpty()) {
-            throw new ToolRefusal("No " + request.streamType() + " streams in feed '" + feed + "'");
+            throw new ToolRefusal("No " + request.streamType() + " streams in feed '" + feed + "'" + (beingWritten > 0
+                    ? " written yet: " + beingWritten + " still being written; survey it once they are written"
+                    : ""));
         }
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
         // The heads of the first streams picked (spread over the feed's life), read to choose the source type and
@@ -856,7 +874,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 // tried are said unreadable and not read again (seen in lane 5b's review: left to read again, they
                 // ended every later call in "Nothing readable").
                 final Map<String, Object> result = windowUnreadable(feed, windowRead, reading);
-                noteWindow(result, windowRead, reading.streamsRead().size(), unreadable(reading.perStream));
+                final List<Long> unreadableNow = unreadable(reading.perStream);
+                noteWindow(result, windowRead, reading.streamsRead().size(), unreadableNow);
+                noteUnreadable(result, unreadableNow, streams);
                 return keep(context, kept, result, Map.of());
             }
             // Kept in the build's record (not this node's memory: a restart, or another node, still sees it), so
@@ -886,6 +906,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         if (windowRead != null) {
             noteWindow(result, windowRead, reading.streamsRead().size(), unreadableNow);
         }
+        noteUnreadable(result, unreadableNow, streams);
+        noteBeingWritten(result, beingWritten);
         // When the streams read were made, and which are quiet: not for a build's own samples, made when uploaded.
         // A stream Stroom couldn't read isn't one: it has no records to be quiet in.
         if (chosen.isEmpty() || !inABuild(feed)) {
@@ -965,16 +987,25 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             return null;
         }
         progress.say("Finding the streams of feed '" + feed + "' created in " + window.said());
-        final List<Meta> in = find(window.terms(feedTerms), SurveyWindow.MOST_STREAMS + 1, false);
-        if (in.size() > SurveyWindow.MOST_STREAMS) {
+        final List<Meta> found = find(window.terms(feedTerms), SurveyWindow.MOST_STREAMS + 1, false);
+        if (found.size() > SurveyWindow.MOST_STREAMS) {
             throw new ToolRefusal("More than " + String.format("%,d", SurveyWindow.MOST_STREAMS) + " "
                                   + request.streamType() + " streams of feed '" + feed + "' were created in "
                                   + window.said() + ": give a narrower window.");
         }
-        if (in.isEmpty()) {
+        if (found.isEmpty()) {
             throw new ToolRefusal("No " + request.streamType() + " streams of feed '" + feed + "' were created in "
                                   + window.said() + ": give a window within the feed's streams' times (a survey "
                                   + "without a window says their time_range).");
+        }
+        // Streams still being written are left out (seen in the live-data review, 2026-12-02: one was tried, failed,
+        // and was never read once written), and counted: a later call of the window reads them once written.
+        final List<Meta> in = found.stream().filter(FeedSampling::isAvailable).toList();
+        final int beingWritten = found.size() - in.size();
+        if (in.isEmpty()) {
+            throw new ToolRefusal("The " + found.size() + " " + request.streamType() + " stream(s) of feed '" + feed
+                                  + "' created in " + window.said() + " are still being written: survey the window "
+                                  + "once they are written.");
         }
         final List<Meta> left = in.stream()
                 .filter(meta -> !skip.contains(meta.getId()) && !unreadableBefore.contains(meta.getId()))
@@ -1006,20 +1037,77 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             buildRecords.get().rememberWindowGoAhead(build, feed, window.key(), window.said());
         }
         return new WindowRead(window, in.size(), left.size(), left.subList(0, Math.min(SurveyWindow.STREAMS_A_CALL,
-                left.size())), span(in), unreadable);
+                left.size())), span(in), unreadable, beingWritten);
     }
 
-    // The streams a survey's state says Stroom couldn't read in a window's calls; none without a state.
-    private static Set<Long> unreadableIn(final Map<String, Object> state) {
-        final Set<Long> ids = new TreeSet<>();
+    // The streams a survey's state says Stroom couldn't read, with the status each had then (null where none was
+    // kept); none without a state.
+    private static Map<Long, String> unreadableIn(final Map<String, Object> state) {
+        final Map<Long, String> ids = new TreeMap<>();
         if (state != null) {
+            final Map<String, Object> statuses = JsonValues.mapOrEmpty(state.get(SurveyDoc.UNREADABLE_STATUS));
             JsonValues.listOrEmpty(state.get(SurveyDoc.UNREADABLE)).forEach(id -> {
                 if (id instanceof final Number number) {
-                    ids.add(number.longValue());
+                    ids.put(number.longValue(), NullSafe.get(statuses.get(String.valueOf(number.longValue())),
+                            String::valueOf));
                 }
             });
         }
         return ids;
+    }
+
+    // The streams Stroom couldn't read whose status has changed since, so they are there to read now (written
+    // since, say): tried again. One whose status wasn't kept is tried again once it is there to read.
+    private Set<Long> statusChanged(final Map<Long, String> unreadable) {
+        final Set<Long> changed = new TreeSet<>();
+        unreadable.forEach((id, then) -> {
+            try {
+                final Meta meta = streamReader.meta(id);
+                if (FeedSampling.isAvailable(meta) && !meta.getStatus().getDisplayValue().equals(then)) {
+                    changed.add(id);
+                }
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Unable to find the meta of stream {}: {}", id, e.getMessage()));
+            }
+        });
+        return changed;
+    }
+
+    // The streams of a call Stroom couldn't read, kept with the status each had (so one is tried again once that
+    // changes): a window's are said by noteWindow, with the window's earlier ones.
+    private static void noteUnreadable(final Map<String, Object> result,
+                                       final List<Long> unreadableNow,
+                                       final List<Meta> streams) {
+        if (unreadableNow.isEmpty()) {
+            return;
+        }
+        if (!(result.get(SurveyDoc.UNREADABLE) instanceof List<?>)) {
+            result.put(SurveyDoc.UNREADABLE, unreadableNow);
+        }
+        final Map<String, Object> statuses = new LinkedHashMap<>();
+        streams.stream()
+                .filter(meta -> unreadableNow.contains(meta.getId()) && meta.getStatus() != null)
+                .forEach(meta -> statuses.put(String.valueOf(meta.getId()), meta.getStatus().getDisplayValue()));
+        if (!statuses.isEmpty()) {
+            result.put(SurveyDoc.UNREADABLE_STATUS, statuses);
+        }
+    }
+
+    // How many streams were left out as still being written: said, so a later call reads them once written.
+    private static void noteBeingWritten(final Map<String, Object> result, final int beingWritten) {
+        if (beingWritten <= 0) {
+            return;
+        }
+        result.put(BEING_WRITTEN, beingWritten);
+        final String said = beingWritten + " stream(s) still being written left out (not read until written: survey "
+                            + "again later to read them)";
+        if (result.get("coverage") instanceof final String coverage) {
+            result.put("coverage", coverage + "; " + said);
+        }
+        final Object hint = result.get("hint");
+        result.put("hint", ((hint == null
+                ? ""
+                : hint + " ") + "Not read yet: " + said + ".").trim());
     }
 
     // Whether a survey's state says some stream was read.
@@ -1157,6 +1245,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             said.put(SurveyDoc.UNREADABLE, unreadable);
         }
         said.put("left", left);
+        if (windowRead.beingWritten() > 0) {
+            said.put(BEING_WRITTEN, windowRead.beingWritten());
+        }
         return said;
     }
 
@@ -1247,7 +1338,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final ExpressionOperator live = ExpressionOperator.builder().op(Op.AND)
                     .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                     .addTextTerm(MetaFields.TYPE, Condition.EQUALS, request.streamType())
-                    .addOperator(FeedSampling.notDeleted())
+                    .addOperator(FeedSampling.available())
                     .build();
             final int most = before.size() + FIND_STREAMS;
             final List<Meta> newest = find(live, most, true);
@@ -2949,6 +3040,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 : found;
         final Map<String, String> drop = SurveyDoc.dropped(outcome.state());
         final List<Long> readIds = reading.streamsRead();
+        // A stream Stroom couldn't read was tried, but never counts towards covered (seen in the live-data review,
+        // 2026-12-02: a stream still being written, tried and failed, made "every stream read whole").
+        final List<Long> unreadable = unreadable(reading.perStream);
+        final int readable = (int) readIds.stream().filter(id -> !unreadable.contains(id)).count();
         final List<Long> partly = reading.perStream.stream()
                 .filter(stream -> Boolean.TRUE.equals(stream.get("head_only")))
                 .map(stream -> ((Number) stream.get("stream")).longValue())
@@ -2957,7 +3052,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         // Covered: a full batch after the first added nothing new, or the feed has no unread streams left (fewer
         // than asked for were there to pick); chosen streams: every one was read, so the sample is covered as far
         // as it goes.
-        boolean saturated = (outcome.known() && newShapes.isEmpty() && readIds.size() >= outcome.maxStreams())
+        boolean saturated = (outcome.known() && newShapes.isEmpty() && readable >= outcome.maxStreams())
                             || outcome.exhausted() || chosen;
         // Not when a given stream, or the feed's last, was read only in part: the kinds of event further in weren't
         // seen. Seen in Ask Stroom AI: 334 of a stream's 1,000 records read, and "covered: every stream ... read".
@@ -2979,7 +3074,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         result.put("saturated", saturated);
         result.put("coverage", reading.stopped()
                 ? stoppedCoverage(context, readIds.size(), outcome.picked())
-                : coverage(outcome, saturated, readIds, partly, reading.recordsRead));
+                : coverage(outcome, saturated, readable, unreadable.size(), partly, reading.recordsRead));
         result.put("per_stream", reading.perStream);
         if (!reading.quotedNewlinesIn.isEmpty()) {
             result.put("quoted_newlines", QUOTED_NEWLINES_NOTE.replace("{streams}",
@@ -2999,7 +3094,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
     private static String coverage(final Outcome outcome,
                                    final boolean saturated,
-                                   final List<Long> readIds,
+                                   final int readable,
+                                   final int unreadable,
                                    final List<Long> partly,
                                    final long recordsRead) {
         // At the most a call reads, a stream is sampled (its head and windows to its end), never read whole: said so,
@@ -3018,8 +3114,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                    + "there may be other kinds of event further in. " + again;
         }
         if (chosen) {
-            return "all " + readIds.size() + " given stream(s) read whole: these are the kinds of event the sample "
-                   + "holds";
+            return "all " + (readable + unreadable) + " given stream(s) read whole" + butUnreadable(unreadable)
+                   + ": these are the kinds of event the sample holds";
         }
         if (outcome.exhausted() && !partly.isEmpty()) {
             return "NOT COVERED: every stream in the feed was picked, but only part of stream(s) " + partly
@@ -3027,14 +3123,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                    + again;
         }
         if (outcome.exhausted()) {
-            return "covered: every stream in the feed has been read whole";
+            return "covered: every stream in the feed has been read whole" + butUnreadable(unreadable);
         }
         if (saturated) {
             final String heads = partly.isEmpty()
                     ? ""
                     : " (only part of stream(s) " + partly + ": big streams are sampled, their head and windows "
                       + "further in)";
-            return "covered: no new kinds of event in the last " + readIds.size() + " streams read" + heads;
+            return "covered: no new kinds of event in the last " + readable + " streams read" + heads
+                   + butUnreadable(unreadable);
         }
         return "NOT COVERED YET: keep surveying before treating the translation as complete";
     }
@@ -3535,13 +3632,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// @param limits     How much of each stream was read.
     // A window's streams: the window, how many were created in it, how many of those are left to read, this call's
     // share of them, and when the first and last were made.
-    // The window's streams Stroom couldn't read in earlier calls are in unreadable, and not in left.
+    // The window's streams Stroom couldn't read in earlier calls are in unreadable, and not in left. Those still being
+    // written are in none of them: beingWritten counts them.
     private record WindowRead(SurveyWindow window,
                               int total,
                               int left,
                               List<Meta> batch,
                               Map<String, String> span,
-                              List<Long> unreadable) {
+                              List<Long> unreadable,
+                              int beingWritten) {
 
         // Whether this call reads the last of them.
         private boolean last() {
