@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
 /// - [#valuesWrittenTwice]: one source node's value written as Data under two Names in one event (a field read
 ///   twice).
 /// - [#unreadPairs]: `k=v` pairs, `[k = v]` brackets or `{k=v,...}` braces left unread in a text some of whose pairs
-///   were read.
+///   were read (markup's attributes not pairs).
 /// - [#bodiesWrittenWhole]: a text whose pairs were read into the event written whole as well.
 /// - [#repeatedValues]: the values of a repeated item, each in the events the case says.
 final class EvalGenericChecks {
@@ -63,6 +63,12 @@ final class EvalGenericChecks {
     private static final Pattern SELECTED_NAME = Pattern.compile("\\[@[A-Za-z]+\\s*=\\s*['\"]([^'\"]+)['\"]\\s*]");
     // A path's steps: separated by '/' or '.'; an empty one, of '//', any number of steps.
     private static final Pattern STEP_SEPARATOR = Pattern.compile("[/.]");
+    // Markup in a text, raw or escaped: a tag, a processing instruction or a comment. Its attributes are the
+    // markup's, not pairs of the text (seen in cases 133 and 143: an EventData element's xmlns and Name, an HTML
+    // body's id).
+    private static final Pattern MARKUP = Pattern.compile("<!--.*?-->|<[?!/]?[A-Za-z_][\\w:.-]*(?:\\s[^<>]*)?/?>"
+                                                          + "|&lt;[?!/]?[A-Za-z_][\\w:.-]*(?:\\s.*?)?/?&gt;",
+            Pattern.DOTALL);
     // A key=value pair, its value quoted or up to a space, comma, semicolon, ampersand or closing bracket; the
     // key may be bracketed with spaces round the equals sign (`[Remote ip = 10.0.0.1]`).
     private static final Pattern EQUALS_PAIR = Pattern.compile(
@@ -334,13 +340,14 @@ final class EvalGenericChecks {
         return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
-    // The pairs a text holds: key=value pairs, then JSON members; none in an address (one word holding a '?':
-    // its query is the address's, a value of its own).
-    private static List<Pair> pairs(final String text) {
+    // The pairs a text holds: key=value pairs, then JSON members, outside its markup (a tag's attributes are the
+    // tag's); none in an address (one word holding a '?': its query is the address's, a value of its own).
+    private static List<Pair> pairs(final String given) {
         final List<Pair> pairs = new ArrayList<>();
-        if (ADDRESS.matcher(text).matches()) {
+        if (ADDRESS.matcher(given).matches()) {
             return pairs;
         }
+        final String text = MARKUP.matcher(given).replaceAll(" ");
         final Matcher equals = EQUALS_PAIR.matcher(text);
         while (equals.find()) {
             pairs.add(new Pair(equals.group(1).strip(), unquoted(equals.group(2), equals.group(3),

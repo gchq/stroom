@@ -184,6 +184,24 @@ class TestEvalScore {
     }
 
     @Test
+    void markupsAttributesInATextAreNotPairsButPairsInItsTextAre() {
+        // Case 133: EventData's XML held as text, its xmlns and Data Names read as pairs left unread; case 143: an
+        // HTML body's attributes, raw and escaped.
+        final String held = event(TIME, "<TypeId>Process-Create</TypeId><Process><Action>Create</Action>"
+                                        + "<Data Name=\"EventData\" Value=\"&lt;EventData xmlns=&quot;"
+                                        + "http://schemas.example/event&quot;&gt; &lt;Data Name=&quot;SubjectUserName"
+                                        + "&quot;&gt;alice&lt;/Data&gt;&lt;/EventData&gt;\"/>"
+                                        + "<Data Name=\"Namespace\" Value=\"http://schemas.example/event\"/>"
+                                        + "<Data Name=\"Body\" Value=\"&lt;div&gt;&lt;at id=&quot;0&quot;&gt;Kate"
+                                        + "&lt;/at&gt; said &amp;lt;b class=&quot;x&quot;&amp;gt; user=omar "
+                                        + "ticket=4711&lt;/div&gt;\"/>"
+                                        + "<Data Name=\"user\" Value=\"omar\"/></Process>");
+
+        assertThat(EvalGenericChecks.unreadPairs(EvalScore.parsedEvents(List.of(held)))).singleElement().asString()
+                .startsWith("Process-Create: ticket=4711 in ");
+    }
+
+    @Test
     void distinctNamesHoldingOneAnotherAreNotOneFieldButASelectorAndItsAliasAre() {
         // auditd's ENRICHED AUID and ID hold the same user: two fields, "auid" merely holding "id" (case 140).
         final String enriched = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
