@@ -144,7 +144,7 @@ class TestE2eCoverage extends AbstractE2eTest {
         final List<Long> eventsFirst = ids(list(done, "streams").getFirst(), "events");
         assertThat(eventsFirst).as("processed: %s", done.get("streams")).isNotEmpty();
 
-        // ### 2. a CEF pipeline following it, from now on
+        // ### 2. a CEF pipeline following it, over the feed's Events so far
         final Map<String, Object> saved = agreed("draft_cef_mapping", args("stream_ids", eventsFirst,
                 "custom_keys", false, "topic", "arcsight", "build", BUILD, "name", FEED + "-CEF", "header",
                 Map.of("vendor", "Acme")));
@@ -158,9 +158,13 @@ class TestE2eCoverage extends AbstractE2eTest {
         final Map<String, Object> cefStep = stepSample(forwarding, eventsFirst);
         assertThat(cefStep.get("verdict")).as("the CEF pipeline steps clean (sending nothing): %s",
                 said(list(cefStep, "groups"))).isEqualTo("clean");
+        // Decided by the user (2026-12-02): a build's feed filter is a window of what the feed holds, ending now; a
+        // filter for streams to come (here, created after tomorrow) is refused, and made only at promotion.
         final String soon = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        assertThat(refusal("create_processor_filter", args("pipeline_uuid", forwarding, "feed", FEED,
+                "stream_type", "Events", "created_after", soon))).contains("is before created_after");
         agreed("create_processor_filter", args("pipeline_uuid", forwarding, "feed", FEED, "stream_type", "Events",
-                "created_after", soon));
+                "created_after", "2000-01-01T00:00:00.000Z"));
         // As FINDINGS has it (Processing and reprocessing): a CEF pipeline's filter is created disabled, for the
         // user to enable, and the processor Stroom made for it (which takes its first filter's flag) is enabled, so
         // enabling the filter is enough.

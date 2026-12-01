@@ -399,18 +399,16 @@ class TestE2eDiscovery extends AbstractE2eTest {
                         "@timestamp", obj("type", "date")));
         apply((String) agreedTemplate.get("dev_tools"));
 
-        // The existing streams by id, and what is sent from now on by feed.
+        // The existing streams by id. Decided by the user (2026-12-02): an indexing pipeline in a build takes stream
+        // ids only, never a feed (a feed filter there went on indexing what arrived); a stream sent afterwards is
+        // indexed by its id too, and only promotion makes a filter that goes on.
         indexStreams(pipeline, ids);
         final String since = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.SECONDS).toString();
-        final Map<String, Object> ongoing = agreed("create_processor_filter", args("pipeline_uuid", pipeline,
-                "feed", source, "stream_type", "Raw Events", "created_after", since));
+        assertThat(refusal("create_processor_filter", args("pipeline_uuid", pipeline, "feed", source,
+                "stream_type", "Raw Events", "created_after", since)))
+                .contains("An indexing pipeline in a build takes stream_ids only");
         final long later = upload(source, compact(LATER));
-        processAll();
-        assertThat(client.json("wait_for_processing", args("pipeline_uuid", pipeline, "stream_ids", List.of(later),
-                "expect_events", false, "filter_id", ongoing.get("filter_id"), "timeout_seconds", 10)))
-                .as("stream %s, sent afterwards, indexed by the feed filter", later)
-                .containsEntry("gate", "pass");
-        agreed("set_processor_filter_enabled", args("filter_id", ongoing.get("filter_id"), "enabled", false));
+        indexStreams(pipeline, List.of(later));
 
         // Every record, the drift absorbed.
         node.refresh(index);

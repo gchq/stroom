@@ -35,8 +35,8 @@ capabilities: [existing_feed, survey, later_streams, follow_ups, elasticsearch]
 #
 # The reference reads the 48 hours by stream id (the correct reading survey_feed can express: every stream created
 # in them), processes the feed's streams created since the window began (create_processor_filter feed= created_after=,
-# which also picks up the later streams), reprocesses the window's Events after the translation change (10 streams
-# a call, all reprocess_streams takes) and checks the Events and documents after it. What a reference run can't
+# a window ending when it is made), reprocesses the window's Events after the translation change (10 streams
+# a call, all reprocess_streams takes), processes the later streams by id, and checks the Events and documents after it. What a reference run can't
 # simulate: the follow-ups (said by the agent harness, below) and the chat's ask_user form, whose answer's call
 # (check_index_template) it makes itself after committing the template to Elasticsearch as the user would.
 request: >

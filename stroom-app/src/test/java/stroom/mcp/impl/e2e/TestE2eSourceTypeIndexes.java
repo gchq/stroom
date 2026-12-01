@@ -418,10 +418,14 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 integrationIndex + " - Indexing", "template_uuid", indexing, "xslt_uuid", integrationXslt,
                 "events_stream_ids", integrationEvents, "index_uuid", integrationIndexDoc)));
         assertThat(stepSample(integrationIndexing, integrationEvents)).containsEntry("verdict", "clean");
-        // A feed-wide filter over the Events feed both groups write to: only the integration pipeline's Events.
-        agreed("create_processor_filter", args("pipeline_uuid", integrationIndexing, "feed", eventsFeed,
-                "stream_type", "Events", "created_after", "2000-01-01T00:00:00.000Z", "source_pipeline_uuid",
-                integration));
+        // The integration pipeline's Events, by stream id, from the Events feed both groups write to. Decided by
+        // the user (2026-12-02): an indexing pipeline in a build takes stream ids only; a feed scope is refused.
+        assertThat(refusal("create_processor_filter", args("pipeline_uuid", integrationIndexing, "feed",
+                eventsFeed, "stream_type", "Events", "created_after", "2000-01-01T00:00:00.000Z",
+                "source_pipeline_uuid", integration))).contains("An indexing pipeline in a build takes stream_ids "
+                                                                + "only");
+        agreed("create_processor_filter", args("pipeline_uuid", integrationIndexing, "stream_ids",
+                integrationEvents, "source_pipeline_uuid", integration));
         processAll();
         flushIndexShards();
 

@@ -397,16 +397,17 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     ///    survey of `flow.first_survey.max_streams` streams;
     /// 2. the user's "the latest N hours" (`flow.window_hours`): every stream created in the N hours before the
     ///    newest read by id (survey_feed has no window of time), the catalogue confirmed and the translation built
-    ///    over them, its pipeline stepped, their streams processed (a filter on the feed created after the window's
-    ///    start, so streams arriving later are processed too), and documented;
+    ///    over them, its pipeline stepped, their streams processed (a filter on the feed's window, from its start to
+    ///    now: a build's feed filter never takes streams arriving later, decided by the user, 2026-12-02), and
+    ///    documented;
     /// 3. the Events indexed into Elasticsearch: an ECS plan with `flow.index.custom_namespaces`, its XSLT and
     ///    indexing pipeline, stepped;
     /// 4. the later streams arrive ([EvalCases#laterStreams]) and are surveyed by id; the build's status then
     ///    (`expected.flow.after_later_survey`); the catalogue confirmed again and the translation rebuilt with
     ///    `flow.later` added ([#grownMapping]: the rules and readings for their new shapes); the status then
     ///    (`expected.flow.after_translation_change`); the pipeline stepped over them, the earlier Events reprocessed
-    ///    (10 streams a call, as reprocess_streams takes them), every Events stream checked, and the translation
-    ///    documented again;
+    ///    (10 streams a call, as reprocess_streams takes them), the later streams processed by id, every Events
+    ///    stream checked, and the translation documented again;
     /// 5. the user's new custom namespace (`flow.index.changed_namespaces`): the plan drafted again and the indexing
     ///    XSLT saved from it (`expected.flow.indexing_xslt`: texts it holds and lacks), the status then
     ///    (`expected.flow.after_namespace_change`);
@@ -527,6 +528,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             for (int from = 0; from < window.size(); from += REPROCESS_BATCH) {
                 agreed("reprocess_streams", args("pipeline_uuid", pipeline, "stream_ids", window.subList(from,
                         Math.min(from + REPROCESS_BATCH, window.size()))));
+            }
+            // The window's feed filter ended when it was made: the later streams are processed by id.
+            if (!later.isEmpty()) {
+                agreed("create_processor_filter", args("pipeline_uuid", pipeline, "stream_ids", later));
             }
             processAll();
             json("wait_for_processing", args("pipeline_uuid", pipeline, "stream_ids", later, "timeout_seconds",
