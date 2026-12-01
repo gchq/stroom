@@ -122,6 +122,9 @@ class StroomBuildFacts implements BuildFacts {
     private final PipelineFeeds pipelineFeeds;
     private final ProcessingStatusTool processingStatus;
     private final SampleProfiling sampleProfiler;
+    // Tells Events made before their pipeline's code last changed: its own documents and the pipeline until
+    // injection gives the one that follows imports too.
+    private EventsFreshness freshness;
 
     @Inject
     StroomBuildFacts(final WriteGuard guard,
@@ -150,6 +153,16 @@ class StroomBuildFacts implements BuildFacts {
         this.pipelineFeeds = pipelineFeeds;
         this.processingStatus = processingStatus;
         this.sampleProfiler = sampleProfiler;
+        this.freshness = EventsFreshness.ofOwnDocuments(pipelineShapes, documentAccess);
+    }
+
+    /// How Events made before their pipeline's code last changed are told (set by injection; tests that make the
+    /// facts themselves read the pipeline's own documents only).
+    ///
+    /// @param freshness Tells old Events from current ones.
+    @Inject
+    void setFreshness(final EventsFreshness freshness) {
+        this.freshness = freshness;
     }
 
     /// Where the feeds' source type registries are found (set by injection; none in tests that make the facts
@@ -340,6 +353,11 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     @Override
+    public Optional<List<Long>> checkFailed(final Map<String, Object> pipeline) {
+        return buildRecords.checkFailed(ref(pipeline));
+    }
+
+    @Override
     public Optional<String> docName(final String type, final String uuid) {
         return documentAccess.findDocRef(uuid)
                 .filter(docRef -> type.equals(docRef.getType()))
@@ -359,25 +377,36 @@ class StroomBuildFacts implements BuildFacts {
                 .filter(meta -> meta.getParentMetaId() == null || !goneParents.contains(meta.getParentMetaId()))
                 .toList();
         List<Meta> current = live;
+        final List<Long> staleRaw = new ArrayList<>();
         final List<Meta> byBuild = live.stream()
                 .filter(meta -> translations.contains(meta.getPipelineUuid()))
                 .toList();
         if (!byBuild.isEmpty()) {
-            // Made since the pipeline's XSLT was last saved, if any were; else all the build's pipelines made.
-            final Map<String, Long> saved = new LinkedHashMap<>();
-            translations.forEach(uuid -> saved.put(uuid, codeSavedMs(uuid)));
-            final List<Meta> sinceCode = byBuild.stream()
-                    .filter(meta -> meta.getCreateMs() >= saved.getOrDefault(meta.getPipelineUuid(), 0L))
+            // Made since the pipeline's code last changed (EventsFreshness), and only those: older Events show what
+            // the old code wrote, so the plan's processing is to do again, by reprocessing their raw streams (seen
+            // in an eval: a TextConverter changed, the old Events still checked and documented as current).
+            final Map<String, Long> changed = new LinkedHashMap<>();
+            translations.forEach(uuid -> changed.put(uuid, freshness.codeChange(uuid).atMs()));
+            current = byBuild.stream()
+                    .filter(meta -> EventsFreshness.current(meta.getCreateMs(),
+                            changed.getOrDefault(meta.getPipelineUuid(), 0L)))
                     .toList();
-            current = sinceCode.isEmpty()
-                    ? byBuild
-                    : sinceCode;
+            final Set<Long> madeAnew = new HashSet<>();
+            current.forEach(meta -> madeAnew.add(meta.getParentMetaId()));
+            byBuild.stream()
+                    .filter(meta -> !EventsFreshness.current(meta.getCreateMs(),
+                            changed.getOrDefault(meta.getPipelineUuid(), 0L)))
+                    .map(Meta::getParentMetaId)
+                    .filter(Objects::nonNull)
+                    .filter(parent -> !madeAnew.contains(parent))
+                    .distinct()
+                    .forEach(staleRaw::add);
         }
         final Set<Long> kept = new TreeSet<>(current.stream().map(Meta::getId).toList());
         return new EventsStreams(current.stream().map(Meta::getId).toList(), all.stream()
                 .map(Meta::getId)
                 .filter(id -> !kept.contains(id))
-                .toList());
+                .toList(), staleRaw);
     }
 
     @Override
@@ -445,23 +474,6 @@ class StroomBuildFacts implements BuildFacts {
             }
         }
         return codes;
-    }
-
-    // When a pipeline's translation XSLTs were last saved, as milliseconds; 0 if they can't be read.
-    private long codeSavedMs(final String pipelineUuid) {
-        try {
-            return pipelineShapes.merged(pipelineUuid).translationDocs(pipelineUuid).stream()
-                    .map(MergedPipeline.TranslationDoc::doc)
-                    .filter(doc -> XsltDoc.TYPE.equals(doc.getType()))
-                    .mapToLong(doc -> documentAccess.read(doc, XsltDoc.class)
-                            .map(XsltDoc::getUpdateTimeMs)
-                            .orElse(0L))
-                    .max()
-                    .orElse(0L);
-        } catch (final RuntimeException e) {
-            LOGGER.debug("Unable to read the XSLTs of pipeline {}", pipelineUuid, e);
-            return 0L;
-        }
     }
 
     @Override

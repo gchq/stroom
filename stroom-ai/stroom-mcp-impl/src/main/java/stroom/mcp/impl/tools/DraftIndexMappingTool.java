@@ -356,7 +356,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final String indexName = required(call, INDEX_NAME_ARG);
         final List<Long> streamIds = StartOnboardingTool.streamIds(call, EVENTS_STREAM_IDS_ARG);
         if (ToolArgs.raw(call, CHANGES_ARG) != null) {
-            return amend(call, context, indexName, streamIds);
+            return withOldEvents(amend(call, context, indexName, streamIds), streamIds);
         }
         if (feedIndexes != null && IndexingArgs.discovery(call, DISCOVERY_ARG) == null) {
             // An aggregated feed's builds share one backend, kept in its registry.
@@ -404,7 +404,21 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                     : draft.convention) + "'; ask the user for an example index template (or an existing index to "
                                   + "follow), or a convention: get_field_conventions backend=elasticsearch");
         }
-        return planned(call, context, backend, indexName, streamIds, profiles, draft, pasted);
+        return withOldEvents(planned(call, context, backend, indexName, streamIds, profiles, draft, pasted),
+                streamIds);
+    }
+
+    // A plan drafted from Events their translation's code no longer writes is said, not refused: it is only read
+    // (decided by the user, 2026-12-01: refuse where a verdict is recorded, warn where Events are only read).
+    private Map<String, Object> withOldEvents(final Map<String, Object> result, final List<Long> streamIds) {
+        final Optional<String> old = inputs.oldEvents(streamIds, "draft_index_mapping again over the new Events "
+                                                                 + "streams, as their paths may differ");
+        if (old.isEmpty()) {
+            return result;
+        }
+        final Map<String, Object> said = new LinkedHashMap<>(result);
+        said.put("old_events", old.get());
+        return said;
     }
 
     // Elasticsearch without an example: the user is asked how fields are named, or confirms drafting from a

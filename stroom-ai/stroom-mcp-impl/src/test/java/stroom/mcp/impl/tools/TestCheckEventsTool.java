@@ -27,6 +27,7 @@ import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
@@ -161,6 +162,51 @@ class TestCheckEventsTool {
     }
 
     @Test
+    void eventsOlderThanThePipelinesCodeAreRefusedNamingTheReprocess() {
+        // Decided by the user (2026-12-01), seen in eval 142: the TextConverter changed after processing, and
+        // check_events passed the old Events, recording the new code as validated.
+        inBuildWithCode(5_000L);
+        streamsFrom(P.getUuid());
+        Mockito.when(streamReader.meta(42L)).thenReturn(Meta.builder().id(42L).typeName("Events").parentDataId(7L)
+                .pipelineUuid(P.getUuid()).createMs(4_000L).build());
+        valid(true, SYSTEM_ID);
+        tool.setFreshness(() -> new EventsFreshness(world.pipelineShapes, world.documentAccess, null, world::guard,
+                () -> streamReader));
+
+        final ToolResult result = tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("stream_ids", List.of(42)), false)), BuildToolCalls.context());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).startsWith("Nothing checked: Events stream(s) [42] of pipeline 'Acme' were made "
+                                             + "before its code last changed")
+                .contains("reprocess_streams pipeline_uuid=p stream_ids=[7]");
+        assertThat(world.records().validated(P)).isFalse();
+
+        // Made since the change: checked and recorded.
+        Mockito.when(streamReader.meta(42L)).thenReturn(Meta.builder().id(42L).typeName("Events").parentDataId(7L)
+                .pipelineUuid(P.getUuid()).createMs(6_000L).build());
+        assertThat(call(Map.of("stream_ids", List.of(42))).get("ok")).isEqualTo(true);
+        assertThat(world.records().validated(P)).isTrue();
+    }
+
+    @Test
+    void aFailedCheckIsRecordedUntilACheckOfTheSameCodePasses() {
+        inBuildWithCode(5_000L);
+        streamsFrom(P.getUuid());
+        valid(false, SYSTEM_ID);
+
+        final Map<String, Object> failed = call(Map.of("stream_ids", List.of(42)));
+
+        assertThat(failed.get("ok")).isEqualTo(false);
+        assertThat(String.valueOf(failed.get("indexing_held"))).contains("'Acme'");
+        assertThat(world.records().checkFailed(P)).contains(List.of(42L));
+
+        valid(true, SYSTEM_ID);
+        call(Map.of("stream_ids", List.of(42)));
+        assertThat(world.records().checkFailed(P)).isEmpty();
+    }
+
+    @Test
     void eventsOfAPipelineOutsideABuildAreNotRecorded() {
         PipelineLayers.given(world.pipelineService, P.getUuid(), PipelineLayers.of(PipelineLayers.layer(P.getUuid())
                 .chain("xsltFilter", "XSLTFilter")));
@@ -185,6 +231,17 @@ class TestCheckEventsTool {
 
         assertThat(result.isError()).isTrue();
         assertThat(result.text()).isEqualTo("Events XML is not well-formed XML: oops");
+    }
+
+    // The build's pipeline P, its XSLT saved at this time.
+    private void inBuildWithCode(final long xsltSavedMs) {
+        final DocRef xslt = new DocRef(XsltDoc.TYPE, "x", "Acme-Translation");
+        PipelineLayers.given(world.pipelineService, P.getUuid(), PipelineLayers.of(PipelineLayers.layer(P.getUuid())
+                .chain("xsltFilter", "XSLTFilter", "streamAppender", "StreamAppender")
+                .property("xsltFilter", "xslt", xslt)));
+        world.inBuild("acme-v1", PipelineDoc.TYPE, P.getName(), P.getUuid());
+        world.docs.put("x", XsltDoc.builder().uuid("x").name(xslt.getName()).data("<xsl:stylesheet/>")
+                .updateTimeMs(xsltSavedMs).build());
     }
 
     private void streamsFrom(final String pipelineUuid) {

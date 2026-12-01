@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -77,6 +78,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
     private final EventVersions eventVersions;
     // What a check covered of each feed of a build of several; none in tests that make the tool themselves.
     private Provider<FeedCoverage> coverageProvider;
+    // Tells Events made before their pipeline's code last changed; none in tests that make the tool themselves.
+    private Provider<EventsFreshness> freshnessProvider;
 
     /// @param eventChecks    Validates events against the schemas this Stroom holds.
     /// @param eventStreams   Reads the events of streams.
@@ -109,6 +112,15 @@ class CheckEventsTool extends AbstractBuiltInTool {
     @Inject
     void setCoverage(final Provider<FeedCoverage> coverage) {
         this.coverageProvider = coverage;
+    }
+
+    /// How Events made before their pipeline's code last changed are told (set by injection; none in tests that make
+    /// the tool themselves).
+    ///
+    /// @param freshness Tells old Events from current ones.
+    @Inject
+    void setFreshness(final Provider<EventsFreshness> freshness) {
+        this.freshnessProvider = freshness;
     }
 
     @Override
@@ -245,6 +257,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
     private Map<String, Object> checkStreams(final ToolCallContext context,
                                              final List<Long> streamIds,
                                              final String schemaVersion) {
+        refuseOld(streamIds);
         final Map<String, Object> result = checkRead(streamIds, schemaVersion, MAX_RECORDS,
                 eventVersions.chosenDocs(context, null));
         if (coverageProvider != null) {
@@ -260,6 +273,21 @@ class CheckEventsTool extends AbstractBuiltInTool {
                 });
             }
             coverageProvider.get().ofStreams(streamIds, records).ifPresent(found -> result.put(BY_FEED, found));
+        }
+        if (!Boolean.TRUE.equals(result.get("ok"))) {
+            // Indexing these Events is refused until a check of this code passes (decided by the user, 2026-12-01).
+            final List<String> held = new ArrayList<>();
+            for (final DocRef pipeline : writers(streamIds)) {
+                if (buildRecords.recordCheckFailed(pipeline, streamIds)) {
+                    held.add(pipeline.getName());
+                }
+            }
+            if (!held.isEmpty()) {
+                result.put("indexing_held", "Indexing the Events of " + ToolText.list(held.stream()
+                        .map(name -> "'" + name + "'").toList()) + " is refused until check_events passes for "
+                                            + "them: fix the translation, step it clean, reprocess_streams, then "
+                                            + "check_events over the new Events.");
+            }
         }
         if (Boolean.TRUE.equals(result.get("ok"))) {
             final List<DocRef> recorded = recordValidated(streamIds);
@@ -318,6 +346,32 @@ class CheckEventsTool extends AbstractBuiltInTool {
     /// @param streamIds Events streams.
     /// @return The pipelines recorded, by UUID.
     List<DocRef> recordValidated(final List<Long> streamIds) {
+        final List<DocRef> recorded = new ArrayList<>();
+        for (final DocRef pipeline : writers(streamIds)) {
+            if (buildRecords.recordPassed(pipeline, BuildRecords.VALIDATED, null, null).filter("recorded"::equals)
+                    .isPresent()) {
+                recorded.add(pipeline);
+            }
+        }
+        return recorded;
+    }
+
+    // Events of the build's pipelines made before their code last changed are refused (decided by the user,
+    // 2026-12-01): a pass would be recorded for code that never wrote them (seen in eval 142: a TextConverter
+    // changed, the old Events checked and the plan went on as validated).
+    private void refuseOld(final List<Long> streamIds) {
+        if (freshnessProvider == null) {
+            return;
+        }
+        final Optional<String> old = freshnessProvider.get().oldSaid(streamIds,
+                "check_events over the new Events streams it lists");
+        if (old.isPresent()) {
+            throw new ToolRefusal("Nothing checked: " + old.get());
+        }
+    }
+
+    // The pipelines that wrote these streams, by UUID.
+    private List<DocRef> writers(final List<Long> streamIds) {
         final Set<String> pipelineUuids = new TreeSet<>();
         for (final Long streamId : streamIds) {
             streamReader.metaRow(streamId)
@@ -326,15 +380,12 @@ class CheckEventsTool extends AbstractBuiltInTool {
                     .filter(Objects::nonNull)
                     .ifPresent(pipelineUuids::add);
         }
-        final List<DocRef> recorded = new ArrayList<>();
+        final List<DocRef> found = new ArrayList<>();
         for (final String uuid : pipelineUuids) {
-            final Optional<DocRef> pipeline = documentAccess.findDocRef(uuid)
-                    .filter(docRef -> PipelineDoc.TYPE.equals(docRef.getType()));
-            if (pipeline.isPresent() && buildRecords.recordPassed(pipeline.get(), BuildRecords.VALIDATED, null,
-                    null).filter("recorded"::equals).isPresent()) {
-                recorded.add(pipeline.get());
-            }
+            documentAccess.findDocRef(uuid)
+                    .filter(docRef -> PipelineDoc.TYPE.equals(docRef.getType()))
+                    .ifPresent(found::add);
         }
-        return recorded;
+        return found;
     }
 }

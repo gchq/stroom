@@ -36,6 +36,7 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -98,6 +99,24 @@ class TestVerifyIndexTool {
     // A user who agrees in every form.
     private ToolCallContext agreeing() {
         return world.forms(question -> Map.of("value", true));
+    }
+
+    @Test
+    void eventsOlderThanTheirTranslationsCodeAreRefusedAndNothingRecorded() {
+        // Decided by the user (2026-12-01): a verification is recorded for the indexing pipeline, so never over
+        // Events the translation's code no longer writes.
+        index(true);
+        final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);
+        Mockito.when(freshness.oldSaid(Mockito.eq(List.of(6L)), Mockito.anyString())).thenReturn(Optional.of(
+                "Events stream(s) [6] of pipeline 'ACME-Events' were made before its code last changed"));
+        tool.setFreshness(() -> freshness);
+
+        final ToolResult result = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME, args("")),
+                IndexingWorld.noForms());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).startsWith("Nothing verified: Events stream(s) [6]");
+        Mockito.verifyNoInteractions(indexSearches);
     }
 
     @Test

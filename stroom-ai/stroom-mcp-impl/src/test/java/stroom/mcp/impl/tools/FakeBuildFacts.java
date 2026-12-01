@@ -44,6 +44,8 @@ final class FakeBuildFacts implements BuildFacts {
     // Streams deleted since (an Events reprocess deletes the Events it replaces).
     Set<Long> goneStreams = Set.of();
     boolean validated;
+    // The Events of the last check_events that failed for the current code (null: none recorded).
+    List<Long> checkFailed;
     List<Long> ownRaw = List.of();
     // Raw Reference sample streams of the build's own feed.
     List<Long> ownRawReference = List.of();
@@ -54,6 +56,8 @@ final class FakeBuildFacts implements BuildFacts {
     Map<String, List<String>> referencedFeeds = new LinkedHashMap<>();
     List<Long> events = List.of();
     List<Long> eventsLeftOut = List.of();
+    // Raw streams whose Events the build's pipeline made before its code last changed.
+    List<Long> staleRaw = List.of();
     Map<String, List<Long>> unmapped = new LinkedHashMap<>();
     // Whether the source is catalogued (catalogued unless a test says not).
     boolean catalogued = true;
@@ -223,13 +227,18 @@ final class FakeBuildFacts implements BuildFacts {
     }
 
     @Override
+    public Optional<List<Long>> checkFailed(final Map<String, Object> pipeline) {
+        return Optional.ofNullable(checkFailed);
+    }
+
+    @Override
     public Optional<String> docName(final String type, final String uuid) {
         return Optional.of(names.getOrDefault(uuid, uuid));
     }
 
     @Override
     public EventsStreams eventsStreams(final Map<String, Object> feed, final List<String> translations) {
-        return new EventsStreams(events, eventsLeftOut);
+        return new EventsStreams(events, eventsLeftOut, staleRaw);
     }
 
     @Override

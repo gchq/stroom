@@ -423,6 +423,52 @@ class TestCreateProcessorFilterTool {
     }
 
     @Test
+    void indexingIsRefusedWhileCheckEventsFailsTheEventsItWouldIndex() {
+        // Decided by the user (2026-12-01), seen in eval 140: the agent went on to index after check_events reported
+        // ok: false twice.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        assertThat(w.world.records().recordCheckFailed(EV, List.of(6L))).isTrue();
+
+        final CreateProcessorFilterTool tool = w.createTool();
+        tool.setHolds(this::holds);
+        final ToolResult result = tool.execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
+                        "source_pipeline_uuid", "ev"))), ProcessingWorld.context());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).startsWith("Nothing indexed: check_events reported ok: false for the Events of "
+                                             + "'Acme-Events' (check_events over [6])")
+                .contains("reprocess_streams");
+        assertThat(w.created).isEmpty();
+        // The same from reprocess_streams, for an indexing pipeline.
+        w.idFilter("p1", 3, 6);
+        final ReprocessStreamsTool reprocess = w.reprocessTool();
+        reprocess.setHolds(this::holds);
+        assertThat(reprocess.execute(BuildToolCalls.call(ReprocessStreamsTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
+                        "source_pipeline_uuid", "ev"))), ProcessingWorld.context()).text())
+                .startsWith("Nothing indexed");
+    }
+
+    @Test
+    void anEventsPipelinesOwnRunIsNotHeldByItsFailedCheck() {
+        // The hold is on indexing: the translation is reprocessed to fix what failed.
+        translationInBuild(true);
+        w.stream(6, "ACME", "Raw Events", null, null);
+        w.world.records().recordCheckFailed(P1, List.of(9L));
+
+        final CreateProcessorFilterTool tool = w.createTool();
+        tool.setHolds(this::holds);
+
+        assertThat(holds().heldRun(P1, List.of(6L))).isEmpty();
+    }
+
+    private IndexingHolds holds() {
+        return new IndexingHolds(w.world.records(), w.feeds.streamReader, w.world.documentAccess, w.world.guard(),
+                w.world.pipelineShapes);
+    }
+
+    @Test
     void indexingFilterOnlySelectsEventsFromTheSourceEventsPipeline() {
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         w.stream(7, "ACME-EVENTS", "Events", "ev", 4L);

@@ -230,7 +230,7 @@ public class BuildPlan {
     private static final String DOCUMENTATION = "<the documentation, from the documentation guide>";
     // The steps whose call depends on how processing stands, as step:processing.
     private static final Set<String> CALLS = Set.of("pipeline:version", "stepped:surveyed", "stepped:copied",
-            "processed:disabled", "processed:running", "index_template:unstepped", "indexed:disabled",
+            "processed:disabled", "processed:running", "processed:stale", "validated:failed", "index_template:unstepped", "indexed:disabled",
             "indexed:unstepped", "indexed:running", "indexed:no_index", "indexed:finished", "documented:edited",
             "feed:reference", "samples:reference", "reference_processed:disabled", "reference_processed:running",
             "stepped:no_reference", "index:discovery", "translation:redraft", CATALOGUE + ":offer",
@@ -1097,6 +1097,8 @@ public class BuildPlan {
         }
         final List<Long> events = new ArrayList<>();
         final List<Long> eventsLeftOut = new ArrayList<>();
+        // Raw streams whose Events the build's pipelines made before their code last changed: to reprocess.
+        final List<Long> staleRaw = new ArrayList<>();
         final List<String> translations = pipelines.stream()
                 .filter(p -> "translation".equals(p.get("stage")))
                 .map(BuildPlan::uuid)
@@ -1105,6 +1107,7 @@ public class BuildPlan {
             final BuildFacts.EventsStreams found = facts.eventsStreams(feed, translations);
             events.addAll(found.current());
             eventsLeftOut.addAll(found.leftOut());
+            staleRaw.addAll(found.staleRaw());
         });
         // Fields processing reported as read by no rule, not yet mapped or left out (asked for by the user: the build
         // doesn't go on with them silently unmapped).
@@ -1219,7 +1222,9 @@ public class BuildPlan {
                         : null
                 : (Boolean) (JsonValues.truthy(survey.get("saturated")) && perFeed.unsurveyed().isEmpty()
                              && perFeed.uncovered().isEmpty()));
-        done.put("processed", !events.isEmpty());
+        // Not while any of the build's Events were made before its code last changed and not made anew since: the
+        // plan's next step after a translation change is the reprocess (decided by the user, 2026-12-01).
+        done.put("processed", !events.isEmpty() && staleRaw.isEmpty());
         done.put("unmapped", !events.isEmpty() && unmapped.isEmpty());
         done.put("validated", !translation.isEmpty() && translation.stream().allMatch(facts::validated));
         done.put("documented", !translation.isEmpty() && allNamed(translation, documented) && !stale);
@@ -1299,6 +1304,14 @@ public class BuildPlan {
             // first.
             indexing = first(indexing, unstepped);
             processing = "unstepped";
+        } else if ("validated".equals(nextStep) && translation.stream().anyMatch(p -> facts.checkFailed(p)
+                .isPresent())) {
+            // check_events reported ok: false for the current code: the translation is fixed and its Events made
+            // anew before another check, and indexing is refused until one passes (decided by the user, 2026-12-01).
+            processing = "failed";
+        } else if ("processed".equals(nextStep) && !translation.isEmpty() && !staleRaw.isEmpty()) {
+            // Processed before the code last changed: those raw streams reprocessed, so their Events show it.
+            processing = "stale";
         } else if ("processed".equals(nextStep) && !translation.isEmpty()) {
             // Its filter made, disabled until the user enables it (asked for by the user): wait for them, then for it.
             final List<Map<String, Object>> filters = facts.processingFilters(uuid(translation.getFirst()));
@@ -1482,7 +1495,9 @@ public class BuildPlan {
                 : COVERED.equals(nextStep)
                         ? perFeed.first(perFeed.uncovered(), perFeed.first(perFeed.unsurveyed(), sources))
                         : sources;
-        final CallArgs args = new CallArgs(build, names(of(byType, FeedDoc.TYPE)), rawIds, eventsIds,
+        final CallArgs args = new CallArgs(build, names(of(byType, FeedDoc.TYPE)), "stale".equals(processing)
+                ? staleRaw.subList(0, Math.min(ProcessorFilterWrites.MAX_REPROCESS_STREAMS, staleRaw.size()))
+                : rawIds, eventsIds,
                 translation.isEmpty()
                         ? null
                         : uuid(translation.getFirst()),
@@ -1644,13 +1659,16 @@ public class BuildPlan {
         return new FeedSurveys(feeds, surveyedFeeds, unsurveyed, uncovered);
     }
 
-    // An events pipeline documented before its XSLT was saved again: stepping is to do again, and its documentation
-    // after it (seen in chat 192: the doc described the XSLT the save replaced, and nothing said so).
+    // An events pipeline documented before its XSLT was saved again: stepping is to do again, then the reprocess and
+    // check of its Events, and its documentation after them (seen in chat 192: the doc described the XSLT the save
+    // replaced, and nothing said so; decided by the user 2026-12-01: step, reprocess, check_events, then docs, as
+    // the documentation is written from the Events).
     private static String documentationAfterStep(final String nextStep,
                                                  final List<Map<String, Object>> translation,
                                                  final Set<String> documented) {
         return "stepped".equals(nextStep) && !translation.isEmpty() && allNamed(translation, documented)
-                ? "; then update its documentation (write_documentation change=<what changed>): it was written "
+                ? "; then reprocess its streams (reprocess_streams) and check_events over the new Events, and only "
+                  + "then update its documentation (write_documentation change=<what changed>): it was written "
                   + "before the XSLT was saved again, and describes the XSLT as it was"
                 : "";
     }
@@ -1809,6 +1827,10 @@ public class BuildPlan {
                     + scopeSaid(args.scope()));
             case "processed" -> call("create_processor_filter", args("pipeline_uuid", tr, "stream_ids", raw),
                     APPROVE + "; then wait_for_processing with its filter_id, and check_events");
+            case "processed:stale" -> call(ReprocessStreamsTool.NAME, args("pipeline_uuid", tr, "stream_ids", raw),
+                    "its Events were made before the translation's code last changed: " + APPROVE + "; then "
+                    + "wait_for_processing with its filter_id, check_events over the new Events, and then the "
+                    + "documentation");
             case "processed:disabled" -> call("wait_for_processing", args("pipeline_uuid", tr, "stream_ids", raw),
                     "only once the user says they enabled its filter (" + ASK + "); then check_events");
             case "processed:running" -> call("wait_for_processing", args("pipeline_uuid", tr, "stream_ids", raw),
@@ -1822,6 +1844,11 @@ public class BuildPlan {
             case "validated" -> call("check_events", args("stream_ids", orElse(events,
                             "<the Events streams wait_for_processing gave>")),
                     "the server reads the Events itself: never read them back to send them");
+            case "validated:failed" -> call("build_translation_xslt", args("uuid", "<the translation XSLT's uuid>",
+                            "changes", "<what fixes the failures check_events reported>"),
+                    "check_events reported ok: false for the Events of the current code: fix the translation, "
+                    + "step_sample until clean, reprocess_streams, then check_events over the new Events. "
+                    + "Indexing is refused until it passes");
             case "documented" -> call("write_documentation", args("build", build, "pipeline_uuid", tr, "stream_ids",
                     raw, "markdown", DOCUMENTATION), "the Field mapping section is generated");
             case "feed:reference" -> call("create_feed", args("build", build, "name",

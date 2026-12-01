@@ -253,6 +253,53 @@ class TestStroomBuildFacts {
     }
 
     @Test
+    void eventsMadeBeforeAnyCodeChangeAreNotCurrentAndTheirRawStreamsAreToReprocess() {
+        // Seen in eval 142: the TextConverter changed after processing, the XSLT not; the old Events were taken as
+        // current (only the XSLT's save was compared, and with none since, every Events of the build's pipeline
+        // was used), so check_events and the documentation went on over what the old code wrote.
+        final BuildWorld world = new BuildWorld();
+        final DocRef xslt = new DocRef(XsltDoc.TYPE, "x1", "ACME-Translation");
+        final DocRef converter = new DocRef(TextConverterDoc.TYPE, "tc1", "ACME-CSV");
+        PipelineLayers.given(world.pipelineService, "events", PipelineLayers.of(PipelineLayers.layer("events")
+                .chain("Source", "Source", "dsParser", "DSParser", "translationFilter", "XSLTFilter",
+                        "streamAppender", "StreamAppender")
+                .property("dsParser", "textConverter", converter)
+                .property("translationFilter", "xslt", xslt)
+                .property("streamAppender", "streamType", "Events")));
+        final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
+        Mockito.when(documentAccess.read(Mockito.any(DocRef.class), Mockito.eq(PipelineDoc.class)))
+                .thenReturn(Optional.empty());
+        Mockito.when(documentAccess.read(xslt, XsltDoc.class)).thenReturn(Optional.of(XsltDoc.builder()
+                .uuid("x1").name("ACME-Translation").updateTimeMs(1_000L).build()));
+        Mockito.when(documentAccess.read(converter, TextConverterDoc.class)).thenReturn(Optional.of(
+                TextConverterDoc.builder()
+                .uuid("tc1").name("ACME-CSV").updateTimeMs(8_000L).build()));
+        final StreamReader streamReader = Mockito.mock(StreamReader.class);
+        Mockito.when(streamReader.meta(Mockito.anyLong())).thenAnswer(inv -> raw(inv.getArgument(0),
+                Status.UNLOCKED));
+        Mockito.when(streamReader.find(Mockito.any(), Mockito.anyInt(), Mockito.anyBoolean()))
+                .thenReturn(new ResultPage<>(List.of(events(13, 2, "events", 6_000), events(12, 3, "events",
+                        5_000))));
+        final StroomBuildFacts facts = new StroomBuildFacts(null, null, documentAccess, streamReader,
+                world.pipelineShapes, null, null, null, null, null, null, null, null);
+
+        final BuildFacts.EventsStreams found = facts.eventsStreams(Map.of("name", "ACME-TEST"), List.of("events"));
+
+        assertThat(found.current()).isEmpty();
+        assertThat(found.leftOut()).containsExactly(13L, 12L);
+        assertThat(found.staleRaw()).containsExactly(2L, 3L);
+
+        // One raw stream made anew since: its Events current, the other still to reprocess.
+        Mockito.when(streamReader.find(Mockito.any(), Mockito.anyInt(), Mockito.anyBoolean()))
+                .thenReturn(new ResultPage<>(List.of(events(14, 2, "events", 9_000), events(12, 3, "events",
+                        5_000))));
+        final BuildFacts.EventsStreams partly = facts.eventsStreams(Map.of("name", "ACME-TEST"),
+                List.of("events"));
+        assertThat(partly.current()).containsExactly(14L);
+        assertThat(partly.staleRaw()).containsExactly(3L);
+    }
+
+    @Test
     void theFieldsProcessingReportedAsReadByNoRuleAreThoseTheXsltDoesNotNameNow() throws IOException {
         // Asked for by the user: a build doesn't go on with fields silently unmapped. Found from the Events streams'
         // parents, so a build working from an existing feed is covered too.

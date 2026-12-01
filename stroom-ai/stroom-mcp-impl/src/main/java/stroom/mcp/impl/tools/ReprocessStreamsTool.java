@@ -35,6 +35,7 @@ import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,6 +67,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
     private final Consent consent;
     private final BuildPlan plan;
     private final BuildRecords buildRecords;
+    // Indexing held while check_events fails its Events; none in tests that make the tool themselves.
+    private Provider<IndexingHolds> holdsProvider;
 
     @Inject
     ReprocessStreamsTool(final ProcessorFilterWrites filterWrites,
@@ -86,6 +89,12 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         this.consent = consent;
         this.plan = plan;
         this.buildRecords = buildRecords;
+    }
+
+    /// @param holds Holds indexing while check_events reports `ok: false` for the Events it would index.
+    @Inject
+    void setHolds(final Provider<IndexingHolds> holds) {
+        this.holdsProvider = holds;
     }
 
     @Override
@@ -191,6 +200,12 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                                   + "recorded: step_sample (or step_records) over the streams until the verdict is "
                                   + "clean, then reprocess. A change to its XSLT or converter since the last clean "
                                   + "step needs stepping again." + clean.said());
+        }
+        // As create_processor_filter: not while check_events reports ok: false for the Events it would index.
+        if (holdsProvider != null) {
+            holdsProvider.get().heldRun(ref, streamIds).ifPresent(held -> {
+                throw new ToolRefusal(held);
+            });
         }
         final Map<String, Object> destination = agreements.elasticDestination(pipelineUuid).orElse(null);
         final List<ProcessorFilter> filters = filterWrites.filters(ref);

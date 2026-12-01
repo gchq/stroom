@@ -67,6 +67,13 @@ interface BuildFacts {
     /// @return The mapping kept in its description, or empty (none kept, or it can't be read).
     Optional<KeptMapping.Kept> xsltMapping(String xsltUuid);
 
+    /// @param pipeline An events pipeline of the build.
+    /// @return The Events streams of the last check_events that reported `ok: false` for its current code
+    /// ([BuildRecords#checkFailed]); empty when none is recorded.
+    default Optional<List<Long>> checkFailed(final Map<String, Object> pipeline) {
+        return Optional.empty();
+    }
+
     /// @param pipelineUuid A pipeline.
     /// @return Its stage and parser.
     /// @throws PipelineUnreadableException if Stroom can't load it.
@@ -263,10 +270,18 @@ interface BuildFacts {
 
     /// A feed's Events streams for the plan.
     ///
-    /// @param current The ids of those showing what the translation writes now.
-    /// @param leftOut The ids of the others: made from a raw stream since deleted, by another pipeline, or before the
-    ///                XSLT was last saved.
-    record EventsStreams(List<Long> current, List<Long> leftOut) {
+    /// @param current  The ids of those showing what the translation writes now: made since its code last changed
+    ///                 ([EventsFreshness]).
+    /// @param leftOut  The ids of the others: made from a raw stream since deleted, by another pipeline, or before
+    ///                 the code last changed.
+    /// @param staleRaw The raw streams whose Events the build's pipelines made before their code last changed, and
+    ///                 none since: to reprocess.
+    record EventsStreams(List<Long> current, List<Long> leftOut, List<Long> staleRaw) {
 
+        /// @param current The ids of those showing what the translation writes now.
+        /// @param leftOut The ids of the others.
+        EventsStreams(final List<Long> current, final List<Long> leftOut) {
+            this(current, leftOut, List.of());
+        }
     }
 }

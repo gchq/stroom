@@ -1,0 +1,148 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.docref.DocRef;
+import stroom.docstore.api.DocFinder;
+import stroom.meta.shared.Meta;
+import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.TextConverterDoc;
+import stroom.pipeline.shared.XsltDoc;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// Whether Events show what their pipeline's code writes now: made after the latest save of the pipeline, its own
+/// XSLTs and text converters, and the XSLTs those import.
+class TestEventsFreshness {
+
+    private static final DocRef XSLT = new DocRef(XsltDoc.TYPE, "x", "ACME-Translation");
+    private static final DocRef CONVERTER = new DocRef(TextConverterDoc.TYPE, "tc", "ACME-CSV");
+    private static final String COMMON = "ACME - Common";
+
+    private final BuildWorld world = new BuildWorld();
+    private final StreamReader streamReader = Mockito.mock(StreamReader.class);
+    private final DocFinder docFinder = Mockito.mock(DocFinder.class);
+    private final EventsFreshness freshness = new EventsFreshness(world.pipelineShapes, world.documentAccess,
+            () -> docFinder, world::guard, () -> streamReader);
+
+    @Test
+    void theLastCodeChangeIsTheLatestSaveOfAnyDocumentThePipelineRuns() {
+        eventsPipeline(1_000L, 2_000L, 3_000L, 0L);
+
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(3_000L);
+        assertThat(freshness.codeChange("ev").what()).isEqualTo("TextConverter 'ACME-CSV'");
+    }
+
+    @Test
+    void aSaveOfAnImportedXsltIsAChangeOfThePipelinesCode() {
+        // The XSLT pulls in the group's common module: a change there changes what the pipeline writes.
+        eventsPipeline(1_000L, 2_000L, 2_000L, 9_000L);
+
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(9_000L);
+        assertThat(freshness.codeChange("ev").what()).isEqualTo("imported XSLT '" + COMMON + "'");
+        // Without the import closure (the plan's facts in tests), only the pipeline's own documents count.
+        assertThat(EventsFreshness.ofOwnDocuments(world.pipelineShapes, world.documentAccess).codeChange("ev")
+                .atMs()).isEqualTo(2_000L);
+    }
+
+    @Test
+    void eventsMadeBeforeTheLastChangeAreOldAndSayTheReprocessToRun() {
+        eventsPipeline(1_000L, 2_000L, 3_000L, 0L);
+        events(41L, 7L, "ev", 2_500L);
+        events(42L, 8L, "ev", 3_000L);
+
+        final List<EventsFreshness.Old> old = freshness.old(List.of(41L, 42L));
+
+        // Made at the change: current. Made before it: old.
+        assertThat(old).extracting(EventsFreshness.Old::stream).containsExactly(41L);
+        assertThat(freshness.said(old, "check_events over the new Events streams")).hasValueSatisfying(said ->
+                assertThat(said)
+                        .contains("Events stream(s) [41] of pipeline 'ACME-Events' were made before its code last "
+                                  + "changed (TextConverter 'ACME-CSV' saved 1970-01-01T00:00:03Z)")
+                        .contains("reprocess_streams pipeline_uuid=ev stream_ids=[7]")
+                        .endsWith("then check_events over the new Events streams."));
+        assertThat(freshness.oldSaid(List.of(42L), "x")).isEmpty();
+    }
+
+    @Test
+    void eventsOfAPipelineOutsideABuildAreNeverOld() {
+        // A production pipeline's Events are not the build's to make again.
+        PipelineLayers.given(world.pipelineService, "prod", PipelineLayers.of(PipelineLayers.layer("prod")
+                .chain("translationFilter", "XSLTFilter")
+                .property("translationFilter", "xslt", XSLT)));
+        world.add(PipelineDoc.TYPE, "ACME-Prod", world.folder("System/Feeds").uuid, "prod");
+        world.docs.put("x", XsltDoc.builder().uuid("x").name(XSLT.getName()).updateTimeMs(5_000L).build());
+        events(43L, 7L, "prod", 1_000L);
+
+        assertThat(freshness.old(List.of(43L))).isEmpty();
+    }
+
+    @Test
+    void streamsThatCantBeReadOrNoPipelineMadeAreLeftOut() {
+        eventsPipeline(1_000L, 2_000L, 3_000L, 0L);
+        Mockito.when(streamReader.meta(50L)).thenThrow(new IllegalStateException("gone"));
+        Mockito.when(streamReader.meta(51L)).thenReturn(Meta.builder().id(51L).typeName("Events").createMs(1L)
+                .build());
+
+        assertThat(freshness.old(List.of(50L, 51L))).isEmpty();
+        assertThat(freshness.old(List.of())).isEmpty();
+        assertThat(freshness.said(List.of(), "x")).isEmpty();
+    }
+
+    @Test
+    void aPipelineThatCantBeReadHasNoKnownChange() {
+        assertThat(freshness.codeChange("missing")).isEqualTo(EventsFreshness.CodeChange.NONE);
+        assertThat(EventsFreshness.current(5L, 0L)).isTrue();
+        assertThat(EventsFreshness.current(5L, 5L)).isTrue();
+        assertThat(EventsFreshness.current(4L, 5L)).isFalse();
+    }
+
+    // The build's events pipeline, its documents saved at these times (an imported module only when its time isn't
+    // 0).
+    private void eventsPipeline(final long pipelineMs, final long xsltMs, final long converterMs, final long commonMs) {
+        PipelineLayers.given(world.pipelineService, "ev", PipelineLayers.of(PipelineLayers.layer("ev")
+                .chain("dsParser", "DSParser", "translationFilter", "XSLTFilter")
+                .property("dsParser", "textConverter", CONVERTER)
+                .property("translationFilter", "xslt", XSLT)));
+        world.inBuild("b", PipelineDoc.TYPE, "ACME-Events", "ev");
+        world.docs.put("ev", PipelineDoc.builder().uuid("ev").name("ACME-Events").updateTimeMs(pipelineMs).build());
+        final String code = commonMs == 0L
+                ? "<xsl:stylesheet/>"
+                : "<xsl:stylesheet><xsl:import href=\"" + COMMON + "\"/></xsl:stylesheet>";
+        world.docs.put("x", XsltDoc.builder().uuid("x").name(XSLT.getName()).data(code).updateTimeMs(xsltMs)
+                .build());
+        world.docs.put("tc", TextConverterDoc.builder().uuid("tc").name(CONVERTER.getName()).updateTimeMs(converterMs)
+                .build());
+        if (commonMs != 0L) {
+            final DocRef common = new DocRef(XsltDoc.TYPE, "common", COMMON);
+            Mockito.when(docFinder.findByName(XsltDoc.TYPE, COMMON, false)).thenReturn(List.of(common));
+            world.docs.put("common", XsltDoc.builder().uuid("common").name(COMMON).data("<xsl:stylesheet/>")
+                    .updateTimeMs(commonMs).build());
+        }
+    }
+
+    private void events(final long id, final long parent, final String pipeline, final long createMs) {
+        Mockito.when(streamReader.meta(id)).thenReturn(Meta.builder().id(id).typeName("Events").parentDataId(parent)
+                .pipelineUuid(pipeline).createMs(createMs).build());
+    }
+}

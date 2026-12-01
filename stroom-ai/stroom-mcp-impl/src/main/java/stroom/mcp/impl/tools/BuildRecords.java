@@ -95,6 +95,10 @@ public class BuildRecords {
     /// In an indexing pipeline's entry: the streams the last passed index verification searched (the Events it
     /// indexed). Records made before it was kept have none.
     public static final String INDEXED_STREAMS = "indexed_streams";
+    /// In an events pipeline's entry: the last check_events that reported `ok: false` for its current code, as
+    /// `code` (the code's fingerprint digest) and `streams` (the Events checked). Indexing is refused while it holds
+    /// for the code saved now (decided by the user, 2026-12-01); a check that passes clears it.
+    public static final String CHECK_FAILED = "check_failed";
     /// What the record keeps digests of.
     public static final List<String> KINDS = List.of(STEPPED, VERIFIED, VALIDATED);
     /// What a record holds the entry of each document in.
@@ -893,6 +897,9 @@ public class BuildRecords {
                 kept.add(digest);
                 entry.put(kind, new ArrayList<>(kept));
                 entry.putAll(NullSafe.map(extra));
+                if (VALIDATED.equals(kind)) {
+                    entry.remove(CHECK_FAILED);
+                }
             });
             return Optional.of("recorded");
         } catch (final RuntimeException e) {
@@ -904,6 +911,57 @@ public class BuildRecords {
                     e.getMessage()));
             return Optional.of("Passed, but the record of it couldn't be saved in the build's record ("
                                + shorten(e.getMessage(), 160) + "): promotion will report it as not done.");
+        }
+    }
+
+    /// Records that check_events reported `ok: false` for Events the pipeline's saved code wrote, so indexing them is
+    /// refused until a check passes (decided by the user, 2026-12-01). Only pipelines in a build are recorded.
+    ///
+    /// @param pipeline The events pipeline.
+    /// @param streams  The Events streams checked.
+    /// @return True if recorded.
+    public boolean recordCheckFailed(final DocRef pipeline, final List<Long> streams) {
+        try {
+            final String build = guardProvider.get().buildOf(pipeline).orElse(null);
+            if (NullSafe.isBlankString(build)) {
+                return false;
+            }
+            final String digest = fingerprintDigest(codeFingerprint(pipeline.getUuid(), null));
+            update(build, pipeline, entry -> {
+                final Map<String, Object> failed = new LinkedHashMap<>();
+                failed.put("code", digest);
+                failed.put("streams", List.copyOf(new TreeSet<>(streams)));
+                entry.put(CHECK_FAILED, failed);
+            });
+            return true;
+        } catch (final RuntimeException e) {
+            // A convenience: the check's verdict is said either way.
+            LOGGER.debug(() -> LogUtil.message("Couldn't record the failed check of pipeline {}: {}",
+                    pipeline.getUuid(), e.getMessage()), e);
+            return false;
+        }
+    }
+
+    /// @param pipeline An events pipeline.
+    /// @return The Events streams of the last check_events that reported `ok: false` for its saved code, when no
+    /// check has passed for that code since; empty otherwise (none recorded, its code changed since, or a pipeline
+    /// outside a build).
+    public Optional<List<Long>> checkFailed(final DocRef pipeline) {
+        try {
+            final String build = guardProvider.get().buildOf(pipeline).orElse(null);
+            final Map<String, Object> failed = JsonValues.mapOrEmpty(entry(build, pipeline.getUuid())
+                    .get(CHECK_FAILED));
+            if (failed.isEmpty()) {
+                return Optional.empty();
+            }
+            final String digest = fingerprintDigest(codeFingerprint(pipeline.getUuid(), null));
+            return digest.equals(failed.get("code"))
+                    ? Optional.of(streamIds(failed.get("streams")))
+                    : Optional.empty();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read the failed check of pipeline {}: {}",
+                    pipeline.getUuid(), e.getMessage()), e);
+            return Optional.empty();
         }
     }
 

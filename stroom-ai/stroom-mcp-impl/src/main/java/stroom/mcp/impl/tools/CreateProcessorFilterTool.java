@@ -112,6 +112,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     private Provider<FeedIndexes> feedIndexesProvider;
     // Reads the cluster's index templates; none in tests that make the tool themselves.
     private Provider<ClusterTemplates> clusterTemplatesProvider;
+    // Indexing held while check_events fails its Events; none in tests that make the tool themselves.
+    private Provider<IndexingHolds> holdsProvider;
 
     @Inject
     CreateProcessorFilterTool(final ProcessorFilterWrites filterWrites,
@@ -154,6 +156,12 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     @Inject
     void setClusterTemplates(final Provider<ClusterTemplates> clusterTemplates) {
         this.clusterTemplatesProvider = clusterTemplates;
+    }
+
+    /// @param holds Holds indexing while check_events reports `ok: false` for the Events it would index.
+    @Inject
+    void setHolds(final Provider<IndexingHolds> holds) {
+        this.holdsProvider = holds;
     }
 
     @Override
@@ -278,6 +286,12 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                   + "recorded: step_sample (or step_records) over the sample streams until the "
                                   + "verdict is clean, then process. A change to its XSLT or converter since the "
                                   + "last clean step needs stepping again." + clean.said());
+        }
+        // Not while check_events reports ok: false for the Events it would index (decided by the user, 2026-12-01).
+        if (holdsProvider != null) {
+            holdsProvider.get().heldRun(ref, streamIds).ifPresent(held -> {
+                throw new ToolRefusal(held);
+            });
         }
         final Optional<String> uncovered = plan.buildOf(ref).flatMap(build -> plan.uncovered(build, streamIds));
         if (uncovered.isPresent()) {

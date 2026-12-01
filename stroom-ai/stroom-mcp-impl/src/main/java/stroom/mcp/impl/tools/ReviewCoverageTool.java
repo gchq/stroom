@@ -143,6 +143,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     private final SourceTypeCoverage sourceTypes;
     // An aggregated feed's source type groups; none in tests that make the tool themselves.
     private Provider<SourceTypeGroups> groupsProvider;
+    // Tells Events made before their pipeline's code last changed; none in tests that make the tool themselves.
+    private Provider<EventsFreshness> freshnessProvider;
 
     @Inject
     ReviewCoverageTool(final DocumentAccess documentAccess,
@@ -174,6 +176,12 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     @Inject
     void setGroups(final Provider<SourceTypeGroups> groups) {
         this.groupsProvider = groups;
+    }
+
+    /// @param freshness Tells Events made before their pipeline's code last changed.
+    @Inject
+    void setFreshness(final Provider<EventsFreshness> freshness) {
+        this.freshnessProvider = freshness;
     }
 
     @Override
@@ -297,7 +305,20 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                     !argsMap(call).containsKey(FOLLOW_ON_ARG) || ToolArgs.flag(call, FOLLOW_ON_ARG),
                     stringArg(call, CHANGED_PIPELINE_UUID_ARG),
                     StartOnboardingTool.streamIds(call, RAW_STREAM_IDS_ARG));
-            return JsonResults.of(PipelineStepping.withinTimeLimit(context, () -> review(context, request)));
+            final Map<String, Object> reviewed = PipelineStepping.withinTimeLimit(context, () -> review(context,
+                    request));
+            // Read only, so said rather than refused: follow-on pipelines checked against Events the changed
+            // pipeline's code no longer writes.
+            if (freshnessProvider != null && !request.eventsStreamIds().isEmpty()) {
+                final Optional<String> old = freshnessProvider.get().oldSaid(request.eventsStreamIds(),
+                        "review_coverage again with the new Events streams");
+                if (old.isPresent()) {
+                    final Map<String, Object> said = new LinkedHashMap<>(reviewed);
+                    said.put("old_events", old.get());
+                    return JsonResults.of(said);
+                }
+            }
+            return JsonResults.of(reviewed);
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         } catch (final StreamReader.StreamReadException | PipelineUnreadableException e) {

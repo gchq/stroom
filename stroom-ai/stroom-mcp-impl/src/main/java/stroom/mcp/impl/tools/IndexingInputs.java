@@ -38,6 +38,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -66,6 +67,8 @@ class IndexingInputs {
     private final PipelineShapes pipelineShapes;
     private final DocumentAccess documentAccess;
     private final BuildPlan plan;
+    // Tells Events made before their pipeline's code last changed; none in tests that make this themselves.
+    private Provider<EventsFreshness> freshnessProvider;
 
     /// @param streamReader    Reads each stream's meta.
     /// @param streamSummaries Profiles Events streams.
@@ -83,6 +86,22 @@ class IndexingInputs {
         this.pipelineShapes = pipelineShapes;
         this.documentAccess = documentAccess;
         this.plan = plan;
+    }
+
+    /// @param freshness Tells Events made before their pipeline's code last changed.
+    @Inject
+    void setFreshness(final Provider<EventsFreshness> freshness) {
+        this.freshnessProvider = freshness;
+    }
+
+    /// @param streamIds Events streams a tool reads.
+    /// @param then      What to do once they are made anew.
+    /// @return What to say when a build's pipeline made any of them before its code last changed ([EventsFreshness]);
+    /// else empty.
+    Optional<String> oldEvents(final List<Long> streamIds, final String then) {
+        return freshnessProvider == null
+                ? Optional.empty()
+                : freshnessProvider.get().oldSaid(streamIds, then);
     }
 
     /// Each stream is an Events stream: never a source's own data, whatever its content looks like (seen: a raw
@@ -123,7 +142,8 @@ class IndexingInputs {
     /// @param pipelineUuid The indexing pipeline.
     /// @param streamIds    The streams.
     /// @param given        The plan given for it, or null.
-    /// @throws ToolRefusal for streams that aren't Events, of a pipeline that isn't a discovery one.
+    /// @throws ToolRefusal for streams that aren't Events, of a pipeline that isn't a discovery one, or Events made
+    /// before their pipeline's code last changed.
     void requireInput(final String pipelineUuid, final List<Long> streamIds, final FieldPlan given) {
         try {
             requireEvents(streamIds);
@@ -131,7 +151,13 @@ class IndexingInputs {
             if (!isDiscovery(pipelineUuid, given)) {
                 throw e;
             }
+            return;
         }
+        // The template is agreed (or checked) over the documents these Events make: never Events the translation's
+        // code no longer writes (decided by the user, 2026-12-01).
+        oldEvents(streamIds, "this call again over the new Events streams").ifPresent(old -> {
+            throw new ToolRefusal(old);
+        });
     }
 
     /// Whether the pipeline indexes raw data as it is: its plan says so (the one given, else the one kept with its

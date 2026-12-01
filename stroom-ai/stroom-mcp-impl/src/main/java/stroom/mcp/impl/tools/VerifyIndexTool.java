@@ -114,6 +114,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     private Provider<BuildTestIndexes> testIndexesProvider;
     // What a verification covered of each feed of a build of several; none in tests that make the tool themselves.
     private Provider<FeedCoverage> coverageProvider;
+    // Tells Events made before their pipeline's code last changed; none in tests that make the tool themselves.
+    private Provider<EventsFreshness> freshnessProvider;
 
     @Inject
     VerifyIndexTool(final IndexChecks checks,
@@ -144,6 +146,12 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     @Inject
     void setTestIndexes(final Provider<BuildTestIndexes> testIndexes) {
         this.testIndexesProvider = testIndexes;
+    }
+
+    /// @param freshness Tells Events made before their pipeline's code last changed.
+    @Inject
+    void setFreshness(final Provider<EventsFreshness> freshness) {
+        this.freshnessProvider = freshness;
     }
 
     /// @param coverage Counts the streams verified of each feed of a build of several.
@@ -310,6 +318,15 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         final List<Long> streamIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
         if (streamIds.isEmpty()) {
             throw new ToolRefusal("Give stream_ids: the Events streams that were indexed.");
+        }
+        // A pass is recorded for the indexing pipeline: never over Events their translation's code no longer writes
+        // (decided by the user, 2026-12-01).
+        if (freshnessProvider != null) {
+            freshnessProvider.get().oldSaid(streamIds, "index the new Events (create_processor_filter on the "
+                                                       + "indexing pipeline) and verify_index over them")
+                    .ifPresent(old -> {
+                        throw new ToolRefusal("Nothing verified: " + old);
+                    });
         }
         final long expected = whole(call, EXPECTED_ARG, null, null);
         final int retries = (int) whole(call, RETRIES_ARG, (long) DEFAULT_RETRIES, (long) MAX_RETRIES);

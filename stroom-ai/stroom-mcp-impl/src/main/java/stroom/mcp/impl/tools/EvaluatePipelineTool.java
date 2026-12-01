@@ -43,6 +43,7 @@ import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -126,6 +127,8 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
     private final CefEvaluation cefEvaluation;
     private final ReferenceEvaluation referenceEvaluation;
     private final AiAuditLog auditLog;
+    // Tells Events made before their pipeline's code last changed; none in tests that make the tool themselves.
+    private Provider<EventsFreshness> freshnessProvider;
 
     @Inject
     EvaluatePipelineTool(final DocumentAccess documentAccess,
@@ -148,6 +151,12 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
         this.cefEvaluation = cefEvaluation;
         this.referenceEvaluation = referenceEvaluation;
         this.auditLog = auditLog;
+    }
+
+    /// @param freshness Tells Events made before their pipeline's code last changed.
+    @Inject
+    void setFreshness(final Provider<EventsFreshness> freshness) {
+        this.freshnessProvider = freshness;
     }
 
     @Override
@@ -572,6 +581,11 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
         events.put("status", "checked");
         events.put("source", "Events stream " + newest + ", the newest the pipeline wrote");
         events.put("stream_id", newest);
+        // Read only, so said rather than refused: the newest Events may be older than the pipeline's code.
+        if (freshnessProvider != null) {
+            freshnessProvider.get().oldSaid(List.of(newest), "evaluate the pipeline again")
+                    .ifPresent(old -> events.put("old_events", old));
+        }
         try {
             events.putAll(checked(checkEvents.checkRead(List.of(newest), schemaVersion, EVENTS, schemaDocs)));
             events.putAll(population(streamSummaries.summariseEvents(List.of(newest), EVENTS)));
