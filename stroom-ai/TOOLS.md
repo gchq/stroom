@@ -7481,7 +7481,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   skipped after three prompts and a 28k-character mapping saved), naming catalogue_event_types and the plan's next
   step; a build whose plan skips the catalogue, or a copy read back or a pipeline described in place (held by their
   own gates), is not refused by it; an unconfirmed catch-all and those start gates are said first, as they name their
-  own step; `mapping` and `changes` both given; neither, with no `uuid`; `changes` with
+  own step; the plan is judged as it stands once the translation is saved (on existing data the save starts the
+  events stage, so a build that holds no survey or translation yet needs its catalogue too); `mapping` and `changes` both given; neither, with no `uuid`; `changes` with
   nothing to apply to;
   a mapping that doesn't validate (each error with where it is and the value given, a whole example mapping when
   its shape is wrong: `MappingProblems`); `max_records` out of range; a `splitter` that isn't a spec; saving with
