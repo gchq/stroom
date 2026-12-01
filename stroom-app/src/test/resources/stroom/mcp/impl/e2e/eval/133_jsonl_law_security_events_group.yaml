@@ -96,13 +96,6 @@ expected:
       - {match: value, value: CommonSecurityLog, status: parked}
       - {match: value, value: Syslog, status: parked}
     passed_over: 304
-# What the tools refuse of this case's reference today (tool defects, the case's point, with their root causes):
-# the eval's own checks of the reference (TestEvalCatalogues) record these and go on (EvalCases.toolLimits).
-tool_limits:
-  reference_catalogue_refused: >
-    A: held XML (xml_fields) is flattened differently from standalone XML: no field per Data item by its Name
-    (EventData/EventData/Data[@Name='X']), so the placements on them are refused and the action elements left
-    unplaced (2026-12-01)
 streams: {resource: eval-1201/law/law.json}
 reference:
   source_types:
