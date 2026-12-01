@@ -7022,7 +7022,10 @@ Then the environment's common elements: `SiblingSharedCalls.intoMapping` adds th
 pipelines call (by two or more pipelines, writing one element, with no parameters) as `shared` entries, removing
 what the draft mapped below that element; a call with parameters, or writing several elements, is left as a note
 for the agent. This is done before drafting, not at the pipeline step, because the XSLT had otherwise been
-generated without them.
+generated without them. The named templates of the imports standing instructions require are added the same way
+where no pipeline's call took the place (`RequiredImports.draftCalls`): a template writing one element, placed at the
+shallowest path the schema has for it outside EventDetail where no other is as shallow (`Meta`,
+`EventSource/Device`), with no required parameter; any other is a note naming the entry to add.
 
 * **Arguments**: `samples` (pasted text, by name or a list) or `stream_ids` (uploaded sample streams, read by the
   tool); `source_name`, `system_name`, `environment` (with `build`, kept in the build's record as the user's
@@ -7503,7 +7506,10 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     time read in a named zone that the event doesn't record.
   * **Shared templates** (`TranslationDocs.sharedWarnings`, on an `ok` result): a warning for each shared template
     the event pipelines call that this XSLT doesn't, saying whether its mapping writes that element itself or
-    leaves it out; and for a required import imported but none of whose named templates is called.
+    leaves it out; and for a required import pulled in but none of whose named templates is called, naming the
+    `shared` entry to add. Both read the stylesheet the XSLT compiles into (`ImportClosure`): its imports and
+    includes and theirs, by name or by the UUID in the href, a group's modules as they will be saved; a group whose
+    common module imports the library and calls its template follows it.
   * In the chat a form stops the call, which is made again with the answer: the mapping sent is then not kept, or
     the changes would be merged twice (seen: "changes.common removes 'EventDetail/Purpose', which the mapping does
     not have"). A form that can never be shown (too large, say) fails the call with a refusal telling the model not
@@ -7661,7 +7667,8 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
 1. **check_xslt** (`checked`): not saved if it fails. With the build's XML sample, its namespace is the input's.
    On an update, refused calls and instructions the replaced code already had stay allowed.
 2. **Required imports** (`RequiredImports.refuseWithout`): an XSLT of a stage whose standing instructions require
-   shared imports, without them, is refused.
+   shared imports, without them, is refused. An import reached through another the XSLT imports or includes (a
+   group through its feed's common module), or named by doc ref, counts (`ImportClosure`).
 3. **The hand-edit gate** (updates only; `HandEditGate.check`, below).
 4. **The version** (`version`).
 5. **DNS lookups** (`LookupAgreements.require`): code calling `stroom:host-name()` or `stroom:host-address()` that

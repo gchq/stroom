@@ -7243,10 +7243,25 @@ Existing pipelines often write common elements through shared XSLTs. For example
     it only if the user says this source differs. A call writing several places or taking parameters is noted for the
     agent instead.
   * `draft_index_mapping` uses the indexing pipelines' calls when `shared` isn't given (`shared=[]` for none).
+  * It also turns each named template of a required import (standing instructions) that writes one element into a
+    `shared` entry (`RequiredImports.draftCalls`, 2026-12-01): placed at the shallowest path the schema has for that
+    element outside EventDetail where no other is as shallow (`Meta`, `EventSource/Device`), and taking no required
+    parameter. Any other template is a note naming the entry to add (its `at` and parameters left to the agent).
 * **At saving** (`TranslationDocs.sharedWarnings`, `RequiredImports.uncalled`). `build_translation_xslt` and
   `save_xslt` warn when an XSLT doesn't make a call its stage's pipelines make there, saying whether it writes the
-  element itself or leaves it out; and when it imports a required import but calls none of its named templates.
-  Warnings, not refusals: the user may say a source differs.
+  element itself or leaves it out; and when it pulls in a required import but calls none of its named templates,
+  naming the exact `shared` entry to add. Warnings, not refusals: the user may say a source differs.
+* **Over the import closure** (`ImportClosure`, 2026-12-01). Every one of these checks, and `refuseWithout`, reads
+  the stylesheet an XSLT compiles into, not its own text: its `xsl:import`s and `xsl:include`s and theirs,
+  breadth-first to `ModuleChecks.MAX_IMPORT_DEPTH`, each found as Stroom's resolver finds it (`XsltImports.resolve`:
+  by name, else by the UUID in the href) and kept once by UUID, so one document named two ways (by name, by doc ref)
+  is one. A call counts when any template run from the XSLT makes it (named templates are global to the stylesheet):
+  a source type group calls its feed's common module's part, which calls the site library's template. A group's
+  build reads its modules as they will be saved (the plan's `unsaved` code). Seen in eval case 143 on Sonnet: a
+  required import reached through the group's common module was refused at every save, the refused build having
+  already saved the module importing it; importing it again in the group is a double import Saxon refuses. The
+  other walkers (`ModuleChecks.importProblems`, `GeneratedDrift`, `PipelineShapes.writesCef`,
+  `XsltLookupAnalyser`) keep their own.
 
 ### Suggestions from chat sessions (built 2026-10-31)
 
@@ -7527,7 +7542,7 @@ flowchart TD
 | A mapping against the schema: action elements, element order, choices, a TypeId shared by event types | Mapping validation | Yes |
 | Unknown events | A form per rule (`allow_unknown`) | Until agreed |
 | Stand-ins and domain-qualified ids | Forms | Until answered |
-| Required imports | `RequiredImports`, at save | Missing: refused; imported but uncalled: warned |
+| Required imports | `RequiredImports`, at save, over the import closure | Missing: refused; imported but uncalled: warned |
 | Shared templates siblings call | `SiblingSharedCalls`, at draft and save | Warned |
 | Hand edits | `HandEditGate`, at every save of an edited XSLT | Refused or asked |
 | A rebuild that would lose unread XSLT | `rebuild_mapping` | Until `accept_unread` |
@@ -7848,6 +7863,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-01 | One import closure (`ImportClosure`) for every check of shared XSLTs: `SiblingSharedCalls.notFollowed`, `RequiredImports.uncalled`/`refuseWithout`, `PipelineTemplates.sharedXsltUsage`/`SharedXslt.usage` (a call through a module's template placed where the outer call puts it), `RebuildMappingTool.imported`/`MappingRebuild` (a template found deeper is the shared entry of the XSLT's own import it is reached through), `XsltReader` (includes read as imports), and `build_translation_xslt`'s required imports for a group (in place of the hand-coded chain). Imports and includes followed breadth-first, resolved by name or UUID, one document per UUID. A draft calls a required import's one-element templates; the uncalled warning names the exact entry. The helper lives in `stroom-ai-impl` (`generation`), beside `ModuleChecks`, as `MappingRebuild` needs it there; `XsltImports` gives it Stroom's resolver. Root cause C, eval case 143. | Shared imports |
 | 2026-11-27 | Audit group 3 (checks that pass bad work or refuse good): the fields an entry reads are `Placement.reads`'s everywhere in the catalogue's translation (a common `join`'s fields, a lookup's key and a draft group's array are read, not kept as Data in every rule and the catch-all; `also_data` keeps each field a placement reads as Data, by xpath or any_of too). Decided by the user: a placement converting the value (`MappingFacts.convertsValue`: a transform, map, time format, lookup, dictionary or default) keeps the field's Data copy, in a mapping change and in the catalogue's placements alike. build_translation_xslt warns of a common Data copy of a field a rule writes to an element. The catalogue check tells a list in held JSON by `MappingFacts.heldJsonField`, a bracketed key (`msg['rule.params']`) too. An `xsl:element` with a computed name writes what it reads, as `xsl:copy` does, so check_xslt checks a decoration's element names however it copies; a prefix bound to an Events namespace in an instruction's `select` reads Events as one in a template's `match` does, and create_pipeline tells a pipeline fed Events by the same rule; a shared template's call inside a held fork's prefixed elements is placed | Builds and onboarding; TOOLS.md (catalogue_event_types, draft_translation_mapping, build_translation_xslt, check_xslt, create_pipeline) |
 | 2026-11-26 | Audit group 1 (data lost or wrongly dropped in the Events): the tools read JSON and Data Splitter records as Stroom's parsers present them (numbers as written, repeated keys and headings kept, NaN refused, DS3's quote handling), times are trimmed in the XSLT and resolved in the check, held arrays of objects are read in json-to-xml's namespace, field names quote empty and `['` keys and flatten to the leaves, slashed splitter names are read both ways, an xpath into held JSON without json-to-xml reads nothing, a long top-level string's drop rule is warned of, and a re-draft from the catalogue keeps the latest mapping's own drops (drop_when and drop: true rules, said in the notes). | Conditions |
 | 2026-11-26 | From testing (a JSON feed whose event.original held JSON text, its details JSON text again, details' query_text placed as Query/Raw by an xpath and kept as Data too; and a rule `searchquery_2` listed as an event type): JSON held in a key of held JSON is held JSON too (`json_fields` lists each level after the one holding it); the fields a mapping entry's xpath names are read (`XPathFieldReads`: JSON keys, Data Splitter names, XML paths, keys of held JSON through `json-to-xml()`; anything else reads nothing), so a field a placement's xpath writes isn't Data too, is warned of when it is, and takes its Data copies with it in mapping changes; a Data copy is one reading the field, however named; a placed vendor code isn't Data unless `also_data`. Catalogue rules are named after the TypeId in snake case, a later way by what tells it apart (`search_query_qa`) else its number; a kept mapping keeps its names (rules are matched to event types by records, never by name). The documentation's event type sections are headed by TypeId, their rules listed as ways | Builds and onboarding; TOOLS.md (draft_translation_mapping, build_translation_xslt, write_documentation) |
