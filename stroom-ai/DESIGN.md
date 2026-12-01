@@ -446,8 +446,8 @@ flowchart TD
   `needs_names`, with the proposed names, for the agent to put to the user. A build opened before keeps its working
   copies of a pipeline's code: promotion refuses them (`PromoteBuildTool.refuseCodeWorkingCopies`), saying to make
   a new version, rather than writing them back. Documentation (pipeline and index docs, evaluation reports) is
-  still updated in place through a working copy. An aggregated feed's shared modules (`<feed> common`,
-  `<feed> helpers`) are new-version-only too (the user, later on 2026-11-17): a build changing one makes a new
+  still updated in place through a working copy. An aggregated feed's shared modules (`<feed> - Common`,
+  `<feed> - Helpers`) are new-version-only too (the user, later on 2026-11-17): a build changing one makes a new
   version of it, imported only by the build's group (see [Aggregated feeds](#aggregated-feeds-source-types-and-source-type-groups-built-2026-11-13-pipeline-per-group-built-2026-11-13)),
   and promotion refuses an older build's working copy of one like any other code working copy. A group's new XSLT
   made by `build_translation_xslt` is named for its pipeline's new version (`VersionNames.following`, as
@@ -4566,7 +4566,7 @@ The steps, in order:
   reference data. Workflow prompts are not used.
 * **New versions, not working copies.** A production pipeline is changed by a new version made in a build
   (`copy_pipeline`), promoted beside the old one after review, and so is an aggregated feed's common module or
-  helpers (`<feed> common V1.1`); only Documentation is changed through a working copy. Promotion records a version
+  helpers (`<feed> - Common V1.1`); only Documentation is changed through a working copy. Promotion records a version
   in each XSLT's history.
 * **Builds on data already in Stroom** (`start_build feeds=`) create no feed and upload nothing: `create_feed` is
   refused unless the user names sample files of their own (`user_samples`) or asks for a test feed. Records are
@@ -4827,8 +4827,8 @@ while any template for the stage exists, and are confirmed in a form (2026-10-27
 Vendor documentation the user gives (as Markdown or text) is kept by `record_source_notes` in two layers, promoted
 beside the feed:
 
-* the documents themselves, verbatim, as `<source> reference - <title>`, read later a passage at a time;
-* notes condensed from them, `<source> source notes` (`SourceNotes`): a field dictionary. record_source_notes keeps
+* the documents themselves, verbatim, as `<feed> - Reference - <title>`, read later a passage at a time;
+* notes condensed from them, `<feed> - Source notes` (`SourceNotes`): a field dictionary. record_source_notes keeps
   fields and documents only; the event types the documentation describes are proposed through
   `catalogue_event_types` (`basis: documentation`), checked against the records and confirmed by the user, and the
   catalogue is kept in the same notes doc (its JSON block and "Event types" table:
@@ -4878,7 +4878,7 @@ Terms:
 
 #### The source type registry
 
-A Documentation doc, `<feed> source types`, made in the build and promoted beside the feed with the pipeline, so a
+A Documentation doc, `<feed> - Source types`, made in the build and promoted beside the feed with the pipeline, so a
 later build finds it (decided, 2026-11-12). It has a human-readable part: a short account of the feed (what the
 source type field is, how many source types, which are translated, which parked and why) and a table, a row a source
 type; and, as the survey record does, a machine block (`<!-- stroom-mcp source types {...} -->`) the tools read and
@@ -5172,7 +5172,7 @@ Parser (JSON) -> dispatch XSLT -> Schema filter -> Writer
 * **The dispatcher** (generated from the registry, small) only routes: it reads the source type field and hands the
   record to its source type group's mode, or passes it over and counts it. It owns every stylesheet-level declaration
   (`xsl:output`, `xsl:strip-space`, global parameters, keys).
-* **The feed's common module** (`<feed> common`, generated, one per feed) holds named templates for the parts of an
+* **The feed's common module** (`<feed> - Common`, generated, one per feed) holds named templates for the parts of an
   Event every group writes one way: the wrapper's or the record's common fields (EventTime, EventSource's device and
   system) and the site's shared calls (below). Every group imports it. An Event can't be split between two writers:
   a group writes inside EventSource (its user, client) and may know a better time than the wrapper's (a collector's
@@ -5217,9 +5217,9 @@ Parser (JSON) -> dispatch XSLT -> Schema filter -> Writer
 are one compiled stylesheet:
 
 ```text
-dispatcher ── xsl:import ──> group A ── xsl:import ──> <feed> common ── xsl:import ──> site library (e.g. Event/Meta)
-           │                         └─ xsl:import ──> <feed> helpers
-           └─ xsl:import ──> group B ── xsl:import ──> <feed> common, <feed> helpers
+dispatcher ── xsl:import ──> group A ── xsl:import ──> <feed> - Common ── xsl:import ──> site library (e.g. Event/Meta)
+           │                         └─ xsl:import ──> <feed> - Helpers
+           └─ xsl:import ──> group B ── xsl:import ──> <feed> - Common, <feed> - Helpers
 ```
 
 * **The site's shared calls** (`SiblingSharedCalls`: the named templates of shared XSLTs the environment's event
@@ -5228,7 +5228,7 @@ dispatcher ── xsl:import ──> group A ── xsl:import ──> <feed> co
   in one place, the common module, so every group writes the site's parts one way and groups built months apart
   agree. A shared call only one group needs is imported and called by that group.
 * **Generated helpers** (`mcp:parse-xml`, `mcp:time-ms`, `mcp:json-to-xml` and the generator's global variables) live
-  in one module per feed, `<feed> helpers`, generated with the dispatcher and imported by each group; never inline in
+  in one module per feed, `<feed> - Helpers`, generated with the dispatcher and imported by each group; never inline in
   a group, where several groups' copies would meet in one stylesheet and the highest import precedence would win
   silently (groups generated by different generator versions running another group's helper).
 * **The same module imported more than once** (every group importing the common module and the helpers) is allowed in
@@ -5420,7 +5420,7 @@ Built in phase 3 (where the design was silent):
   every generated module carries an `<mcp:module>` marker, so kept mappings, hand-edit checks, drift and docs work for
   groups unchanged. Every name a group declares (templates, functions, variables, once-per-stream log keys) is
   prefixed with its mode.
-* The first group of a feed makes `<feed> common` from the mapping's EventTime, System, Generator and Device entries
+* The first group of a feed makes `<feed> - Common` from the mapping's EventTime, System, Generator and Device entries
   that read only the record's own fields or constants, plus its shared calls; the registry's Environment and default
   System Name replace the mapping's. A later group drops entries matching the common module and keeps the ones that
   differ as its own override (said in `group.notes`); a rule mapping anything under a common part writes the whole
@@ -5435,7 +5435,7 @@ Built in phase 3 (where the design was silent):
   beside other sources) is found there; a build's registry naming no module takes the modules the promoted registry
   names; and a later group whose feed's common module can't be found (another group translated already) is refused,
   never made anew from its mapping (seen in chat 189: the promoted registry wasn't found, the build's registry was
-  made anew, and the Entra ID group's Generator went into a new `<feed> common`). A placeholder Generator in the
+  made anew, and the Entra ID group's Generator went into a new `<feed> - Common`). A placeholder Generator in the
   module (below) is the one value a later build replaces, once the feed's own is given.
 * A shared module edited by hand is never written over unasked (decided by the user 2026-11-24; before then a
   module was taken for "regenerated, never edited": a build's save wrote generated code over an edit, helpers whose
@@ -5464,7 +5464,7 @@ Built in phase 3 (where the design was silent):
   in a form (proposed with the source types' wording taken out: "Microsoft 365 audit") or given as
   `feed_generator`, and kept in the registry (`generator`) for the feed's later builds. With neither, the module says
   `TODO generator` (the draft's default) and the group's notes say to ask and pass `feed_generator`.
-* `<feed> helpers` holds `mcp:json-to-xml`, `mcp:parse-xml` and `mcp:zone`; group-specific functions stay in the group.
+* `<feed> - Helpers` holds `mcp:json-to-xml`, `mcp:parse-xml` and `mcp:zone`; group-specific functions stay in the group.
   A group logs (WARN) each record whose held XML or JSON field doesn't parse, and still writes the event.
 * The dispatcher reads the source type field once a record through `mcp:<mode>_source_type` (the registry's rows in
   order: `=` a value, `matches()` an anchored pattern), routes by group, and logs passed-over counts (INFO) per source
@@ -5610,7 +5610,7 @@ Parser (JSON) -> <feed> <group> XSLT -> Schema filter -> Writer -> Stream append
   pipeline's parser settings being its own (decided by the user 2026-11-23). `step_records locations_from=` steps
   only the group's source types' locations (`locations_left_out` counts the rest); a location given of another is
   stepped and said passed over as its source type's.
-* **Imports form a chain**: group → `<feed> common` → `<feed> helpers` → site library (e.g. Event/Meta), each module
+* **Imports form a chain**: group → `<feed> - Common` → `<feed> - Helpers` → site library (e.g. Event/Meta), each module
   imported once, so no stylesheet imports a module twice and Stroom's import resolver is unchanged. A shared call only
   one group needs is called from the common module like the rest, never imported by the group beside it.
 * **Placement**: whenever a build makes a group, a form asks where its Events go: the feed's Events (the default) or
@@ -5672,7 +5672,7 @@ Shared modules' versions (built 2026-11-17, decided by the user: a promoted modu
   added to it, the helpers regenerated because the generator writes them otherwise now) makes a new version of it in
   the build (`SourceTypeGroups.newModuleVersion`, recorded `version_of`), not a working copy. Its name is the
   module's base name and the next version after the highest the feed knows (the module changed, the registry's
-  newest): a promoted module with no version of its own is V1.0, so its first new version is `<feed> common V1.1`
+  newest): a promoted module with no version of its own is V1.0, so its first new version is `<feed> - Common V1.1`
   (`VersionNames.nextModule`; a feed's own version token, `ACME-V2`, is part of the base). A later change in the
   same build changes that version where it is.
 * Only the build's group's new version imports it (imports resolve by UUID, and the group's XSLT is generated
@@ -7895,6 +7895,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | 2026-12-01 | Lane 1b: list and pair shapes per field, independent of input format (decision 1). `ListItems` says where a list field's items are (the JSON input's, the XML input's, JSON or XML a field holds, the array a field's text is) and how an item's keys are read (JSON keys, or XML steps `@Name`/`.`/a child); `pair` and `change` resolve through it at validation (only a Data Splitter's input is refused), repeat and `for_each` arrays read held arrays as parsed and XML repeated elements as they are (no `/*`). The draft puts fields whose text is a JSON array (double encoded too) in `json_fields` without unmapping them, gives XML siblings no attribute tells apart `repeat`, and drafts XML name/value lists (`XmlPairs`, by shape: siblings keyed by a naming attribute, one value each) as a Data per pair, a pair placed by its keyed field left out of the pairs (`ListPair.nameReadBy`). A record's element in another namespace than the record's is a `*:` step. `EventSource/EventId` is drafted from the one field that is a record id by shape, several named in a note; an address home needs IP-shaped values (placeholders aside), else a "Worth a look" note. Case 139: a repeat over JSON held in a non-JSON input (extracted from an element by xpath) ran the array's values together as one Data (the members step was added for the JSON input only); now by the field's kind. | Translation mapping |
 | 2026-12-01 | Lane 1a: one record-structure model (root cause A; decisions 1-4). XML is flattened one way (`XmlFields`) for standalone records, XML held in a field and the profile: one path a node (`//` only reader syntax; `HeldXmlPaths` removed), a held value's paths those of the same XML standalone with its field and root before them; siblings keyed `[@attr='v']` by whichever attribute tells them apart over the sample, found by shape (every sibling has it, unique within its parent, words not numbers, some value under two parents where there are two or more, the siblings hold more than it; the fewest distinct values wins; with one parent in the sample, recurrence can't be seen and isn't asked), else every value kept (`ToolJson.Repeated`); attributes by local name (`@*:name` for a namespaced one, which the XSLT reads as written; no Clark notation, which failed to compile); a mixed-content element is its whole string value; a blank leaf with attributes is no field. One path evaluator (`XmlPaths`: local-name steps, `//`, attribute and position predicates, `@name`/`@*:name`) for values, items and conditions, held or not. Held values are parsed once each into the tree a record of their kind reads to, to a fixed point (`LocalCheck.withHeldFields`; the draft alternates JSON and XML detection; the generator and the condition evaluator read through the innermost held field of either kind), XML fragments with no single root read in a root of their own (`mcp:parse-xml` falls back to `parse-xml-fragment()`); a held JSON key is valued as a native one (arrays, repeated keys). Data names: the draft names each Data by its field's item (`DataNames`: `TargetUserName`, an attribute's name, a JSON key as spelt), told apart by the steps before them when alike (`actor.name`); a `data_name` holding `/`, `@`, `[`, `(` or `*` is refused with the item's name offered, except a key its field names in brackets (`labels['app.kubernetes.io/name']`); W3C headings such as `cs(User-Agent)` are drafted `cs_User-Agent`. Two fields read as one node in the sample, both written, are warned of as written twice (`WrittenTwice.sameNodeWarnings`). JSON lines whose records hold an array of objects are no longer taken for one wrapping object. Left for lane 1b: list/pair/old-new shapes over held JSON and XML in the generator, top-level held arrays (double-encoded included), the XML name/value list form. | Translation mapping; Sample analysis |
 | 2026-12-01 | Lane 0 blockers. (1) `changes.pairs` replaces the kept mapping's extract entries reading the same keys of the same text as a pairs entry (the kept mapping holds pairs expanded), so pairs round-trip over extracted texts too (eval 140). (2) Rules drafted from the catalogue leave out what the plain draft leaves out on purpose: held texts read into their parts, held XML nodes' other (`//`) paths, wrapped lines, record keys, one set (`SourceNotes.NOT_MAPPED`) the draft hands the catalogue translation, so its note and mapping agree (evals 133, 135-137). (3) XML fragments are read in a root declaring the prefixes they use undeclared, in a placeholder namespace, by every reader; the profile proposes a wrapper declaring them and says so; a build's saved XML_FRAGMENT wrapper gives the draft's namespace; a catalogue sample of no record says why (eval 138). | Translation mapping; Event type catalogue; Sample analysis |
+| 2026-12-01 | Names of a feed's shared documents (the user, note 2): each is `<feed> - <What>`, made by one helper (`FeedDocNames`): `<feed> - Common`, `<feed> - Helpers`, `<feed> - Source types`, `<feed> - Source notes`, `<feed> - Reference - <title>`, `<feed> - Example index template`, `<feed> - Survey`. The source notes, the reference documents and the example are named for the build's feed (`BuildDocFeed`: the first feed it is for, else the first it reads; an in-place description, the first feed chosen), never the `source` text given or the build's name; a build with no feed yet gets the bare `<What>`, never a name starting with a space or a dash. The example is one doc a build holding each index's example (its block keyed by index), no longer one per index. A reference document is never taken for another kind whatever its title ends with (`FeedDocNames.feedOf` passes over names holding ` - Reference - `). Source type groups named `common` or `helpers` (any case) are refused, as their `<feed> <group> V1.0` names would read as the shared modules'. Pipelines, their XSLTs and documentation (an evaluation is still `<pipeline> - Evaluation`, the suffix pairing it with its pipeline), indexes and the verify dashboard keep their names. Nothing is renamed and no reader of the old names is kept (nothing is in production). | Builds and onboarding; Aggregated feeds; Indexing |
 | 2026-11-27 | Audit group 3 (checks that pass bad work or refuse good): the fields an entry reads are `Placement.reads`'s everywhere in the catalogue's translation (a common `join`'s fields, a lookup's key and a draft group's array are read, not kept as Data in every rule and the catch-all; `also_data` keeps each field a placement reads as Data, by xpath or any_of too). Decided by the user: a placement converting the value (`MappingFacts.convertsValue`: a transform, map, time format, lookup, dictionary or default) keeps the field's Data copy, in a mapping change and in the catalogue's placements alike. build_translation_xslt warns of a common Data copy of a field a rule writes to an element. The catalogue check tells a list in held JSON by `MappingFacts.heldJsonField`, a bracketed key (`msg['rule.params']`) too. An `xsl:element` with a computed name writes what it reads, as `xsl:copy` does, so check_xslt checks a decoration's element names however it copies; a prefix bound to an Events namespace in an instruction's `select` reads Events as one in a template's `match` does, and create_pipeline tells a pipeline fed Events by the same rule; a shared template's call inside a held fork's prefixed elements is placed | Builds and onboarding; TOOLS.md (catalogue_event_types, draft_translation_mapping, build_translation_xslt, check_xslt, create_pipeline) |
 | 2026-11-26 | Audit group 1 (data lost or wrongly dropped in the Events): the tools read JSON and Data Splitter records as Stroom's parsers present them (numbers as written, repeated keys and headings kept, NaN refused, DS3's quote handling), times are trimmed in the XSLT and resolved in the check, held arrays of objects are read in json-to-xml's namespace, field names quote empty and `['` keys and flatten to the leaves, slashed splitter names are read both ways, an xpath into held JSON without json-to-xml reads nothing, a long top-level string's drop rule is warned of, and a re-draft from the catalogue keeps the latest mapping's own drops (drop_when and drop: true rules, said in the notes). | Conditions |
 | 2026-11-26 | From testing (a JSON feed whose event.original held JSON text, its details JSON text again, details' query_text placed as Query/Raw by an xpath and kept as Data too; and a rule `searchquery_2` listed as an event type): JSON held in a key of held JSON is held JSON too (`json_fields` lists each level after the one holding it); the fields a mapping entry's xpath names are read (`XPathFieldReads`: JSON keys, Data Splitter names, XML paths, keys of held JSON through `json-to-xml()`; anything else reads nothing), so a field a placement's xpath writes isn't Data too, is warned of when it is, and takes its Data copies with it in mapping changes; a Data copy is one reading the field, however named; a placed vendor code isn't Data unless `also_data`. Catalogue rules are named after the TypeId in snake case, a later way by what tells it apart (`search_query_qa`) else its number; a kept mapping keeps its names (rules are matched to event types by records, never by name). The documentation's event type sections are headed by TypeId, their rules listed as ways | Builds and onboarding; TOOLS.md (draft_translation_mapping, build_translation_xslt, write_documentation) |

@@ -5061,7 +5061,8 @@ anything is asked. The name matching an existing group's (any case) is that grou
 pipeline and output feed, when `build_translation_xslt` builds it; a promoted one through a working copy of its XSLT),
 said in `joins`; with none chosen, the build changes that group alone (without forms, `scope=[]`, an explicit empty
 list, with the group's name; ignored where forms are shown). A new group with no source type chosen is
-refused. The scope's `source_types` are the group's: those it translates already, and those chosen. Every source type offered is then `parked` (the
+refused, as is a group named `common` or `helpers` (any case: its `<feed> <group> V1.0` would read as the feed's
+shared modules', `<feed> - Common` and `<feed> - Helpers`; also refused by build_translation_xslt). The scope's `source_types` are the group's: those it translates already, and those chosen. Every source type offered is then `parked` (the
 scope's saying so, naming its group; none is `translated` until its group is built; the rest with the user's reason,
 else "left for a later build"), `dropped` only by `dropped` with `drop_reason`; the scope (`build`, `group`,
 `source_types`, `by`, `at`) is kept in the registry and the survey state, the survey's with the
@@ -5070,7 +5071,7 @@ catalogue_event_types, draft_translation_mapping, build_translation_xslt's sampl
 that adds source types some stream the survey read wasn't read for makes the survey not covered again
 (`coverage_restarted`): survey_feed reads those streams again for them. An assessment writes the registry at once,
 every source type
-parked, with no review or form. The registry, `<feed> source types` (`SourceTypeRegistry`), has an account
+parked, with no review or form. The registry, `<feed> - Source types` (`SourceTypeRegistry`), has an account
 of the feed, a table a row a source type, and a machine block `<!-- stroom-mcp source types {...} -->` holding the
 field, the feed's Environment and default System Name (as given, else the registry's, else the build record's
 `system`), the feed's `modules` (helpers, common module), its shared `indexing` and `indexes` (`draft_index_mapping`,
@@ -5476,7 +5477,7 @@ table says it, the column back by the user's decision of 2026-11-20, then `; typ
 `event.Subject -> Email/Subject`, 2026-11-21; `confirmed` or `proposed`, the confidence and
 where it came from), the uncatalogued records (the catch-all) last in a section of their own; written together in one place (`RecordSourceNotesTool.textWithCatalogue`) so the table never goes stale. The
 field dictionary, documents and references stay as record_source_notes keeps them. The build's one notes doc is
-used, else `<source> source notes` is made. Every result carries `catalogue`, compact (each `type_id`, `title`,
+used, else `<feed> - Source notes` is made. Every result carries `catalogue`, compact (each `type_id`, `title`,
 `status`, the catch-all's `status`).
 
 **Confirmation** (`confirm: true`, again after each answer). Refused while the check has overlaps, a blocking
@@ -5628,10 +5629,11 @@ document given by uuid is read as the user · changes only its build · chat gro
 `EventVersions`
 
 Keeps vendor or event reference documentation the user gave in Stroom, and the notes condensed from it, as
-Documentation docs in the build: each document verbatim as `<source> reference - <title>` (or, given a `uuid`, the
-document already in Stroom is named, not copied), and `<source> source notes` holding a markdown field dictionary,
-the "Event types" table and the sources, then the notes as a JSON block (an HTML comment) the tools read back. It
-keeps **fields and documents only**: the event types, documented ones among them, are proposed through
+Documentation docs in the build: each document verbatim as `<feed> - Reference - <title>` (or, given a `uuid`, the
+document already in Stroom is named, not copied), and `<feed> - Source notes` holding a markdown field dictionary,
+the "Event types" table and the sources, then the notes as a JSON block (an HTML comment) the tools read back. Both
+are named for the build's feed (`BuildDocFeed`), never the `source` given; a build with no feed yet gets the bare
+`Source notes`. It keeps **fields and documents only**: the event types, documented ones among them, are proposed through
 `catalogue_event_types` (`basis: documentation`), which checks them against the records and keeps the catalogue in the
 same notes doc (its "Event types" table and the JSON block's `event_types`, `catch_all` and `scope`, written together).
 A call giving `events` is refused, nothing recorded, pointing at `catalogue_event_types` with the proposal's shape.
@@ -7331,7 +7333,7 @@ every name it declares prefixed with it; it writes its whole Event, calling the 
 templates for EventTime, System, Generator and Device. Imports form a chain, each module imported once: the group
 imports only the common module, which imports the feed's helpers (`mcp:json-to-xml`, `mcp:parse-xml`, `mcp:zone`) and
 the site's libraries its shared calls name, all by `uuid='…', name='…'`. A rule mapping one of the common parts'
-elements itself writes its own (its time, say). The first group's mapping makes the common module (`<feed> common`),
+elements itself writes its own (its time, say). The first group's mapping makes the common module (`<feed> - Common`),
 kept with its own mapping: its common entries for those elements that read only the record's own fields or
 constants, its shared calls, the registry's Environment and default System Name; the System part takes each group's
 System Name (its source types' rows', else its mapping's) as a parameter. A System/Name read per record (each source
@@ -7368,7 +7370,7 @@ generator writes it), proven by generating the module from them, which must give
 an edit whatever the history says, and what the module runs, so the group is split and documented from them (a
 hand-replaced `TODO generator` is no placeholder, and isn't asked for), said in `group.notes`. Helpers of the
 generator's own version other than its code are an edit. When the save would write the module, nothing is written yet:
-the user is asked in a form ("The common module was edited by hand: '<feed> common' was changed in Stroom since the
+the user is asked in a form ("The common module was edited by hand: '<feed> - Common' was changed in Stroom since the
 tools saved it (by <user>, <date>): <path> is now "…" (was "…"). This build needs to …"): **Keep the edit
 (recommended)** (the common module generated from the mapping read back, what the build adds beside it, its kept
 mapping then matching its code; helpers left as edited, nothing added), **Discard the edit** (the module goes back to
@@ -8691,7 +8693,7 @@ value over the example's mapping of the name (`FromExample`).
     item can't have items, names must be unique, and `object` goes with items both ways. A Lucene plan with one is
     a problem: plan a field of values per item instead.
   * The example the user pasted, or the index they chose to follow, is kept in the build as a Documentation doc
-    `<index> example index template` (role folder Indexing, `IndexExamples.keepExample`), verbatim with its
+    `<feed> - Example index template` (role folder Indexing, `IndexExamples.keepExample`), verbatim with its
     components, so `propose_index_template` follows it even once the conversation no longer holds it (seen: a
     summarised conversation lost it, and the agent proposed a template of its own as the user's example). Failing
     to keep it is logged; the plan stands.
