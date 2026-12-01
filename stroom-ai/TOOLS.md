@@ -4335,6 +4335,9 @@ it asks whether to keep the edit). A check ending `(promotion waits for this)` b
   `unmapped_fields` (each field processing reported as read by no rule and not yet mapped or in `ignored_fields`,
   with its raw streams; the `unmapped` step stays to do until there are none: asked for by the user, so a build
   doesn't go on with fields silently unmapped), `works_from`. With `full: true`, each step's description and tools and each document's path.
+  `skip_stage` is kept in the build's record (`BuildRecords.SKIPPED_STAGES`), not one node's memory (decided by the
+  user, 2026-12-01). `before_promotion` names an indexing XSLT saved from an earlier plan than the build's latest for
+  its index (`IndexPlans.behind`, through `BuildChecks`).
 * **Refuses**: no `build`.
 * **Notes**: compact is the default because the full result (about 10 KB) was saved to the workspace and fetched again
   and again, as the agent couldn't keep it in view. For an aggregated feed whose groups import different versions of
@@ -5770,7 +5773,8 @@ an existing empty index, or one that can't be looked up, is indexed into with a 
   range; no clean step (`step_sample (or step_records) ... until the verdict is clean`); a feed outside the build
   (`start_build feeds=`); streams older than their feed; a feed scope without `created_after`; streams already
   processed; the source checks; no agreed template; a duplicate or empty feed filter; the form declined; Stroom
-  refusing to list or create the filter.
+  refusing to list or create the filter; an indexing run over Events check_events last reported `ok: false` for, their
+  code unchanged since (`IndexingHolds`, decided by the user 2026-12-01; reprocess_streams refuses the same).
 
 **One index per feed (2026-11-25).** Refuses Events whose raw parent is another feed than the one the
 indexing pipeline's index is named for (`FeedIndexes`).
@@ -6278,7 +6282,8 @@ review), and `ReferenceData` (find_reference_data's maps and pipeline references
   1, at most 500; by default the first 50 of each stream, as step_sample); `schema_version` (an events pipeline's
   event-logging version, as check_events).
 * **Returns**: the sections for its stage, always all of them and in order; a section that can't be given has
-  `status` and `reason`.
+  `status` and `reason`. The events section says `old_events` when the newest Events stream was made before the
+  pipeline's code last changed (`EventsFreshness`), naming the reprocess: read only, so said, not refused.
   * `pipeline`: `name`, `uuid`, `stage`, `backend` (indexing: lucene or elasticsearch; forwarding: kafka, or file
     for CEF lines written as text),
     `description`, `templates` (its template chain, root first), `parser`, `translation_docs` (each XSLT and text
@@ -6496,6 +6501,16 @@ the JSON, and refused: "Stroom has no XML schema").
   * When streams pass, each pipeline that wrote them (from the stream's meta) is recorded as validated
     (`BuildRecords.VALIDATED`), only for pipelines in a build, and the plan moves on (its checklist had stayed on
     processing). It stays read-only for the same reasons as the stepping tools' record.
+  * **Old Events refused (decided by the user, 2026-12-01).** `stream_ids` a build's pipeline made before its code
+    last changed (`EventsFreshness`: the latest save of its own XSLTs and text converters, the pipeline, and every
+    XSLT they import) are refused, nothing checked or recorded, naming the reprocess: `reprocess_streams
+    pipeline_uuid=<it> stream_ids=<their raw streams>`, then check_events over the new Events. Seen in eval 142: a
+    TextConverter changed, the old Events passed and the new code was recorded as validated.
+  * **A failed check holds indexing (decided by the user, 2026-12-01).** Streams that fail (`ok: false`) are
+    recorded against each pipeline that wrote them (`BuildRecords.CHECK_FAILED`: the code's fingerprint and the
+    streams) and the result says `indexing_held`; `create_processor_filter` and `reprocess_streams` on an indexing
+    pipeline refuse those Events while the record holds for the code saved now (`IndexingHolds`), and a check that
+    passes clears it. Seen in eval 140: the agent indexed after two failed checks.
 
 **Many feeds (2026-11-25).** `feeds_checked`: streams and records per source feed (read from the Events'
 raw parents), `missing` for feeds with none.
@@ -7447,7 +7462,12 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   `name`, `version`) with `next`, `follow_on` (on a replace: review_coverage reviews the pipelines reading its
   Events), `standing_instructions`, `hint`. Or `needs_review`, `needs_guidance` (version, hand edit) or
   `needs_mapping`.
-* **Refuses**: `mapping` and `changes` both given; neither, with no `uuid`; `changes` with nothing to apply to;
+* **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
+  decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue
+  skipped after three prompts and a 28k-character mapping saved), naming catalogue_event_types and the plan's next
+  step; a build whose plan skips the catalogue, or a copy read back or a pipeline described in place (held by their
+  own gates), is not refused by it; `mapping` and `changes` both given; neither, with no `uuid`; `changes` with
+  nothing to apply to;
   a mapping that doesn't validate (each error with where it is and the value given, a whole example mapping when
   its shape is wrong: `MappingProblems`); `max_records` out of range; a `splitter` that isn't a spec; saving with
   `build` but no `name`; keeping a rule Unknown with no sample records to show (see below); a catalogued build's
@@ -7717,6 +7737,9 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
 * **Returns**: `type`, `uuid`, `name`, `version`, and `matches_mapping`, `warning`, `ecs_check`, `warnings`
   (shared templates) as they apply, with the build's `next`. Or the hand-edit question (`needs_guidance`, no
   `uuid`, nothing saved).
+* **The build's plan**: with no code and no `index_plan` for an indexing XSLT, the plan drafted in the session for
+  its index, else the build's latest for it (`BuildRecords.INDEX_PLANS`), else the one kept with it; the plan saved
+  becomes the build's latest (decided by the user, 2026-12-01).
 * **Refuses**: no code and no plan to take ("draft_index_mapping drafted several, or none"); an index plan kept
   with the XSLT that no longer reads; an `index_plan` that isn't one; a new XSLT without `build` and `name`; any
   check above; a `hand_edit_choices` answer other than `keep`, `overwrite` or `per_field`.
@@ -8366,6 +8389,8 @@ is reported with its error, not allowed to hide the others.
   Events streams, on a first call); `max_streams` out of range; a cancelled call; no Stepping permission where it
   steps.
 * **Notes**:
+  * `events_stream_ids` a build's pipeline made before its code last changed are said (`old_events`, naming the
+    reprocess; `EventsFreshness`), not refused: review_coverage only reads them (decided by the user, 2026-12-01).
   * **Record numbers**: the translation reads `stroom:record-no()` once for every record
     (`XsltGenerator.READ_RECORD_NO`), so every unmatched record is logged with its number. Stroom's split filter
     queues a location per record and only moves on when a location function is called, so reading it only for
@@ -8573,6 +8598,13 @@ value over the example's mapping of the name (`FromExample`).
   than its own (a new version) or backend than the shared one, below); `share_index_with` (only when the user asks
   for one index with another group of the aggregated feed: that group's name or its index's). `plan`, `discovery`, `extra_fields` and `shared` may be given as JSON
   text.
+* **The build's latest plan (decided by the user, 2026-12-01).** A plan drafted or amended (`changes=`) is kept in
+  the build's record as its latest for the index (`BuildRecords.INDEX_PLANS`, `IndexPlans.keepForBuild`), as is the
+  plan `save_xslt` saves with an indexing XSLT, so it outlives the session and the node; the plan tools take it before
+  the one kept with the XSLT (`IndexingHelpers.planGiven`). An amendment given `pipeline_uuid` whose saved indexing
+  XSLT is behind it says so (`indexing_xslt`: `save_xslt uuid=<it> with no code next`). Seen in external test note
+  7(b): an amended namespace lost behind the plan kept with the XSLT. Events a build's pipeline made before its code
+  last changed are said (`old_events`), not refused: the plan is only read from them.
 * **Returns**: `status: needs_showing` and `table` first (`IndexPlans.withShownPlan`): the plan's fields as a
   Markdown table (`#`, field, type, source path; an object field's parts a row each), which Stroom AI's chat shows
   the user itself after the call (the model's copy says it was shown, `ToolOutputs.forModel`) and another client's
@@ -8858,7 +8890,10 @@ for its current index and code.
   `from_example` (or `notes` from the plan alone), `data_stream` (discovery), `pipeline_link`, `stopped_early` and `stepped` when the
   time limit cut stepping short; then `needs_review` (`dev_tools`, `review_id`, with the key parts of the result),
   or `agreed: true` with the user action. `needs_components` while the example's components aren't given.
-* **Refuses**: no `pipeline_uuid` or streams; no plan to go by; a Lucene plan (`Index templates are for
+* **Refuses**: Events a build's pipeline made before its code last changed (`IndexingInputs.requireInput`, naming
+  the reprocess; `check_index_template` the same); an indexing XSLT saved from an earlier plan than the build's
+  latest for its index (`IndexPlans.behind`: `save_xslt uuid=<it> with no code next`); no `pipeline_uuid` or
+  streams; no plan to go by; a Lucene plan (`Index templates are for
   Elasticsearch; Lucene fields are set with create_index_doc`); a pipeline that isn't an Elasticsearch indexing
   pipeline with an `indexName` (an example given earlier is for `draft_index_mapping`); an index other than the one
   the build's Elastic Index doc names (`rename_index` sets both); a template name that is the example's own or a
@@ -9011,7 +9046,9 @@ with no searches; nothing is marked verified.
   failures reach Stroom AI's chat's model past its 4,000-character inline limit, which before showed the dashboard
   and the first check, passing, and the agent read 130 lines of the saved result), `unfinished` and `next` when time
   ran out, `verified` (pipelines recorded); or `checks_skipped`.
-* **Refuses**: missing arguments; `backend` other than the two; `expected_documents` or `retries` not a whole number
+* **Refuses**: `stream_ids` a build's pipeline made before its code last changed (`EventsFreshness`, naming the
+  reprocess: a pass is recorded for the indexing pipeline); missing arguments; `backend` other than the two;
+  `expected_documents` or `retries` not a whole number
   in range; malformed `exact` or `time_range`; a search with no field or a condition dashboards don't take; an
   index doc that can't be read; searches that would mislead (`MisleadingSearches`: on Elasticsearch, Stroom finds
   nothing for STARTS_WITH and CONTAINS, nor a wildcard on an ip field, nor a field it doesn't list, and IS_NULL /
@@ -9066,6 +9103,10 @@ fenced JSON (```` ```json build-record ````). It is `{"docs": {uuid: entry}}` wi
 `stepped`, `verified`, `validated` (lists of code digests), `stepped_streams`, `indexed_streams` (the streams the
 last passed verification searched: `indexedStreams`), `sample_files` and `user_samples`. `verifiedIndexingBesides`
 names a build's other pipelines that passed a verification, for `reprocess_streams`' hint.
+Since 2026-12-01 (decided by the user) an events pipeline's entry may hold `check_failed` (`code`, the fingerprint
+digest, and `streams`: the last check_events that reported `ok: false`, cleared by one that passes; `checkFailed`
+holds only for the code saved now), and the record holds the build-level `index_plans` (the build's latest plan for
+each index, by index name) and `skipped_stages` (build_status skip_stage=), each read by any node.
 `recordPassed(pipeline, kind, draftCode, extra)` records a clean step (`STEPPED`), a passed verification (`VERIFIED`) or
 Events that passed `check_events` (`VALIDATED`), only for pipelines in a build. The digest is per element the pipeline
 sets its own code for: the draft stepped, else the saved XSLT or converter, never the version history, so a draft
@@ -9158,6 +9199,23 @@ the user is away from (nothing needing agreement is done unattended).
   translation XSLT saved from its mapping. So with such an XSLT saved, with or without a survey first, the
   translation step is `done` and `next` is the pipeline (seen in an end-to-end run: the XSLT was saved, the plan still
   said to choose the work, `stream_meta`, and never reached the pipeline).
+* **Events freshness (decided by the user, 2026-12-01).** An Events stream is current when made after its
+  pipeline's last code change (`EventsFreshness.codeChange`: the latest save of the documents its code fingerprint
+  covers, the pipeline itself, and every XSLT their imports and includes pull in, `ImportClosure`); only a build's
+  pipelines are judged. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
+  ones, with `staleRaw` (the raw streams whose Events are older and not made anew since); `processed` is to do while
+  any are, its call `reprocess_streams` over them (`processed:stale`), then check_events, then the documentation. A
+  documented translation stepped again is told to reprocess and check before updating its documentation
+  (`documentationAfterStep`). check_events refuses old Events; verify_index, propose_index_template and
+  check_index_template refuse them (each records a verdict); evaluate_pipeline, draft_index_mapping and
+  review_coverage say `old_events` (they only read). A failed check of the current code (`validated:failed`) sends
+  the build back to the translation; indexing is refused until a check passes (`IndexingHolds`). Seen in eval 142:
+  a TextConverter changed and the old Events were checked and documented as current.
+* **The catalogue once a translation exists (decided by the user, 2026-12-01).** A translation saved from a mapping
+  no longer makes `catalogue` "not needed": it is to do until catalogued (with `surveyed`, which the catalogue
+  reads), and build_translation_xslt refuses a save into a build whose catalogue is to do (`uncatalogued`). A
+  translation written by hand (no mapping), a copy being read back and a pipeline described in place keep their own
+  routes. Seen in eval 140: the catalogue skipped after three prompts.
 * `next` is the first step to do and **one** call that does it (`nextCall`), with the arguments the build already
   gives and `<...>` placeholders for the rest, plus `then`. One call rather than a list, because a small model given
   several options deliberated until its context ran out. The call depends on how processing stands (a filter disabled
@@ -9174,7 +9232,8 @@ the user is away from (nothing needing agreement is done unattended).
   stage); `HIDDEN_TOOLS` explains tools a client may hide.
 * `resolveBuild(context, build, tool)` gives the build a call names, else the one the session last worked on
   (`BuildMemory`: per session, a chat or an MCP session, in this node's memory, up to 10,000 sessions); a call it can't
-  help is told to name the build.
+  help is told to name the build. The stages the user said not to do (`skipStage`) are kept in the build's record
+  (`BuildFacts.skippedStages`), not in `BuildMemory` (decided by the user, 2026-12-01).
 
 **`CallProgress`** (`stroom-ai-impl`): `CallProgress.of(context).say(message)` for each stage of a long call, and
 `nowAndThen(message)` in its loops (at most every 5 seconds). There is one for the whole call, so `nowAndThen`
