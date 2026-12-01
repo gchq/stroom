@@ -450,7 +450,8 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(JsonUtil.writeValueAsString(stepped.get("groups"), false)).contains("jsonParser");
     }
 
-    // The draft as the user settles what its notes ask: the system's name and environment, a generator.
+    // The draft as the user settles what its notes ask: the system's name and environment, a generator. The pairs'
+    // keys as the text spells them (decision 11, 2026-12-01: By_User, Item_Id).
     private static Map<String, Object> settled(final Map<String, Object> draft) {
         final Map<String, Object> mapping = new LinkedHashMap<>(draft);
         final List<Map<String, Object>> common = new ArrayList<>();
@@ -476,11 +477,11 @@ class TestE2eExistingFeed extends AbstractE2eTest {
             final List<Map<String, Object>> fields = new ArrayList<>(
                     (List<Map<String, Object>>) rule.getOrDefault("fields", List.of()));
             if (fields.stream().anyMatch(field -> String.valueOf(field.get("path")).contains("Authenticate"))) {
-                fields.add(entry("EventDetail/Authenticate/User/Id", "field", "by_user"));
+                fields.add(entry("EventDetail/Authenticate/User/Id", "field", "By_User"));
             } else if (!"other".equals(rule.get("name"))) {
                 // The one Update record: the item it changed.
                 fields.clear();
-                fields.add(entry("EventDetail/Update/After/Object/Id", "field", "item_id"));
+                fields.add(entry("EventDetail/Update/After/Object/Id", "field", "Item_Id"));
                 decided.remove("data");
             }
             decided.put("fields", fields);
