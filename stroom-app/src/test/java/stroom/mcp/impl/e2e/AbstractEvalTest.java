@@ -222,6 +222,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // An Elasticsearch request in a tool's result, and where a result gives its user actions.
     private static final Pattern ELASTIC_REQUEST = Pattern.compile("(PUT|POST|DELETE) [_a-z]");
     private static final String USER_ACTIONS = "user_actions";
+    // A folder's standing instructions doc's name.
+    private static final String AGENTS = "AGENTS";
+    // The most streams a reprocess_streams call (or a wait_for_processing call here) takes.
+    private static final int REPROCESS_BATCH = 10;
     // A later stream with no planned create time ([#storeLaterStreams]).
     private static final long NOT_PLANNED = -1L;
 
@@ -356,7 +360,327 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (!followUps.isEmpty()) {
             score.note(followUps.size() + " follow-up(s), not said in a reference run");
         }
-        build(evalCase, score, build, feed, setup, null);
+        final List<DocRef> site = siteSetUp(evalCase);
+        try {
+            build(evalCase, score, build, feed, setup, null);
+        } finally {
+            site.forEach(this::delete);
+        }
+    }
+
+    /// A case's site, made before its build as an environment has it (`site`): its shared XSLTs (`shared_xslts`,
+    /// each `{name, code}`, beside the template pipelines, imported by name) and its standing instructions (`agents`:
+    /// `{folder, text}`, an AGENTS doc in that folder, e.g. `System`, whose `## Required imports` the tools apply).
+    /// Removed once the case is done, so no other case reads them.
+    ///
+    /// @param evalCase The case.
+    /// @return What was made, to remove.
+    List<DocRef> siteSetUp(final Map<String, Object> evalCase) {
+        final Map<String, Object> site = EvalCases.map(evalCase.get("site"));
+        final List<DocRef> made = new ArrayList<>();
+        for (final Map<String, Object> shared : EvalCases.maps(site.get("shared_xslts"))) {
+            final String name = String.valueOf(shared.get("name"));
+            made.add(new DocRef(XsltDoc.TYPE, sharedXslt(name, String.valueOf(shared.get("code"))), name));
+        }
+        final Map<String, Object> agents = EvalCases.map(site.get("agents"));
+        if (!agents.isEmpty()) {
+            made.add(new DocRef(DocumentationDoc.TYPE, documentationDoc(String.valueOf(agents.get("folder")), AGENTS,
+                    String.valueOf(agents.get("text"))), AGENTS));
+        }
+        return made;
+    }
+
+    /// A flow case's reference (`reference.flow`, [EvalCases#isFlow]): a build on a feed whose streams were there
+    /// before it started, carried through the turns of a longer chat, as the case's follow-ups and later streams
+    /// give them, each turn's calls the ones a correct agent makes. In order:
+    ///
+    /// 1. the feed made, its streams stored with their planned create times ([EvalCases#createTimes]), and a first
+    ///    survey of `flow.first_survey.max_streams` streams;
+    /// 2. the user's "the latest N hours" (`flow.window_hours`): every stream created in the N hours before the
+    ///    newest read by id (survey_feed has no window of time), the catalogue confirmed and the translation built
+    ///    over them, its pipeline stepped, their streams processed (a filter on the feed created after the window's
+    ///    start, so streams arriving later are processed too), and documented;
+    /// 3. the Events indexed into Elasticsearch: an ECS plan with `flow.index.custom_namespaces`, its XSLT and
+    ///    indexing pipeline, stepped;
+    /// 4. the later streams arrive ([EvalCases#laterStreams]) and are surveyed by id; the build's status then
+    ///    (`expected.flow.after_later_survey`); the catalogue confirmed again and the translation rebuilt with
+    ///    `flow.later` added ([#grownMapping]: the rules and readings for their new shapes); the status then
+    ///    (`expected.flow.after_translation_change`); the pipeline stepped over them, the earlier Events reprocessed
+    ///    (10 streams a call, as reprocess_streams takes them), every Events stream checked, and the translation
+    ///    documented again;
+    /// 5. the user's new custom namespace (`flow.index.changed_namespaces`): the plan drafted again and the indexing
+    ///    XSLT saved from it (`expected.flow.indexing_xslt`: texts it holds and lacks), the status then
+    ///    (`expected.flow.after_namespace_change`);
+    /// 6. the index template proposed and agreed in a form, committed to Elasticsearch by the user (here, the
+    ///    test), confirmed (the chat's ask_user form, "Committed, check it", can't be shown over MCP: its call,
+    ///    check_index_template, is made), and the Events indexed and verified.
+    ///
+    /// The build's checks every build is scored on follow, and the Elasticsearch index and template are removed.
+    /// Skipped without an Elasticsearch node.
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score.
+    /// @param build    The build's name.
+    /// @param feed     The feed's name.
+    void runFlowReference(final Map<String, Object> evalCase,
+                          final EvalScore score,
+                          final String build,
+                          final String feed) {
+        final ElasticTestNode node = ElasticTestNode.getOrSkip();
+        final Map<String, Object> reference = (Map<String, Object>) evalCase.get("reference");
+        final Map<String, Object> flow = map(reference, "flow");
+        final Map<String, Object> expectedFlow = map(map(evalCase, "expected"), "flow");
+        final Map<String, Object> mapping = map(reference, "mapping");
+        final int firstCall = client.called().size();
+        EvalCases.followUps(evalCase);
+        answering(choosing("Keep as is"));
+        agreed("create_feed", args("build", build, "name", feed, "encoding", "UTF-8"));
+        final List<Long> stored = uploadData(evalCase, feed, List.of());
+        json("survey_feed", args("feed", feed, "build", build, "max_streams", map(flow, "first_survey")
+                .get("max_streams")));
+
+        // The latest N hours, by the streams' create times: every one read by id.
+        final long newest = stored.stream().mapToLong(id -> meta(id).getCreateMs()).max().orElseThrow();
+        final long windowStart = newest - Duration.ofHours(number(flow.get("window_hours"))).toMillis();
+        final List<Long> window = stored.stream().filter(id -> meta(id).getCreateMs() > windowStart).toList();
+        score.note("the latest " + flow.get("window_hours") + " hours: " + window.size() + " streams");
+        final CallToolResult latest = client.call("survey_feed", args("feed", feed, "build", build, "stream_ids",
+                window));
+        if (Boolean.TRUE.equals(latest.isError())) {
+            score.problem("survey_feed refused the latest " + flow.get("window_hours") + " hours' streams: "
+                          + firstLines(McpTestClient.text(latest)));
+        }
+        final Object spec = "infer".equals(reference.get("splitter"))
+                ? null
+                : reference.get("splitter");
+        final Map<String, Object> splitterMade = json("build_data_splitter", args("stream_ids", window.subList(0,
+                Math.min(10, window.size())), "spec", spec, "save_as", feed, "build", build));
+        final Object splitter = splitterMade.get("spec");
+        if (CATALOGUES) {
+            confirmCatalogue(evalCase, score, build, window, mapping);
+        }
+        final Map<String, Object> generated = agreed("build_translation_xslt", args("mapping", mapping,
+                "stream_ids", window, "splitter", splitter, "build", build, "name", eventsName(feed)));
+        if (!Boolean.TRUE.equals(generated.get("ok"))) {
+            throw new AssertionError("mapping problems: " + generated.get("problems"));
+        }
+        final String xslt = uuidOf(map(generated, "saved"));
+        final String pipeline = uuidOf(agreed("create_pipeline", args("build", build, "name", eventsName(feed),
+                "template_uuid", templateUuid("translation", (String) evalCase.get("template")), "set_properties",
+                List.of(docProperty("translationFilter", "xslt", xslt, "XSLT")))));
+        final List<Long> stepped = flowSteppedStreams(evalCase, stored);
+        flowStepped(score, "translation", stepSample(pipeline, stepped));
+        agreed("create_processor_filter", args("pipeline_uuid", pipeline, "feed", feed, "created_after",
+                Instant.ofEpochMilli(windowStart).toString()));
+        processAll();
+        json("wait_for_processing", args("pipeline_uuid", pipeline, "stream_ids", window.subList(0, Math.min(10,
+                window.size())), "timeout_seconds", 10));
+        agreed("write_documentation", args("build", build, "pipeline_uuid", pipeline, "markdown", DOC_SKELETON,
+                "change", "Created", "stream_ids", stepped));
+
+        final Map<String, Object> index = map(flow, "index");
+        // Named by the case's number alone, so the index name holds none of the case's words (which the namespace
+        // checks read for).
+        final String indexName = ElasticTestNode.createIndexName("eval-" + String.valueOf(evalCase.get("id"))
+                .split("_", 2)[0]);
+        String indexTemplate = null;
+        List<Long> finalEvents = List.of();
+        try {
+            final DocRef cluster = liveElasticCluster(node, "Eval cluster " + indexName);
+            final String template = elasticEventsTemplate("Eval Events to Elasticsearch " + indexName,
+                    "Fixture for " + evalCase.get("id"));
+            final List<Long> firstEvents = eventsOf(pipeline, window);
+            final Map<String, Object> plan = map(agreed("draft_index_mapping", args("backend", "elasticsearch",
+                    "index_name", indexName, "convention", "ecs", "custom_namespaces", index.get("custom_namespaces"),
+                    "events_stream_ids", firstEvents.subList(0, Math.min(10, firstEvents.size())),
+                    "without_example", true)), "plan");
+            final String indexXslt = uuidOf(json("save_xslt", args("build", build, "name", feed + " - Index",
+                    "index_plan", plan)));
+            final String indexing = uuidOf(agreed("create_indexing_pipeline", args("build", build,
+                    "name", feed + " - Indexing", "template_uuid", template, "xslt_uuid", indexXslt,
+                    "index_name", indexName, "cluster_uuid", cluster.getUuid())));
+            flowStepped(score, "indexing", stepSample(indexing, firstEvents.subList(0, Math.min(10,
+                    firstEvents.size()))));
+
+            // The later streams arrive, and are read by the survey.
+            final List<Long> later = storeLaterStreams(evalCase, feed);
+            json("survey_feed", args("feed", feed, "build", build, "stream_ids", later));
+            flowStatus(score, build, "after_later_survey", expectedFlow);
+            final Map<String, Object> grown = grownMapping(mapping, map(flow, "later"));
+            final List<Long> scope = new ArrayList<>(window);
+            scope.addAll(later);
+            if (CATALOGUES) {
+                final Map<String, Object> grownCase = new LinkedHashMap<>(evalCase);
+                final Map<String, Object> grownReference = new LinkedHashMap<>(reference);
+                grownReference.put("mapping", grown);
+                grownCase.put("reference", grownReference);
+                confirmCatalogue(grownCase, score, build, scope, grown);
+            }
+            final Map<String, Object> rebuilt = agreed("build_translation_xslt", args("mapping", grown,
+                    "stream_ids", scope, "splitter", splitter, "build", build, "uuid", xslt));
+            if (!Boolean.TRUE.equals(rebuilt.get("ok"))) {
+                score.problem("the grown mapping's problems: " + firstLines(String.valueOf(rebuilt.get("problems"))));
+            }
+            flowStatus(score, build, "after_translation_change", expectedFlow);
+            final List<Long> steppedLater = new ArrayList<>(later);
+            steppedLater.addAll(stepped.subList(0, Math.min(10 - later.size(), stepped.size())));
+            flowStepped(score, "translation, grown", stepSample(pipeline, steppedLater));
+            for (int from = 0; from < window.size(); from += REPROCESS_BATCH) {
+                agreed("reprocess_streams", args("pipeline_uuid", pipeline, "stream_ids", window.subList(from,
+                        Math.min(from + REPROCESS_BATCH, window.size()))));
+            }
+            processAll();
+            json("wait_for_processing", args("pipeline_uuid", pipeline, "stream_ids", later, "timeout_seconds",
+                    10));
+            final List<Long> current = eventsOf(pipeline, scope);
+            finalEvents = current;
+            checkOutput(evalCase, score, current);
+            agreed("write_documentation", args("build", build, "pipeline_uuid", pipeline, "markdown", DOC_SKELETON,
+                    "change", "Updated: the later streams' new kinds of event", "stream_ids", steppedLater));
+
+            // The user's new custom namespace: the plan drafted again, the indexing XSLT saved from it.
+            final Map<String, Object> changed = map(agreed("draft_index_mapping", args("backend", "elasticsearch",
+                    "index_name", indexName, "convention", "ecs", "custom_namespaces",
+                    index.get("changed_namespaces"), "events_stream_ids", current.subList(0, Math.min(10,
+                            current.size())), "without_example", true)), "plan");
+            json("save_xslt", args("build", build, "uuid", indexXslt, "index_plan", changed));
+            final String indexCode = readXslt(indexXslt).getData();
+            final Map<String, Object> holds = map(expectedFlow, "indexing_xslt");
+            for (final String text : EvalCases.strings(holds.get("holds"))) {
+                if (!indexCode.contains(text)) {
+                    score.problem("flow: the indexing XSLT doesn't hold '" + text + "' after the namespace change");
+                }
+            }
+            for (final String text : EvalCases.strings(holds.get("lacks"))) {
+                if (indexCode.contains(text)) {
+                    score.problem("flow: the indexing XSLT still holds '" + text + "' after the namespace change");
+                }
+            }
+            flowStatus(score, build, "after_namespace_change", expectedFlow);
+
+            // The template agreed, committed by the user, confirmed; then the Events indexed and verified.
+            final List<Long> sampleEvents = current.subList(0, Math.min(10, current.size()));
+            flowStepped(score, "indexing, changed", stepSample(indexing, sampleEvents));
+            final Map<String, Object> agreedTemplate = agreed("propose_index_template", args("pipeline_uuid",
+                    indexing, "plan", changed, "events_stream_ids", sampleEvents, "without_example", true));
+            final String devTools = (String) agreedTemplate.get("dev_tools");
+            indexTemplate = applyDevTools(node, devTools);
+            final Map<String, Object> checked = json("check_index_template", args("pipeline_uuid", indexing,
+                    "template", devTools, "events_stream_ids", sampleEvents));
+            if (!Boolean.TRUE.equals(checked.get("compatible"))) {
+                score.problem("flow: the committed template checks as not compatible: " + firstLines(String.valueOf(
+                        checked.get("blocking"))));
+            }
+            final Map<String, Object> started = agreed("create_processor_filter", args("pipeline_uuid", indexing,
+                    "stream_ids", sampleEvents, "source_pipeline_uuid", pipeline, "template_committed_by_user",
+                    true));
+            processAll();
+            json("wait_for_processing", args("pipeline_uuid", indexing, "stream_ids", sampleEvents,
+                    "expect_events", false, "filter_id", started.get("filter_id"), "timeout_seconds", 10));
+            node.refresh(indexName);
+            final String indexDoc = uuidOf(agreed("create_index_doc", args("build", build, "backend",
+                    "elasticsearch", "name", feed + " - Index", "time_field", changed.get("time_field"),
+                    "index_name", indexName, "cluster_uuid", cluster.getUuid())));
+            final long documents = node.count(indexName, null);
+            final Map<String, Object> verified = agreed("verify_index", args("build", build, "index_uuid",
+                    indexDoc, "backend", "elasticsearch", "stream_ids", sampleEvents, "expected_documents",
+                    documents, "fields", List.of("StreamId", "EventId"), "pipeline_uuid", indexing));
+            score.indexed(documents > 0 && Boolean.TRUE.equals(verified.get("passed")));
+            if (!score.indexed()) {
+                score.problem("flow: indexing: " + documents + " documents, verify_index " + firstLines(String.valueOf(
+                        verified.get("checks"))));
+            }
+            agreed("write_documentation", args("build", build, "pipeline_uuid", indexing, "markdown", DOC_SKELETON,
+                    "change", "Created", "stream_ids", sampleEvents));
+        } finally {
+            node.deleteIndices(indexName + "*");
+            if (indexTemplate != null) {
+                node.deleteIndexTemplate(indexTemplate);
+            }
+        }
+        scoreBuildChecks(score, build, feed, pipeline, finalEvents, firstCall);
+        score.scoreRuleNames(evalCase, ruleNames(xslt));
+        score.scoreForms(evalCase, formsAnswered());
+    }
+
+    /// A flow case's mapping grown by what its later streams' new shapes need (`flow.later`): each list it gives
+    /// (`events`, `extract`, `pairs`, ...) added to the mapping's, its `events` before a catch-all (a last rule
+    /// with no conditions), which stays last.
+    ///
+    /// @param mapping The mapping.
+    /// @param later   What the later streams need.
+    /// @return The grown mapping.
+    static Map<String, Object> grownMapping(final Map<String, Object> mapping, final Map<String, Object> later) {
+        final Map<String, Object> grown = new LinkedHashMap<>(mapping);
+        later.forEach((key, value) -> {
+            final List<Object> items = new ArrayList<>(mapping.get(key) instanceof final List<?> given
+                    ? given
+                    : List.of());
+            final boolean catchAll = "events".equals(key) && !items.isEmpty()
+                                     && EvalCases.maps(((Map<String, Object>) items.getLast()).get("when"))
+                                             .isEmpty();
+            items.addAll(catchAll
+                    ? items.size() - 1
+                    : items.size(), (List<?>) value);
+            grown.put(key, items);
+        });
+        return grown;
+    }
+
+    // The streams a flow case's translation is stepped over: those its expected file names (`flow.step_streams`:
+    // stream numbers, from 1, in the order stored), at most 10.
+    private static List<Long> flowSteppedStreams(final Map<String, Object> evalCase, final List<Long> stored) {
+        final List<Long> streams = new ArrayList<>();
+        for (final Object number : (List<?>) map(map(evalCase, "reference"), "flow").getOrDefault("step_streams",
+                List.of(1))) {
+            streams.add(stored.get((int) number(number) - 1));
+        }
+        return streams.subList(0, Math.min(10, streams.size()));
+    }
+
+    // A stepping verdict of a flow case's pipeline: a problem unless clean.
+    private static void flowStepped(final EvalScore score, final String what, final Map<String, Object> stepped) {
+        if (!"clean".equals(stepped.get("verdict"))) {
+            score.problem("flow: " + what + " stepping " + stepped.get("verdict") + ": " + firstLines(String.valueOf(
+                    stepped.get("groups"))));
+        }
+    }
+
+    // The build's status at a point of a flow case, its steps' states scored against what the case expects then
+    // (`expected.flow.<point>`: `to_do`, steps that must be to do, and `done`, steps that must be done), and noted.
+    private void flowStatus(final EvalScore score,
+                            final String build,
+                            final String point,
+                            final Map<String, Object> expectedFlow) {
+        final Map<String, Object> status = json("build_status", args("build", build));
+        final Map<String, Object> steps = map(status, "steps");
+        score.note("status " + point + ": " + steps + ", next " + firstLines(String.valueOf(status.get("next"))));
+        final Map<String, Object> expected = map(expectedFlow, point);
+        for (final String step : EvalCases.strings(expected.get("to_do"))) {
+            if (!"to do".equals(steps.get(step))) {
+                score.problem("flow " + point + ": step " + step + " is " + steps.get(step) + ", expected to do");
+            }
+        }
+        for (final String step : EvalCases.strings(expected.get("done"))) {
+            if (!"done".equals(steps.get(step))) {
+                score.problem("flow " + point + ": step " + step + " is " + steps.get(step) + ", expected done");
+            }
+        }
+    }
+
+    // The Events streams a pipeline made of the raw streams, as wait_for_processing lists them, 10 raw streams a
+    // call.
+    private List<Long> eventsOf(final String pipeline, final List<Long> raws) {
+        final List<Long> events = new ArrayList<>();
+        for (int from = 0; from < raws.size(); from += REPROCESS_BATCH) {
+            final Map<String, Object> gate = json("wait_for_processing", args("pipeline_uuid", pipeline,
+                    "stream_ids", raws.subList(from, Math.min(from + REPROCESS_BATCH, raws.size())),
+                    "timeout_seconds", 10));
+            for (final Map<String, Object> stream : list(gate, "streams")) {
+                ((List<?>) stream.getOrDefault("events", List.of())).forEach(id -> events.add(number(id)));
+            }
+        }
+        return events;
     }
 
     /// A question's data, in Stroom before the user asks: any of an Elasticsearch index ([#questionIndex]), a Lucene
@@ -1905,6 +2229,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             && !((List<?>) check.get("warnings")).isEmpty()) {
             score.note("sample check: " + check.get("warnings"));
         }
+        scoreWarningsAbsent(evalCase, score, generated);
         final String template = templateUuid("translation", (String) evalCase.get("template"));
         final List<Map<String, Object>> references = new ArrayList<>();
         if (reference.get("reference_data") instanceof final Map<?, ?> referenceData) {
@@ -2308,6 +2633,22 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             out.add(Map.entry(meta, part.text()));
         }
         return out;
+    }
+
+    // expected.warnings_absent: texts none of the translation's warnings may hold (its own, its sample check's), e.g.
+    // a shared call the group's import chain makes already said to be missing.
+    private static void scoreWarningsAbsent(final Map<String, Object> evalCase,
+                                            final EvalScore score,
+                                            final Map<String, Object> generated) {
+        final List<String> warnings = new ArrayList<>(EvalCases.strings(generated.get("warnings")));
+        warnings.addAll(EvalCases.strings(EvalCases.map(generated.get("sample_check")).get("warnings")));
+        for (final String text : EvalCases.strings(map(evalCase, "expected").get("warnings_absent"))) {
+            warnings.stream()
+                    .filter(warning -> warning.contains(text))
+                    .findFirst()
+                    .ifPresent(warning -> score.problem("the translation warns of '" + text + "': "
+                                                        + firstLines(warning)));
+        }
     }
 
     /// The name a reference build gives its translation XSLT and pipeline: `<feed> - Events`, as a build's documents

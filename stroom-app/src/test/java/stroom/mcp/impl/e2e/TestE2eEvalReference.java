@@ -53,6 +53,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// the reference's calls ([AbstractEvalTest#runSkillReference]), and scored as an agent's chat is
 /// ([EvalScore#scoreSkill]).
 ///
+/// A flow case (`reference.flow`, case 142) carries one build through a longer chat: the user's follow-ups and
+/// streams arriving during the build ([AbstractEvalTest#runFlowReference]).
+///
 /// A hand-written case (`setup: {hand_written: ...}`, case 97) has its feed's translation written by hand in Stroom
 /// first, then its reference route from it ([AbstractEvalTest#runHandWrittenReference]). A CEF forwarder case
 /// (`setup: {forwarding: ...}`, case 110) has its Events feed and forwarding template made first, then its reference
@@ -81,6 +84,8 @@ class TestE2eEvalReference extends AbstractEvalTest {
                 runSkillReference(evalCase, score);
             } else if (EvalCases.forwarding(evalCase) != null) {
                 runForwardingReference(evalCase, score, "eval-" + tag);
+            } else if (EvalCases.isFlow(evalCase)) {
+                runFlowReference(evalCase, score, "eval-" + tag, feed);
             } else if (EvalCases.handWritten(evalCase) != null) {
                 runHandWrittenReference(evalCase, score, "eval-" + tag);
             } else {

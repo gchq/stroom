@@ -107,7 +107,7 @@ final class EvalCases {
             "140_syslog_kv_bodies_many_devices",
             "141_jsonl_m365_action_words",
             "142_syslog_netscaler_survey_growth",
-            "143_jsonl_law_import_through_common_module");
+            "143_jsonl_m365_import_through_common_module");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");
@@ -155,6 +155,15 @@ final class EvalCases {
     /// @return True for a question.
     static boolean isQuestion(final Map<String, Object> evalCase) {
         return "question".equals(evalCase.get("kind"));
+    }
+
+    /// Whether a case is a flow (`reference.flow`): a build carried through a longer chat, the user's follow-ups and
+    /// streams arriving during it, as [AbstractEvalTest#runFlowReference] runs it.
+    ///
+    /// @param evalCase The case.
+    /// @return True for a flow case.
+    static boolean isFlow(final Map<String, Object> evalCase) {
+        return map(evalCase.get("reference")).get("flow") != null;
     }
 
     /// Whether a case is a chat about skills (`kind: skill`, or standing instructions, `kind: instructions`): run in
