@@ -115,6 +115,8 @@ final class EvalCases {
     // lines.
     private static final int SHOWN_PARTS = 3;
     private static final int SHOWN_PART_LINES = 3;
+    // The receipt header naming a part's feed: the generator's, not shown (the stored stream's is the case's own).
+    private static final String FEED_HEADER = "Feed";
     /// The points of a build at which a case's later streams may arrive ([#laterStreams]), the default first.
     static final List<String> LATER_POINTS = List.of("translation", "documentation");
     /// A follow-up said when the agent first says it is done ([#followUps]).
@@ -353,8 +355,9 @@ final class EvalCases {
 
     /// The case's sample texts (`samples`, else its one `sample`), or for a case whose samples are files on the user's
     /// disk, what the user shows of each: its first lines; or for a case whose data is in the feed already
-    /// (`streams`), its first stream's first parts: each part's receipt headers and first lines; or for a case with
-    /// none of these that starts from another ([#setup]), that case's.
+    /// (`streams`), its first stream's first parts: each part's receipt headers (but its Feed: the generator's
+    /// name, which the stored stream doesn't keep, each case's feed being its own) and first lines; or for a case
+    /// with none of these that starts from another ([#setup]), that case's.
     ///
     /// @param evalCase The case.
     /// @return Its samples.
@@ -374,7 +377,9 @@ final class EvalCases {
             final StringBuilder sb = new StringBuilder();
             for (final StreamPart part : streams.getFirst().subList(0, Math.min(SHOWN_PARTS,
                     streams.getFirst().size()))) {
-                sb.append("Part headers: ").append(part.meta()).append('\n');
+                final Map<String, String> headers = new LinkedHashMap<>(part.meta());
+                headers.remove(FEED_HEADER);
+                sb.append("Part headers: ").append(headers).append('\n');
                 part.text().lines().limit(SHOWN_PART_LINES).forEach(line -> sb.append(line).append('\n'));
             }
             shown.add(sb.toString());

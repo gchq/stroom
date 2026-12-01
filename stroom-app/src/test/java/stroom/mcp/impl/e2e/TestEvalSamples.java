@@ -96,6 +96,17 @@ class TestEvalSamples {
     }
 
     @Test
+    void theFirstPartsShownLeaveOutTheGeneratorsFeed() {
+        // Case 133's parts name the generator's feed, EVAL-1201-LAW; the case's stored streams are its own feed's.
+        final Map<String, Object> evalCase = EvalCases.load("133_jsonl_law_security_events_group");
+
+        assertThat(EvalCases.streams(evalCase).getFirst().getFirst().meta()).containsEntry("Feed", "EVAL-1201-LAW");
+        assertThat(EvalCases.samples(evalCase)).singleElement().satisfies(sample -> assertThat(sample)
+                .contains("Part headers: {", "Container=am-securityevent")
+                .doesNotContain("EVAL-1201-LAW", "Feed="));
+    }
+
+    @Test
     void aCaseThatStartsFromAnotherShowsThatCasesSamplesAndHasNoFilesOfItsOwn() {
         final Map<String, Object> evalCase = EvalCases.load("60_jsonl_azure_audit_new_group");
         final Map<String, Object> setup = EvalCases.setup(evalCase);
