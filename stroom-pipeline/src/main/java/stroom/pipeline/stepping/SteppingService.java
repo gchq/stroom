@@ -34,6 +34,7 @@ import stroom.pipeline.stepping.read.ReprocessPlanner;
 import stroom.pipeline.stepping.read.ReprocessPlanner.Decision;
 import stroom.pipeline.stepping.read.SessionStepResolver;
 import stroom.pipeline.stepping.read.SessionStepResolver.SessionStepResult;
+import stroom.pipeline.stepping.read.StagePlanner.PlannerElement;
 import stroom.pipeline.stepping.read.StepDemandPlanner;
 import stroom.pipeline.stepping.read.SteppableElements;
 import stroom.pipeline.stepping.read.SteppingGraphBuilder;
@@ -480,7 +481,7 @@ public class SteppingService {
                                 ? RecordRange.of(target)
                                 : range;
                         final StreamSweep satisfied =
-                                satisfiedFromStore(metaId, store, decision.startElementId(),
+                                satisfiedFromStore(metaId, store, startAndBelow(graph, decision.startElementId()),
                                         fingerprints, needed);
                         if (satisfied != null) {
                             return applyStreamMetadata(satisfied, priorSweeps);
@@ -678,29 +679,59 @@ public class SteppingService {
     }
 
     /**
-     * A sweep that is already answered: every record of the demand is held by the element the plan would
+     * A sweep that is already answered: every record of the demand is held by every element the plan would
      * have re-run, so there is nothing to launch. The records were committed atomically with all their
-     * sibling elements' IO ({@code putRecord} is all-or-nothing per record), so the one element holding a
-     * record means the whole materialisation of that record is present. The returned sweep just signals the
-     * demanded records into its watermark so the resolver navigates them exactly as it would a fresh
-     * materialisation's.
+     * sibling elements' IO ({@code putRecord} is all-or-nothing per record), but only within one
+     * materialisation. The start alone is not enough, as a whole-stream plan can start above an edit, at an
+     * element that still holds the records it was materialised for before the edit. The returned sweep just
+     * signals the demanded records into its watermark so the resolver navigates them exactly as it would a
+     * fresh materialisation's.
      */
     private StreamSweep satisfiedFromStore(final long metaId,
                                            final StepDataStore store,
-                                           final String startElementId,
+                                           final List<String> reprocessedElementIds,
                                            final ElementFingerprints fingerprints,
                                            final RecordRange range) {
-        final String fingerprint = fingerprints.getCumulativeFingerprint(startElementId);
-        if (fingerprint == null) {
-            return null;
-        }
-        final Coverage held = store.elementCoverage(new ElementId(startElementId), fingerprint, () -> true);
-        for (long record = range.firstRecord(); record <= range.lastRecord(); record++) {
-            if (!held.holds(range.partIndex(), record)) {
-                return null;
+        for (final String elementId : reprocessedElementIds) {
+            final String fingerprint = fingerprints.getCumulativeFingerprint(elementId);
+            if (fingerprint == null) {
+                // An element below the start with no fingerprint is never written, so has nothing to check.
+                if (elementId.equals(reprocessedElementIds.getFirst())) {
+                    return null;
+                }
+                continue;
+            }
+            final Coverage held = store.elementCoverage(new ElementId(elementId), fingerprint, () -> true);
+            for (long record = range.firstRecord(); record <= range.lastRecord(); record++) {
+                if (!held.holds(range.partIndex(), record)) {
+                    return null;
+                }
             }
         }
         return signalledSweep(metaId, store, range, fingerprints);
+    }
+
+    /// The element a reprocess starts from and every steppable element below it: the elements a reprocess from
+    /// that start writes for each record. The graph does not list its elements in processing order, so the
+    /// pass is repeated until it adds nothing. Package-private for a test.
+    ///
+    /// @param graph          The steppable elements of the pipeline.
+    /// @param startElementId The element the reprocess starts from.
+    /// @return The element ids, the start first.
+    static List<String> startAndBelow(final Graph graph, final String startElementId) {
+        final Set<String> ids = new LinkedHashSet<>();
+        ids.add(startElementId);
+        boolean added = true;
+        while (added) {
+            added = false;
+            for (final PlannerElement element : graph.elements()) {
+                if (graph.parentsOf().getOrDefault(element.id(), List.of()).stream().anyMatch(ids::contains)
+                    && ids.add(element.id())) {
+                    added = true;
+                }
+            }
+        }
+        return List.copyOf(ids);
     }
 
     /**
