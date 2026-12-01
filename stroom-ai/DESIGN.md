@@ -353,9 +353,11 @@ sequenceDiagram
     Agent->>Tools: propose_index_template reviewed=<review_id>
     Tools-->>User: form: use this template? (short summary)
     Tools->>Stroom: agreement kept in the pipeline's description
-    Tools-->>User: button: the request, to copy for the admin
+    Tools-->>User: the request, shown for the admin to copy
+    Agent->>User: ask_user: Committed, check it / Not yet
     User->>Admin: commit it
     Admin->>ES: PUT _index_template
+    Agent->>Tools: check_index_template reviewed=<review_id> (reads the cluster)
     Agent->>Tools: create_processor_filter
     Tools-->>User: form: process the sample? (template committed)
     Tools->>Stroom: filter, enabled
@@ -4293,9 +4295,16 @@ folder, Edit to tag, Delete to remove) and the guard's come on top.
 * These buttons are **user actions** (`UserActions`, `UserActionService`): steps that are the user's, shown as
   buttons. The model can neither make nor click one. Labels are written by Stroom from its own state; each is checked
   again on click, works once, expires after 24 h, and is audited. Kinds include enabling or disabling a processor
-  filter, opening a document, an Elasticsearch request for the cluster admin to copy (one of three simple shapes,
-  never run by Stroom), and the apply and create actions above. Those that create documents or change editors are
-  accepted only from Stroom's own tools. A trusted MCP server's `structuredContent.user_actions` are shown too.
+  filter, opening a document, an Elasticsearch request for the cluster admin to copy (one of four simple shapes: a
+  template committed or removed, one index or data stream dropped; never run by Stroom, and never a button), and the
+  apply and create actions above. Those that create documents or change editors are accepted only from Stroom's own
+  tools. A trusted MCP server's `structuredContent.user_actions` are shown too. An Elasticsearch request from
+  Stroom's own tools is checked for its shape only and shown with the tool's summary (Stroom's text); another
+  server's must also name an index of a pipeline the result names (its `doc`, which Stroom's own tools give too),
+  a template named as the build tools name it (`IndexingHelpers.templateTarget`, the one naming rule). Every request
+  not shown is logged; a `Do first` naming one not shown says its summary, not its id (seen 2026-12-01: the commit
+  request of an agreed template, the drop requests and `delete_first` were all dropped, the agent having been told a
+  button was below).
 
 ### Workspace files
 
@@ -7076,6 +7085,17 @@ its time field, and each field's name, type and source in the Event.
   unchanged template already agreed isn't asked again.
 * The tools never write to Elasticsearch. Committing the template, and dropping an index, are requests for the cluster
   admin, given as user actions.
+* Once agreed, the reply reads which template applies to the index on the cluster (`ClusterTemplates`, through the
+  Elastic Index docs naming the index on the pipeline's cluster, as the user). Not yet on it, the commit request is
+  shown and the agent ends its turn with an `ask_user` form ("Committed, check it" / "Not yet"); on the first it calls
+  `check_index_template` again, which reads the cluster (decided by the user 2026-12-01).
+* `create_processor_filter` refuses an Elasticsearch indexing run while no index template matching the index is on
+  the cluster, naming the template to commit (decision 13, 2026-12-01; seen: an approval "only once the template is
+  committed" accepted early, and documents indexed with a dynamic mapping). Where the templates can't be read, the
+  approval asks as before. `reprocess_streams` doesn't check yet.
+* The plan's `data_sources` says a source ending at a Data element (its value is its `Value` attribute) or missing a
+  named Data entry the Events also hold elsewhere (seen in eval 142: `EventDetail/*/Data` missed `Network/Permit/Data`);
+  `step_sample` of an indexing pipeline with a kept plan says `fields_always_empty`.
 * For a production index name (`ProductionIndexes`, see [Indexing runs](#indexing-runs-built)) `propose_index_template`'s
   `existing_index` says it is production's, never to be dropped: a working copy is stepped clean, a new version gets
   its own name, and a template committed under the name changes production's own, so only with the promotion (seen
@@ -7110,8 +7130,9 @@ its time field, and each field's name, type and source in the Event.
 * Older Stroom reported a bulk request with failures as one message, cut to 4,096 characters; triage splits it into
   one entry per rejected document (`ErrorTriage.splitBulk`), with what to do, as Error streams from it remain.
 * Indexing again doesn't remove documents already in the index. So an index the pipeline wrote to before starts fresh:
-  a `drop_first` reply with a button carrying `DELETE _data_stream/<index>` (when the agreed template makes a data
-  stream) or `DELETE <index>`; once the user says it is dropped, the call is made again with `index_dropped=true` for
+  a `drop_first` reply with the request shown for the cluster admin to copy, `DELETE _data_stream/<index>` (when the
+  agreed template makes a data stream) or `DELETE <index>` (both, each saying which it is for, when no agreed body
+  says); once the user says it is dropped, the call is made again with `index_dropped=true` for
   the approval form. An index whose writes Elasticsearch refused every time isn't dropped; the cause is fixed first
   (seen in testing). A build's own Lucene index has its shards deleted once the user approves; any other, the user
   deletes.
@@ -7864,6 +7885,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | Date | Decision | Section |
 | --- | --- | --- |
 | 2026-12-01 | One import closure (`ImportClosure`) for every check of shared XSLTs: `SiblingSharedCalls.notFollowed`, `RequiredImports.uncalled`/`refuseWithout`, `PipelineTemplates.sharedXsltUsage`/`SharedXslt.usage` (a call through a module's template placed where the outer call puts it), `RebuildMappingTool.imported`/`MappingRebuild` (a template found deeper is the shared entry of the XSLT's own import it is reached through), `XsltReader` (includes read as imports), and `build_translation_xslt`'s required imports for a group (in place of the hand-coded chain). Imports and includes followed breadth-first, resolved by name or UUID, one document per UUID. A draft calls a required import's one-element templates; the uncalled warning names the exact entry. The helper lives in `stroom-ai-impl` (`generation`), beside `ModuleChecks`, as `MappingRebuild` needs it there; `XsltImports` gives it Stroom's resolver. Root cause C, eval case 143. | Shared imports |
+| 2026-12-01 | Stroom's own Elasticsearch requests (template commit and removal, drops, `delete_first`) are user actions checked for shape only and carry their pipeline as `doc`; one template naming rule (`IndexingHelpers.templateTarget`); drops are logged; a drop with no agreed body to say which offers both requests. Never called buttons: "a request shown for the cluster admin to copy". Decided by the user: the commit is confirmed by an `ask_user` form ("Committed, check it" -> `check_index_template`, which reads the cluster / "Not yet"); `create_processor_filter` refuses an Elasticsearch run while no matching template is on the cluster (decision 13). `draft_index_mapping` is outlined when large; the plan says `data_sources`; `step_sample` says `fields_always_empty` | User actions; Index templates (built); Indexing runs (built); TOOLS.md (propose_index_template, check_index_template, create_processor_filter, draft_index_mapping, step_sample, rename_index) |
 | 2026-11-27 | Audit group 3 (checks that pass bad work or refuse good): the fields an entry reads are `Placement.reads`'s everywhere in the catalogue's translation (a common `join`'s fields, a lookup's key and a draft group's array are read, not kept as Data in every rule and the catch-all; `also_data` keeps each field a placement reads as Data, by xpath or any_of too). Decided by the user: a placement converting the value (`MappingFacts.convertsValue`: a transform, map, time format, lookup, dictionary or default) keeps the field's Data copy, in a mapping change and in the catalogue's placements alike. build_translation_xslt warns of a common Data copy of a field a rule writes to an element. The catalogue check tells a list in held JSON by `MappingFacts.heldJsonField`, a bracketed key (`msg['rule.params']`) too. An `xsl:element` with a computed name writes what it reads, as `xsl:copy` does, so check_xslt checks a decoration's element names however it copies; a prefix bound to an Events namespace in an instruction's `select` reads Events as one in a template's `match` does, and create_pipeline tells a pipeline fed Events by the same rule; a shared template's call inside a held fork's prefixed elements is placed | Builds and onboarding; TOOLS.md (catalogue_event_types, draft_translation_mapping, build_translation_xslt, check_xslt, create_pipeline) |
 | 2026-11-26 | Audit group 1 (data lost or wrongly dropped in the Events): the tools read JSON and Data Splitter records as Stroom's parsers present them (numbers as written, repeated keys and headings kept, NaN refused, DS3's quote handling), times are trimmed in the XSLT and resolved in the check, held arrays of objects are read in json-to-xml's namespace, field names quote empty and `['` keys and flatten to the leaves, slashed splitter names are read both ways, an xpath into held JSON without json-to-xml reads nothing, a long top-level string's drop rule is warned of, and a re-draft from the catalogue keeps the latest mapping's own drops (drop_when and drop: true rules, said in the notes). | Conditions |
 | 2026-11-26 | From testing (a JSON feed whose event.original held JSON text, its details JSON text again, details' query_text placed as Query/Raw by an xpath and kept as Data too; and a rule `searchquery_2` listed as an event type): JSON held in a key of held JSON is held JSON too (`json_fields` lists each level after the one holding it); the fields a mapping entry's xpath names are read (`XPathFieldReads`: JSON keys, Data Splitter names, XML paths, keys of held JSON through `json-to-xml()`; anything else reads nothing), so a field a placement's xpath writes isn't Data too, is warned of when it is, and takes its Data copies with it in mapping changes; a Data copy is one reading the field, however named; a placed vendor code isn't Data unless `also_data`. Catalogue rules are named after the TypeId in snake case, a later way by what tells it apart (`search_query_qa`) else its number; a kept mapping keeps its names (rules are matched to event types by records, never by name). The documentation's event type sections are headed by TypeId, their rules listed as ways | Builds and onboarding; TOOLS.md (draft_translation_mapping, build_translation_xslt, write_documentation) |

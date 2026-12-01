@@ -4645,7 +4645,8 @@ feed the build works from, the survey doc and the build record.
   enabled filter already selecting what arrives gets no second one (it would process everything twice). An index read
   by a pipeline promoted with its events pipeline has the events pipeline's filter made first (seen in e2e: both
   enabled together, the index held the sample twice). An index starts fresh: `before_enabling` says to drop (or empty)
-  it first, with a button. A production index is never put up for dropping (`PromotionProcessing`): an original a
+  it first (an Elasticsearch request shown for the cluster admin to copy, a Lucene index's doc opened from a
+  button). A production index is never put up for dropping (`PromotionProcessing`): an original a
   working copy was written back over keeps its live index (no drop or empty), and a new version's own Elasticsearch
   index is dropped only while nothing but this promotion's documents writes to it or names it
   (`ProductionIndexes.claimsBesides`); otherwise `before_enabling` says it is a production index, not dropped, and
@@ -5733,10 +5734,15 @@ disabled processor runs none of its filters (seen: the user enabled the filter a
 For Elasticsearch, the index template agreed with the user for the pipeline's current code must exist
 (`ProcessingApprovals.committed`; the refusal says what is missing); with `template_committed_by_user=true` the user
 instead confirms in a form that their own is committed, and that is kept with the pipeline. Without an Elasticsearch
-template on the cluster first, the index is made with dynamic mappings the template can't change later. A sample into
+template on the cluster first, the index is made with dynamic mappings the template can't change later, so the call
+is refused while Stroom reads that no index template matching the index is on the cluster (decided by the user
+2026-12-01; `ClusterTemplates`, read through the Elastic Index docs naming the index on the pipeline's cluster),
+naming the template to commit; where the templates can't be read (no such doc, or the cluster refuses), the approval
+still asks the user. A sample into
 an index this pipeline already wrote to (`IndexingRuns.freshIndex`) needs it to start fresh: a `drop_first` reply
-comes before the approval, with a button (the `DELETE _data_stream/<index>` or `DELETE <index>` request for the
-cluster admin), and the agent calls again with `index_dropped=true` once the user says it is done. A build's own Lucene
+comes before the approval, with the `DELETE _data_stream/<index>` or `DELETE <index>` request shown for the cluster
+admin to copy (both, each saying which it is for, when no agreed template's body says which the index is), and the
+agent calls again with `index_dropped=true` once the user says it is done. A build's own Lucene
 index is emptied by the tool once approved (`IndexingRuns.deleteIndexShards`, node by node through `IndexResource`).
 An index Elasticsearch refused every earlier write to holds nothing of the pipeline's (read from its Error streams'
 text), so it isn't dropped. The sample's first run into an Elasticsearch index name that already holds documents (a
@@ -5809,7 +5815,8 @@ production Elasticsearch index is refused first, as in `create_processor_filter`
 * **Arguments**: `pipeline_uuid`, `stream_ids` (required; 1 to 10), `source_pipeline_uuid`, `index_dropped`,
   `template_committed_by_user`.
 * **Returns**: `filter_id`, `pipeline`, `streams`, `max_tasks`, `enabled`, a hint, `next`; for a disabled
-  filter what the user does first, with buttons; or a `drop_first` or `index_exists` reply. When the build has
+  filter what the user does first, as user actions (a filter's button, Elasticsearch requests shown for the
+  cluster admin to copy); or a `drop_first` or `index_exists` reply. When the build has
   another pipeline whose index was verified, the hint says that index holds the Events this replaces, and to offer
   the user, once processing finishes, to index the new Events (the plan's next step).
 * **Refuses**: no `pipeline_uuid`; a pipeline not the tools' own in a build (promoted pipelines too: reprocessing
@@ -6086,7 +6093,9 @@ promotion and returns the plan's `next`.
 * **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `draft_code_used`, the triage (`verdict`,
   `groups_by_class`, `groups`, each group with up to 20 `records`, keys such as `7:3` or `7:1:3` past the first
   part), `first_record_output` (each default output element's output for the first record, up to 5,000
-  characters), and as they apply `hint`, `stopped_early`, `record` and `next`. With a catalogue, for an events
+  characters), and as they apply `hint`, `stopped_early`, `record` and `next`. For an indexing pipeline with an
+  index plan kept with its XSLT: `fields_always_empty`, the planned fields no document written held a value for, as
+  `name <- source` (`EmptyFields`; seen in eval 142: "clean" while every document left each Data field empty). With a catalogue, for an events
   pipeline: `stepped_by_event_type` (records stepped of each event type stepped, by TypeId, in the catalogue's
   order) and `not_stepped` (`type_id`, `title`, `why`: `not in the sample: ...` when every stream was stepped to its
   end, else `not found within the limit: ...` with the limit met); a group of fields no rule reads has `unread_in`, a
@@ -8550,7 +8559,11 @@ value over the example's mapping of the name (`FromExample`).
   has the source, and the translation that wrote the Events doesn't write it: the user chooses to leave it out, have
   the translation write it, or keep it), `fields_rare` (no event read has the source, but the translation writes it:
   kept, as a sample can't show a path is never populated; seen: a byte count early in its stream said to be one the
-  index never gets), `field_mapping` (the Field mapping section's Markdown), `core_fields_mostly_empty` (core
+  index never gets), `data_sources` (`IndexingHelpers.dataSourceProblems`: a field whose source ends at a Data
+  element, whose value is its `Value` attribute, or reads a named Data entry the Events also hold at a path it doesn't
+  reach, with that path and its share of events; seen in eval 142: `EventDetail/*/Data[@Name='x']/@Value` missed the
+  Network events' Data under `Network/Permit`), `field_mapping` (the Field mapping section's Markdown),
+  `core_fields_mostly_empty` (core
   fields of the convention, ECS `level: core`, and the time field, that fewer than half the events read populate:
   `name <- path: in n% of events read`, or `in no event read`, for the user; `IndexPlans.mostlyEmptyCore`; seen in
   chat 177: event.action empty in 2,233 of 2,457 documents; in chat 178, in every one), `ecs_check` where it departs from ECS, `from_example`
@@ -8560,7 +8573,12 @@ value over the example's mapping of the name (`FromExample`).
   draft returns `plan`, `xslt`, `rendered`, `warnings`, `hint`. An amendment returns `changed` plus the plan reply.
   An amendment is checked against the sample the plan was drafted from, kept for the session, as a draft is:
   `fields_not_in_sample` and `populated_paths_not_mapped` (seen: a field added by `changes=` from a path no event
-  has, and nothing said).
+  has, and nothing said). A result past 40,000 characters for a client outside Stroom is given in outline
+  (`IndexMappingOutline`, `whole_result`; seen in eval 140 on Haiku: six results of about 100,000 characters, the
+  problems and unmapped paths unread): the plan's fields a line each, `rendered` and `field_mapping` by their size,
+  the rest cut, with `table`, `problems`, `populated_paths_not_mapped`, `fields_not_in_sample`, `fields_rare`,
+  `data_sources`, the notes and `hint` kept whole; `save_xslt` with `index_plan` left out saves from the plan kept
+  for the session. Stroom AI's chat gets the same outline in the stub of a large result.
   Other rounds: `needs_components` (the example's components not given: `composed_of`, `given`, `missing`,
   `request`), `needs_guidance` (discovery time field), or the naming options with `drafted: false`.
 * **Refuses**: a bad `backend`; no `events_stream_ids` for an Events draft; a stream that isn't Events (a Records
@@ -8761,7 +8779,7 @@ doesn't apply to the new one, so the reply says to `propose_index_template` agai
 Elasticsearch: the reply lists what the old name left on the cluster for the admin, the template the tools agreed
 for it (`DELETE _index_template/<name>`, not one the user brought) and, where a pipeline already had processor
 filters, the index or data stream it wrote to (`DELETE _data_stream/<name>` or `DELETE <name>`, as the agreed
-template made it), each also as a button.
+template made it), each also as a user action: a request shown for the cluster admin to copy.
 
 * **Arguments**: `index_uuid` (the build's Elastic Index doc), `index_name` (the new name); both required.
 * **Returns**: `type`, `uuid`, `name`, `index name`, `was`, `pipelines`, `for_the_cluster_admin`, user actions
@@ -8799,8 +8817,12 @@ it; seen in testing: told to print it and call again without waiting, the agent 
 the user to confirm a template never shown), then, called again with `reviewed=<review_id>` in the same turn, a short
 form where the user confirms it (seen: an agent ended its turn after showing it, and the user committed the
 template before it was agreed). Agreed, it is kept with the pipeline (`KeptMapping.withAgreedTemplate`) with its
-index, cluster, component names, the digest of the indexing XSLT, the time and the request; the reply carries a
-`commit-template` button. `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
+index, cluster, component names, the digest of the indexing XSLT, the time and the request; the reply reads which
+template applies to the index on the cluster (`on_cluster`, through the index's Elastic Index doc). Not yet on it, the
+reply carries the `commit-template` request, shown for the cluster admin to copy, and its hint has the agent end the
+turn with an `ask_user` form ("Committed, check it" / "Not yet"; decided by the user 2026-12-01); on "Committed,
+check it" the agent calls `check_index_template` with the review id, which reads the cluster again. Once it applies,
+the hint goes on to `create_processor_filter`. `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
 for its current index and code.
 
 * **Arguments**: `pipeline_uuid` (required); `events_stream_ids` (required); `plan` (omitted: the one kept with the
@@ -8879,7 +8901,8 @@ as the example.
   on the same cluster at the same priority, named with its pipeline and patterns, to narrow or out-prioritise:
   `TemplateOverlaps`), `component_templates`,
   `template_name`, `index`, `cluster`, `pipeline_link`, `stopped_early`/`stepped`; then `needs_review` or `agreed:
-  true` with the `commit-template` button, as for `propose_index_template`.
+  true` with `on_cluster` and, while it isn't on the cluster, the `commit-template` request and the form to end the
+  turn with, as for `propose_index_template`.
 * **Refuses**: no `pipeline_uuid`, streams or template; a template that can't be read; `max_records` out of range;
   an index other than the build's doc names; the kept example's own name; the same input, stepping and cancellation
   refusals as `propose_index_template`.
