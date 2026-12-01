@@ -316,10 +316,11 @@ class StepSampleTool extends AbstractBuiltInTool {
         }
     }
 
-    // Every stream walked, up to the caps, or until the call's time is up. With the catalogue's event types to step
-    // (search), each stream's head is its first perStreamLimit records of the group's own (those passed over not
-    // counted), at most an even share of the cap; then the streams not yet ended are stepped on, in turn, an even
-    // share of what is left of the cap each, until every event type has been stepped.
+    // Every stream walked, up to the caps, or until the call's time is up. Each stream's head is its first
+    // perStreamLimit records of the group's own (those passed over not counted), stepped past those within an even
+    // share of the cap (or perStreamLimit, if more, without a catalogue). With the catalogue's event types to step
+    // (search), the streams not yet ended are then stepped on, in turn, an even share of what is left of the cap
+    // each, until every event type has been stepped.
     private Walked walk(final ToolCallContext context,
                         final SteppedPipeline pipeline,
                         final List<Long> streamIds,
@@ -351,9 +352,17 @@ class StepSampleTool extends AbstractBuiltInTool {
                          + pipeline.name() + ": up to " + limit + " records");
             final StreamState state = new StreamState();
             walked.states.put(streamId, state);
-            final BooleanSupplier more = search
-                    ? () -> state.judged < perStreamLimit && state.stepped < share
-                    : () -> perStreamLimit == null || state.stepped < perStreamLimit;
+            // A stream's head is its first perStreamLimit records of the group's own: records a group's pipeline
+            // passes over aren't counted (seen in eval case 136: the group's source types in a stream's later parts,
+            // and its first 50 records, every one passed over, all that was stepped), stepped past within the
+            // stream's share of the cap.
+            final int past = search
+                    ? share
+                    : Math.max(share, perStreamLimit == null
+                            ? 0
+                            : perStreamLimit);
+            final BooleanSupplier more = () -> perStreamLimit == null
+                                               || state.judged < perStreamLimit && state.stepped < past;
             stepOn(progress, pipeline, streamId, "(" + n + " of " + streamIds.size() + ")", limit, draftCode,
                     childType, cap, walked, state, more, false);
             if (walked.cut) {
@@ -596,9 +605,13 @@ class StepSampleTool extends AbstractBuiltInTool {
                                + searched + ": processing then reads every record, and wait_for_processing "
                                + "reports any that fail.");
         } else if (!walked.search && perStreamLimit != null
-                   && walked.perStream.values().stream().anyMatch(n -> n >= perStreamLimit)) {
-            result.put("hint", "Stepped the first " + perStreamLimit + " records of each stream: processing then "
-                               + "reads every record, and wait_for_processing reports any that fail.");
+                   && walked.states.values().stream().anyMatch(state -> state.judged >= perStreamLimit)) {
+            final String passedOver = walked.passedOver.count() > 0
+                    ? " (the group's own: records passed over not counted)"
+                    : "";
+            result.put("hint", "Stepped the first " + perStreamLimit + " records of each stream" + passedOver
+                               + ": processing then reads every record, and wait_for_processing reports any that "
+                               + "fail.");
         }
         if (toldEventTypes) {
             addToHint(result, walked.eventTypes.said());

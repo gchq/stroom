@@ -619,6 +619,47 @@ class TestStepSampleTool {
     }
 
     @Test
+    void aGroupsRecordsPastTheHeadOfAStreamAreSteppedWithoutACatalogue() {
+        // Seen in eval case 136 (2026-12-01): an aggregated stream's parts, a source type a part, the group's in the
+        // later parts. With no catalogue the first 50 records of each stream were stepped, every one another
+        // source type's, and the verdict blocked "No record of the group's source types was stepped".
+        world.keepsAGroupMapping();
+        world.stepper = (stream, at) -> at.getRecordIndex() < 6
+                ? SteppingWorld.passedOver(stream, 0, at.getRecordIndex(), SteppingWorld.azureRecord("SharePoint"))
+                : at.getRecordIndex() < 10
+                        ? SteppingWorld.stepFrom(stream, 0, at.getRecordIndex(),
+                        SteppingWorld.azureRecord("ExchangeOnline"), AN_EVENT)
+                        : null;
+
+        final Map<String, Object> result = stepSample(tool(2, 500), "{\"pipeline_uuid\": \"p-1\", "
+                                                                    + "\"stream_ids\": [7]}");
+
+        // The head is the group's first 2 records: the 6 passed over before them aren't counted.
+        assertThat(List.of(result.get("records_stepped"), result.get(PassedOverRecords.RECORDS_PASSED_OVER),
+                result.get("verdict"))).containsExactly(8, 6, "clean");
+        assertThat(String.valueOf(result.get("hint")))
+                .startsWith("Stepped the first 2 records of each stream (the group's own: records passed over not "
+                            + "counted):");
+    }
+
+    @Test
+    void aGroupsRecordsPastItsShareOfTheLimitAreNotLookedForAndTheVerdictSaysWhy() {
+        // Passed over records are stepped past within the stream's share of the limit for one call, no further.
+        world.keepsAGroupMapping();
+        world.stepper = (stream, at) -> at.getRecordIndex() < 20
+                ? SteppingWorld.passedOver(stream, 0, at.getRecordIndex(), SteppingWorld.azureRecord("SharePoint"))
+                : SteppingWorld.stepFrom(stream, 0, at.getRecordIndex(), SteppingWorld.azureRecord("ExchangeOnline"),
+                AN_EVENT);
+
+        final Map<String, Object> result = stepSample(tool(2, 10), "{\"pipeline_uuid\": \"p-1\", "
+                                                                   + "\"stream_ids\": [7]}");
+
+        assertThat(List.of(result.get("records_stepped"), result.get("verdict"))).containsExactly(10, "blocking");
+        assertThat(groups(result)).singleElement().satisfies(group -> assertThat(group.get("reason"))
+                .isEqualTo("No record of the group's source types was stepped"));
+    }
+
+    @Test
     void anEventTypeNotFoundWithinTheLimitIsSaidAndTheLimitKept() {
         // A stream longer than one call steps: stepped up to the cap, the event type never met said, and why.
         world.keepsACatalogue("Logon-User", "Delete-File", "!Read-Heartbeat");
