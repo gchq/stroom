@@ -7307,7 +7307,8 @@ shallowest path the schema has for it outside EventDetail where no other is as s
     already (the splitter's key=value body) isn't read again, and a key a line gives more than once gets `repeat:
     true` on its Data entry.
   * A text read into parts is never mapped whole (decision 15): its prose before its first pair is
-    `<field>.text` (an extract over the first pairs' keys), which the Description home takes for a message; with no
+    `<field>.text` (an extract over the first pairs' keys, never matching an empty text: a text starting with a pair
+    is its own alternative), which the Description home takes for a message; with no
     prose left, no raw text is a Description, and the catalogue translation's Description falls back to the event
     type's own description. Words then JSON (`Session launched {..}`, user note 3) are read out as `<field>.text`
     (where prose) and `<field>.json` (in `json_fields`). A field of long renderings of many lines (most values 3
@@ -7650,11 +7651,12 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     |`), the same table and `review_id` from call to call while the mapping is unchanged, then
     a form: "Keep the mapping's change" (kept with the XSLT, `TranslationBuilds.CONFIRMED_CHANGED`, so asked once,
     its warnings dropped) or "Follow what I confirmed" (nothing saved: `ok: false`, `confirmed`, `hint`), or the
-    user's own words (`user_says`). Without forms the warnings are left for the agent, and the review, its id come
-    back, is kept as passed for the table it showed (`confirmed event types reviewed`), so the Unknown review's id,
-    the one `reviewed` argument, doesn't bring it back (seen in lane 5b's review: the two asked in turn for up to 40
-    rounds; decided by the user, 2026-12-02). The Unknown review lists, under a rule, the confirmed event types among
-    its records.
+    user's own words (`user_says`). Without forms the review's id coming back is the user's agreement: the change is
+    kept as agreed exactly as the form's "Keep the mapping's change" is (`CONFIRMED_CHANGED`, in the build record once
+    saved, its warnings dropped), and the review's hint tells the agent to give the id only once the user agrees
+    (decided by the user, 2026-12-02); kept, the Unknown review's id, the one `reviewed` argument, doesn't bring it
+    back (seen in lane 5b's review: the two asked in turn for up to 40 rounds). The Unknown review lists, under a
+    rule, the confirmed event types among its records.
   * **Field-name notes** (`WrittenFieldNameNotes`, decided by the user 2026-12-02): a Data field a rule writes whose
     name names another action element (`SearchString` under View) or a child of its own few action elements have is
     a `worth a look: rule '<rule>': ...` warning, never a refusal; fields of only numbers or true/false, and those
@@ -9878,7 +9880,11 @@ with an inline function passed as valid XPath and was refused by Stroom). `XsltC
 Stroom's terms when the compile fails. An extraction's regex is compiled by `XPathRegex` with Saxon's own regex
 engine, in XPath's dialect, as the generated XSLT's `analyze-string()` compiles it: one that doesn't compile is a
 problem, with Saxon's reason, so `\p{L}+` is accepted and lookahead, named groups and inline flags are refused. Its
-capture groups are counted from it (every `(` outside a character class that isn't escaped or `(?:`).
+capture groups are counted from it (every `(` outside a character class that isn't escaped or `(?:`). One that
+matches the empty text (`^(.*)$`, every part optional) is a problem too (`XPathRegex.matchesEmpty`): Saxon's
+`analyze-string()` refuses it (FORX0003) for every record it reads, whatever the text, and in Stroom each such record
+stopped with a fatal error and the schema validator failed every record after (seen in TestE2eMixedLines,
+2026-12-02, from the draft's prose regex).
 `TestXPathRegex` pins both; the reader counts groups the same way.
 
 A rule no record can reach is a problem too: an earlier rule's conditions take every record it could (told from the
