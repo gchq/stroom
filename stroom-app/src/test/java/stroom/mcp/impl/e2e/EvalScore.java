@@ -80,14 +80,16 @@ import javax.xml.parsers.ParserConfigurationException;
 ///   satisfies a typed path, nor anything it holds. `select`'s keys must all hold: `type_id`, a regular expression
 ///   the TypeId matches whole; `action`, the action element (`Send`, or `Move|Delete`); `text`, a text the event holds
 ///   anywhere (an element's text or a Data Value, e.g. the vendor's operation code, whatever element holds it);
-///   `data`, Data fields and their values, as `type_ids.same`'s selectors are. An entry may give its own
+///   `text_matches`, a regular expression some such text matches whole (a request's URL to a site's search, whatever
+///   its query); `data`, Data fields and their values, as `type_ids.same`'s selectors are. An entry may give its own
 ///   `typed_at_least`, the fewest distinct typed leaf paths below EventDetail the events it selects hold between them
 ///   (an element outside Data with its own text, e.g. `Move/Source/Folder/Path`; Data, TypeId, Description,
 ///   Classification and Purpose not counted), its own `data_share_at_most`, for the events it selects, and
 ///   `not_typed`, texts no element of theirs outside Data may hold as its own text (2026-11-23, chat 187: a
 ///   name/value list's pair names, e.g. `MailAccessType`, written as a typed object's Name when each pair was typed
-///   as an object, its value in a Description; a pair's name is a Data Name). An entry selecting no event is a
-///   problem.
+///   as an object, its value in a Description; a pair's name is a Data Name), and `every: true` for each of its
+///   `paths` to be held by every event it selects, not only by one (case 144: no site search written as a View, no
+///   page view as a Search). An entry selecting no event is a problem.
 ///   ```yaml
 ///   typed:
 ///     - select: {text: MoveToDeletedItems}
@@ -455,7 +457,12 @@ final class EvalScore {
             }
             final Set<String> ids = new TreeSet<>();
             selected.forEach(event -> ids.add(typeId(event)));
+            final boolean every = Boolean.TRUE.equals(entry.get("every"));
             for (final String path : strings(entry.get("paths"))) {
+                if (every) {
+                    held = everyTyped(selector, selected, path) && held;
+                    continue;
+                }
                 final boolean typed = selected.stream().anyMatch(event -> hasTypedValue(event, path));
                 held = typed && held;
                 typedCheck("typed " + selector + " " + path, typed, "no event of " + selector + " (TypeIds " + ids
@@ -484,6 +491,25 @@ final class EvalScore {
             }
         }
         return held;
+    }
+
+    // Whether every selected event has a typed value at the path: a check either way, a problem naming how many
+    // lack one, their TypeIds and action elements, if not.
+    private boolean everyTyped(final Map<String, Object> selector, final List<Element> selected, final String path) {
+        final List<Element> lacking = selected.stream().filter(event -> !hasTypedValue(event, path)).toList();
+        final Set<String> lackingIds = new TreeSet<>();
+        final Set<String> lackingTypes = new TreeSet<>();
+        lacking.forEach(event -> {
+            lackingIds.add(typeId(event));
+            lackingTypes.addAll(eventTypes(event));
+        });
+        typedCheck("typed every " + selector + " " + path, lacking.isEmpty(), lacking.size() + " of "
+                                                                              + selected.size() + " events of "
+                                                                              + selector + " (TypeIds " + lackingIds
+                                                                              + ", written as " + lackingTypes
+                                                                              + ") have no typed EventDetail/"
+                                                                              + path + " (Data doesn't count)");
+        return lacking.isEmpty();
     }
 
     // Whether the values' share in Data is at most the cap: a check either way, a problem if not.
@@ -557,8 +583,9 @@ final class EvalScore {
 
     // Whether a typed entry's selector picks the event: each of its keys holds. `type_id`, a regular expression the
     // event's TypeId matches whole; `action`, the event's action element (EventDetail's child, alternatives a|b);
-    // `text`, a text the event holds anywhere (an element's text or a Data Value, as `texts` reads them); `data`,
-    // Data fields with their values, as type_ids.same's selectors ([#matches]).
+    // `text`, a text the event holds anywhere (an element's text or a Data Value, as `texts` reads them);
+    // `text_matches`, a regular expression one of those texts matches whole; `data`, Data fields with their values,
+    // as type_ids.same's selectors ([#matches]).
     static boolean selected(final Element event, final Map<String, Object> selector) {
         for (final Map.Entry<String, Object> key : selector.entrySet()) {
             final String value = String.valueOf(key.getValue());
@@ -566,9 +593,13 @@ final class EvalScore {
                 case "type_id" -> Pattern.compile(value).matcher(typeId(event)).matches();
                 case "action" -> List.of(value.split("\\|")).stream().anyMatch(eventTypes(event)::contains);
                 case "text" -> allTexts(List.of(event)).contains(value);
+                case "text_matches" -> {
+                    final Pattern pattern = Pattern.compile(value);
+                    yield allTexts(List.of(event)).stream().anyMatch(text -> pattern.matcher(text).matches());
+                }
                 case "data" -> matches(event, maps(key.getValue()));
                 default -> throw new IllegalArgumentException("typed select " + key.getKey() + " is none of "
-                                                              + "type_id, action, text and data");
+                                                              + "type_id, action, text, text_matches and data");
             };
             if (!holds) {
                 return false;

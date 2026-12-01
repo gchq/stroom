@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.PatternSyntaxException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1098,7 +1099,76 @@ class TestEvalScore {
         final EvalScore unknownKey = new EvalScore("c");
         assertThatThrownBy(() -> unknownKey.scoreEvents(expecting(Map.of("records", 1, "typed", List.of(Map.of(
                 "select", Map.of("operation", "Send"), "paths", List.of())))), List.of(move), List.of(true), null))
-                .hasMessageContaining("typed select operation is none of type_id, action, text and data");
+                .hasMessageContaining("typed select operation is none of type_id, action, text, text_matches and "
+                                      + "data");
+    }
+
+    @Test
+    void textMatchesSelectsTheEventsOneOfWhoseTextsTheExpressionMatchesWhole() {
+        final String search = event("", "<TypeId>Search-Site</TypeId><Search><Query><Raw>leave policy</Raw></Query>"
+                                        + data("URL", "https://intranet.example.org/search?q=leave+policy")
+                                        + "</Search>");
+        final String view = event("", "<TypeId>View-Page</TypeId><View><Resource>"
+                                      + "<URL>https://intranet.example.org/news?page=2</URL></Resource></View>");
+        final List<Map<String, Object>> selectors = List.of(
+                Map.of("text_matches", "https://[a-z.]+/search\\?.*"),
+                Map.of("text_matches", "search\\?.*"),
+                Map.of("text_matches", ".*\\?page=\\d+"),
+                Map.of("text_matches", "(?:https://[a-z.]+)?/(?!search(?:[?/]|$))\\S*"),
+                Map.of("text_matches", ".*/find\\?.*"));
+        final List<List<String>> selected = new ArrayList<>();
+        for (final Map<String, Object> selector : selectors) {
+            final EvalScore score = new EvalScore("c");
+            score.scoreEvents(expecting(Map.of("records", 2, "typed", List.of(Map.of("select", selector,
+                    "paths", List.of("*"), "every", true)))), List.of(search, view), List.of(true, true), null);
+            selected.add((List<String>) score.toMap().get("problems"));
+        }
+
+        // Matched whole: a part of a text selects nothing; a URL in Data selects its event as one typed does.
+        assertThat(selected.get(0)).isEmpty();
+        assertThat(selected.get(1)).containsExactly("no event matches {text_matches=search\\?.*}, whose typed paths "
+                                                    + "are expected");
+        assertThat(selected.get(2)).isEmpty();
+        assertThat(selected.get(3)).isEmpty();
+        assertThat(selected.get(4)).singleElement().asString().startsWith("no event matches");
+        assertThatThrownBy(() -> new EvalScore("c").scoreEvents(expecting(Map.of("records", 1, "typed", List.of(
+                Map.of("select", Map.of("text_matches", "(unclosed"), "paths", List.of())))), List.of(view),
+                List.of(true), null)).isInstanceOf(PatternSyntaxException.class);
+    }
+
+    @Test
+    void everyMeansEachSelectedEventHoldsThePathNotOnlyOne() {
+        // Two site searches: one written as a Search, its query typed; one as a View, its query kept as Data.
+        final String search = event("", "<TypeId>Search-Site</TypeId><Search><Query><Raw>leave policy</Raw></Query>"
+                                        + data("URL", "https://intranet.example.org/search?q=leave+policy")
+                                        + "</Search>");
+        final String viewed = event("", "<TypeId>View-Page</TypeId><View><Resource>"
+                                        + "<URL>https://intranet.example.org/search?q=payroll+2026</URL></Resource>"
+                                        + data("SearchString", "payroll 2026") + "</View>");
+        final Map<String, Object> selector = Map.of("text_matches", "https://[a-z.]+/search\\?.*");
+        final List<String> paths = List.of("Search/Query/Raw|Search/Query/Simple/Include");
+
+        final EvalScore one = new EvalScore("c");
+        one.scoreEvents(expecting(Map.of("records", 2, "typed", List.of(Map.of("select", selector, "paths",
+                paths)))), List.of(search, viewed), List.of(true, true), null);
+        final EvalScore every = new EvalScore("c");
+        every.scoreEvents(expecting(Map.of("records", 2, "typed", List.of(Map.of("select", selector, "paths",
+                paths, "every", true)))), List.of(search, viewed), List.of(true, true), null);
+        final EvalScore allSearches = new EvalScore("c");
+        allSearches.scoreEvents(expecting(Map.of("records", 1, "typed", List.of(Map.of("select", selector, "paths",
+                paths, "every", true)))), List.of(search), List.of(true), null);
+
+        assertThat(one.stage1()).isTrue();
+        assertThat(every.stage1()).isFalse();
+        assertThat((List<String>) every.toMap().get("problems")).containsExactly(
+                "1 of 2 events of {text_matches=https://[a-z.]+/search\\?.*} (TypeIds [View-Page], written as "
+                + "[View]) have no typed EventDetail/Search/Query/Raw|Search/Query/Simple/Include (Data doesn't "
+                + "count)");
+        assertThat((List<Map<String, Object>>) every.toMap().get("typed_checks"))
+                .extracting(check -> check.get("check"), check -> check.get("passed"))
+                .containsExactly(tuple("typed every {text_matches=https://[a-z.]+/search\\?.*} "
+                                       + "Search/Query/Raw|Search/Query/Simple/Include", false));
+        assertThat(allSearches.stage1()).isTrue();
     }
 
     @Test
