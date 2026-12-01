@@ -166,6 +166,7 @@ varies; `not: true` for
 | `nil_values` | Values that mean none, e.g. `["-"]`: an element whose input is one is left out |
 | `drop_when` | Records left untranslated on purpose, each with a `reason` |
 | `common` | Entries written in every Event |
+| `shared` | Calls of a shared XSLT's named templates: `{"href": "Event-Source-Meta", "template": "event-source-meta", "at": "EventSource/Device", "with_params": {"system": "'Acme'"}}`: `href` as imported, `at` the element it writes (nothing else mapped below it), `with_params` optional (XPath read from the record). An import reached through another counts as imported |
 | `events` | Rules, tried in order: the first whose `when` matches writes the Event |
 | `unmatched` | `warn` (default) or `skip` for records no rule matches |
 | `ignored_fields` | input fields left out of the events on purpose (Data Splitter and JSON input). Any other field no rule reads is logged in processing (WARN, once a stream, by name, classed benign; summarise_streams kind=errors lists them), so a field the sample lacked is found: map it, or list it here with the user's agreement |

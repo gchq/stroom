@@ -49,7 +49,7 @@ public final class XsltReading {
     /// @param globals   Its other stylesheet-level variables.
     /// @param parser    The parser of its expressions.
     /// @param notes     What wasn't read.
-    /// @param imports   Its xsl:import hrefs.
+    /// @param imports   Its xsl:import and xsl:include hrefs.
     /// @param prefixes  The namespaces bound for imported functions.
     XsltReading(final String namespace,
                 final String root,
@@ -135,7 +135,7 @@ public final class XsltReading {
         return notes;
     }
 
-    /// @return Its xsl:import hrefs, in order.
+    /// @return Its xsl:import and xsl:include hrefs, in order.
     public List<String> imports() {
         return imports;
     }

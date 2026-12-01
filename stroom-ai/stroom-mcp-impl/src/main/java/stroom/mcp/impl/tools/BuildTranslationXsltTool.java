@@ -47,6 +47,7 @@ import stroom.ai.impl.tools.fielddoc.FieldDocs;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.generation.ImportClosure;
 import stroom.ai.impl.tools.generation.MappingChanges;
 import stroom.ai.impl.tools.generation.MappingCompaction;
 import stroom.ai.impl.tools.generation.MappingFacts;
@@ -1010,16 +1011,23 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         b.schema = schemaOf(context, b);
         final List<RequiredImport> required = requiredImports.requiredFor(context.session(),
                 InstructionRules.TRANSLATION, request.build(), request.feeds());
-        final Set<String> have = new LinkedHashSet<>(b.mapping.imports());
-        b.mapping.shared().stream().map(SharedTemplate::href).forEach(have::add);
-        b.mapping.functions().stream().map(SharedFunctions::href).forEach(have::add);
+        // What the stylesheet will import, and what those pull in: a group's imports its feed's common module, which
+        // imports the site's libraries its shared calls need (the module as it will be saved), so a required one
+        // reached that way is never imported again by the group (a double import Saxon refuses).
+        final List<String> hrefs = new ArrayList<>();
         if (b.group != null) {
-            // A group's stylesheet imports what its common module imports: never imported again by the group.
-            b.group.common().shared().stream().map(SharedTemplate::href).forEach(have::add);
+            hrefs.add(b.group.groupMapping().module().common());
         }
+        b.mapping.shared().stream().map(SharedTemplate::href).forEach(hrefs::add);
+        b.mapping.functions().stream().map(SharedFunctions::href).forEach(hrefs::add);
+        hrefs.addAll(b.mapping.imports());
+        final Map<String, String> unsaved = b.group == null
+                ? Map.of()
+                : b.group.unsaved();
+        final ImportClosure closure = requiredImports.closureOf(hrefs, unsaved);
         final List<String> missing = required.stream()
                 .map(RequiredImport::href)
-                .filter(href -> !have.contains(href))
+                .filter(href -> !hrefs.contains(href) && !closure.reaches(href))
                 .toList();
         if (!missing.isEmpty()) {
             final List<String> imports = new ArrayList<>(b.mapping.imports());
@@ -1061,7 +1069,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     String.valueOf(b.result.get("xslt")), request.build(), "Events", at -> mapping.allEntries()
                             .stream()
                             .map(FieldMapping::path)
-                            .anyMatch(path -> path.equals(at) || path.startsWith(at + "/"))));
+                            .anyMatch(path -> path.equals(at) || path.startsWith(at + "/")), unsaved, b.schema));
         }
         if (!b.unknownKeys.isEmpty()) {
             TranslationBuilds.warnings(b.result).add("mapping keys ignored, as a mapping has no such key: "

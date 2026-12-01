@@ -17,6 +17,8 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.generation.ImportClosure;
+import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.pipeline.shared.XsltDoc;
@@ -26,7 +28,9 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -87,5 +91,42 @@ final class XsltImports {
             LOGGER.debug(() -> LogUtil.message("Unable to resolve the XSLT {}: {}", href, e.getMessage()), e);
             return Optional.empty();
         }
+    }
+
+    /// @param docFinder      Finds XSLT documents by name.
+    /// @param documentAccess Reads one as the user.
+    /// @return Finds the document an href names, as [#resolve] does.
+    static Function<String, Optional<ModuleChecks.Imported>> resolver(final DocFinder docFinder,
+                                                                      final DocumentAccess documentAccess) {
+        return resolver(docFinder, documentAccess, Map.of());
+    }
+
+    /// @param docFinder      Finds XSLT documents by name.
+    /// @param documentAccess Reads one as the user.
+    /// @param unsaved        The code of modules not saved yet, by the href that will import them (a source type
+    ///                       group's common module, made or changed by the build being generated).
+    /// @return Finds the document an href names: an unsaved module's code first, else as [#resolve] does.
+    static Function<String, Optional<ModuleChecks.Imported>> resolver(final DocFinder docFinder,
+                                                                      final DocumentAccess documentAccess,
+                                                                      final Map<String, String> unsaved) {
+        final Map<String, String> pending = NullSafe.map(unsaved);
+        return href -> {
+            if (pending.get(href) != null) {
+                final Matcher uuid = UUID_PART.matcher(href);
+                return Optional.of(new ModuleChecks.Imported(uuid.find()
+                        ? uuid.group(2)
+                        : href, href, pending.get(href)));
+            }
+            return resolve(docFinder, documentAccess, href)
+                    .map(doc -> new ModuleChecks.Imported(doc.getUuid(), doc.getName(), doc.getData()));
+        };
+    }
+
+    /// @param docFinder      Finds XSLT documents by name.
+    /// @param documentAccess Reads one as the user.
+    /// @param code           An XSLT.
+    /// @return Every document it pulls in, through its imports and includes and theirs.
+    static ImportClosure closure(final DocFinder docFinder, final DocumentAccess documentAccess, final String code) {
+        return ImportClosure.of(code, resolver(docFinder, documentAccess));
     }
 }

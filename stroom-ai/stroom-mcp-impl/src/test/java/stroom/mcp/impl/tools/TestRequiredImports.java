@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.generation.ImportClosure;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.docref.DocRef;
@@ -26,10 +27,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -52,6 +55,21 @@ class TestRequiredImports {
             <xsl:sequence select="$ip"/></xsl:function>
               <xsl:function name="geo:document"><xsl:param name="ip"/><xsl:sequence select="$ip"/></xsl:function>
             </xsl:stylesheet>""";
+
+    private static final String XSL = "xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"";
+    private static final String META = "Event Meta";
+    private static final String META_TEXT = "<xsl:stylesheet " + XSL + " xmlns=\"event-logging:3\" version=\"3.0\">"
+                                            + "<xsl:template name=\"event-meta\"><xsl:param name=\"system\"/>"
+                                            + "<Meta/></xsl:template></xsl:stylesheet>";
+    // A site library that imports the required Meta library and calls its template in one of its own.
+    private static final String SITE_LIB = "Site lib";
+    private static final String SITE_LIB_TEXT = "<xsl:stylesheet " + XSL + " xmlns=\"event-logging:3\" "
+                                                + "version=\"3.0\"><xsl:import href=\"" + META + "\"/>"
+                                                + "<xsl:template name=\"site-wrapper\"><xsl:call-template "
+                                                + "name=\"event-meta\"><xsl:with-param name=\"system\" "
+                                                + "select=\"'X'\"/></xsl:call-template></xsl:template>"
+                                                + "</xsl:stylesheet>";
+    private static final String DEVICE = "Event Device";
 
     private final TranslationWorld world = new TranslationWorld();
     private final ToolSession session = world.context().session();
@@ -146,10 +164,153 @@ class TestRequiredImports {
                 .containsExactly(new RequiredImport("Stream-Meta-V1", "System"));
     }
 
+    @Test
+    void aRequiredImportReachedThroughALibraryIsNotRefused() {
+        // Regression (2026-12-01, eval case 143's deadlock): reached through a library the XSLT imports, it was
+        // refused for not importing it, and the direct import the refusal asked for is a double import Saxon refuses.
+        require(InstructionRules.TRANSLATION, META);
+        libraries();
+        final String hand = sheet("<xsl:import href=\"" + SITE_LIB + "\"/><xsl:template match=\"/\"><Events><Event>"
+                                  + "<xsl:call-template name=\"site-wrapper\"/></Event></Events></xsl:template>");
+
+        assertThatCode(() -> world.requiredImports.refuseWithout(session, hand, "b", null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void anIndexingXsltReachingTheRequiredImportThroughALibraryIsNotRefused() {
+        require(InstructionRules.INDEXING, META);
+        libraries();
+        final String index = sheet("<xsl:import href=\"" + SITE_LIB + "\"/><xsl:template match=\"/\">"
+                                   + "<array xmlns=\"http://www.w3.org/2005/xpath-functions\"/></xsl:template>");
+
+        assertThatCode(() -> world.requiredImports.refuseWithout(session, index, "b", "Indexing"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aRequiredImportByDocRefIsTheSameDocument() {
+        // Regression (2026-12-01): Stroom resolves a doc ref href by the UUID in it; the check compared strings.
+        require(InstructionRules.TRANSLATION, META);
+        final DocRef meta = libraries();
+        final String hand = sheet("<xsl:import href=\"uuid='" + meta.getUuid() + "', name='" + META + "'\"/>"
+                                  + "<xsl:template match=\"/\"><Events/></xsl:template>");
+
+        assertThatCode(() -> world.requiredImports.refuseWithout(session, hand, "b", null)).doesNotThrowAnyException();
+        // Another document is still refused.
+        final String other = sheet("<xsl:import href=\"" + SITE_LIB.replace("lib", "other") + "\"/>"
+                                   + "<xsl:template match=\"/\"><Events/></xsl:template>");
+        assertThatThrownBy(() -> world.requiredImports.refuseWithout(session, other, "b", null))
+                .hasMessageContaining("import '" + META + "'")
+                .hasMessageContaining("or import a module that imports it");
+    }
+
+    @Test
+    void anIncludedRequiredImportIsNotRefused() {
+        require(InstructionRules.TRANSLATION, META);
+        final String hand = sheet("<xsl:include href=\"" + META + "\"/><xsl:template match=\"/\"><Events/>"
+                                  + "</xsl:template>");
+
+        assertThatCode(() -> world.requiredImports.refuseWithout(session, hand, "b", null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aRequiredImportsTemplateCalledThroughALibraryIsCalled() {
+        // Regression (2026-12-01): uncalled read only the calls in the XSLT's own text.
+        libraries();
+        final String hand = sheet("<xsl:import href=\"" + SITE_LIB + "\"/><xsl:template match=\"/\"><Events><Event>"
+                                  + "<xsl:call-template name=\"site-wrapper\"/></Event></Events></xsl:template>");
+
+        assertThat(world.requiredImports.uncalled(List.of(new RequiredImport(META, "System")),
+                world.requiredImports.closure(hand, Map.of()), TranslationWorld.SCHEMA, false)).isEmpty();
+    }
+
+    @Test
+    void aRequiredImportNoneOfWhoseTemplatesIsCalledNamesTheEntryToAdd() {
+        libraries();
+        final String hand = sheet("<xsl:import href=\"" + META + "\"/><xsl:template match=\"/\"><Events/>"
+                                  + "</xsl:template>");
+        final ImportClosure closure = world.requiredImports.closure(hand, Map.of());
+
+        assertThat(world.requiredImports.uncalled(List.of(new RequiredImport(META, "System")), closure,
+                TranslationWorld.SCHEMA, false)).singleElement().asString()
+                .contains("none of its named templates ['event-meta'] is called")
+                .contains("add {\"href\": \"Event Meta\", \"template\": \"event-meta\", \"at\": \"Meta\"}");
+        // No schema to place it: where it goes is said, not guessed.
+        assertThat(world.requiredImports.uncalled(List.of(new RequiredImport(META, "System")), closure, null, false))
+                .singleElement().asString().contains("\"at\": \"<the path of Meta below Event>\"");
+        // Not pulled in at all: refuseWithout's to say, not this.
+        assertThat(world.requiredImports.uncalled(List.of(new RequiredImport(META, "System")),
+                world.requiredImports.closure(HAND, Map.of()), TranslationWorld.SCHEMA, false)).isEmpty();
+    }
+
+    @Test
+    void aRequiredImportsModuleNotSavedYetIsReadAsItWillBeSaved() {
+        libraries();
+        final String common = sheet("<xsl:import href=\"" + META + "\"/><xsl:template name=\"g_Meta\">"
+                                    + "<xsl:call-template name=\"event-meta\"/></xsl:template>");
+        final String group = sheet("<xsl:import href=\"ACME - Common\"/><xsl:template match=\"/\"><Events><Event>"
+                                   + "<xsl:call-template name=\"g_Meta\"/></Event></Events></xsl:template>");
+
+        final ImportClosure closure = world.requiredImports.closure(group, Map.of("ACME - Common", common));
+
+        assertThat(closure.reaches(META)).isTrue();
+        assertThat(closure.called()).contains("event-meta");
+    }
+
+    @Test
+    void aDraftCallsARequiredImportsTemplateWhereItsOneElementHasOnePlace() {
+        require(InstructionRules.TRANSLATION, META);
+        libraries();
+        final DocRef device = world.inBuild("shared", XsltDoc.TYPE, DEVICE);
+        world.world.docs.put(device.getUuid(), world.xslt(device.getUuid()).copy().data(sheet(
+                "<xsl:template name=\"device\"><Device><Name>x</Name></Device></xsl:template>"
+                + "<xsl:template name=\"both\"><Device/><User/></xsl:template>"
+                + "<xsl:template name=\"needs\"><xsl:param name=\"system\" required=\"yes\"/><Meta/>"
+                + "</xsl:template>")).build());
+        Mockito.when(world.docFinder.findByName(eq(XsltDoc.TYPE), eq(DEVICE), anyBoolean()))
+                .thenReturn(List.of(device));
+        Mockito.when(world.agentInstructions.importsRequired(any(), anyString(), any(), any())).thenAnswer(inv ->
+                InstructionRules.TRANSLATION.equals(inv.getArgument(1))
+                        ? List.of(new RequiredImport(META, "System"), new RequiredImport(DEVICE, "/"),
+                                new RequiredImport("Nowhere", "System"))
+                        : List.of());
+        final List<String> notes = new ArrayList<>();
+
+        final List<SiblingSharedCalls.Call> calls = world.requiredImports.draftCalls(session,
+                InstructionRules.TRANSLATION, "b", TranslationWorld.SCHEMA, notes);
+
+        assertThat(calls).extracting(SiblingSharedCalls.Call::entry).containsExactly(
+                Map.of("href", META, "template", "event-meta", "at", "Meta"),
+                Map.of("href", DEVICE, "template", "device", "at", "EventSource/Device"));
+        assertThat(calls.getFirst().said()).isEqualTo("the AGENTS doc in System requires 'Event Meta', whose "
+                                                       + "template event-meta writes it");
+        // Two elements, or a parameter to give: left to the agent, the entry named.
+        assertThat(notes).hasSize(2);
+        assertThat(notes.get(0)).contains("its template both writes ['Device', 'User']",
+                "\"at\": \"<the element it writes, below Event>\"");
+        assertThat(notes.get(1)).contains("its template needs writes ['Meta']",
+                "\"with_params\": {\"system\": \"<this source's value>\"}");
+    }
+
     private void require(final String stage, final String href) {
         Mockito.when(world.agentInstructions.importsRequired(any(), anyString(), any(), any())).thenAnswer(inv ->
                 stage.equals(inv.getArgument(1))
                         ? List.of(new RequiredImport(href, "System"))
                         : List.of());
+    }
+
+    private DocRef libraries() {
+        final DocRef meta = world.inBuild("shared", XsltDoc.TYPE, META);
+        world.world.docs.put(meta.getUuid(), world.xslt(meta.getUuid()).copy().data(META_TEXT).build());
+        final DocRef lib = world.inBuild("shared", XsltDoc.TYPE, SITE_LIB);
+        world.world.docs.put(lib.getUuid(), world.xslt(lib.getUuid()).copy().data(SITE_LIB_TEXT).build());
+        Mockito.when(world.docFinder.findByName(eq(XsltDoc.TYPE), eq(META), anyBoolean())).thenReturn(List.of(meta));
+        Mockito.when(world.docFinder.findByName(eq(XsltDoc.TYPE), eq(SITE_LIB), anyBoolean()))
+                .thenReturn(List.of(lib));
+        return meta;
+    }
+
+    private static String sheet(final String body) {
+        return "<xsl:stylesheet " + XSL + " xmlns=\"event-logging:3\" version=\"3.0\">" + body + "</xsl:stylesheet>";
     }
 }

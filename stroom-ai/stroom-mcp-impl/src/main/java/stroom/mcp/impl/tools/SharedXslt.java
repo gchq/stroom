@@ -16,6 +16,9 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.ImportClosure;
+import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.ai.impl.tools.validation.EventsNamespaces;
 import stroom.ai.impl.tools.validation.XmlTrees;
 
@@ -369,14 +372,19 @@ final class SharedXslt {
     static List<Map<String, Object>> callsOf(final String xslt,
                                              final Map<String, List<String>> templates,
                                              final Set<String> eventsNamespaces) {
-        final Optional<Element> parsed = XmlTrees.tryParse(xslt);
-        if (parsed.isEmpty()) {
-            return List.of();
-        }
+        return XmlTrees.tryParse(xslt)
+                .map(root -> callsIn(root, templates, eventsNamespaces))
+                .orElse(List.of());
+    }
+
+    // Each call to one of the templates below an element of a parsed XSLT (its root, or one named template).
+    private static List<Map<String, Object>> callsIn(final Element scope,
+                                                     final Map<String, List<String>> templates,
+                                                     final Set<String> eventsNamespaces) {
         final Set<String> namespaces = new HashSet<>(eventsNamespaces);
-        namespaces.addAll(EventsNamespaces.eventsNamespacesOf(parsed.get()));
+        namespaces.addAll(EventsNamespaces.eventsNamespacesOf(scope.getOwnerDocument().getDocumentElement()));
         final List<Map<String, Object>> calls = new ArrayList<>();
-        for (final Element call : XmlTrees.named(parsed.get(), XSL, "call-template")) {
+        for (final Element call : XmlTrees.named(scope, XSL, "call-template")) {
             final String name = XmlTrees.attribute(call, "name");
             if (name == null || !templates.containsKey(name)) {
                 continue;
@@ -412,7 +420,8 @@ final class SharedXslt {
     /// does not call by name (template rules or xsl:apply-imports).
     ///
     /// @param xslt   A calling XSLT's text.
-    /// @param shared Each href it imports, with the shared XSLT's text (null when it could not be read).
+    /// @param shared Each href of the documents it pulls in (its imports, and theirs), with the shared XSLT's text
+    ///               (null when it could not be read).
     /// @return How it uses each.
     static List<Map<String, Object>> usage(final String xslt, final Map<String, String> shared) {
         return usage(xslt, shared, Set.of());
@@ -421,61 +430,124 @@ final class SharedXslt {
     /// As [#usage(String, Map)], the calls placed in Events of the namespaces this Stroom holds too.
     ///
     /// @param xslt             A calling XSLT's text.
-    /// @param shared           Each href it imports, with the shared XSLT's text (null when it could not be read).
+    /// @param shared           Each href of the documents it pulls in, with the shared XSLT's text (null when it
+    ///                         could not be read).
     /// @param eventsNamespaces The Events namespaces this Stroom holds (its forks').
     /// @return How it uses each.
     static List<Map<String, Object>> usage(final String xslt,
                                            final Map<String, String> shared,
                                            final Set<String> eventsNamespaces) {
+        return usage(xslt, ImportClosure.of(xslt, ImportClosure.byHref(shared)), eventsNamespaces);
+    }
+
+    /// How an XSLT uses the shared documents of the stylesheet it compiles into ([ImportClosure]): each call of a
+    /// template any of them defines, with the document defining it (as imported where it is); and the calls those
+    /// templates make in turn, placed where the outer call puts them (a source type group calls its feed's common
+    /// module's part, which calls a site library's template: the library's call, at the part's place). One entry
+    /// per call, and one per direct import none of whose documents' templates or functions it calls (template rules
+    /// or xsl:apply-imports).
+    ///
+    /// @param xslt             A calling XSLT's text.
+    /// @param closure          What it pulls in.
+    /// @param eventsNamespaces The Events namespaces this Stroom holds (its forks').
+    /// @return How it uses each.
+    static List<Map<String, Object>> usage(final String xslt,
+                                           final ImportClosure closure,
+                                           final Set<String> eventsNamespaces) {
         final List<Map<String, Object>> uses = new ArrayList<>();
-        for (final String href : importsOf(xslt)) {
-            final String text = shared.get(href);
-            final Map<String, List<String>> templates = text == null
-                    ? Map.of()
-                    : templatesOf(text);
-            final List<Map<String, Object>> calls = callsOf(xslt, templates, eventsNamespaces);
-            // {unreadable: true} for one that won't parse: no templates.
-            final Object described = text == null
-                    ? null
-                    : describe(text).get("templates");
-            final Map<?, ?> details = described instanceof final Map<?, ?> map
-                    ? map
-                    : Map.of();
-            for (final Map<String, Object> call : calls) {
-                final Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("href", href);
-                entry.putAll(call);
-                if (details.get(call.get("template")) instanceof final Map<?, ?> about) {
-                    about.forEach((key, value) -> {
-                        if (!"writes".equals(key)) {
-                            entry.put(String.valueOf(key), value);
-                        }
-                    });
+        // Each template once, from the first document defining it, and that document's root and details.
+        final Map<String, List<String>> templates = new LinkedHashMap<>();
+        final Map<String, ImportClosure.Document> definers = new LinkedHashMap<>();
+        final Map<String, Element> roots = new LinkedHashMap<>();
+        for (final ImportClosure.Document document : closure.documents()) {
+            XmlTrees.tryParse(document.text()).ifPresent(root -> roots.put(document.uuid(), root));
+            templatesOf(document.text()).forEach((name, writes) -> {
+                if (!templates.containsKey(name)) {
+                    templates.put(name, writes);
+                    definers.put(name, document);
                 }
-                uses.add(entry);
-            }
-            final List<Map<String, Object>> functions = text == null
-                    ? List.of()
-                    : functionCalls(xslt, functionsOf(XmlTrees.tryParse(text).orElse(null)));
+            });
+        }
+        final Set<String> used = new HashSet<>();
+        for (final Map<String, Object> call : callsOf(xslt, templates, eventsNamespaces)) {
+            nested(call, List.of(), templates, definers, roots, eventsNamespaces, new HashSet<>(), uses, used);
+        }
+        for (final ImportClosure.Document document : closure.documents()) {
+            final List<Map<String, Object>> functions = functionCalls(xslt,
+                    functionsOf(roots.get(document.uuid())));
             for (final Map<String, Object> function : functions) {
                 final Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("href", href);
+                entry.put("href", document.href());
                 entry.put("template", null);
                 entry.putAll(function);
                 uses.add(entry);
-            }
-            if (calls.isEmpty() && functions.isEmpty()) {
-                final Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("href", href);
-                entry.put("template", null);
-                entry.put("note", text == null
-                        ? "not found as an XSLT document"
-                        : "imported, but none of its named templates or functions is called: it supplies template "
-                          + "rules or xsl:apply-imports");
-                uses.add(entry);
+                used.add(document.via());
             }
         }
+        final Set<String> direct = new LinkedHashSet<>(importsOf(xslt));
+        for (final String href : direct) {
+            if (used.contains(href)) {
+                continue;
+            }
+            final boolean found = closure.documents().stream().anyMatch(document -> href.equals(document.via()));
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("href", href);
+            entry.put("template", null);
+            entry.put("note", !found
+                    ? "not found as an XSLT document"
+                    : "imported, but none of its named templates or functions is called: it supplies template "
+                      + "rules or xsl:apply-imports");
+            uses.add(entry);
+        }
         return uses;
+    }
+
+    // One call's entry, with the document defining its template; then the calls that template makes of the others,
+    // each placed below where this call writes.
+    private static void nested(final Map<String, Object> call,
+                               final List<String> outer,
+                               final Map<String, List<String>> templates,
+                               final Map<String, ImportClosure.Document> definers,
+                               final Map<String, Element> roots,
+                               final Set<String> eventsNamespaces,
+                               final Set<String> stack,
+                               final List<Map<String, Object>> uses,
+                               final Set<String> used) {
+        final String name = String.valueOf(call.get("template"));
+        final ImportClosure.Document document = definers.get(name);
+        final List<String> within = new ArrayList<>(outer);
+        within.addAll(ToolText.split(Objects.toString(call.get("within"), ""), "/"));
+        within.removeIf(String::isEmpty);
+        final List<String> writes = templates.get(name);
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("href", document.href());
+        entry.putAll(call);
+        entry.put("within", String.join("/", within));
+        entry.put("at", writes.stream().map(written -> join(within, written)).toList());
+        if (describe(document.text()).get("templates") instanceof final Map<?, ?> details
+            && details.get(name) instanceof final Map<?, ?> about) {
+            about.forEach((key, value) -> {
+                if (!"writes".equals(key)) {
+                    entry.put(String.valueOf(key), value);
+                }
+            });
+        }
+        uses.add(entry);
+        used.add(document.via());
+        final Element root = roots.get(document.uuid());
+        if (root == null || !stack.add(name) || stack.size() > ModuleChecks.MAX_IMPORT_DEPTH) {
+            return;
+        }
+        // Inside its own template: where it writes, the calls it makes sit.
+        XmlTrees.named(root, XSL, "template").stream()
+                .filter(template -> name.equals(XmlTrees.attribute(template, "name")))
+                .findFirst()
+                .ifPresent(template -> {
+                    for (final Map<String, Object> inner : callsIn(template, templates, eventsNamespaces)) {
+                        nested(inner, within, templates, definers, roots, eventsNamespaces, stack, uses, used);
+                    }
+                });
+        stack.remove(name);
     }
 
     // The names of the elements an XSLT fragment writes at its top level: event-logging elements by name, JSON

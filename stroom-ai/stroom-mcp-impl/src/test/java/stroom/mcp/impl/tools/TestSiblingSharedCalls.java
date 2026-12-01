@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.generation.ImportClosure;
+import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.ai.impl.tools.generation.SharedTemplate;
 
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +35,16 @@ class TestSiblingSharedCalls {
 
     private static final String META = "Stream-Meta-V1";
     private static final String USERS = "Common-Index-V1";
+    private static final String XSL = "xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"";
+    private static final String LIBRARY = "Event Meta";
+    private static final String LIBRARY_TEXT = sheet("<xsl:template name=\"event-meta\"><Meta/></xsl:template>");
+    private static final String SITE_LIB = "Site lib";
+    private static final String SITE_LIB_TEXT = sheet("<xsl:import href=\"" + LIBRARY + "\"/>"
+                                                      + "<xsl:template name=\"site-wrapper\">"
+                                                      + "<xsl:call-template name=\"event-meta\"/></xsl:template>");
+    private static final String COMMON_REF = "uuid='u-c', name='PEGA common'";
+    private static final SiblingSharedCalls.Call LIBRARY_CALL = new SiblingSharedCalls.Call(LIBRARY, "event-meta",
+            List.of("Meta"), Map.of(), List.of("A", "B"));
 
     @Test
     void onlyACallMadeByTwoPipelinesCountsAndTheMostUsedWinsItsPlace() {
@@ -66,10 +79,63 @@ class TestSiblingSharedCalls {
         final List<SiblingSharedCalls.Call> calls = List.of(call(META, "eventMeta", "Meta"));
         final String calling = xslt(META, "<xsl:call-template name=\"eventMeta\"/>");
 
-        assertThat(SiblingSharedCalls.notFollowed(calls, calling, null)).isEmpty();
+        assertThat(SiblingSharedCalls.notFollowed(calls, closure(calling), null)).isEmpty();
         // The same name from another import is another template.
-        assertThat(SiblingSharedCalls.notFollowed(calls, xslt("Mine", "<xsl:call-template name=\"eventMeta\"/>"),
-                null)).hasSize(1);
+        assertThat(SiblingSharedCalls.notFollowed(calls,
+                closure(xslt("Mine", "<xsl:call-template name=\"eventMeta\"/>")), null)).hasSize(1);
+    }
+
+    @Test
+    void aGroupWhoseCommonModuleCallsTheTemplateFollowsIt() {
+        // Regression (2026-12-01): a source type group imports its common module alone (by doc ref, as the generator
+        // writes it), which imports the library and calls its template in the group's part: warned "leaves it out".
+        final String common = sheet("<xsl:import href=\"" + LIBRARY + "\"/><xsl:template name=\"pega_Meta\">"
+                                    + "<xsl:call-template name=\"event-meta\"/></xsl:template>");
+        final String group = sheet("<xsl:import href=\"" + COMMON_REF + "\"/><xsl:template match=\"/\"><Events>"
+                                   + "<Event><xsl:call-template name=\"pega_Meta\"/></Event></Events>"
+                                   + "</xsl:template>");
+        final Map<String, ModuleChecks.Imported> docs = Map.of(
+                COMMON_REF, new ModuleChecks.Imported("u-c", "PEGA common", common),
+                LIBRARY, new ModuleChecks.Imported("u-meta", LIBRARY, LIBRARY_TEXT));
+
+        assertThat(SiblingSharedCalls.notFollowed(List.of(LIBRARY_CALL), closure(group, docs), at -> false))
+                .isEmpty();
+        // Importing the module without calling its part calls nothing of the library's.
+        final String silent = sheet("<xsl:import href=\"" + COMMON_REF + "\"/><xsl:template match=\"/\">"
+                                    + "<Events/></xsl:template>");
+        assertThat(SiblingSharedCalls.notFollowed(List.of(LIBRARY_CALL), closure(silent, docs), at -> false))
+                .singleElement().asString().contains("leaves it out");
+    }
+
+    @Test
+    void anXsltReachingTheLibraryThroughAnotherFollowsIt() {
+        // Regression (2026-12-01): imports a site library that imports the shared one and wraps its template.
+        final String hand = sheet("<xsl:import href=\"" + SITE_LIB + "\"/><xsl:template match=\"/\"><Events><Event>"
+                                  + "<xsl:call-template name=\"site-wrapper\"/></Event></Events></xsl:template>");
+
+        assertThat(SiblingSharedCalls.notFollowed(List.of(LIBRARY_CALL), closure(hand, libraries()), null)).isEmpty();
+    }
+
+    @Test
+    void theSameDocumentByAnotherHrefFollowsIt() {
+        // Regression (2026-12-01): the pipelines import it by name, this XSLT by doc ref: one document to Stroom's
+        // resolver, two strings to the old check.
+        final String byRef = "uuid='u-meta', name='" + LIBRARY + "'";
+        final String hand = sheet("<xsl:import href=\"" + byRef + "\"/><xsl:template match=\"/\"><Events><Event>"
+                                  + "<xsl:call-template name=\"event-meta\"/></Event></Events></xsl:template>");
+        final Map<String, ModuleChecks.Imported> docs = new LinkedHashMap<>(libraries());
+        docs.put(byRef, docs.get(LIBRARY));
+
+        assertThat(SiblingSharedCalls.notFollowed(List.of(LIBRARY_CALL), closure(hand, docs), null)).isEmpty();
+    }
+
+    @Test
+    void anIncludedLibraryFollowsIt() {
+        final String hand = sheet("<xsl:include href=\"" + LIBRARY + "\"/><xsl:template match=\"/\"><Events>"
+                                  + "<Event><xsl:call-template name=\"event-meta\"/></Event></Events>"
+                                  + "</xsl:template>");
+
+        assertThat(SiblingSharedCalls.notFollowed(List.of(LIBRARY_CALL), closure(hand, libraries()), null)).isEmpty();
     }
 
     @Test
@@ -77,12 +143,13 @@ class TestSiblingSharedCalls {
         final List<SiblingSharedCalls.Call> calls = List.of(call(META, "eventMeta", "Meta"));
         final String code = xslt(META, "");
 
-        assertThat(SiblingSharedCalls.notFollowed(calls, code, "Meta"::equals).getFirst())
+        assertThat(SiblingSharedCalls.notFollowed(calls, closure(code), "Meta"::equals).getFirst())
                 .startsWith("Meta: 2 existing pipelines (A, B) write it with eventMeta from 'Stream-Meta-V1'")
                 .contains("but this XSLT writes it itself", "shared {href=Stream-Meta-V1, template=eventMeta, "
                                                             + "at=Meta}");
-        assertThat(SiblingSharedCalls.notFollowed(calls, code, at -> false).getFirst()).contains("leaves it out");
-        assertThat(SiblingSharedCalls.notFollowed(calls, code, null).getFirst()).contains("doesn't call it");
+        assertThat(SiblingSharedCalls.notFollowed(calls, closure(code), at -> false).getFirst())
+                .contains("leaves it out");
+        assertThat(SiblingSharedCalls.notFollowed(calls, closure(code), null).getFirst()).contains("doesn't call it");
     }
 
     @Test
@@ -187,6 +254,24 @@ class TestSiblingSharedCalls {
 
     private static SiblingSharedCalls.Call call(final String href, final String template, final String at) {
         return new SiblingSharedCalls.Call(href, template, List.of(at), Map.of(), List.of("A", "B"));
+    }
+
+    // An XSLT's closure with nothing its imports name found (each href as it is).
+    private static ImportClosure closure(final String code) {
+        return ImportClosure.of(code, href -> Optional.empty());
+    }
+
+    private static ImportClosure closure(final String code, final Map<String, ModuleChecks.Imported> docs) {
+        return ImportClosure.of(code, href -> Optional.ofNullable(docs.get(href)));
+    }
+
+    private static Map<String, ModuleChecks.Imported> libraries() {
+        return Map.of(LIBRARY, new ModuleChecks.Imported("u-meta", LIBRARY, LIBRARY_TEXT),
+                SITE_LIB, new ModuleChecks.Imported("u-lib", SITE_LIB, SITE_LIB_TEXT));
+    }
+
+    private static String sheet(final String body) {
+        return "<xsl:stylesheet " + XSL + " xmlns=\"event-logging:3\" version=\"3.0\">" + body + "</xsl:stylesheet>";
     }
 
     private static String xslt(final String imported, final String body) {

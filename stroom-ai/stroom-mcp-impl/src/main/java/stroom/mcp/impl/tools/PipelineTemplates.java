@@ -21,6 +21,8 @@ import stroom.ai.impl.AiPipelineStagesConfig;
 import stroom.ai.impl.tools.Globs;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.generation.ImportClosure;
+import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.ai.impl.tools.validation.HeldSchemas;
@@ -392,15 +394,12 @@ class PipelineTemplates {
                     continue;
                 }
                 final String text = shared.readable(entry.doc().getUuid());
-                final List<String> hrefs = text == null
-                        ? List.of()
-                        : SharedXslt.importsOf(text);
-                if (hrefs.isEmpty()) {
+                if (text == null || SharedXslt.importsOf(text).isEmpty()) {
                     continue;
                 }
-                final Map<String, String> texts = new LinkedHashMap<>();
-                hrefs.forEach(href -> texts.put(href, shared.shared(href)));
-                for (final Map<String, Object> use : SharedXslt.usage(text, texts, forks)) {
+                // The stylesheet it compiles into: a source type group's calls come through its common module.
+                final ImportClosure closure = ImportClosure.of(text, shared::shared);
+                for (final Map<String, Object> use : SharedXslt.usage(text, closure, forks)) {
                     final List<Object> key = new ArrayList<>();
                     key.add(use.get("href"));
                     key.add(use.get("template"));
@@ -593,6 +592,7 @@ class PipelineTemplates {
     private final class SharedReader {
 
         private final Map<String, String> texts = new LinkedHashMap<>();
+        private final Map<String, ModuleChecks.Imported> found = new LinkedHashMap<>();
         private final Map<String, Map<String, Object>> docs = new LinkedHashMap<>();
         private final Map<String, String> missing = new LinkedHashMap<>();
 
@@ -607,25 +607,38 @@ class PipelineTemplates {
             return Objects.requireNonNullElse(doc.get().getData(), "");
         }
 
-        // Stroom resolves an import's href to the XSLT document of that name: read it the same way.
-        private String shared(final String href) {
+        // Stroom resolves an import's href to the XSLT document of that name (the first readable one here: the
+        // explorer can list one that is gone), else the one whose UUID it holds: found the same way, once each.
+        private Optional<ModuleChecks.Imported> shared(final String href) {
             if (texts.containsKey(href)) {
-                return texts.get(href);
+                return Optional.ofNullable(found.get(href));
             }
             texts.put(href, null);
+            Optional<XsltDoc> doc = Optional.empty();
             for (final DocRef ref : named(href)) {
-                final String text = readable(ref.getUuid());
-                if (text != null) {
-                    texts.put(href, text);
-                    final Map<String, Object> doc = new LinkedHashMap<>();
-                    doc.put("uuid", ref.getUuid());
-                    doc.put("name", href);
-                    doc.putAll(SharedXslt.describe(text));
-                    docs.put(href, doc);
+                doc = documentAccess.read(ref, XsltDoc.class);
+                if (doc.isPresent()) {
                     break;
                 }
+                missing.put(ref.getUuid(), NOT_READABLE);
             }
-            return texts.get(href);
+            if (doc.isEmpty()) {
+                doc = XsltImports.resolve(docFinderProvider.get(), documentAccess, href);
+            }
+            if (doc.isEmpty()) {
+                return Optional.empty();
+            }
+            final String text = Objects.requireNonNullElse(doc.get().getData(), "");
+            texts.put(href, text);
+            final Map<String, Object> described = new LinkedHashMap<>();
+            described.put("uuid", doc.get().getUuid());
+            described.put("name", href);
+            described.putAll(SharedXslt.describe(text));
+            docs.put(href, described);
+            final ModuleChecks.Imported imported = new ModuleChecks.Imported(doc.get().getUuid(),
+                    doc.get().getName(), text);
+            found.put(href, imported);
+            return Optional.of(imported);
         }
 
         private List<DocRef> named(final String href) {

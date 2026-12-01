@@ -258,7 +258,9 @@ public final class XsltReader {
                 prefixes.put(prefix, uri);
             }
         });
-        final List<String> imports = root.childElements(XSL, "import").stream()
+        // Its imports and includes alike: an included XSLT's templates and functions are the stylesheet's too.
+        final List<String> imports = root.childElements().stream()
+                .filter(element -> element.is(XSL, "import") || element.is(XSL, "include"))
                 .map(element -> element.get("href"))
                 .filter(XsltReader::truthy)
                 .toList();

@@ -17,11 +17,14 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.pipeline.shared.XsltDoc;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -65,6 +68,33 @@ class TestDraftTranslationMappingTool {
 
         assertThat(((Map<?, ?>) draft.get("mapping")).get("input")).isEqualTo("data_splitter");
         Mockito.verify(world.sampleStreamTexts).read(List.of(7L));
+    }
+
+    @Test
+    void aDraftCallsTheTemplateOfAnImportStandingInstructionsRequire() {
+        // Regression (2026-12-01, eval case 143): only the calls sibling pipelines make were drafted, so a required
+        // import's template went uncalled until the save warned of it.
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", CSV), List.of()));
+        final DocRef device = world.inBuild("shared", XsltDoc.TYPE, "Event-Source-Meta");
+        world.world.docs.put(device.getUuid(), world.xslt(device.getUuid()).copy().data(
+                "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" xmlns=\"event-logging:3\" "
+                + "version=\"3.0\"><xsl:template name=\"event-source-meta\"><Device><Name>x</Name></Device>"
+                + "</xsl:template></xsl:stylesheet>").build());
+        Mockito.when(world.docFinder.findByName(Mockito.eq(XsltDoc.TYPE),
+                Mockito.eq("Event-Source-Meta"), Mockito.anyBoolean())).thenReturn(List.of(device));
+        Mockito.when(world.agentInstructions.importsRequired(Mockito.any(), Mockito.anyString(), Mockito.any(),
+                Mockito.any())).thenAnswer(inv -> "translation".equals(inv.getArgument(1))
+                ? List.of(new RequiredImport("Event-Source-Meta", "System"))
+                : List.of());
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7)));
+
+        assertThat(JsonValues.maps(((Map<?, ?>) draft.get("mapping")).get("shared"))).containsExactly(Map.of(
+                "href", "Event-Source-Meta", "template", "event-source-meta", "at", "EventSource/Device"));
+        assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note).startsWith(
+                "EventSource/Device: the AGENTS doc in System requires 'Event-Source-Meta', whose template "
+                + "event-source-meta writes it, so this mapping calls it too (shared)"));
     }
 
     @Test

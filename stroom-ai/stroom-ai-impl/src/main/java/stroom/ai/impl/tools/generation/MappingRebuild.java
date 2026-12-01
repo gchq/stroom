@@ -1055,19 +1055,17 @@ final class MappingRebuild {
         }
     }
 
-    // The mapping's shared and functions entries, from the XSLT's imports and the imported XSLTs themselves (by
-    // name, as Stroom resolves them): which defines each named template called, and the element it writes; which
-    // declares each bound prefix's namespace.
+    // The mapping's shared and functions entries, from the XSLT's imports and the XSLTs they pull in (its imports'
+    // and includes', and theirs: [ImportClosure], as Stroom resolves them): which defines each named template
+    // called, and the element it writes; which declares each bound prefix's namespace. Each entry's href is the
+    // XSLT's own import it is reached through, which the mapping imports again.
     private Imported imported() {
         final List<String> problems = new ArrayList<>();
-        final Map<String, XmlElement> parsed = new LinkedHashMap<>();
-        for (final String href : reading.imports()) {
-            final String text = imported.get(href);
-            if (text == null) {
-                continue;
-            }
+        final List<Pulled> parsed = new ArrayList<>();
+        for (final ImportClosure.Document document : ImportClosure.of(code, ImportClosure.byHref(imported))
+                .documents()) {
             try {
-                parsed.put(href, XmlParser.parse(XsltVersionHistory.strip(text)));
+                parsed.add(new Pulled(document.via(), XmlParser.parse(XsltVersionHistory.strip(document.text()))));
             } catch (final XmlParser.XmlParseException e) {
                 // Unreadable: as if it weren't there.
             }
@@ -1107,9 +1105,9 @@ final class MappingRebuild {
         }
         final List<Map<String, Object>> functions = new ArrayList<>();
         reading.prefixes().forEach((prefix, namespace) -> {
-            String href = parsed.entrySet().stream()
-                    .filter(entry -> entry.getValue().namespaces().containsValue(namespace))
-                    .map(Map.Entry::getKey)
+            String href = parsed.stream()
+                    .filter(pulled -> pulled.root().namespaces().containsValue(namespace))
+                    .map(Pulled::via)
                     .findFirst()
                     .orElse(null);
             if (!XsltReader.truthy(href)) {
@@ -1130,14 +1128,14 @@ final class MappingRebuild {
         return new Imported(shared, functions, problems);
     }
 
-    private Home homeOf(final String template, final Map<String, XmlElement> parsed) {
-        for (final Map.Entry<String, XmlElement> entry : parsed.entrySet()) {
-            final XmlElement found = entry.getValue().childElements(XSL, "template").stream()
+    private Home homeOf(final String template, final List<Pulled> parsed) {
+        for (final Pulled pulled : parsed) {
+            final XmlElement found = pulled.root().childElements(XSL, "template").stream()
                     .filter(each -> Objects.equals(each.get("name"), template))
                     .findFirst()
                     .orElse(null);
             if (found != null) {
-                return new Home(entry.getKey(), found);
+                return new Home(pulled.via(), found);
             }
         }
         return reading.imports().size() == 1
@@ -1259,6 +1257,11 @@ final class MappingRebuild {
 
 
     private record Home(String href, XmlElement template) {
+
+    }
+
+    // A document the XSLT pulls in, parsed, and the XSLT's own import it is reached through.
+    private record Pulled(String via, XmlElement root) {
 
     }
 }

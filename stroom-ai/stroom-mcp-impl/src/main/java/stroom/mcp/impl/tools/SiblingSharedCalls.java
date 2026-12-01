@@ -18,11 +18,11 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.ImportClosure;
 import stroom.ai.impl.tools.generation.SharedTemplate;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
-import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 
@@ -34,8 +34,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /// The named templates of shared XSLTs that a stage's existing pipelines call, and where: what a new XSLT of the
 /// stage calls too, so the environment's common elements are written one way (asked for by the user: event
@@ -54,7 +52,6 @@ class SiblingSharedCalls {
     static final int MAX_TEMPLATES = 5;
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SiblingSharedCalls.class);
-    private static final Pattern CALL = Pattern.compile("<xsl:call-template\\s[^>]*name=\"([^\"]+)\"");
     private static final int MAX_NAMED = 5;
 
     private final PipelineTemplates templates;
@@ -124,20 +121,22 @@ class SiblingSharedCalls {
         return List.copyOf(byPlace.values());
     }
 
-    /// The calls a new XSLT doesn't make as the stage's pipelines do: it doesn't import the shared XSLT, or
-    /// doesn't call its template.
+    /// The calls a new XSLT doesn't make as the stage's pipelines do: the stylesheet it compiles into (its own
+    /// text and every document its imports pull in) doesn't pull in the shared XSLT, or doesn't call its template.
+    /// A source type group imports only its feed's common module, which imports the site's libraries and calls
+    /// their templates; the same document counts however it is named (by name, or by a doc ref holding its UUID).
     ///
     /// @param calls   The pipelines' calls ([#forStage]).
-    /// @param code    The new XSLT.
+    /// @param closure The new XSLT's import closure.
     /// @param written Whether the new code's mapping or plan writes a place itself, or null when it has none.
     /// @return A warning for each.
-    static List<String> notFollowed(final List<Call> calls, final String code, final Predicate<String> written) {
-        final String text = NullSafe.string(code);
-        final Set<String> imported = new HashSet<>(SharedXslt.importsOf(text));
-        final Set<String> called = calledTemplates(text);
+    static List<String> notFollowed(final List<Call> calls,
+                                    final ImportClosure closure,
+                                    final Predicate<String> written) {
+        final Set<String> called = closure.called();
         final List<String> out = new ArrayList<>();
         for (final Call call : calls) {
-            if (imported.contains(call.href()) && called.contains(call.template())) {
+            if (closure.reaches(call.href()) && called.contains(call.template())) {
                 continue;
             }
             final String instead = written == null
@@ -150,17 +149,6 @@ class SiblingSharedCalls {
                     + "user says this one differs.");
         }
         return out;
-    }
-
-    /// @param code An XSLT.
-    /// @return The names of the templates it calls.
-    static Set<String> calledTemplates(final String code) {
-        final Set<String> called = new HashSet<>();
-        final Matcher matcher = CALL.matcher(NullSafe.string(code));
-        while (matcher.find()) {
-            called.add(matcher.group(1));
-        }
-        return called;
     }
 
     /// The pipelines' calls added to a drafted translation mapping as its shared entries, each in place of the
@@ -247,15 +235,33 @@ class SiblingSharedCalls {
         return kept;
     }
 
-    /// One call of a shared template, and the pipelines that make it.
+    /// One call of a shared template, and the pipelines that make it (or the standing instructions that require its
+    /// XSLT).
     ///
     /// @param href       The shared XSLT, as imported.
     /// @param template   The named template called.
     /// @param places     What it writes: elements below Event, or keys of an indexing document.
     /// @param withParams The parameters the pipelines pass, by name.
     /// @param usedBy     The pipelines whose XSLTs call it there.
+    /// @param requiredBy The AGENTS doc requiring its XSLT (`the AGENTS doc in System`), for a call of a required
+    ///                   import's template no pipeline makes; else null.
     record Call(String href, String template, List<String> places, Map<String, String> withParams,
-                List<String> usedBy) {
+                List<String> usedBy, String requiredBy) {
+
+        /// A call the stage's pipelines make.
+        ///
+        /// @param href       The shared XSLT, as imported.
+        /// @param template   The named template called.
+        /// @param places     What it writes.
+        /// @param withParams The parameters the pipelines pass, by name.
+        /// @param usedBy     The pipelines whose XSLTs call it there.
+        Call(final String href,
+             final String template,
+             final List<String> places,
+             final Map<String, String> withParams,
+             final List<String> usedBy) {
+            this(href, template, places, withParams, usedBy, null);
+        }
 
         /// @return It as a mapping's or plan's shared entry.
         SharedTemplate asShared() {
@@ -271,8 +277,13 @@ class SiblingSharedCalls {
             return entry;
         }
 
-        /// @return Who calls it, said for a note: `N existing pipelines (a, b, ...) write it with T from H`.
+        /// @return Who calls it, said for a note: `N existing pipelines (a, b, ...) write it with T from H`, or
+        /// `the AGENTS doc in F requires H, whose T writes it`.
         String said() {
+            if (requiredBy != null) {
+                return requiredBy + " requires " + ToolText.repr(href) + ", whose template " + template
+                       + " writes it";
+            }
             return usedBy.size() + " existing pipelines (" + String.join(", ", usedBy.subList(0,
                     Math.min(MAX_NAMED, usedBy.size()))) + (usedBy.size() > MAX_NAMED
                     ? ", ..."

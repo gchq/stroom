@@ -590,6 +590,45 @@ class TestXsltReader extends XsltRuns {
         return out;
     }
 
+    @Test
+    void anIncludeIsReadAsTheStylesheetsOwnAsAnImportIs() {
+        // Regression (2026-12-01): an included XSLT's templates are the stylesheet's too, but only imports were read.
+        final String code = closureSheet("<xsl:include href=\"Event Meta\"/><xsl:import href=\"Lib\"/>"
+                                         + "<xsl:template match=\"/\"><Events/></xsl:template>");
+
+        assertThat(XsltReader.read(code).imports()).containsExactly("Event Meta", "Lib");
+    }
+
+    @Test
+    void aSharedTemplateDefinedTwoLevelsDownIsReadBack() {
+        // Regression (2026-12-01): the XSLT imports Site lib, which imports Meta, whose event-meta it calls: read as
+        // "couldn't be read" since only the direct imports' texts were searched.
+        final String meta = closureSheet("<xsl:template name=\"event-meta\"><Meta/></xsl:template>");
+        final String siteLib = closureSheet("<xsl:import href=\"Event Meta\"/><xsl:template name=\"site-wrapper\">"
+                                            + "<xsl:call-template name=\"event-meta\"/></xsl:template>");
+        final String code = closureSheet("<xsl:import href=\"Site lib\"/><xsl:template match=\"/\"><Events>"
+                                         + "<xsl:apply-templates select=\"*\"/></Events></xsl:template>"
+                                         + "<xsl:template match=\"record\"><Event>"
+                                         + "<xsl:call-template name=\"event-meta\"/></Event></xsl:template>");
+
+        final RebuiltMapping rebuilt = XsltReader.rebuild(code, null, null, Map.of("Site lib", siteLib,
+                "Event Meta", meta));
+
+        assertThat(rebuilt.problems()).as("%s", rebuilt.summary())
+                .noneMatch(problem -> problem.contains("event-meta"));
+        // Imported again through the XSLT's own import, as it is now.
+        assertThat(rebuilt.mapping().shared()).singleElement().satisfies(shared -> {
+            assertThat(shared.href()).isEqualTo("Site lib");
+            assertThat(shared.template()).isEqualTo("event-meta");
+            assertThat(shared.at()).isEqualTo("Meta");
+        });
+    }
+
+    private static String closureSheet(final String body) {
+        return "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" xmlns=\"event-logging:3\" "
+               + "version=\"3.0\">" + body + "</xsl:stylesheet>";
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> List<T> list(final Object value) {
         return (List<T>) value;

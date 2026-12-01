@@ -31,6 +31,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestSharedXslt {
 
+    private static final String META = sheet("<xsl:template name=\"event-meta\"><Meta/></xsl:template>");
+    private static final String SITE_LIB = sheet("<xsl:import href=\"Event Meta\"/><xsl:template "
+                                                 + "name=\"site-wrapper\"><xsl:call-template name=\"event-meta\"/>"
+                                                 + "</xsl:template>");
+
     private static final String SHARED = """
             <xsl:stylesheet xmlns="event-logging:3" xmlns:stroom="stroom" \
             xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
@@ -237,5 +242,70 @@ class TestSharedXslt {
                 .first()
                 .satisfies(use -> assertThat(use.get("href")).isEqualTo("Shared-V1"));
         assertThat(SharedXslt.describe("<xsl:stylesheet not well formed")).isEqualTo(Map.of("unreadable", true));
+    }
+
+    @Test
+    void aTemplateDefinedTwoLevelsDownIsSeen() {
+        // Regression (2026-12-01): the XSLT reaches Meta through Site lib; usage read only its direct imports.
+        final String hand = sheet("<xsl:import href=\"Site lib\"/><xsl:template match=\"/\"><Events><Event>"
+                                  + "<xsl:call-template name=\"event-meta\"/></Event></Events></xsl:template>");
+
+        final List<Map<String, Object>> usage = SharedXslt.usage(hand, Map.of("Site lib", SITE_LIB, "Event Meta",
+                META));
+
+        assertThat(usage).anySatisfy(use -> {
+            assertThat(use.get("template")).isEqualTo("event-meta");
+            assertThat(use.get("href")).isEqualTo("Event Meta");
+            assertThat(use.get("at")).isEqualTo(List.of("Meta"));
+        });
+        // Site lib is used, through what it pulls in.
+        assertThat(usage).noneMatch(use -> use.containsKey("note"));
+    }
+
+    @Test
+    void aGroupsCallThroughItsCommonModuleIsPlacedWhereThePartWrites() {
+        // Regression (2026-12-01): a sibling that is a source type group writes Meta with the library's template,
+        // called in its common module's part; usage saw the part alone, placed nowhere.
+        final String common = sheet("<xsl:import href=\"Event Meta\"/><xsl:template name=\"pega_Meta\">"
+                                    + "<xsl:call-template name=\"event-meta\"/></xsl:template>"
+                                    + "<xsl:template name=\"pega_Source\"><EventSource><xsl:call-template "
+                                    + "name=\"device\"/></EventSource></xsl:template>");
+        final String group = sheet("<xsl:import href=\"PEGA common\"/><xsl:template match=\"/\"><Events><Event>"
+                                   + "<xsl:call-template name=\"pega_Meta\"/><xsl:call-template "
+                                   + "name=\"pega_Source\"/></Event></Events></xsl:template>");
+        final String device = sheet("<xsl:template name=\"device\"><Device><Name>x</Name></Device></xsl:template>");
+        final String withDevice = META.replace("</xsl:stylesheet>", "") + device.substring(device.indexOf("<xsl:t"));
+
+        final List<Map<String, Object>> usage = SharedXslt.usage(group, Map.of("PEGA common", common, "Event Meta",
+                withDevice));
+
+        assertThat(usage).anySatisfy(use -> {
+            assertThat(use.get("href")).isEqualTo("Event Meta");
+            assertThat(use.get("template")).isEqualTo("event-meta");
+            assertThat(use.get("at")).isEqualTo(List.of("Meta"));
+        });
+        // Inside the part's own element.
+        assertThat(usage).anySatisfy(use -> {
+            assertThat(use.get("template")).isEqualTo("device");
+            assertThat(use.get("at")).isEqualTo(List.of("EventSource/Device"));
+        });
+        assertThat(usage).anyMatch(use -> "pega_Meta".equals(use.get("template")));
+    }
+
+    @Test
+    void aTemplateCallingItselfIsReadOnce() {
+        final String looping = sheet("<xsl:template name=\"loop\"><Meta><xsl:call-template name=\"loop\"/></Meta>"
+                                     + "</xsl:template>");
+        final String hand = sheet("<xsl:import href=\"Loop\"/><xsl:template match=\"/\"><Events><Event>"
+                                  + "<xsl:call-template name=\"loop\"/></Event></Events></xsl:template>");
+
+        assertThat(SharedXslt.usage(hand, Map.of("Loop", looping)))
+                .filteredOn(use -> "loop".equals(use.get("template")))
+                .hasSize(2);
+    }
+
+    private static String sheet(final String body) {
+        return "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" xmlns=\"event-logging:3\" "
+               + "version=\"3.0\">" + body + "</xsl:stylesheet>";
     }
 }

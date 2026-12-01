@@ -62,7 +62,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -739,29 +738,20 @@ class RebuildMappingTool extends AbstractBuiltInTool {
         return imported(docFinderProvider.get(), documentAccess, code);
     }
 
-    /// The XSLTs an XSLT imports, by name as Stroom resolves them (one XSLT of that name the user can view): what a
-    /// shared template writes is in its own XSLT.
+    /// The XSLTs an XSLT pulls in, through its imports and includes and theirs, found as Stroom's resolver finds
+    /// them (by name, else by the UUID in the href; one the user can view): what a shared template writes is in its
+    /// own XSLT, which may be imported by another the XSLT imports.
     ///
     /// @param docFinder      Finds XSLTs by name.
     /// @param documentAccess Reads them, as the user.
     /// @param code           The XSLT's code.
-    /// @return Each import's code, by its href.
+    /// @return Each document's code, by the href it is imported by where it is imported.
     static Map<String, String> imported(final DocFinder docFinder,
                                         final DocumentAccess documentAccess,
                                         final String code) {
         final Map<String, String> imported = new LinkedHashMap<>();
-        for (final String href : new LinkedHashSet<>(XsltReader.read(code).imports())) {
-            final List<DocRef> found = NullSafe.list(docFinder.findByName(XsltDoc.TYPE, href, false))
-                    .stream()
-                    .filter(ref -> href.equals(ref.getName()))
-                    .filter(documentAccess::canView)
-                    .toList();
-            if (found.size() == 1) {
-                // Listed, but gone or unreadable: as if not found.
-                documentAccess.read(found.getFirst(), XsltDoc.class)
-                        .ifPresent(doc -> imported.put(href, NullSafe.string(doc.getData())));
-            }
-        }
+        XsltImports.closure(docFinder, documentAccess, code).documents()
+                .forEach(document -> imported.put(document.href(), document.text()));
         return imported;
     }
 

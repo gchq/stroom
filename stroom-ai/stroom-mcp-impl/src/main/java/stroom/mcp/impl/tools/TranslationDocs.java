@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.cef.CefPlan;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.generation.DumpMode;
+import stroom.ai.impl.tools.generation.ImportClosure;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.indexing.EcsSchema;
@@ -34,6 +35,7 @@ import stroom.ai.impl.tools.instructions.AgentKnowledge;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.sample.DataSplitterSchema;
 import stroom.ai.impl.tools.sample.StroomSplitterRun;
+import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.XmlTrees;
 import stroom.ai.impl.tools.validation.XsltChecks;
 import stroom.ai.impl.tools.validation.XsltSafety;
@@ -161,7 +163,7 @@ public class TranslationDocs {
 
     /// What an XSLT of a translation or an index leaves undone of how the environment writes its common elements:
     /// the shared templates the stage's existing pipelines call that it doesn't, and the required imports it
-    /// imports but calls none of the templates of. Warnings, not refusals: the user may say this one differs.
+    /// pulls in but calls none of the templates of. Warnings, not refusals: the user may say this one differs.
     ///
     /// @param session The session, for the audit log.
     /// @param code    The XSLT.
@@ -174,15 +176,43 @@ public class TranslationDocs {
                                        final String build,
                                        final String role,
                                        final Predicate<String> written) {
+        return sharedWarnings(session, code, build, role, written, Map.of(), null);
+    }
+
+    /// As [#sharedWarnings(ToolSession, String, String, String, Predicate)], read over the stylesheet the XSLT
+    /// compiles into: its imports followed, through the modules not saved yet as they will be saved.
+    ///
+    /// @param session The session, for the audit log.
+    /// @param code    The XSLT.
+    /// @param build   Its build, or null.
+    /// @param role    Its role (`Events`, `Indexing`), or null to tell it from the code.
+    /// @param written Whether its mapping or plan writes a place itself, or null when written by hand.
+    /// @param unsaved The code of the modules it imports not saved yet (a source type group's common module), by
+    ///                the href importing them.
+    /// @param schema  The event-logging schema it writes, to name where a required import's template's call goes;
+    ///                or null.
+    /// @return A warning for each; none for an XSLT of another stage.
+    public List<String> sharedWarnings(final ToolSession session,
+                                       final String code,
+                                       final String build,
+                                       final String role,
+                                       final Predicate<String> written,
+                                       final Map<String, String> unsaved,
+                                       final EventSchema schema) {
         final String stage = RequiredImports.ROLE_STAGE.get(NullSafe.nonBlankStringElse(role,
                 NullSafe.string(RequiredImports.xsltRole(code))));
         if (!InstructionRules.TRANSLATION.equals(stage) && !InstructionRules.INDEXING.equals(stage)) {
             return List.of();
         }
+        final ImportClosure closure = requiredImports.closure(code, unsaved);
         final List<String> out = new ArrayList<>(SiblingSharedCalls.notFollowed(siblingSharedCalls.forStage(stage),
-                code, written));
+                closure, written));
         if (NullSafe.isNonBlankString(build)) {
-            out.addAll(requiredImports.uncalled(requiredImports.requiredFor(session, stage, build, List.of()), code));
+            final boolean keys = InstructionRules.INDEXING.equals(stage);
+            out.addAll(requiredImports.uncalled(requiredImports.requiredFor(session, stage, build, List.of()),
+                    closure, keys
+                            ? null
+                            : schema, keys));
         }
         return out;
     }

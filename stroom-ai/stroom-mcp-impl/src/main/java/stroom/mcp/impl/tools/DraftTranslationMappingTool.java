@@ -99,6 +99,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     private final SampleProfiling sampleProfiling;
     private final CurrentTranslations currentTranslations;
     private final SiblingSharedCalls siblingSharedCalls;
+    private final RequiredImports requiredImports;
     private final Consent consent;
     private final Provider<BuildRecords> buildRecords;
     private final BuildPlan plan;
@@ -110,6 +111,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                 final SampleProfiling sampleProfiling,
                                 final CurrentTranslations currentTranslations,
                                 final SiblingSharedCalls siblingSharedCalls,
+                                final RequiredImports requiredImports,
                                 final Consent consent,
                                 final Provider<BuildRecords> buildRecords,
                                 final BuildPlan plan) {
@@ -119,6 +121,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         this.sampleProfiling = sampleProfiling;
         this.currentTranslations = currentTranslations;
         this.siblingSharedCalls = siblingSharedCalls;
+        this.requiredImports = requiredImports;
         this.consent = consent;
         this.buildRecords = buildRecords;
         this.plan = plan;
@@ -356,8 +359,10 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
         // The environment's common elements written as its event pipelines write them, with their shared templates:
         // in the draft, not found at the pipeline step after the XSLT was generated without them.
-        final List<String> sharedNotes = SiblingSharedCalls.intoMapping(
-                siblingSharedCalls.forStage(InstructionRules.TRANSLATION), mapping);
+        final List<String> sharedNotes = new ArrayList<>(SiblingSharedCalls.intoMapping(
+                siblingSharedCalls.forStage(InstructionRules.TRANSLATION), mapping));
+        // And the templates of the imports standing instructions require, where no pipeline's call placed them.
+        sharedNotes.addAll(requiredCalls(context, build, version, mapping));
         if (!sharedNotes.isEmpty()) {
             final List<Object> notes = new ArrayList<>(NullSafe.list((List<?>) result.get("notes")));
             notes.addAll(sharedNotes);
@@ -734,6 +739,26 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("The catalogue's event details not checked: {}", e.getMessage()));
             return null;
+        }
+    }
+
+    // The required imports' templates added to the draft as shared calls, with notes on those left to the agent;
+    // none when the instructions or the schema can't be read.
+    private List<String> requiredCalls(final ToolCallContext context,
+                                       final String build,
+                                       final String version,
+                                       final Map<String, Object> mapping) {
+        try {
+            final EventSchema schema = eventVersions.eventSchema(context, build, version);
+            final List<String> notes = new ArrayList<>();
+            final List<SiblingSharedCalls.Call> calls = requiredImports.draftCalls(context.session(),
+                    InstructionRules.TRANSLATION, build, schema, notes);
+            final List<String> out = new ArrayList<>(SiblingSharedCalls.intoMapping(calls, mapping));
+            out.addAll(notes);
+            return out;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The required imports' calls not drafted: {}", e.getMessage()), e);
+            return List.of();
         }
     }
 

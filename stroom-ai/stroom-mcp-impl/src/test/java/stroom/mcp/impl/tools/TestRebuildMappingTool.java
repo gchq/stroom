@@ -39,8 +39,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 
 /// rebuild_mapping, the tool: the mapping read back from the XSLT, proven by stepping both XSLTs over the sample,
@@ -79,6 +81,13 @@ class TestRebuildMappingTool {
               </xsl:template>
               <xsl:template match="map"/>
             </xsl:stylesheet>""";
+
+    private static final String CLOSURE_META = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
+                                               + "version=\"3.0\"><xsl:template name=\"event-meta\"><Meta/>"
+                                               + "</xsl:template></xsl:stylesheet>";
+    private static final String CLOSURE_LIB = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
+                                              + "version=\"3.0\"><xsl:import href=\"Event Meta\"/>"
+                                              + "</xsl:stylesheet>";
 
     private final TranslationWorld world = new TranslationWorld();
     private final PipelineIndex pipelineIndex = Mockito.mock(PipelineIndex.class);
@@ -487,6 +496,29 @@ class TestRebuildMappingTool {
     }
 
     // The XSLT rewritten by hand into nothing a mapping reads, its kept mapping gone with its description.
+    @Test
+    void theXsltsAnXsltPullsInAreFoundByNameOrByTheUuidInTheirHref() {
+        // Regression (2026-12-01): an import by doc ref (as Stroom's resolver and the generator's modules use) wasn't
+        // read; nor what an import imports.
+        final DocRef meta = world.inBuild("shared", XsltDoc.TYPE, "Event Meta");
+        world.world.docs.put(meta.getUuid(), world.xslt(meta.getUuid()).copy().data(CLOSURE_META).build());
+        Mockito.when(world.docFinder.findByName(eq(XsltDoc.TYPE), eq("Event Meta"), anyBoolean()))
+                .thenReturn(List.of(meta));
+        final DocRef lib = world.inBuild("shared", XsltDoc.TYPE, "Site lib");
+        world.world.docs.put(lib.getUuid(), world.xslt(lib.getUuid()).copy().data(CLOSURE_LIB).build());
+        final String byRef = closureSheet("<xsl:import href=\"uuid='" + meta.getUuid() + "', name='Event Meta'\"/>");
+        final String throughLib = closureSheet("<xsl:import href=\"uuid='" + lib.getUuid() + "', name='Site lib'\"/>");
+
+        assertThat(RebuildMappingTool.imported(world.docFinder, world.world.documentAccess, byRef)).hasSize(1);
+        assertThat(RebuildMappingTool.imported(world.docFinder, world.world.documentAccess, throughLib))
+                .containsOnlyKeys("uuid='" + lib.getUuid() + "', name='Site lib'", "Event Meta");
+    }
+
+    private static String closureSheet(final String body) {
+        return "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" xmlns=\"event-logging:3\" "
+               + "version=\"3.0\">" + body + "<xsl:template match=\"/\"><Events/></xsl:template></xsl:stylesheet>";
+    }
+
     private void unreadableByHand() {
         final XsltDoc doc = world.xslt(uuid);
         world.world.docs.put(uuid, doc.copy().description(null).data("<xsl:stylesheet "
