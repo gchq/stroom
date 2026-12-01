@@ -24,7 +24,9 @@ user_knows: >
   providers) unnamed, in their order; every one is wanted, an unnamed one named by its place (param1, param2...).
   ParameterXml holds the same values again: leave it out. UserName is the account the event ran as, DOMAIN\user, N/A
   for none. "(NULL)" means none. The system is Windows. RenderedDescription is the event's message.
-  The environment is Eval. The group's Generator is its own (the records' Source), not the feed's common one.
+  The environment is Eval. The group's Generator is its own, one fixed value for all its events, Windows event
+  logs (the logs the Event table holds), not the feed's common one. Source and EventID are each kept as Data, so the
+  events can be searched by them.
 expected:
   description_every_event: true
   type_ids: {min_distinct: 6}
@@ -37,10 +39,18 @@ expected:
     EventSource/User/Id: [adm-ari.bloom, adm-gus.pereira, ari.bloom, ledger_app, report_ro, sa]
     EventSource/Client/IPAddress: ["10.1.16.163", "10.1.20.183", "10.2.4.62"]
     EventDetail/Install/Software/Name: [Notes Viewer 2.11, Ledger Client 4.2, Desk Pro 7]
+    # One fixed Generator for the group, never a record's Source.
+    EventSource/Generator: [Windows event logs]
+  forbidden_values:
+    EventSource/Generator: [MSSQLSERVER, Service Control Manager, Application Error, MsiInstaller, Microsoft-Windows-DNS-Client]
   # The DataItem wrapper's own attributes are the agent's, not the event's; ParameterXml's markup kept whole; the
   # other tables' records translated: in none.
   forbidden_texts: [System.XmlData, "<Param>sa</Param>", Microsoft-Windows-Security-Auditing, Add member to group, Palo Alto Networks]
   data:
+    # The event's code, Source with EventID, as Data under the action, so searching by it finds the event.
+    - {at: "EventDetail/Authenticate", name: Source, value: MSSQLSERVER, every: false}
+    - {at: "EventDetail/Process|EventDetail/Install", name: Source, value: Service Control Manager, every: false}
+    - {at: "EventDetail/Alert", name: Source, value: Microsoft-Windows-DNS-Client, every: false}
     # A classic provider's unnamed items, named by their place.
     - {at: "EventDetail/Process", name: param7, value: c0000005, every: false}
     - {at: "EventDetail/Process|EventDetail/Install", name: Binary, every: false}
@@ -102,7 +112,7 @@ reference:
       - {path: EventSource/EventId, field: _ItemId}
       - {path: EventSource/System/Name, value: Windows}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: Source}
+      - {path: EventSource/Generator, value: Windows event logs}
       - {path: EventSource/Device/HostName, field: Computer}
       - {path: EventDetail/Description, field: RenderedDescription}
     events:
@@ -110,6 +120,7 @@ reference:
         when: [{field: Source, equals: MSSQLSERVER}, {field: EventID, equals: '18456'}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
+          - {path: EventDetail/Authenticate/Data, data_name: Source, field: Source}
           - {path: EventDetail/Authenticate/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Authenticate/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Authenticate/Data, data_name: EventLevelName, field: EventLevelName}
@@ -126,6 +137,7 @@ reference:
         when: [{field: Source, equals: Service Control Manager}, {field: EventID, equals: '7036'}]
         fields:
           - {path: EventDetail/TypeId, value: Change-ServiceState}
+          - {path: EventDetail/Process/Data, data_name: Source, field: Source}
           - {path: EventDetail/Process/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Process/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Process/Data, data_name: EventLevelName, field: EventLevelName}
@@ -138,6 +150,7 @@ reference:
         when: [{field: Source, equals: Service Control Manager}, {field: EventID, equals: '7045'}]
         fields:
           - {path: EventDetail/TypeId, value: Install-Service}
+          - {path: EventDetail/Install/Data, data_name: Source, field: Source}
           - {path: EventDetail/Install/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Install/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Install/Data, data_name: EventLevelName, field: EventLevelName}
@@ -152,6 +165,7 @@ reference:
         when: [{field: Source, equals: Application Error}, {field: EventID, equals: '1000'}]
         fields:
           - {path: EventDetail/TypeId, value: Crash-Application}
+          - {path: EventDetail/Process/Data, data_name: Source, field: Source}
           - {path: EventDetail/Process/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Process/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Process/Data, data_name: EventLevelName, field: EventLevelName}
@@ -179,6 +193,7 @@ reference:
         when: [{field: Source, equals: MsiInstaller}, {field: EventID, equals: '11707'}]
         fields:
           - {path: EventDetail/TypeId, value: Install-Software}
+          - {path: EventDetail/Install/Data, data_name: Source, field: Source}
           - {path: EventDetail/Install/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Install/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Install/Data, data_name: EventLevelName, field: EventLevelName}
@@ -197,6 +212,7 @@ reference:
         when: [{field: Source, equals: Microsoft-Windows-DNS-Client}, {field: EventID, equals: '1014'}]
         fields:
           - {path: EventDetail/TypeId, value: Alert-NameResolutionTimeout}
+          - {path: EventDetail/Alert/Data, data_name: Source, field: Source}
           - {path: EventDetail/Alert/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Alert/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Alert/Data, data_name: EventLevelName, field: EventLevelName}
