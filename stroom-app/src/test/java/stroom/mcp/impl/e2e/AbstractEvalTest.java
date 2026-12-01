@@ -2721,11 +2721,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
 
     // The Elasticsearch requests the calls' results gave (a text starting PUT, POST or DELETE, anywhere in a result)
     // that aren't among the result's user actions the chat keeps ([UserActions#check]): each `<tool>: <request's
-    // first line>`.
+    // first line>`. A review round's aren't judged ([EvalScore#reviewRound]): shown for review before anything is
+    // done, their user actions come with the call after the user agrees.
     private List<String> elasticRequestsNotShown(final List<McpTestClient.Called> calls) {
         final List<String> dropped = new ArrayList<>();
         for (final McpTestClient.Called call : calls) {
-            if (!(call.result().structuredContent() instanceof final Map<?, ?> result)) {
+            if (!(call.result().structuredContent() instanceof final Map<?, ?> result)
+                || EvalScore.reviewRound(result)) {
                 continue;
             }
             final Set<String> requests = new LinkedHashSet<>();

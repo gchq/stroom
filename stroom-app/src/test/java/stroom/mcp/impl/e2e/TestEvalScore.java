@@ -307,6 +307,16 @@ class TestEvalScore {
     }
 
     @Test
+    void aReviewRoundIsNotJudgedForTheRequestsItShows() {
+        // Case 142: propose_index_template's needs_review round shows the PUT for review; its user actions come
+        // with the call after the user agrees.
+        assertThat(EvalScore.reviewRound(Map.of("status", "needs_review", "dev_tools", "PUT _index_template/x")))
+                .isTrue();
+        assertThat(EvalScore.reviewRound(Map.of("status", "done"))).isFalse();
+        assertThat(EvalScore.reviewRound(Map.of())).isFalse();
+    }
+
+    @Test
     void eventsHoldingWhatTheCaseExpectsAreStage1() {
         final EvalScore score = new EvalScore("c");
 
