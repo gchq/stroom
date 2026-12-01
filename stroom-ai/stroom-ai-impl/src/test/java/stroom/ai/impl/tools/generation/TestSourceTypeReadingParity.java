@@ -91,6 +91,17 @@ class TestSourceTypeReadingParity extends XsltRuns {
             line("doctype-entity", "<!DOCTYPE Log [<!ENTITY e \"com.x.Entity\">]><Log logger=\"&e;\">"
                                    + "<logger_name>&e;</logger_name></Log>"),
             line("doctype-system", "<!DOCTYPE Log SYSTEM \"log.dtd\"><Log logger=\"com.x.Sys\"/>"),
+            // Lane 2b (2026-12-02): pairs as the pair scanner reads them (eval-1201 kv-bodies): bracketed spaced
+            // pairs, colon pairs parted by | with a value holding spaces, a quoted key=, a list parted by ;, markup.
+            line("spaced", "\"ns_vpn_csg.c:5120 [TECHSUPPORT][LOGIN][Remote ip = 192.0.2.83:40248]"
+                           + "[Username = jun.sato] [ICAUUID=0e533bbb] Message = Session created "
+                           + "{session-id=9483,vserver=203.0.113.10}\""),
+            line("colon", "AUDIT | user: gus.pereira | action: logout | logger_name: com.x.Colon | "
+                          + "detail: password expires in 5 days"),
+            line("colon-bracketed", "Event: [Login] Username: [bob] logger_name: [com.x.Bracketed]"),
+            line("single", "logger_name='com.x.Single' level=1"),
+            line("listed", "a=1;logger_name=com.x Listed;Username=amy"),
+            line("markup", "see <a href=\"x\">this</a> and <b Username=\"y\">that"),
             "{\"id\": \"not-string\", \"timestamp\": \"2026-11-18T10:00:00.000Z\", \"hostname\": \"app01\", "
             + "\"event\": {\"logger_name\": \"com.x.Object\"}}");
 
@@ -98,7 +109,8 @@ class TestSourceTypeReadingParity extends XsltRuns {
     @ValueSource(strings = {"event>logger_name", "event>logger_name | event>xml:@logger", "event>xml:#root",
             "event>#format", "event>payload>logger_name", "event>payload>inner>@n", "event>syslog:app",
             "event>app | event>host", "event>kv:logger_name", "event>json:logger_name", "event>a.b.c.d.e",
-            "event>message>logger_name", "event>xml:logger_name", "event>Log.@logger"})
+            "event>message>logger_name", "event>xml:logger_name", "event>Log.@logger", "event>Username",
+            "event>Remote ip", "event>detail", "event>Message", "event>kv:session-id"})
     void aGroupReadsEachRecordsSourceTypeAsTheToolsDo(final String spec) {
         final SourceTypeReading reading = SourceTypeReading.of(spec);
         final List<Map<String, Object>> parsed = LINES.stream().map(TestSourceTypeReadingParity::parsed).toList();
@@ -145,10 +157,14 @@ class TestSourceTypeReadingParity extends XsltRuns {
                 .containsEntry("exponent-signed", "-1.5E+3").containsEntry("negative", "-7")
                 .containsEntry("big", "12345678901234567890").containsEntry("point-zero", "1.0")
                 .containsEntry("nan", null).containsEntry("infinity", null).containsEntry("doctype", null)
-                .containsEntry("doctype-entity", null).containsEntry("doctype-system", null);
+                .containsEntry("doctype-entity", null).containsEntry("doctype-system", null)
+                .containsEntry("spaced", null).containsEntry("colon", "com.x.Colon")
+                .containsEntry("colon-bracketed", "com.x.Bracketed").containsEntry("single", "com.x.Single")
+                .containsEntry("listed", "com.x").containsEntry("markup", null);
         // A key after white space inside an earlier quoted value is found first, by both (a known limit, the same
-        // in processing); one right after the quote isn't.
-        assertThat(byId).containsEntry("quoted-pair", "fake\"");
+        // in processing); one right after the quote isn't. Its value ends at the quote (lane 2b, 2026-12-02: read
+        // by the pair scanner's regexes; before, `fake"`).
+        assertThat(byId).containsEntry("quoted-pair", "fake");
         assertThat(SourceTypeReading.of("event>payload>inner>@n").valueOf(byIdRecord(parsed, "nested-3")))
                 .isEqualTo("com.x.Deep");
         assertThat(SourceTypeReading.of("event>#format").valueOf(byIdRecord(parsed, "broken")))

@@ -16,8 +16,12 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.generation.PairScanner;
+import stroom.ai.impl.tools.generation.Pairs;
+
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,14 +40,23 @@ import java.util.regex.Pattern;
 /// 2. **XML**: a well-formed document (the text starts with `<`);
 /// 3. **syslog**: an RFC 5424 or RFC 3164 header, read for its `host`, `app` (the app name, or the program before
 ///    `[pid]:`) and `message` (the rest);
-/// 4. **key=value** (`kv`): two or more `key=` at the text's start or after white space, `,` or `;`;
+/// 4. **pairs** (`kv`): two or more keys written `key=`, `key = ` or `key: ` at the text's start or after white
+///    space, a separator (`, ; | &`), a quote or a bracket (`[Username = x]`);
 /// 5. **text**: anything else, never read for a value (a plain text's words would be false source types).
 ///
 /// A JSON or XML text that doesn't parse is read on down the list, so a cut-off JSON line with pairs in it is read
 /// as key=value, one without as text. The text is stripped of XML's white space (and a byte order mark) first. The
 /// rules are written once, here, and the generated XSLT (`SourceTypeReadingXslt`) runs the same rules, with the same
 /// regular expressions, in XPath: every regular expression here is one both dialects read alike (no `\s`, `\d`,
-/// `\w`, lookaround or non-capturing groups), so the tools and processing read a record's source type the same.
+/// `\w`, lookaround or non-capturing groups, but for [Pairs]' regexes, which TestPairScanner runs in both), so the
+/// tools and processing read a record's source type the same.
+///
+/// A key's value of held pairs is read by [Pairs]' regexes, those [PairScanner] reads a pair by (decided 2026-12-02,
+/// lane 2b: one pair reader): the first place the key is written, quoted (`k="a b"`, `k='a b'`), bracketed after a
+/// colon (`k: [a b]`), spaced (`k = a b`) or after a colon (`k: a b`), each to its style's end, or `k=` to white
+/// space or a separator. A discovery offers the keys the scanner reads whose value that reading reads too, so a
+/// name offered reads in processing what the scanner read; a key it reads otherwise (a `;` list's value holding
+/// spaces, a dashed part `- User x -`) isn't offered, the model reading it in the translation.
 public final class HeldText {
 
     /// A held object of JSON.
@@ -70,11 +83,18 @@ public final class HeldText {
     /// 1.0 text can; found testing awkward values, 2026-11-18: a form feed in a held value written into the group's
     /// XSLT made it not well-formed), and XPath's parse-json() reads one XML 1.0 can't hold as U+FFFD.
     public static final String CONTROL = "[\\p{Cc}\uFFFD-[\\t\\n\\r]]";
-    /// Where a key of key=value pairs starts: the text's start, or after white space, `,` or `;`; then the key and
-    /// its `=`. XPath's dialect too.
-    public static final String PAIR = "(^|[ \\t\\n\\r,;])[A-Za-z_][A-Za-z0-9_.\\-]*=";
-    /// What a key of key=value pairs is.
-    public static final String KEY = "[A-Za-z_][A-Za-z0-9_.\\-]*";
+    /// Where a key of pairs starts: the text's start, or after white space, a separator (`, ; | &`), a quote or a
+    /// bracket. XPath's dialect too.
+    public static final String PAIR_START = "[ \\t\\n\\r,;|&'\"\\[\\](){}<>]";
+    /// Where a key of pairs starts ([#PAIR_START]), then the key and its `=`, ` = ` or `: `. XPath's dialect too.
+    public static final String PAIR = "(^|" + PAIR_START + ")[A-Za-z_][A-Za-z0-9_.\\-]*(=| = |: )";
+    /// What a key of pairs is: a word (dotted or dashed), or one to four words (before ` = ` or `: `).
+    public static final String KEY = "[A-Za-z_][A-Za-z0-9_.\\-]*( [A-Za-z][A-Za-z0-9_\\-]*){0,3}";
+    /// The styles a key's value is read in ([Pairs]), in the order tried where the key is first written.
+    public static final List<String> PAIR_STYLES = List.of(Pairs.QUOTED, Pairs.SINGLE_QUOTED, Pairs.BRACKETED,
+            Pairs.SPACED_EQUALS, Pairs.COLON, Pairs.EQUALS);
+    /// The replacement giving a key's value from [#keyRegex(String)]: its styles' groups, only one of which is read.
+    public static final String KEY_VALUE_GROUPS;
     /// The fewest pairs a key=value text holds.
     public static final int MIN_PAIRS = 2;
     /// An RFC 5424 header: priority and version, time, then `host` (group 1), `app` (group 2), process id and
@@ -115,6 +135,18 @@ public final class HeldText {
     // The characters a name a discovery offers can't hold: the reading's own separators and marks.
     private static final Pattern UNNAMEABLE = Pattern.compile("[.>|:@#]|^\\s|\\s$|^$");
 
+    static {
+        final StringBuilder groups = new StringBuilder();
+        int group = 2;
+        for (final String style : PAIR_STYLES) {
+            final int count = Pattern.compile(Pairs.bodyRegex(style, "k")).matcher("").groupCount();
+            for (int i = 0; i < count; i++) {
+                groups.append('$').append(group++);
+            }
+        }
+        KEY_VALUE_GROUPS = groups.toString();
+    }
+
     private HeldText() {
         // Static only.
     }
@@ -150,7 +182,7 @@ public final class HeldText {
     }
 
     /// @param text A held text, stripped.
-    /// @return How many key=value pairs start in it, as [#PAIR] finds them, one after another.
+    /// @return How many pairs start in it, as [#PAIR] finds them, one after another.
     public static int pairs(final String text) {
         final Matcher found = PAIR_PATTERN.matcher(text);
         int count = 0;
@@ -160,17 +192,19 @@ public final class HeldText {
         return count;
     }
 
-    /// @param key A key of key=value pairs.
-    /// @return The regular expression reading its value from a key=value text (XPath's dialect too, with the `s`
-    /// flag): the first `key=` at the start or after white space, `,` or `;`; the value quoted (group 3, without its
-    /// quotes) or up to white space, `,` or `;` (group 4); null when the key can't be one ([#KEY]).
+    /// @param key A key of pairs.
+    /// @return The regular expression matching a text of pairs whole and reading the key's value (XPath's dialect
+    /// too, with the `s` flag): where the key is first written after [#PAIR_START] (or at the start), its value as
+    /// the first of [#PAIR_STYLES] whose [Pairs] regex reads it there; [#KEY_VALUE_GROUPS] gives the value. Null when
+    /// the key can't be one ([#KEY]).
     public static String keyRegex(final String key) {
         if (key == null || !KEY_PATTERN.matcher(key).matches()) {
             return null;
         }
-        // The empty branch first, then the shortest run before a separator: the first `key=` (Saxon's `??` doesn't
-        // match where Java's does, so it isn't used).
-        return "^(|.*?[ \\t\\n\\r,;])" + SourceTypeRows.escape(key) + "=(\"([^\"]*)\"|([^ \\t\\n\\r,;]*)).*$";
+        // The empty branch first, then the shortest run before a key's start: where the key is first written
+        // (Saxon's `??` doesn't match where Java's does, so it isn't used).
+        final List<String> bodies = PAIR_STYLES.stream().map(style -> Pairs.bodyRegex(style, key)).toList();
+        return "^(|.*?" + PAIR_START + ")(?:" + String.join("|", bodies) + ").*$";
     }
 
     /// @param value A value, or null.
@@ -276,23 +310,22 @@ public final class HeldText {
             return;
         }
         final Set<String> names = new LinkedHashSet<>();
+        Map<String, String> scanned = null;
         switch (parsed.format()) {
             case JSON -> jsonNames(parsed.json(), "", 1, names);
             case XML -> xmlNames(parsed.xml(), names);
             case SYSLOG -> names.addAll(SYSLOG_FIELDS);
             default -> {
-                final Matcher found = PAIR_PATTERN.matcher(parsed.text());
-                while (found.find() && names.size() < MAX_FOUND) {
-                    final String key = found.group().substring(found.group(1).length(), found.group().length() - 1);
-                    names.add(key);
-                }
+                scanned = scannedValues(parsed.text());
+                scanned.keySet().stream().limit(MAX_FOUND).forEach(names::add);
             }
         }
         for (final String name : names) {
             final String held = path + SourceTypeReading.HELD + name;
             final SourceTypeReading.Step step = SourceTypeReading.Step.of(name);
             final String raw = read(parsed, step);
-            if (raw == null) {
+            if (raw == null || (scanned != null && !raw.equals(scanned.get(name)))) {
+                // A key the reading reads otherwise than the scanner isn't offered.
                 continue;
             }
             if (!"message".equals(name) || !SYSLOG.equals(parsed.format())) {
@@ -308,6 +341,17 @@ public final class HeldText {
                 }
             }
         }
+    }
+
+    // Each key the pair scanner reads in a text, a key a reading can name, and its first value (where it is first
+    // written, as a reading reads it).
+    private static Map<String, String> scannedValues(final String text) {
+        final Map<String, String> values = new LinkedHashMap<>();
+        PairScanner.scan(text).pairs().stream()
+                .sorted(Comparator.comparingInt(PairScanner.Pair::start))
+                .filter(pair -> KEY_PATTERN.matcher(pair.key()).matches())
+                .forEach(pair -> values.putIfAbsent(pair.key(), pair.value()));
+        return values;
     }
 
     private static void jsonNames(final Map<String, Object> object,
@@ -446,7 +490,7 @@ public final class HeldText {
                 : null;
     }
 
-    // A key's value of key=value pairs: quoted, or up to white space, `,` or `;`.
+    // A key's value of pairs, where it is first written ([#keyRegex]).
     private static String keyValue(final String text, final String key) {
         final String regex = keyRegex(key);
         if (regex == null) {
@@ -457,9 +501,14 @@ public final class HeldText {
         }
         final Matcher found = KEY_PATTERNS.computeIfAbsent(regex, each -> Pattern.compile(each, Pattern.DOTALL))
                 .matcher(text);
-        return found.find()
-                ? orEmpty(found.group(3)) + orEmpty(found.group(4))
-                : null;
+        if (!found.matches()) {
+            return null;
+        }
+        final StringBuilder value = new StringBuilder();
+        for (int group = 2; group <= found.groupCount(); group++) {
+            value.append(orEmpty(found.group(group)));
+        }
+        return value.toString();
     }
 
     private static String orEmpty(final String text) {

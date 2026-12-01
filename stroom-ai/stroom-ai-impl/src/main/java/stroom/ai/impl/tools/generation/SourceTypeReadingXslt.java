@@ -29,9 +29,9 @@ import java.util.stream.Collectors;
 /// the tools read it ([HeldText]): each held value's format told per record by the same rules in the same order
 /// (JSON, encoded once or twice; XML; a syslog header; key=value pairs; else text, never read), with the same
 /// regular expressions, and stepped into the same way (JSON keys; XML elements and attributes by local name, the
-/// first in document order; a key's first value; a syslog field). Each reading's value is stripped and a nil value
-/// is none, then the first reading with a value gives it. So processing counts the same records as each source type
-/// as the survey, the scope and the registry do.
+/// first in document order; a key's value where it is first written, by [Pairs]' regexes; a syslog field). Each
+/// reading's value is stripped and a nil value is none, then the first reading with a value gives it. So processing
+/// counts the same records as each source type as the survey, the scope and the registry do.
 ///
 /// Every function is named by the caller (a source type group prefixes its names with its mode), so the functions of
 /// two groups never meet.
@@ -156,7 +156,8 @@ final class SourceTypeReadingXslt {
                 + " else if ($found eq '" + HeldText.SYSLOG + "') then (if (" + plain + ") then '' else "
                 + syslog() + ")"
                 + " else if ($found eq '" + HeldText.KEY_VALUE + "') then (if (" + plain + " or $pair eq '') then '' "
-                + "else if (matches($t, $pair, " + S + ")) then replace($t, $pair, '$3$4', " + S + ") else '')"
+                + "else if (matches($t, $pair, " + S + ")) then replace($t, $pair, '" + HeldText.KEY_VALUE_GROUPS
+                + "', " + S + ") else '')"
                 + " else ''");
     }
 

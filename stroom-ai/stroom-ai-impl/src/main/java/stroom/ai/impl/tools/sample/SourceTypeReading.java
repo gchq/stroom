@@ -650,7 +650,8 @@ public final class SourceTypeReading {
                 return Optional.of("'" + raw + "': only XML has attributes (@name)");
             }
             if (HeldText.KEY_VALUE.equals(format) && HeldText.keyRegex(raw) == null) {
-                return Optional.of("'" + raw + "' can't be a key of key=value pairs (letters, digits, _ . -)");
+                return Optional.of("'" + raw + "' can't be a key of pairs (a word of letters, digits, _ . -, or up "
+                                   + "to four words)");
             }
             if (HeldText.SYSLOG.equals(format) && !HeldText.SYSLOG_FIELDS.contains(raw)) {
                 return Optional.of("a syslog header's fields are " + String.join(", ", HeldText.SYSLOG_FIELDS)

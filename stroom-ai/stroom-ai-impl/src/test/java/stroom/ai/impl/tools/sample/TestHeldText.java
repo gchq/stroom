@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.sample;
 import stroom.ai.impl.tools.generation.XPathRegex;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -119,6 +120,7 @@ class TestHeldText {
         assertThat(read("{\"k\": \"v\"}", "#root")).isNull();
         assertThat(read("k=v j=w", "@k")).isNull();
         assertThat(read("k=v j=w", "not a key")).isNull();
+        assertThat(read("k=v j=w", "not-a-key!")).isNull();
         assertThat(read("<34>Oct 11 22:14:15 host1 sshd: x", "pid")).isNull();
     }
 
@@ -146,10 +148,14 @@ class TestHeldText {
     @Test
     void theRegularExpressionsAreOnesXPathReadsToo() {
         for (final String regex : List.of(HeldText.AROUND, HeldText.SPACE_AROUND, HeldText.CONTROL, HeldText.PAIR,
-                HeldText.SYSLOG_5424, HeldText.SYSLOG_3164, HeldText.keyRegex("logger_name"))) {
+                HeldText.SYSLOG_5424, HeldText.SYSLOG_3164, HeldText.keyRegex("logger_name"),
+                HeldText.keyRegex("Remote ip"), HeldText.keyRegex("a.b-c"))) {
             assertThat(XPathRegex.problem(regex)).as(regex).isEmpty();
         }
-        assertThat(HeldText.keyRegex("not a key")).isNull();
+        // A key of one to four words (as `Remote ip = x` writes it); five words, or other characters, are none.
+        assertThat(HeldText.keyRegex("Remote ip")).isNotNull();
+        assertThat(HeldText.keyRegex("one two three four five")).isNull();
+        assertThat(HeldText.keyRegex("not-a-key!")).isNull();
         assertThat(HeldText.keyRegex("")).isNull();
         assertThat(HeldText.keyRegex(null)).isNull();
     }
@@ -199,6 +205,95 @@ class TestHeldText {
                 .doesNotContainKey("line>message");
         expansion.values().forEach((path, value) -> assertThat(SourceTypeFields.valueOf(record, path)).as(path)
                 .isEqualTo(value));
+    }
+
+    // Lines of the eval-1201 kv-bodies sample: NetScaler's bracketed spaced pairs, and an application's colon pairs
+    // parted by |, a value holding spaces.
+    private static final String NETSCALER_BODY = "\"ns_vpn_csg.c:5120 [TECHSUPPORT][LOGIN][Remote ip = "
+                                                 + "192.0.2.83:40248][Username = jun.sato] [ICAUUID=0e533bbb-8a49] "
+                                                 + "Message = Session created {session-id=9483,vserver=203.0.113.10}\"";
+    private static final String COLON_BODY = "AUDIT | user: gus.pereira | action: logout | src: 203.0.113.81 | "
+                                             + "result: success | detail: password expires in 5 days";
+
+    @Test
+    void heldPairsAreReadAsThePairScannerReadsThem() {
+        // Lane 2b (2026-12-02): the held text's pairs read by one reader. Before, only `key=` after white space, `,`
+        // or `;` was a pair: these were plain text, never read.
+        assertThat(HeldText.parse(NETSCALER_BODY).format()).isEqualTo(HeldText.KEY_VALUE);
+        assertThat(read(NETSCALER_BODY, "Username")).isEqualTo("jun.sato");
+        assertThat(read(NETSCALER_BODY, "Remote ip")).isEqualTo("192.0.2.83:40248");
+        assertThat(read(NETSCALER_BODY, "ICAUUID")).isEqualTo("0e533bbb-8a49");
+        assertThat(read(NETSCALER_BODY, "Message")).isEqualTo("Session created");
+        assertThat(read(NETSCALER_BODY, "vserver")).isEqualTo("203.0.113.10");
+        assertThat(HeldText.parse(COLON_BODY).format()).isEqualTo(HeldText.KEY_VALUE);
+        assertThat(read(COLON_BODY, "action")).isEqualTo("logout");
+        assertThat(read(COLON_BODY, "detail")).isEqualTo("password expires in 5 days");
+        // A key's first value, quoted or not, as before.
+        assertThat(read("k=1 j=\"a b\" k=2", "j")).isEqualTo("a b");
+        assertThat(read("k=1 j='a b' k=2", "j")).isEqualTo("a b");
+    }
+
+    @Test
+    void aDiscoveryOffersTheHeldPairsThePairScannerReads() {
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("body", NETSCALER_BODY);
+        record.put("audit", COLON_BODY);
+
+        final HeldText.Expansion expansion = HeldText.expand(record);
+
+        assertThat(expansion.values()).containsEntry("body>Username", "jun.sato")
+                .containsEntry("body>Remote ip", "192.0.2.83:40248")
+                .containsEntry("body>Message", "Session created")
+                .containsEntry("audit>detail", "password expires in 5 days")
+                .containsEntry("audit>user", "gus.pereira");
+        // Each name offered reads, through a reading (as the group's XSLT reads it), what the scanner read.
+        expansion.values().forEach((path, value) -> assertThat(SourceTypeFields.valueOf(record, path)).as(path)
+                .isEqualTo(value));
+    }
+
+    @Test
+    void aDiscoveryOffersNoPairTheReadingWouldReadOtherwise() {
+        // A list parted by ; whose values hold spaces: the scanner reads `b` to the ;, the reading (its regexes
+        // fixed, as the XSLT's are) to the space, so `b` isn't offered; `a` and `c` read alike.
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("list", "a=1;b=Nov 20 2026;c=3");
+
+        final HeldText.Expansion expansion = HeldText.expand(record);
+
+        assertThat(expansion.values()).containsEntry("list>a", "1").containsEntry("list>c", "3")
+                .doesNotContainKey("list>b");
+    }
+
+    @Test
+    void emptyTextTextWithoutPairsAndMarkupOfferNoPairs() {
+        assertThat(HeldText.parse("   ").format()).isEqualTo(HeldText.TEXT);
+        assertThat(HeldText.parse("Session launched for the user").format()).isEqualTo(HeldText.TEXT);
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("empty", "");
+        record.put("words", "Session launched for the user");
+        // Markup in text, not well-formed XML: its attributes are no pairs to the scanner, so none is offered.
+        record.put("markup", "see <a href=\"https://x.example\">this</a> and <b class=\"y\">that");
+
+        final HeldText.Expansion expansion = HeldText.expand(record);
+
+        assertThat(expansion.values()).isEmpty();
+        assertThat(expansion.formats()).containsEntry("empty", HeldText.TEXT).containsEntry("words", HeldText.TEXT);
+    }
+
+    @Test
+    @Timeout(10)
+    void aLongUrlIsReadForHeldPairsInLinearTime() {
+        // A long run with no pair in it (seen in testing: a 250,000-character URL took seven minutes to profile with
+        // an earlier key regex).
+        final String run = "https://api.example.com/x" + "0123456789abcdef".repeat(15_625);
+        final String text = "a=1 url=" + run + " b=2";
+
+        assertThat(read(text, "url")).isEqualTo(run);
+        assertThat(read(text, "b")).isEqualTo("2");
+        assertThat(read(text, "missing")).isNull();
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("t", text);
+        assertThat(HeldText.expand(record).values()).containsEntry("t>b", "2");
     }
 
     private static String read(final String text, final String step) {
