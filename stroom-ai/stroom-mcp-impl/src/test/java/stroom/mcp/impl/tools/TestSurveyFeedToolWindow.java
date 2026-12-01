@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
 import stroom.feed.shared.FeedDoc;
 import stroom.meta.shared.Meta;
@@ -47,6 +48,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -197,6 +199,129 @@ class TestSurveyFeedToolWindow {
 
         assertThat(after.get("streams_read")).isEqualTo(List.of());
         assertThat((String) after.get("coverage")).startsWith("covered: every one of the 130 stream(s)");
+    }
+
+    @Test
+    void aStreamOfTheWindowThatCantBeReadIsSaidUnreadableAndNotLeftToReadAgain() {
+        // Seen in lane 5b's review: a stream that couldn't be read stayed left, so the window's last call read only
+        // it, and ended in "Nothing readable".
+        sampleFeedInABuild();
+        for (int i = 0; i < 130; i++) {
+            stream(1000 + i, NEWEST - Duration.ofMinutes(10L * (129 - i)).toMillis(), logins(1));
+        }
+        Mockito.when(streamReader.readHead(eq(1005L), anyInt(), anyInt()))
+                .thenThrow(new StreamReader.StreamReadException("its volume is gone"));
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 48}";
+
+        final Map<String, Object> first = json(call(args, BuildToolCalls.answering(Map.of("value", true))));
+
+        // Tried, as a spread's are, so not read again; said apart, and not taken as a quiet stream.
+        assertThat((List<?>) first.get("streams_read")).hasSize(100);
+        assertThat(first.get("unreadable")).isEqualTo(List.of(1005));
+        assertThat(map(first.get(StreamCoverage.KEY)).get("said")).asString().startsWith("99 stream(s) read");
+        assertThat(map(first.get("window"))).containsEntry("read", 99).containsEntry("unreadable", 1)
+                .containsEntry("left", 30);
+        assertThat((String) first.get("coverage")).startsWith("NOT COVERED: 99 of the 130 streams created in")
+                .endsWith("read, 1 unreadable; 30 left");
+        assertThat((String) first.get("hint")).contains("next 30");
+
+        final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
+
+        assertThat((List<?>) second.get("streams_read")).hasSize(30);
+        assertThat(second).containsEntry("saturated", true);
+        assertThat(second.get("unreadable")).isEqualTo(List.of(1005));
+        assertThat(map(second.get("window"))).containsEntry("read", 129).containsEntry("left", 0);
+        assertThat((String) second.get("coverage")).startsWith("covered: every one of the 130 stream(s)")
+                .contains("but the 1 unreadable");
+
+        // Nothing left: the unreadable stream isn't read again, and the window stays covered.
+        final Map<String, Object> after = json(call(args, BuildToolCalls.context()));
+
+        assertThat(after.get("streams_read")).isEqualTo(List.of());
+        assertThat(after.get("unreadable")).isEqualTo(List.of(1005));
+        assertThat((String) after.get("coverage")).startsWith("covered: every one of the 130 stream(s)");
+    }
+
+    @Test
+    void aCallOfTheWindowWhoseStreamsAllFailToReadSaysSoAndTheNextReadsOn() {
+        sampleFeedInABuild();
+        for (int i = 0; i < 130; i++) {
+            stream(1000 + i, NEWEST - Duration.ofMinutes(10L * (129 - i)).toMillis(), logins(1));
+            if (i < SurveyWindow.STREAMS_A_CALL) {
+                Mockito.when(streamReader.readHead(eq(1000L + i), anyInt(), anyInt()))
+                        .thenThrow(new StreamReader.StreamReadException("its volume is gone"));
+            }
+        }
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 48}";
+
+        // Not refused as nothing readable: the rest of the window is still to read.
+        final Map<String, Object> first = json(call(args, BuildToolCalls.answering(Map.of("value", true))));
+
+        assertThat((List<?>) first.get("unreadable")).hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat((String) first.get("coverage")).endsWith("0 of the 130 streams created in the 48 hours to the "
+                                                            + "newest stream (2020-03-04T12:00:00.000Z) read, 100 "
+                                                            + "unreadable; 30 left");
+        assertThat(first).containsEntry("saturated", false);
+        assertThat(map(first.get("window"))).containsEntry("read", 0).containsEntry("left", 30);
+
+        final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
+
+        assertThat((List<?>) second.get("streams_read")).hasSize(30);
+        assertThat(map(second.get("window"))).containsEntry("left", 0);
+    }
+
+    @Test
+    void aWindowWhoseStreamsAllFailToReadIsStillRefusedAsNothingReadable() {
+        stream(10, NEWEST, logins(1));
+        stream(11, NEWEST - 1000, logins(1));
+        Mockito.when(streamReader.readHead(Mockito.anyLong(), anyInt(), anyInt()))
+                .thenThrow(new StreamReader.StreamReadException("its volume is gone"));
+
+        final ToolResult result = call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 48}");
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("Nothing readable", "its volume is gone");
+    }
+
+    @Test
+    void theGoAheadForAWindowIsKeptForItsLaterCallsButNotForAnotherWindow() {
+        // Seen in lane 5b's review: the go-ahead was asked while none of the window had been read, so a first call
+        // that kept nothing (stopped before a stream was read) had the user asked again.
+        sampleFeedInABuild();
+        for (int i = 0; i < 330; i++) {
+            stream(1000 + i, NEWEST - Duration.ofMinutes(10L * (329 - i)).toMillis(), logins(1));
+        }
+        // The first call is stopped as it reads the latest 22 hours' first stream.
+        final AtomicBoolean stopping = new AtomicBoolean(true);
+        Mockito.when(streamReader.readHead(eq(1198L), anyInt(), anyInt())).thenAnswer(invocation -> {
+            if (stopping.get()) {
+                throw new ToolTimeoutException();
+            }
+            return new StreamReader.RawHead(logins(1), false, 1);
+        });
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 22}";
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        assertThat(call(args, user.context()).text()).contains("before it had read a stream");
+        assertThat(user.shown()).singleElement().asString().contains("132 streams", "over 2 calls");
+        stopping.set(false);
+
+        // Carried on without asking (this client can't show the form): the user agreed to this window.
+        final Map<String, Object> first = json(call(args, BuildToolCalls.context()));
+
+        assertThat((List<?>) first.get("streams_read")).hasSize(SurveyWindow.STREAMS_A_CALL);
+
+        // Another window, of more streams than a call reads: asked again, though some of it has been read.
+        final String wider = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"from\": \"2020-03-01T00:00:00Z\", "
+                             + "\"to\": \"2020-03-05T00:00:00Z\"}";
+
+        assertThat(call(wider, BuildToolCalls.context()).text()).startsWith("Not done: Survey every one of the 330 "
+                                                                           + "streams of feed 'ACME-VPN' created in "
+                                                                           + "2020-03-01");
+        final BuildToolCalls.FormUser again = BuildToolCalls.user(Map.of("value", true));
+        assertThat((List<?>) json(call(wider, again.context())).get("streams_read"))
+                .hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat(again.shown()).singleElement();
     }
 
     // Whether a stream's meta matches the find's terms: its create time, the others taken as matched (the feed,

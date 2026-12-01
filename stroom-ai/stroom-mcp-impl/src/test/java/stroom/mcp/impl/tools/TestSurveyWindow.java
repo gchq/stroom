@@ -51,6 +51,22 @@ class TestSurveyWindow {
     }
 
     @Test
+    void aWindowsKeyIsWhatTheUserWasAskedAbout() {
+        // The latest hours whatever the newest stream is now; the ends given however they were written.
+        assertThat(SurveyWindow.of(null, null, 48, () -> NEWEST).key())
+                .isEqualTo(SurveyWindow.of(null, null, 48, () -> NEWEST + 3_600_000L).key())
+                .isEqualTo("latest_hours=48")
+                .isNotEqualTo(SurveyWindow.of(null, null, 24, () -> NEWEST).key());
+        assertThat(SurveyWindow.of("2026-11-23", "2026-11-24T00:00:00Z", null, () -> NEWEST).key())
+                .isEqualTo(SurveyWindow.of("2026-11-23T00:00:00Z", "2026-11-24", null, () -> NEWEST).key())
+                .isEqualTo("from=2026-11-23T00:00:00.000Z;to=2026-11-24T00:00:00.000Z");
+        assertThat(SurveyWindow.of("2026-11-23", null, null, () -> NEWEST).key())
+                .isEqualTo("from=2026-11-23T00:00:00.000Z;to=");
+        assertThat(SurveyWindow.of(null, "2026-11-23", null, () -> NEWEST).key())
+                .isEqualTo("from=;to=2026-11-23T00:00:00.000Z");
+    }
+
+    @Test
     void theLatestHoursOfAFeedWithNoStreamsIsAWindowOverNothing() {
         final SurveyWindow window = SurveyWindow.of(null, null, 2, () -> null);
 

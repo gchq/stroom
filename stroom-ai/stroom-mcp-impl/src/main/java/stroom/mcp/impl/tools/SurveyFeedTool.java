@@ -703,7 +703,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     signature)));
         }
         final CallProgress progress = CallProgress.of(context);
-        final WindowRead windowRead = windowRead(call, context, feed, request, skip, progress);
+        final WindowRead windowRead = windowRead(call, context, feed, request, skip, unreadableIn(state), progress);
         final List<Meta> streams;
         final Map<String, String> span;
         if (windowRead != null) {
@@ -851,6 +851,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 throw new ToolTimeoutException();
             }
             final String why = whyNothingReadable(reading);
+            if (windowRead != null && (windowRead.left() > streams.size() || readBefore(state))) {
+                // Not the survey's end: the window has more to read, or the survey read others before. The streams
+                // tried are said unreadable and not read again (seen in lane 5b's review: left to read again, they
+                // ended every later call in "Nothing readable").
+                final Map<String, Object> result = windowUnreadable(feed, windowRead, reading);
+                noteWindow(result, windowRead, reading.streamsRead().size(), unreadable(reading.perStream));
+                return keep(context, kept, result, Map.of());
+            }
             // Kept in the build's record (not this node's memory: a restart, or another node, still sees it), so
             // catalogue_event_types can go on without the survey, saying why it had none.
             buildRecords.get().rememberUnreadableSurvey(request.build(), feed, why);
@@ -874,12 +882,17 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                                                              || windowRead != null);
         noteGone(result, gone, dropped);
         noteGoAhead(result, state);
+        final List<Long> unreadableNow = unreadable(reading.perStream);
         if (windowRead != null) {
-            noteWindow(result, windowRead, reading.streamsRead().size());
+            noteWindow(result, windowRead, reading.streamsRead().size(), unreadableNow);
         }
         // When the streams read were made, and which are quiet: not for a build's own samples, made when uploaded.
+        // A stream Stroom couldn't read isn't one: it has no records to be quiet in.
         if (chosen.isEmpty() || !inABuild(feed)) {
-            StreamCoverage.of(reading.perStream).ifPresent(coverage -> result.put(StreamCoverage.KEY, coverage));
+            StreamCoverage.of(reading.perStream.stream()
+                            .filter(entry -> !unreadableNow.contains(idOf(entry.get("stream"))))
+                            .toList())
+                    .ifPresent(coverage -> result.put(StreamCoverage.KEY, coverage));
         }
         if (atInput) {
             result.put(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
@@ -933,6 +946,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                   final String feed,
                                   final Request request,
                                   final Set<Long> skip,
+                                  final Set<Long> unreadableBefore,
                                   final CallProgress progress) {
         final ExpressionOperator feedTerms = ExpressionOperator.builder().op(Op.AND)
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
@@ -962,8 +976,22 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                   + window.said() + ": give a window within the feed's streams' times (a survey "
                                   + "without a window says their time_range).");
         }
-        final List<Meta> left = in.stream().filter(meta -> !skip.contains(meta.getId())).toList();
-        if (left.size() > SurveyWindow.STREAMS_A_CALL && left.size() == in.size()) {
+        final List<Meta> left = in.stream()
+                .filter(meta -> !skip.contains(meta.getId()) && !unreadableBefore.contains(meta.getId()))
+                .toList();
+        final List<Long> unreadable = in.stream()
+                .map(Meta::getId)
+                .filter(unreadableBefore::contains)
+                .toList();
+        // Asked once a window, before its first call: the go-ahead is kept in the build's record with the window it
+        // was given for, at once, so a call that keeps nothing (stopped before it read a stream) doesn't have the
+        // user asked again. Another window is asked about again. Without a build nothing is kept: asked while none
+        // of the window has been read.
+        final String build = request.build();
+        final boolean agreed = build == null
+                ? left.size() < in.size()
+                : buildRecords.get().windowGoAhead(build, feed).filter(window.key()::equals).isPresent();
+        if (left.size() > SurveyWindow.STREAMS_A_CALL && !agreed) {
             final int calls = (in.size() + SurveyWindow.STREAMS_A_CALL - 1) / SurveyWindow.STREAMS_A_CALL;
             final Map<String, Object> details = new LinkedHashMap<>();
             details.put("feed", feed);
@@ -975,9 +1003,73 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                                                               + feed + "' created in "
                                                                               + window.said() + ", over " + calls
                                                                               + " calls", details));
+            buildRecords.get().rememberWindowGoAhead(build, feed, window.key(), window.said());
         }
         return new WindowRead(window, in.size(), left.size(), left.subList(0, Math.min(SurveyWindow.STREAMS_A_CALL,
-                left.size())), span(in));
+                left.size())), span(in), unreadable);
+    }
+
+    // The streams a survey's state says Stroom couldn't read in a window's calls; none without a state.
+    private static Set<Long> unreadableIn(final Map<String, Object> state) {
+        final Set<Long> ids = new TreeSet<>();
+        if (state != null) {
+            JsonValues.listOrEmpty(state.get(SurveyDoc.UNREADABLE)).forEach(id -> {
+                if (id instanceof final Number number) {
+                    ids.add(number.longValue());
+                }
+            });
+        }
+        return ids;
+    }
+
+    // Whether a survey's state says some stream was read.
+    private static boolean readBefore(final Map<String, Object> state) {
+        return state != null && !JsonValues.listOrEmpty(state.get("streams_read")).isEmpty();
+    }
+
+    // The streams of a call Stroom couldn't read: tried (so in streams_read, not read again), no record read, and
+    // a part's read (or split) failed.
+    private static List<Long> unreadable(final List<Map<String, Object>> perStream) {
+        final Set<Long> failed = new TreeSet<>();
+        final Set<Long> gaveRecords = new TreeSet<>();
+        for (final Map<String, Object> entry : perStream) {
+            final Long stream = idOf(entry.get("stream"));
+            if (stream == null) {
+                continue;
+            }
+            if (entry.get("error") != null) {
+                failed.add(stream);
+            }
+            if (entry.get("records") instanceof final Number records && records.longValue() > 0) {
+                gaveRecords.add(stream);
+            }
+        }
+        failed.removeAll(gaveRecords);
+        return List.copyOf(failed);
+    }
+
+    private static Long idOf(final Object id) {
+        return id instanceof final Number number
+                ? number.longValue()
+                : null;
+    }
+
+    // A window's call none of whose streams Stroom could read, though the window has more to read or the survey
+    // read others before: said, not refused.
+    private static Map<String, Object> windowUnreadable(final String feed,
+                                                        final WindowRead windowRead,
+                                                        final Reading reading) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("feed", feed);
+        result.put("streams_read", reading.streamsRead());
+        result.put("records_read", 0);
+        result.put("saturated", true);
+        result.put("shapes", List.of());
+        result.put("new_shapes", 0);
+        result.put("locations", List.of());
+        result.put("time_range", windowRead.span());
+        result.put("per_stream", reading.perStream);
+        return result;
     }
 
     // Every stream created in the window read before this call: nothing more to read in it.
@@ -991,35 +1083,66 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         result.put("new_shapes", 0);
         result.put("locations", List.of());
         result.put("time_range", windowRead.span());
-        result.put("window", windowSaid(windowRead, 0));
+        result.put("window", windowSaid(windowRead, 0, windowRead.unreadable().size()));
         result.put("coverage", "covered: every one of the " + windowRead.total() + " stream(s) created in "
-                               + windowRead.window().said() + " has been read");
+                               + windowRead.window().said() + " has been read" + butUnreadable(windowRead
+                .unreadable().size()));
+        if (!windowRead.unreadable().isEmpty()) {
+            result.put(SurveyDoc.UNREADABLE, windowRead.unreadable());
+        }
         result.put("hint", "Every stream in the window has been read: go on with the plan (build_status).");
         return result;
     }
 
-    // What the window's streams came to: how many are read, and how many are left for the next call; the survey isn't
-    // covered until every one is read.
-    private static void noteWindow(final Map<String, Object> result, final WindowRead windowRead, final int readNow) {
-        final int leftAfter = Math.max(0, windowRead.left() - readNow);
-        result.put("window", windowSaid(windowRead, leftAfter));
+    // What the window's streams came to: how many are read, how many Stroom couldn't read, and how many are left for
+    // the next call; the survey isn't covered until every one is read or tried.
+    private static void noteWindow(final Map<String, Object> result,
+                                   final WindowRead windowRead,
+                                   final int triedNow,
+                                   final List<Long> unreadableNow) {
+        final int leftAfter = Math.max(0, windowRead.left() - triedNow);
+        final List<Long> unreadable = new ArrayList<>(windowRead.unreadable());
+        unreadableNow.stream().filter(id -> !unreadable.contains(id)).forEach(unreadable::add);
+        result.put("window", windowSaid(windowRead, leftAfter, unreadable.size()));
+        if (!unreadable.isEmpty()) {
+            result.put(SurveyDoc.UNREADABLE, unreadable);
+        }
         final String said = windowRead.window().said();
+        final String unreadableHint = unreadable.isEmpty()
+                ? ""
+                : " Stroom couldn't read stream(s) " + unreadable + " (unreadable; per_stream says why): say so to "
+                  + "the user; they aren't read again.";
         if (leftAfter > 0) {
             result.put("saturated", false);
-            result.put("coverage", "NOT COVERED: " + (windowRead.total() - leftAfter) + " of the "
-                                   + windowRead.total() + " streams created in " + said + " read; "
-                                   + leftAfter + " left");
+            result.put("coverage", "NOT COVERED: " + (windowRead.total() - leftAfter - unreadable.size()) + " of "
+                                   + "the " + windowRead.total() + " streams created in " + said + " read"
+                                   + (unreadable.isEmpty()
+                    ? ""
+                    : ", " + unreadable.size() + " unreadable") + "; " + leftAfter + " left");
             result.put("hint", "Call " + NAME + " again with the same window: it reads the next "
-                               + Math.min(SurveyWindow.STREAMS_A_CALL, leftAfter) + " of them.");
+                               + Math.min(SurveyWindow.STREAMS_A_CALL, leftAfter) + " of them." + unreadableHint);
         } else if (Boolean.TRUE.equals(result.get("saturated"))) {
             result.put("coverage", "covered: every one of the " + windowRead.total() + " stream(s) created in "
-                                   + said + " read");
+                                   + said + " read" + butUnreadable(unreadable.size()));
+            if (!unreadable.isEmpty()) {
+                final Object hint = result.get("hint");
+                result.put("hint", ((hint == null
+                        ? ""
+                        : String.valueOf(hint)) + unreadableHint).trim());
+            }
         } else if (result.get("coverage") instanceof final String coverage) {
             result.put("coverage", coverage.replace("every stream in the feed", "every stream in the window"));
         }
     }
 
-    private static Map<String, Object> windowSaid(final WindowRead windowRead, final int left) {
+    // The window's streams Stroom couldn't read, after its coverage.
+    private static String butUnreadable(final int unreadable) {
+        return unreadable == 0
+                ? ""
+                : " but the " + unreadable + " unreadable (Stroom couldn't read them)";
+    }
+
+    private static Map<String, Object> windowSaid(final WindowRead windowRead, final int left, final int unreadable) {
         final Map<String, Object> said = new LinkedHashMap<>();
         said.put("said", windowRead.window().said());
         said.put(SurveyWindow.FROM_ARG, windowRead.window().fromMs() == null
@@ -1029,7 +1152,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ? null
                 : FeedSampling.iso(windowRead.window().toMs()));
         said.put("streams", windowRead.total());
-        said.put("read", windowRead.total() - left);
+        said.put("read", windowRead.total() - left - unreadable);
+        if (unreadable > 0) {
+            said.put(SurveyDoc.UNREADABLE, unreadable);
+        }
         said.put("left", left);
         return said;
     }
@@ -3409,7 +3535,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// @param limits     How much of each stream was read.
     // A window's streams: the window, how many were created in it, how many of those are left to read, this call's
     // share of them, and when the first and last were made.
-    private record WindowRead(SurveyWindow window, int total, int left, List<Meta> batch, Map<String, String> span) {
+    // The window's streams Stroom couldn't read in earlier calls are in unreadable, and not in left.
+    private record WindowRead(SurveyWindow window,
+                              int total,
+                              int left,
+                              List<Meta> batch,
+                              Map<String, String> span,
+                              List<Long> unreadable) {
 
         // Whether this call reads the last of them.
         private boolean last() {

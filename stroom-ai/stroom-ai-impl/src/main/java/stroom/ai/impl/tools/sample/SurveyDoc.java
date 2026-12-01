@@ -70,6 +70,9 @@ public final class SurveyDoc {
     /// The state's key for the streams read only in part that couldn't be read further in a call, which the user
     /// chose to stop at: settled, as a part read deeper and stopped is.
     public static final String STOPPED_STREAMS = "stopped_streams";
+    /// The key, in a survey_feed window call's result and the state, for the streams of a window Stroom couldn't
+    /// read (every part tried failed): tried, so not read again, and said apart from those read.
+    public static final String UNREADABLE = "unreadable";
     /// The state's key for the user's going ahead with the survey as it is (`at`, `streams_read`): covered as far
     /// as they chose, until reading on finds a new kind of event.
     public static final String ACCEPTED = "accepted";
@@ -325,6 +328,10 @@ public final class SurveyDoc {
         if (result.get(STOPPED_STREAMS) instanceof final List<?> stopped && !stopped.isEmpty()) {
             final List<Object> before = new ArrayList<>(JsonValues.listOrEmpty(merged.get(STOPPED_STREAMS)));
             merged.put(STOPPED_STREAMS, sortedUnion(before, new ArrayList<>(stopped)));
+        }
+        if (result.get(UNREADABLE) instanceof final List<?> unreadable && !unreadable.isEmpty()) {
+            final List<Object> before = new ArrayList<>(JsonValues.listOrEmpty(merged.get(UNREADABLE)));
+            merged.put(UNREADABLE, sortedUnion(before, new ArrayList<>(unreadable)));
         }
         if (result.get(FEWER_STREAMS) != null) {
             merged.put(FEWER_STREAMS, result.get(FEWER_STREAMS));

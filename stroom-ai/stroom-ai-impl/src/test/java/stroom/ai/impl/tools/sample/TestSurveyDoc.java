@@ -103,6 +103,27 @@ class TestSurveyDoc {
     }
 
     @Test
+    void theStreamsAWindowCouldntReadAddUpCallByCall() {
+        final Map<String, Object> first = new LinkedHashMap<>(result(List.of(4L, 5L), 2, false));
+        first.put(SurveyDoc.UNREADABLE, List.of(5L));
+        final Map<String, Object> state = SurveyDoc.merge(null, first, Map.of(), 2, "now");
+
+        assertThat(state).containsEntry(SurveyDoc.UNREADABLE, List.of(5L));
+        // A call with none, or an empty list, keeps them; another adds to them.
+        SurveyDoc.merge(state, result(List.of(6L), 1, false), Map.of(), 2, "later");
+        final Map<String, Object> none = new LinkedHashMap<>(result(List.of(), 0, false));
+        none.put(SurveyDoc.UNREADABLE, List.of());
+        SurveyDoc.merge(state, none, Map.of(), 2, "later");
+        assertThat(state).containsEntry(SurveyDoc.UNREADABLE, List.of(5L));
+        final Map<String, Object> more = new LinkedHashMap<>(result(List.of(7L, 2L), 0, false));
+        more.put(SurveyDoc.UNREADABLE, List.of(7L, 2L, 5L));
+        final Map<String, Object> merged = SurveyDoc.merge(SurveyDoc.readState(SurveyDoc.render(state)), more,
+                Map.of(), 2, "later");
+
+        assertThat(merged).containsEntry(SurveyDoc.UNREADABLE, List.of(2L, 5L, 7L));
+    }
+
+    @Test
     void kindsLeftUntranslatedAreRecordedAndShown() {
         final Map<String, Object> shapes = new LinkedHashMap<>();
         shapes.put("fields:a | loggerName=org.jgroups.TCP", SampleProfiler.map("count", 3, "streams", List.of(1),

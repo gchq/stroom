@@ -37,7 +37,8 @@ import java.util.function.Supplier;
 ///                      stream, and are N hours long).
 /// @param toMs          Its end, in milliseconds, inclusive, or null for the feed's newest stream.
 /// @param said          It in words, e.g. `the 48 hours to 2026-11-24T23:52:00Z`.
-record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said) {
+/// @param latestHours   The `latest_hours` it was given as, or null for `from` and `to`.
+record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, Integer latestHours) {
 
     /// The window's start.
     static final String FROM_ARG = "from";
@@ -75,10 +76,11 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said) 
         if (latestHours != null) {
             final Long newest = newestMs.get();
             if (newest == null) {
-                return new SurveyWindow(null, false, null, "the latest " + latestHours + " hours");
+                return new SurveyWindow(null, false, null, "the latest " + latestHours + " hours", latestHours);
             }
             return new SurveyWindow(newest - Duration.ofHours(latestHours).toMillis(), true, newest,
-                    "the " + latestHours + " hours to the newest stream (" + FeedSampling.iso(newest) + ")");
+                    "the " + latestHours + " hours to the newest stream (" + FeedSampling.iso(newest) + ")",
+                    latestHours);
         }
         if (!range) {
             return null;
@@ -100,7 +102,22 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said) 
                 ? "the streams to " + FeedSampling.iso(toMs)
                 : toMs == null
                         ? "the streams from " + FeedSampling.iso(fromMs)
-                        : FeedSampling.iso(fromMs) + " to " + FeedSampling.iso(toMs));
+                        : FeedSampling.iso(fromMs) + " to " + FeedSampling.iso(toMs), null);
+    }
+
+    /// The window as the user was asked about it, to tell whether a later call's is the same: the latest hours
+    /// (however the newest stream has moved since), or the ends given.
+    ///
+    /// @return E.g. `latest_hours=48`, or `from=2026-11-23T07:00:00.000Z;to=` for a window open at its end.
+    String key() {
+        if (latestHours != null) {
+            return LATEST_HOURS_ARG + "=" + latestHours;
+        }
+        return FROM_ARG + "=" + (fromMs == null
+                ? ""
+                : FeedSampling.iso(fromMs)) + ";" + TO_ARG + "=" + (toMs == null
+                ? ""
+                : FeedSampling.iso(toMs));
     }
 
     /// @param terms The feed's streams of the type surveyed.

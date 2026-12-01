@@ -36,6 +36,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -137,6 +138,9 @@ public class BuildRecords {
     /// The record's key for the user's answers to survey_feed's source type field form, by feed, kept as soon as
     /// they are given and until the feed's survey keeps them ([#rememberSourceTypeAnswer]).
     public static final String SOURCE_TYPE_ANSWERS = "source_type_answers";
+    /// The record's key for the user's go-ahead to survey a window of time over several survey_feed calls, by feed:
+    /// the window it was given for (`window`, [SurveyWindow#key()]), `said` and `at` ([#rememberWindowGoAhead]).
+    public static final String SURVEY_WINDOW_GO_AHEADS = "survey_window_go_aheads";
     /// The record's key of a copied translation XSLT rebuild_mapping couldn't read back ([#rememberReadBackFailed]).
     public static final String READ_BACK_FAILED = "read_back_failed";
     // The EventSource/System/Name and Environment the user gave for the build's translation.
@@ -850,6 +854,49 @@ public class BuildRecords {
                     : new LinkedHashMap<>();
             kept.put(feed, new LinkedHashMap<>(answer));
             state.put(SOURCE_TYPE_ANSWERS, kept);
+        });
+    }
+
+    /// @param build A build's name, or null.
+    /// @param feed  A feed.
+    /// @return The window of time ([SurveyWindow#key()]) the user last agreed to survey the feed over several
+    /// survey_feed calls; empty when none (or `build` is null).
+    public Optional<String> windowGoAhead(final String build, final String feed) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(feed)) {
+            return Optional.empty();
+        }
+        if (load(build).get(SURVEY_WINDOW_GO_AHEADS) instanceof final Map<?, ?> kept
+            && kept.get(feed) instanceof final Map<?, ?> goAhead
+            && goAhead.get("window") != null) {
+            return Optional.of(String.valueOf(goAhead.get("window")));
+        }
+        return Optional.empty();
+    }
+
+    /// Keeps the user's go-ahead to survey a window of time over several survey_feed calls as soon as they give it,
+    /// with the window it was given for, so the window's later calls carry on without asking again, even when the
+    /// call it was given in kept nothing (stopped before it read a stream). One window a feed: a go-ahead for
+    /// another window takes its place.
+    ///
+    /// @param build  A build's name, or null (nothing is recorded).
+    /// @param feed   The feed surveyed.
+    /// @param window The window ([SurveyWindow#key()]).
+    /// @param said   The window in words.
+    public void rememberWindowGoAhead(final String build, final String feed, final String window, final String said) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(feed)) {
+            return;
+        }
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        save(build, found.orElse(null), state -> {
+            final Map<String, Object> kept = state.get(SURVEY_WINDOW_GO_AHEADS) instanceof final Map<?, ?> earlier
+                    ? new LinkedHashMap<>(asMap(earlier))
+                    : new LinkedHashMap<>();
+            final Map<String, Object> goAhead = new LinkedHashMap<>();
+            goAhead.put("window", window);
+            goAhead.put("said", said);
+            goAhead.put("at", Instant.now().toString());
+            kept.put(feed, goAhead);
+            state.put(SURVEY_WINDOW_GO_AHEADS, kept);
         });
     }
 

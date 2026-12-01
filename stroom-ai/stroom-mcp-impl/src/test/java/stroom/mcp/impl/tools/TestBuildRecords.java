@@ -301,6 +301,25 @@ class TestBuildRecords {
     }
 
     @Test
+    void aWindowGoAheadIsKeptByFeedForAnyNodeAndAnotherWindowTakesItsPlace() {
+        records.rememberWindowGoAhead(BUILD, "ACME", "latest_hours=48", "the 48 hours to the newest stream");
+        records.rememberWindowGoAhead(BUILD, "OTHER", "from=2026-11-23T00:00:00.000Z;to=", "the streams from ...");
+        records.rememberWindowGoAhead(null, "ACME", "latest_hours=1", "no build: nothing kept");
+
+        final BuildRecords another = new BuildWorldReader(world).records();
+        assertThat(another.windowGoAhead(BUILD, "ACME")).contains("latest_hours=48");
+        assertThat(another.windowGoAhead(BUILD, "OTHER")).contains("from=2026-11-23T00:00:00.000Z;to=");
+        assertThat(another.windowGoAhead(BUILD, "NONE")).isEmpty();
+        assertThat(another.windowGoAhead("another-build", "ACME")).isEmpty();
+        assertThat(another.windowGoAhead(null, "ACME")).isEmpty();
+        assertThat(another.windowGoAhead(BUILD, null)).isEmpty();
+
+        another.rememberWindowGoAhead(BUILD, "ACME", "latest_hours=24", "the 24 hours to the newest stream");
+        assertThat(records.windowGoAhead(BUILD, "ACME")).contains("latest_hours=24");
+        assertThat(records.windowGoAhead(BUILD, "OTHER")).contains("from=2026-11-23T00:00:00.000Z;to=");
+    }
+
+    @Test
     void aSurveyThatReadNothingIsKeptInTheRecordForAnyNodeAndForgottenOnceRead() {
         // Kept in node memory before, a restart or another node lost it, and classify_kinds waited for a survey
         // that could never be made.
