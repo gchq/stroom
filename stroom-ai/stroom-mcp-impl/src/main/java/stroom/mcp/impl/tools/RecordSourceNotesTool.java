@@ -57,10 +57,10 @@ import java.util.function.Function;
 /// `record_source_notes` - keeps the user's vendor or event reference documentation in Stroom, and the notes condensed
 /// from it, as Documentation docs in the build, named for the build's feed: each document verbatim
 /// (`<feed> - Reference - <title>`), and `<feed> - Source notes` with the field dictionary and the catalogue of event
-/// types, carried as a block the tools read back ([SourceNotes]). It keeps fields and documents only: the event types, documented ones among them (basis
-/// documentation), are proposed and confirmed through `catalogue_event_types`, which keeps the catalogue in the same
-/// notes doc ([#recordCatalogue]). Called again for the same source, the notes doc is updated: what earlier calls
-/// recorded stays unless given again.
+/// types, carried as a block the tools read back ([SourceNotes]). It keeps fields and documents only: the event types,
+/// documented ones among them (basis documentation), are proposed and confirmed through `catalogue_event_types`, which
+/// keeps the catalogue in the same notes doc ([#recordCatalogue]). Called again for the same source, the notes doc is
+/// updated: what earlier calls recorded stays unless given again.
 class RecordSourceNotesTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RecordSourceNotesTool.class);
