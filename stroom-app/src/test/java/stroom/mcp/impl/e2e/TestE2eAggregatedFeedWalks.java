@@ -772,8 +772,10 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                         final List<String> sourceTypes,
                         final Map<String, Object> rules,
                         final long stream) {
+        // The user's choice for values longer than the JSON parser keeps, cut, as the step's review asks: a group's
+        // own records are stepped (2026-12-01), and the Azure group's include a value of 25,486 characters.
         final Map<String, Object> draft = agreed("draft_translation_mapping", args("stream_ids", List.of(stream),
-                "build", build));
+                "build", build, "long_values", "cut"));
         dump("draft_translation_mapping " + name, draft);
         assertThat(map(draft, "scope")).as("drafted through the scope").isNotEmpty();
         final Map<String, Object> mapping = withRules(map(draft, "mapping"), rules);
