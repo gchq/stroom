@@ -53,6 +53,13 @@ final class EvalGenericChecks {
     // A value too common to say two Names read the same field: short, a small number, or a truth value.
     private static final Pattern TRIVIAL = Pattern.compile("(?i)-?\\d{1,5}(\\.\\d+)?|true|false|yes|no|null|none|n/a");
     private static final int SHORTEST_VALUE = 4;
+    // A Name shaped as a path or selector: steps separated by '/' or '.', an attribute or a predicate.
+    private static final Pattern PATH_SHAPED = Pattern.compile("[/.@\\[]");
+    // A numbered copy's suffix: a separator and digits.
+    private static final Pattern COPY_SUFFIX = Pattern.compile("[_\\- ]\\d+$");
+    // A selector's predicate, and the name one selects by.
+    private static final Pattern PREDICATE = Pattern.compile("\\[[^\\]]*]");
+    private static final Pattern SELECTED_NAME = Pattern.compile("\\[@[A-Za-z]+\\s*=\\s*['\"]([^'\"]+)['\"]\\s*]");
     // A value this long, the same under two Names, is the same field read twice whatever the Names.
     private static final int LONG_VALUE = 16;
     // A key=value pair, its value quoted or up to a space, comma, semicolon, ampersand or closing bracket; the
@@ -89,8 +96,8 @@ final class EvalGenericChecks {
     }
 
     /// Values written as Data under two different Names in one event: the same value (not a short or common one)
-    /// where one Name is the other's spelling or holds it (`EventID` and `event_id`; `src` and `srcip`), or a long
-    /// value (16 characters or more) whatever the Names.
+    /// where the Names are one field's ([#related]: `EventID` and `event_id`; `src` and `src_2`; a selector and its
+    /// alias), or a long value (16 characters or more) whatever the Names.
     ///
     /// @param events The events.
     /// @return Each fault, `<TypeId>: <Name> and <Name> = <value>`, each once, in the order found.
@@ -221,11 +228,52 @@ final class EvalGenericChecks {
 
     // --------------------------------------------------------------------------------
 
-    // Whether two Names are one field's: one, without case or punctuation, holding the other.
-    private static boolean related(final String name, final String other) {
-        final String a = normalised(name);
-        final String b = normalised(other);
-        return !a.isEmpty() && !b.isEmpty() && (a.contains(b) || b.contains(a));
+    // Whether two Names are one field's: the same name without case, separators or a numbered copy's suffix
+    // (`EventID` and `event_id`, `src` and `src_2`); or one a path or selector whose last name is the other, or the
+    // other's last name (`event.EventData//Data` and `event.EventData/EventData/Data`, `ad.policyname` and
+    // `policyname`). Distinct names that merely hold one another (auditd's `AUID` and `ID`) are not one field's.
+    static boolean related(final String name, final String other) {
+        final String a = plain(name);
+        final String b = plain(other);
+        if (a.isEmpty() || b.isEmpty()) {
+            return false;
+        }
+        if (a.equals(b)) {
+            return true;
+        }
+        final boolean aPath = PATH_SHAPED.matcher(name).find();
+        final boolean bPath = PATH_SHAPED.matcher(other).find();
+        if (aPath && plain(lastName(name)).equals(bPath
+                ? plain(lastName(other))
+                : b)) {
+            return true;
+        }
+        return bPath && plain(lastName(other)).equals(a);
+    }
+
+    // A Name without case, separators or a numbered copy's suffix (`_2`, `-3`, ` 4`).
+    private static String plain(final String name) {
+        return normalised(COPY_SUFFIX.matcher(name.strip()).replaceFirst(""));
+    }
+
+    // A path's or selector's last name: its last step's, or the name its predicate selects by (`Data[@Name='X']`).
+    private static String lastName(final String path) {
+        final Matcher selected = SELECTED_NAME.matcher(path);
+        String last = null;
+        while (selected.find()) {
+            last = selected.group(1);
+        }
+        if (last != null) {
+            return last;
+        }
+        final String[] steps = PREDICATE.matcher(path).replaceAll("").split("[/.]");
+        for (int i = steps.length - 1; i >= 0; i--) {
+            final String step = steps[i].replace("@", "").strip();
+            if (!step.isEmpty()) {
+                return step;
+            }
+        }
+        return path;
     }
 
     private static String normalised(final String name) {

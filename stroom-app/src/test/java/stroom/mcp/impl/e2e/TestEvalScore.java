@@ -136,7 +136,9 @@ class TestEvalScore {
     void aValueWrittenTwiceUnderOneFieldsNamesFailsButCommonValuesDoNot() {
         final String twice = event(TIME, "<TypeId>Network-Connect</TypeId><Network><Open>"
                                          + "<Data Name=\"src\" Value=\"10.1.2.3\"/>"
-                                         + "<Data Name=\"srcip\" Value=\"10.1.2.3\"/>"
+                                         + "<Data Name=\"src_2\" Value=\"10.1.2.3\"/>"
+                                         + "<Data Name=\"EventID\" Value=\"4624x\"/>"
+                                         + "<Data Name=\"event_id\" Value=\"4624x\"/>"
                                          + "<Data Name=\"Session\" Value=\"5f1c2a9e-0d4b-4c55-9d1e-7a0c3e2b1f00\"/>"
                                          + "<Data Name=\"Correlation\" Value=\"5f1c2a9e-0d4b-4c55-9d1e-7a0c3e2b1f00\"/>"
                                          + "</Open></Network>");
@@ -147,9 +149,35 @@ class TestEvalScore {
                                           + "<Data Name=\"LogonTypeCode\" Value=\"3\"/></Authenticate>");
 
         assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(twice)))).containsExactly(
-                "Network-Connect: src and srcip = 10.1.2.3",
+                "Network-Connect: src and src_2 = 10.1.2.3",
+                "Network-Connect: EventID and event_id = 4624x",
                 "Network-Connect: Session and Correlation = 5f1c2a9e-0d4b-4c55-9d1e-7a0c3e2b1f00");
         assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(common)))).isEmpty();
+    }
+
+    @Test
+    void distinctNamesHoldingOneAnotherAreNotOneFieldButASelectorAndItsAliasAre() {
+        // auditd's ENRICHED AUID and ID hold the same user: two fields, "auid" merely holding "id" (case 140).
+        final String enriched = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
+                                            + "<Data Name=\"AUID\" Value=\"dee.ronan\"/>"
+                                            + "<Data Name=\"ID\" Value=\"dee.ronan\"/>"
+                                            + "<Data Name=\"src\" Value=\"10.1.2.3\"/>"
+                                            + "<Data Name=\"srcip\" Value=\"10.1.2.3\"/></Authenticate>");
+        // One item read by a selector and by its alias (2026-12-01 testing).
+        final String aliased = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
+                                           + "<Data Name=\"event.EventData//Data\" Value=\"alice\"/>"
+                                           + "<Data Name=\"event.EventData/EventData/Data\" Value=\"alice\"/>"
+                                           + "<Data Name=\"Data[@Name='IpAddress']\" Value=\"10.0.0.5\"/>"
+                                           + "<Data Name=\"IpAddress\" Value=\"10.0.0.5\"/></Authenticate>");
+
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(enriched)))).isEmpty();
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(aliased)))).containsExactly(
+                "Authenticate-Logon: event.EventData//Data and event.EventData/EventData/Data = alice",
+                "Authenticate-Logon: Data[@Name='IpAddress'] and IpAddress = 10.0.0.5");
+        assertThat(EvalGenericChecks.related("ad.policyname", "policyname")).isTrue();
+        assertThat(EvalGenericChecks.related("Data[@Name='TargetUserName']", "Data[@Name='SubjectUserName']"))
+                .isFalse();
+        assertThat(EvalGenericChecks.related("ip4", "ip6")).isFalse();
     }
 
     @Test
