@@ -160,8 +160,6 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private static final String FOLLOW_CONFIRMED = "Follow what I confirmed";
     // The block the user's answer to that form is kept in for the session, by the form's id (its review_id).
     private static final String CONFIRMED_ANSWERED = "confirmed event types answered";
-    // The confirmed-changed reviews shown where no form could ask the user, by review id.
-    private static final String CONFIRMED_REVIEWED = "confirmed event types reviewed";
     // The most characters of the user's words quoted back to them in a form.
     private static final int MOST_WORDS_QUOTED = 300;
     private static final int DEFAULT_RECORDS = 50;
@@ -1774,8 +1772,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // before saving
     // (decided with the user after the chat 163 review, where confirmed logoffs went to Unknown and a confirmed
     // Action Other became Logon, unsaid): shown in the chat, then a short form, keep the change or follow what they
-    // confirmed. What they keep is kept with the XSLT, so it is asked once; without forms the warnings are left for
-    // the agent to put to them.
+    // confirmed. What they keep is kept with the XSLT, so it is asked once; without forms the review's id coming
+    // back is their agreement to keep it (the user's decision, 2026-12-02).
     //
     // Any other answer is the user's own words, for the agent to act on; and the same form (the same kinds, each
     // still translated as it was) is not put to them again once answered. Seen (evals 58 and 59): a user who typed
@@ -1808,12 +1806,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String shown = ConfirmedEventTypes.markdown(asking, records);
         final String formId = Consent.reviewId(shown);
         final String earlier = UnsavedChoices.recalled(context, request.target(), CONFIRMED_ANSWERED).get(formId);
-        final boolean reviewedBefore = UnsavedChoices.recalled(context, request.target(), CONFIRMED_REVIEWED)
-                .containsKey(formId);
         final Optional<String> answer;
         if (earlier != null) {
             answer = answeredBefore(call, context, asking, earlier);
-        } else if (!reviewedBefore && !Consent.wasReviewed(request.reviewed(), shown)) {
+        } else if (!Consent.wasReviewed(request.reviewed(), shown)) {
             final Map<String, Object> review = new LinkedHashMap<>();
             review.put("status", "needs_review");
             review.put("show_user", shown);
@@ -1822,7 +1818,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                + "turn, without waiting for a reply, call build_translation_xslt again with the same "
                                + "arguments" + TranslationBuilds.CHANGES_APPLIED + " plus reviewed='" + formId
                                + "' (its review_id): a short form asks them to keep the mapping's change or follow "
-                               + "what they confirmed."
+                               + "what they confirmed. Without forms, the review_id given back keeps the change as "
+                               + "the user's agreement: give it only once they agree."
                                + Consent.reviewNote(request.reviewed()));
             return Optional.of(review);
         } else {
@@ -1830,13 +1827,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     "This mapping translates event types you confirmed otherwise, as shown in the chat.",
                     "Keep the mapping's change, or follow what you confirmed", List.of(KEEP_CHANGE, FOLLOW_CONFIRMED));
         }
-        if (answer.isEmpty()) {
-            // No form to show: the review, its id come back, is kept as passed, so the next review's id (the one
-            // reviewed argument) doesn't bring this one back (seen: the two asked in turn for 40 rounds).
-            UnsavedChoices.remember(context, request.target(), CONFIRMED_REVIEWED, Map.of(formId, "shown"));
-            return Optional.empty();
-        }
-        final String given = answer.get();
+        // No form to show: the review's id come back is the user's agreement to the change (the user's decision,
+        // 2026-12-02), kept as a form's answer to keep it is. Kept, the next review's id (the one reviewed argument)
+        // doesn't bring this one back (seen: the two asked in turn for 40 rounds).
+        final String given = answer.orElse(KEEP_CHANGE);
         if (startsWith(given, KEEP_CHANGE)) {
             final Map<String, String> kept = ConfirmedEventTypes.keys(asking);
             b.confirmedChanges.putAll(kept);

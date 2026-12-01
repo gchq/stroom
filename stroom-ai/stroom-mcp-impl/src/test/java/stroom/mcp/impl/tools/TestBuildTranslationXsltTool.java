@@ -631,8 +631,10 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
-    void withoutFormsAConfirmedEventTypeTranslatedOtherwiseIsLeftAsAWarningForTheAgent() {
-        // The logins confirmed as Action Other; the mapping's logon rule writes Logon (as in the chat 163 review).
+    void withoutFormsAConfirmedChangeWhoseReviewIdComesBackIsKeptAsAgreed() {
+        // The user's decision (2026-12-02): with no form to ask, the review's id coming back is the user's agreement,
+        // kept in the build record as a form's "Keep the mapping's change" is. The logins confirmed as Action Other;
+        // the mapping's logon rule writes Logon (as in the chat 163 review).
         confirmedNotes(confirmedType("Authenticate-Logon", "new session", "A session began", "login", "Other"));
         final String logins = SAMPLE.replace(",status,,,,", ",login,carol,ok,s3,");
         final Map<String, Object> shown = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
@@ -642,11 +644,19 @@ class TestBuildTranslationXsltTool {
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
                 "acme-v1", "name", "N", "sample", logins, "reviewed", shown.get("review_id")));
 
-        assertThat(saved).containsKey("saved");
-        assertThat(JsonValues.strings(saved.get("warnings"))).anySatisfy(warning -> assertThat(warning)
-                .startsWith("confirmed event type Authenticate-Logon (new session) (recognised by action = login, 4 "
-                            + "sample records): the user confirmed Authenticate, Action Other, TypeId "
-                            + "Authenticate-Logon, but rule 'logon' makes it Authenticate, Action Logon."));
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        // Agreed, the change is no longer the agent's to act on.
+        assertThat(JsonValues.strings(saved.get("warnings")))
+                .noneMatch(warning -> warning.startsWith("confirmed event type Authenticate-Logon"));
+        final String uuid = String.valueOf(map(saved.get("saved")).get("uuid"));
+        assertThat(world.builds.agreed(TranslationBuilds.CONFIRMED_CHANGED, uuid, "acme-v1", "N"))
+                .containsEntry("Authenticate-Logon in logon", "Authenticate, Action Logon");
+        // Kept with the XSLT: saved again, the change is neither shown nor asked about.
+        world.asked.clear();
+        final Map<String, Object> again = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "uuid", uuid,
+                "build", "acme-v1", "sample", logins));
+        assertThat(again).as(String.valueOf(again)).containsKey("saved").doesNotContainEntry("status", "needs_review");
+        assertThat(world.asked).isEmpty();
     }
 
     @Test
@@ -671,8 +681,9 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
-    void withoutFormsAConfirmedChangeReviewedIsKeptForWhatItShowedOnly() {
-        // Kept as passed is the table shown: what the user confirmed changing since, its table is shown afresh.
+    void withoutFormsAConfirmedChangeAgreedIsKeptForItsOwnTargetOnly() {
+        // The review's id come back is the user's agreement (2026-12-02), kept as a form's is: for the XSLT it was
+        // shown for, not another.
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
         final Map<String, Object> first = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
@@ -681,18 +692,12 @@ class TestBuildTranslationXsltTool {
                 "N", "sample", SAMPLE, "reviewed", first.get("review_id")));
         assertThat((String) unknown.get("show_user")).startsWith("**Records to translate as Unknown events**");
 
-        confirmedNotes(confirmedType("Authenticate-Logoff", "status check", "A user logged off", "status", "Other"));
-        final Map<String, Object> changed = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name",
-                "N", "sample", SAMPLE, "reviewed", unknown.get("review_id")));
-
-        assertThat(changed).containsEntry("status", "needs_review");
-        assertThat(changed.get("review_id")).isNotIn(first.get("review_id"), unknown.get("review_id"));
-        assertThat((String) changed.get("show_user")).startsWith("**Event types you confirmed that this mapping "
-                                                                 + "translates otherwise**")
-                .contains("Action Other");
         // Another target (another XSLT's name) has had no review: shown to it too.
-        assertThat(world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N2", "sample", SAMPLE,
-                "reviewed", unknown.get("review_id")))).containsEntry("status", "needs_review");
+        final Map<String, Object> other = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N2",
+                "sample", SAMPLE, "reviewed", unknown.get("review_id")));
+        assertThat(other).containsEntry("status", "needs_review");
+        assertThat((String) other.get("show_user")).startsWith("**Event types you confirmed that this mapping "
+                                                               + "translates otherwise**");
     }
 
     @Test
