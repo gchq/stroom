@@ -141,6 +141,10 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AbstractE2eTest.class);
 
+    /// The most rounds [#answered] answers of one gated call: enough for 1,000 fields described 25 a round, and a
+    /// review or two.
+    static final int MOST_ROUNDS = 40;
+
     /// The event-logging version the content pack holds.
     static final String VERSION = "4.1.0";
     /// The event-logging namespace.
@@ -268,38 +272,68 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// @param arguments Its arguments.
     /// @return The answer once nothing more is asked.
     Map<String, Object> agreed(final String tool, final Map<String, Object> arguments) {
+        final Map<String, Object> result = answered(tool, arguments, call -> json(tool, call));
+        final String status = String.valueOf(result.get("status"));
+        // A needs_showing answer is a table the chat shows the user (draft_index_mapping's field plan): nothing more
+        // is asked.
+        if (!"needs_showing".equals(status)) {
+            assertThat(status).as("%s left waiting: %s", tool, result).doesNotStartWith("needs_");
+        }
+        if (enablesDisabledFilters()) {
+            enableIfDisabled(result);
+        }
+        if (followsNext() && following) {
+            leadsOn(tool, result);
+        }
+        return result;
+    }
+
+    /// The rounds of a gated call answered as [#agreed] answers them: a `needs_review` reply called again with its
+    /// review id, a `needs_descriptions` one with a description of each field it lists ([#described]), those given
+    /// before kept, until a reply asks for neither. A tool asks for descriptions a round at a time (25 fields, fewer
+    /// when long), so a mapping of many fields takes many rounds: up to [#MOST_ROUNDS] (1,000 fields at the most a
+    /// round holds), and a round asking only for fields already described fails at once, as the tool going round in
+    /// circles.
+    ///
+    /// @param tool      The tool, for the failure's message.
+    /// @param arguments Its arguments.
+    /// @param caller    Makes the call with the arguments given, returning its reply.
+    /// @return The first reply asking for neither.
+    /// @throws AssertionError When a round asks again only for fields described, or after [#MOST_ROUNDS] rounds.
+    static Map<String, Object> answered(final String tool,
+                                        final Map<String, Object> arguments,
+                                        final UnaryOperator<Map<String, Object>> caller) {
         final Map<String, Object> call = new LinkedHashMap<>(arguments);
-        for (int round = 0; round < 6; round++) {
-            final Map<String, Object> result = json(tool, call);
+        int reviews = 0;
+        for (int round = 0; round < MOST_ROUNDS; round++) {
+            final Map<String, Object> result = caller.apply(call);
             final String status = String.valueOf(result.get("status"));
             if ("needs_review".equals(status)) {
                 // Shown to the user in the chat, then confirmed in a form: the id of what was shown.
                 dump(tool + " needs_review", result);
                 call.put("reviewed", result.get("review_id"));
+                reviews++;
             } else if ("needs_descriptions".equals(status)) {
                 final Map<String, Object> descriptions = new LinkedHashMap<>(
                         (Map<String, Object>) call.getOrDefault("field_descriptions", Map.of()));
-                descriptions.putAll(described(list(result, "fields")));
+                final Map<String, Object> asked = described(list(result, "fields"));
+                if (!asked.isEmpty() && descriptions.keySet().containsAll(asked.keySet())) {
+                    throw new AssertionError(tool + " asked again for fields already described, " + asked.keySet()
+                                             + ", in round " + (round + 1) + ": " + result);
+                }
+                descriptions.putAll(asked);
                 call.put("field_descriptions", descriptions);
                 if (result.get("confirmation_id") != null) {
                     call.put("confirmation_id", result.get("confirmation_id"));
                 }
             } else {
-                // A needs_showing answer is a table the chat shows the user (draft_index_mapping's field plan):
-                // nothing more is asked.
-                if (!"needs_showing".equals(status)) {
-                    assertThat(status).as("%s left waiting: %s", tool, result).doesNotStartWith("needs_");
-                }
-                if (enablesDisabledFilters()) {
-                    enableIfDisabled(result);
-                }
-                if (followsNext() && following) {
-                    leadsOn(tool, result);
-                }
                 return result;
             }
         }
-        throw new AssertionError(tool + " still asked after six rounds: " + call);
+        throw new AssertionError(tool + " still asked after " + MOST_ROUNDS + " rounds (" + reviews
+                                 + " review(s) confirmed, "
+                                 + ((Map<?, ?>) call.getOrDefault("field_descriptions", Map.of())).size()
+                                 + " field(s) described): " + call);
     }
 
     /// As [#agreed], without following the reply's `next`: for a suite's check of the state before the agent
