@@ -114,6 +114,8 @@ class TestBuildTranslationXsltTool {
 
     private final TranslationWorld world = new TranslationWorld();
     private final BuildTranslationXsltTool tool = world.buildTool();
+    // The build's source notes document, once confirmedNotes made it.
+    private String notesUuid;
 
     @BeforeEach
     void setUp() {
@@ -645,6 +647,52 @@ class TestBuildTranslationXsltTool {
                 .startsWith("confirmed event type Authenticate-Logon (new session) (recognised by action = login, 4 "
                             + "sample records): the user confirmed Authenticate, Action Other, TypeId "
                             + "Authenticate-Logon, but rule 'logon' makes it Authenticate, Action Logon."));
+    }
+
+    @Test
+    void withoutFormsTheTwoReviewsAreEachShownOnceNotInTurnForEver() {
+        // Lane 5b's report: both reviews take the one reviewed argument; without forms the confirmed-changed review,
+        // passed, kept nothing, so the Unknown review's id brought it back, and the two were asked in turn for up
+        // to 40 rounds.
+        confirmedStatusAsLogoff();
+        final Map<String, Object> kept = keptAsUnknown();
+        final List<Object> reviewIds = new ArrayList<>();
+        Map<String, Object> reply = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
+                "sample", SAMPLE));
+        for (int round = 0; round < 6 && "needs_review".equals(reply.get("status")); round++) {
+            reviewIds.add(reply.get("review_id"));
+            reply = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N", "sample", SAMPLE,
+                    "reviewed", reply.get("review_id")));
+        }
+
+        assertThat(reviewIds).hasSize(2).doesNotHaveDuplicates();
+        // The Unknown agreement is a confirmation, given only in a form: refused, saying no form can be shown.
+        assertThat(reply).as(String.valueOf(reply)).containsKey("error").doesNotContainKey("saved");
+    }
+
+    @Test
+    void withoutFormsAConfirmedChangeReviewedIsKeptForWhatItShowedOnly() {
+        // Kept as passed is the table shown: what the user confirmed changing since, its table is shown afresh.
+        confirmedStatusAsLogoff();
+        final Map<String, Object> kept = keptAsUnknown();
+        final Map<String, Object> first = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
+                "sample", SAMPLE));
+        final Map<String, Object> unknown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name",
+                "N", "sample", SAMPLE, "reviewed", first.get("review_id")));
+        assertThat((String) unknown.get("show_user")).startsWith("**Records to translate as Unknown events**");
+
+        confirmedNotes(confirmedType("Authenticate-Logoff", "status check", "A user logged off", "status", "Other"));
+        final Map<String, Object> changed = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name",
+                "N", "sample", SAMPLE, "reviewed", unknown.get("review_id")));
+
+        assertThat(changed).containsEntry("status", "needs_review");
+        assertThat(changed.get("review_id")).isNotIn(first.get("review_id"), unknown.get("review_id"));
+        assertThat((String) changed.get("show_user")).startsWith("**Event types you confirmed that this mapping "
+                                                                 + "translates otherwise**")
+                .contains("Action Other");
+        // Another target (another XSLT's name) has had no review: shown to it too.
+        assertThat(world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N2", "sample", SAMPLE,
+                "reviewed", unknown.get("review_id")))).containsEntry("status", "needs_review");
     }
 
     @Test
@@ -1930,8 +1978,12 @@ class TestBuildTranslationXsltTool {
         block.put("fields", List.of());
         block.put("event_types", List.of(type));
         block.put("catch_all", Map.of("status", "confirmed"));
-        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
-        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
+        // One notes document, its catalogue replaced when confirmed again.
+        if (notesUuid == null) {
+            notesUuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        }
+        world.world.docs.put(notesUuid, DocumentationDoc.builder().uuid(notesUuid).name("Acme - Source notes")
+                .version("v0")
                 .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n")
                 .build());
     }

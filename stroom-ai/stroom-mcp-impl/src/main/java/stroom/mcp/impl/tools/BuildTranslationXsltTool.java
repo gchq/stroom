@@ -159,6 +159,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private static final String FOLLOW_CONFIRMED = "Follow what I confirmed";
     // The block the user's answer to that form is kept in for the session, by the form's id (its review_id).
     private static final String CONFIRMED_ANSWERED = "confirmed event types answered";
+    // The confirmed-changed reviews shown where no form could ask the user, by review id.
+    private static final String CONFIRMED_REVIEWED = "confirmed event types reviewed";
     // The most characters of the user's words quoted back to them in a form.
     private static final int MOST_WORDS_QUOTED = 300;
     private static final int DEFAULT_RECORDS = 50;
@@ -1783,10 +1785,12 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String shown = ConfirmedEventTypes.markdown(asking, records);
         final String formId = Consent.reviewId(shown);
         final String earlier = UnsavedChoices.recalled(context, request.target(), CONFIRMED_ANSWERED).get(formId);
+        final boolean reviewedBefore = UnsavedChoices.recalled(context, request.target(), CONFIRMED_REVIEWED)
+                .containsKey(formId);
         final Optional<String> answer;
         if (earlier != null) {
             answer = answeredBefore(call, context, asking, earlier);
-        } else if (!Consent.wasReviewed(request.reviewed(), shown)) {
+        } else if (!reviewedBefore && !Consent.wasReviewed(request.reviewed(), shown)) {
             final Map<String, Object> review = new LinkedHashMap<>();
             review.put("status", "needs_review");
             review.put("show_user", shown);
@@ -1804,6 +1808,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     "Keep the mapping's change, or follow what you confirmed", List.of(KEEP_CHANGE, FOLLOW_CONFIRMED));
         }
         if (answer.isEmpty()) {
+            // No form to show: the review, its id come back, is kept as passed, so the next review's id (the one
+            // reviewed argument) doesn't bring this one back (seen: the two asked in turn for 40 rounds).
+            UnsavedChoices.remember(context, request.target(), CONFIRMED_REVIEWED, Map.of(formId, "shown"));
             return Optional.empty();
         }
         final String given = answer.get();
