@@ -61,7 +61,7 @@ class TestIndexPlanRedraft {
         final Set<String> proposedBefore = Set.of("@StreamId", "EventTime/TimeCreated", USER, HOST, PORT, FILE);
 
         final IndexPlanRedraft.Redrafted redrafted = IndexPlanRedraft.redraft(LATEST, fresh, proposedBefore,
-                readNow(USER, HOST, FILE, SESSION, "EventTime/TimeCreated"));
+                readNow(USER, HOST, FILE, SESSION, "EventTime/TimeCreated"), List.of());
 
         final FieldPlan plan = redrafted.plan();
         assertThat(plan.fields()).extracting(PlannedField::name)
@@ -86,7 +86,7 @@ class TestIndexPlanRedraft {
         final FieldPlan fresh = fresh(PlannedField.of("host.name", "keyword", HOST));
 
         final IndexPlanRedraft.Redrafted redrafted = IndexPlanRedraft.redraft(LATEST, fresh, null,
-                readNow(USER, HOST, FILE, PORT, "EventTime/TimeCreated"));
+                readNow(USER, HOST, FILE, PORT, "EventTime/TimeCreated"), List.of());
 
         assertThat(redrafted.added()).containsExactly("host.name <- " + HOST);
         assertThat(redrafted.removed()).isEmpty();
@@ -98,7 +98,7 @@ class TestIndexPlanRedraft {
         final FieldPlan fresh = fresh(PlannedField.of("acme.login_name", "keyword", SESSION));
 
         final IndexPlanRedraft.Redrafted redrafted = IndexPlanRedraft.redraft(LATEST, fresh, Set.of(),
-                readNow(USER, FILE, PORT, SESSION, "EventTime/TimeCreated"));
+                readNow(USER, FILE, PORT, SESSION, "EventTime/TimeCreated"), List.of());
 
         assertThat(redrafted.added()).isEmpty();
         assertThat(redrafted.nameTaken()).containsExactly("acme.login_name <- " + SESSION);
@@ -114,11 +114,33 @@ class TestIndexPlanRedraft {
                 PlannedField.of("acme.login_name", "keyword", USER)));
 
         final IndexPlanRedraft.Redrafted redrafted = IndexPlanRedraft.redraft(latest, fresh(), Set.of(),
-                source -> false);
+                source -> false, List.of());
 
         assertThat(redrafted.plan().fields()).extracting(PlannedField::name)
                 .containsExactly("StreamId", "labels.site", "@timestamp");
         assertThat(redrafted.removed()).containsExactly("acme.login_name <- " + USER);
+    }
+
+    @Test
+    void aNamespaceGivenWithTheCallReplacesTheLatestPlansAndItsFieldsAreRenamedUnderIt() {
+        // Eval case 142: the user's new custom namespace given as the plan is drafted again.
+        final FieldPlan fresh = fresh(PlannedField.of("vendor.login_name", "keyword", USER))
+                .withConvention("ecs", List.of("vendor"));
+
+        final IndexPlanRedraft.Redrafted redrafted = IndexPlanRedraft.redraft(LATEST, fresh, Set.of(USER),
+                readNow(USER, FILE, PORT, "EventTime/TimeCreated"), List.of("vendor"));
+
+        assertThat(redrafted.plan().fields()).extracting(PlannedField::name).contains("vendor.login_name")
+                .doesNotContain("acme.login_name");
+        // Its type, the user's, kept.
+        assertThat(redrafted.plan().fields()).filteredOn(field -> "vendor.login_name".equals(field.name()))
+                .singleElement().extracting(PlannedField::type).isEqualTo("text");
+        assertThat(redrafted.plan().customNamespaces()).containsExactly("vendor");
+        assertThat(redrafted.renamed()).containsExactly("acme.login_name -> vendor.login_name");
+        assertThat(redrafted.said()).containsKey("renamed");
+        // The same namespace given again: nothing renamed.
+        assertThat(IndexPlanRedraft.redraft(LATEST, fresh, Set.of(USER), readNow(USER, FILE, PORT,
+                "EventTime/TimeCreated"), List.of("acme")).renamed()).isEmpty();
     }
 
     @Test

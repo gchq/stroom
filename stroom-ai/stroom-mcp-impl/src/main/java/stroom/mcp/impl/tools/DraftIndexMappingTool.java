@@ -712,7 +712,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final Optional<IndexPlanRedraft.Redrafted> redrafted = plans.latestBehindMapping(build, indexName)
                 .map(latest -> IndexPlanRedraft.redraft(latest, fresh, plans.proposedBefore(build, indexName),
                         source -> written.test(source) || NullSafe.getOrElse(FieldPlans.populationOf(source,
-                                withNames), share -> share > 0, false)));
+                                withNames), share -> share > 0, false),
+                        ToolArgs.strings(call, CUSTOM_NAMESPACES_ARG)));
         if (redrafted.isPresent()) {
             plan = plans.withCardinality(redrafted.get().plan());
         }

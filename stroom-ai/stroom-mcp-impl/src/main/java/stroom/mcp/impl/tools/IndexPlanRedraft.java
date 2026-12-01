@@ -33,6 +33,10 @@ import java.util.function.Predicate;
 /// transforms of its fields, the fields they left out, drop_when, stand-ins), with the fields the new mapping writes
 /// that it has none for added from the fresh draft and those whose source the mapping no longer writes removed.
 ///
+/// Custom namespaces given with the call are the user's choice now and stand over the latest plan's: a field the
+/// latest plan names under a namespace they replace is renamed under the first one given (`netscaler.x` to
+/// `citrix_adc.x`).
+///
 /// A field of the fresh draft is one the user left out when the draft the latest plan grew from proposed its source
 /// too: it stays out. Without that earlier proposal (a plan kept before it was), every field the latest plan lacks
 /// is added, and said.
@@ -46,16 +50,27 @@ final class IndexPlanRedraft {
     /// @param fresh          The plan drafted afresh over the current Events.
     /// @param proposedBefore The sources the draft the latest plan grew from proposed, or null when not kept.
     /// @param readNow        Whether the current Events, or the translation that writes them, have a source path.
+    /// @param givenNamespaces The custom namespaces given with the call; empty for none.
     /// @return The latest plan with the fields added and removed, and which.
     static Redrafted redraft(final FieldPlan latest,
                              final FieldPlan fresh,
                              final Set<String> proposedBefore,
-                             final Predicate<String> readNow) {
+                             final Predicate<String> readNow,
+                             final List<String> givenNamespaces) {
+        final List<String> replaced = new ArrayList<>(latest.customNamespaces());
+        replaced.removeAll(givenNamespaces);
         final List<PlannedField> fields = new ArrayList<>();
         final List<String> removed = new ArrayList<>();
+        final List<String> renamed = new ArrayList<>();
         for (final PlannedField field : latest.fields()) {
             if (stillRead(latest, field, readNow)) {
-                fields.add(field);
+                final PlannedField named = givenNamespaces.isEmpty()
+                        ? field
+                        : underGiven(field, replaced, givenNamespaces.getFirst());
+                if (!named.name().equals(field.name())) {
+                    renamed.add(field.name() + " -> " + named.name());
+                }
+                fields.add(named);
             } else {
                 removed.add(said(field));
             }
@@ -80,6 +95,9 @@ final class IndexPlanRedraft {
             }
         }
         final Set<String> namespaces = new LinkedHashSet<>(latest.customNamespaces());
+        namespaces.removeAll(replaced.isEmpty() || givenNamespaces.isEmpty()
+                ? List.of()
+                : replaced);
         namespaces.addAll(fresh.customNamespaces());
         final Map<String, String> standIns = new LinkedHashMap<>(fresh.standIns());
         standIns.putAll(latest.standIns());
@@ -87,7 +105,21 @@ final class IndexPlanRedraft {
                 .withConvention(latest.convention(), List.copyOf(namespaces))
                 .withStandIns(standIns)
                 .withEventsNamespace(fresh.eventsNamespace());
-        return new Redrafted(plan, added, removed, leftOut, nameTaken);
+        return new Redrafted(plan, added, removed, leftOut, nameTaken, renamed);
+    }
+
+    // The field renamed under the namespace given where its name is under one replaced.
+    private static PlannedField underGiven(final PlannedField field,
+                                           final List<String> replaced,
+                                           final String given) {
+        for (final String old : replaced) {
+            if (field.name().startsWith(old + ".")) {
+                return new PlannedField(given + field.name().substring(old.length()), field.type(), field.source(),
+                        field.description(), field.transform(), field.multiple(), field.items(), field.distinctBy(),
+                        field.constant());
+            }
+        }
+        return field;
     }
 
     /// @param plan A plan.
@@ -125,11 +157,13 @@ final class IndexPlanRedraft {
     /// @param removed   The fields removed, whose source the mapping no longer writes.
     /// @param leftOut   Fields of the fresh draft the user left out before, still left out.
     /// @param nameTaken Fields of the fresh draft not added, as a field of the latest plan has the name.
+    /// @param renamed   Fields of the latest plan renamed under a namespace given, as `old -> new`.
     record Redrafted(FieldPlan plan,
                      List<String> added,
                      List<String> removed,
                      List<String> leftOut,
-                     List<String> nameTaken) {
+                     List<String> nameTaken,
+                     List<String> renamed) {
 
         /// @return What the reply says of it.
         Map<String, Object> said() {
@@ -144,6 +178,9 @@ final class IndexPlanRedraft {
             }
             if (!nameTaken.isEmpty()) {
                 out.put("not_added_name_taken", nameTaken);
+            }
+            if (!renamed.isEmpty()) {
+                out.put("renamed", renamed);
             }
             return out;
         }
