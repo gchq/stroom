@@ -166,14 +166,16 @@ public final class XsltGenerator {
                                            + "$parsed/*)) else $parsed\"/><xsl:catch/></xsl:try></xsl:if>"
                                            + "</xsl:function>";
     /// XML held in a field, read safely: an empty value, or one that isn't XML, gives nothing rather than stopping
-    /// the pipeline.
+    /// the pipeline. Fragments with no single root (`<A>1</A><B>2</B>`) are read as fragments (parse-xml-fragment),
+    /// each at the top of the document, as the tools read them.
     public static final String SAFE_XML = "<xsl:function xmlns:xsl=\"" + XmlTrees.XSL + "\" xmlns:mcp=\""
                                           + MappingFacts.MCP_NS + "\" name=\"mcp:parse-xml\" as=\"node()?\">"
                                           + "<xsl:param name=\"text\" as=\"item()*\"/>"
                                           + "<xsl:variable name=\"xml\" select=\"string(($text)[1])\"/>"
                                           + "<xsl:if test=\"starts-with(normalize-space($xml), '&lt;')\"><xsl:try>"
-                                          + "<xsl:sequence select=\"parse-xml($xml)\"/><xsl:catch/></xsl:try>"
-                                          + "</xsl:if></xsl:function>";
+                                          + "<xsl:sequence select=\"parse-xml($xml)\"/><xsl:catch><xsl:try>"
+                                          + "<xsl:sequence select=\"parse-xml-fragment($xml)\"/><xsl:catch/>"
+                                          + "</xsl:try></xsl:catch></xsl:try></xsl:if></xsl:function>";
 
     private static final String XSL = XmlTrees.XSL;
     private static final Map<String, String> DEFAULT_ROOT = Map.of("data_splitter", "records", "json", "/",
@@ -699,8 +701,13 @@ public final class XsltGenerator {
             declareParts(ex);
             return XPathText.groupText("$" + partsName(ex), found.nr());
         }
-        final String xmlHeld = xpath == null
-                ? longestPrefix(m.xmlFields(), fieldName, "/")
+        // The innermost held field the name is read through, of either kind: JSON held in an element of held XML is
+        // read through the XML first (seen in the probe of 2026-12-01: a key of JSON in held XML read as an XML step).
+        final MappingFacts.HeldField innermost = xpath == null
+                ? MappingFacts.heldField(m.jsonFields(), m.xmlFields(), fieldName)
+                : null;
+        final String xmlHeld = innermost != null && innermost.xml()
+                ? innermost.field()
                 : null;
         if (xmlHeld != null) {
             // A path into the XML a field holds, read through the guarded helper (an empty field, or one that isn't
@@ -708,8 +715,8 @@ public final class XsltGenerator {
             final String base = source(xmlHeld, null, inputScope);
             return "mcp:parse-xml((" + base + ")[1])" + XPathText.xmlSteps(fieldName.substring(xmlHeld.length()));
         }
-        final String held = xpath == null
-                ? MappingFacts.heldJsonField(m.jsonFields(), fieldName)
+        final String held = innermost != null && !innermost.xml()
+                ? innermost.field()
                 : null;
         if (held != null) {
             // A key of the JSON a field holds: read through the guarded helper, so an empty field, or one that isn't
@@ -735,16 +742,6 @@ public final class XsltGenerator {
                     : "$record/" + selector;
         }
         return selector;
-    }
-
-    // The longest of the fields that the field name starts with, then the separator.
-    private static String longestPrefix(final List<String> fields, final String fieldName, final String separator) {
-        if (fieldName == null || fieldName.isEmpty()) {
-            return null;
-        }
-        final List<String> sorted = new ArrayList<>(fields);
-        sorted.sort(Comparator.comparingInt(String::length).reversed());
-        return sorted.stream().filter(field -> fieldName.startsWith(field + separator)).findFirst().orElse(null);
     }
 
     // The nodes an input has several of: a JSON array's members, else the input's own nodes.
@@ -1038,10 +1035,14 @@ public final class XsltGenerator {
     // array: not an xpath, a derived field, an item's or a path into held XML.
     private boolean isJsonField(final Condition c) {
         if (c.field() == null || c.xpath() != null || derived.containsKey(c.field())
-            || ITEM_SCOPE.equals(c.scope()) || longestPrefix(m.xmlFields(), c.field(), "/") != null) {
+            || ITEM_SCOPE.equals(c.scope())) {
             return false;
         }
-        return "json".equals(m.input()) || MappingFacts.heldJsonField(m.jsonFields(), c.field()) != null;
+        // Read through the innermost held field, of either kind: a key of JSON held in an element of held XML is JSON.
+        final MappingFacts.HeldField held = MappingFacts.heldField(m.jsonFields(), m.xmlFields(), c.field());
+        return held == null
+                ? "json".equals(m.input())
+                : !held.xml();
     }
 
     // A condition's test of the input's value (all but present), before any not; null for present.

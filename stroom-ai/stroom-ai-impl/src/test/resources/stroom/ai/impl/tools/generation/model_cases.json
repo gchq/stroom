@@ -7163,7 +7163,7 @@
     "msg": "Value error, 'EventDetail/Authenticate/Data': field 'lower(x)' is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself.",
     "input": {
      "path": "EventDetail/Authenticate/Data",
-     "data_name": "lower(x)",
+     "data_name": "lower_x",
      "field": "lower(x)"
     }
    }

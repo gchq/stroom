@@ -146,12 +146,12 @@
      {
       "path": "EventDetail/Authenticate/Data",
       "field": "System/Provider/@Name",
-      "data_name": "System/Provider/@Name"
+      "data_name": "Name"
      },
      {
       "path": "EventDetail/Authenticate/Data",
       "field": "System/EventID",
-      "data_name": "System/EventID"
+      "data_name": "EventID"
      },
      {
       "path": "EventDetail/Authenticate/Data",
@@ -204,12 +204,12 @@
      {
       "path": "EventDetail/Authenticate/Data",
       "field": "System/Provider/@Name",
-      "data_name": "System/Provider/@Name"
+      "data_name": "Name"
      },
      {
       "path": "EventDetail/Authenticate/Data",
       "field": "System/EventID",
-      "data_name": "System/EventID"
+      "data_name": "EventID"
      },
      {
       "path": "EventDetail/Authenticate/Data",
@@ -250,12 +250,12 @@
      {
       "path": "EventDetail/Unknown/Data",
       "field": "System/Provider/@Name",
-      "data_name": "System/Provider/@Name"
+      "data_name": "Name"
      },
      {
       "path": "EventDetail/Unknown/Data",
       "field": "System/EventID",
-      "data_name": "System/EventID"
+      "data_name": "EventID"
      },
      {
       "path": "EventDetail/Unknown/Data",
@@ -296,12 +296,12 @@
      {
       "path": "EventDetail/Unknown/Data",
       "field": "System/Provider/@Name",
-      "data_name": "System/Provider/@Name"
+      "data_name": "Name"
      },
      {
       "path": "EventDetail/Unknown/Data",
       "field": "System/EventID",
-      "data_name": "System/EventID"
+      "data_name": "EventID"
      },
      {
       "path": "EventDetail/Unknown/Data",
@@ -357,8 +357,8 @@
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
-     "EventDetail/Authenticate/Data[System/EventID]",
-     "EventDetail/Authenticate/Data[System/Provider/@Name]",
+     "EventDetail/Authenticate/Data[EventID]",
+     "EventDetail/Authenticate/Data[Name]",
      "EventDetail/Authenticate/Data[by_user]",
      "EventDetail/Authenticate/Data[client]",
      "EventDetail/Authenticate/Data[item_id]",
@@ -384,8 +384,8 @@
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
-     "EventDetail/Authenticate/Data[System/EventID]",
-     "EventDetail/Authenticate/Data[System/Provider/@Name]",
+     "EventDetail/Authenticate/Data[EventID]",
+     "EventDetail/Authenticate/Data[Name]",
      "EventDetail/Authenticate/Data[by_user]",
      "EventDetail/Authenticate/Data[client]",
      "EventDetail/Authenticate/Data[item_id]",
@@ -410,8 +410,8 @@
     ],
     "fields": [
      "EventDetail/TypeId",
-     "EventDetail/Unknown/Data[System/EventID]",
-     "EventDetail/Unknown/Data[System/Provider/@Name]",
+     "EventDetail/Unknown/Data[EventID]",
+     "EventDetail/Unknown/Data[Name]",
      "EventDetail/Unknown/Data[action]",
      "EventDetail/Unknown/Data[by_user]",
      "EventDetail/Unknown/Data[client]",
@@ -433,8 +433,8 @@
     "when": "every record",
     "fields": [
      "EventDetail/TypeId",
-     "EventDetail/Unknown/Data[System/EventID]",
-     "EventDetail/Unknown/Data[System/Provider/@Name]",
+     "EventDetail/Unknown/Data[EventID]",
+     "EventDetail/Unknown/Data[Name]",
      "EventDetail/Unknown/Data[action]",
      "EventDetail/Unknown/Data[by_user]",
      "EventDetail/Unknown/Data[client]",

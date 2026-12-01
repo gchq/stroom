@@ -294,12 +294,14 @@ public final class HeldMarkup {
         return out;
     }
 
+    // The XML as the one reader reads it (XmlFields.held): its root, or the root fragments with no single root are
+    // read in.
     private static XmlTree.Element parsed(final String text) {
-        try {
-            return XmlTree.parse(ToolText.strip(text));
-        } catch (final XmlTree.XmlException e) {
-            return null;
-        }
+        return XmlFields.held(text)
+                .map(held -> held.fragments()
+                        ? held.tops().getFirst().parent()
+                        : held.tops().getFirst())
+                .orElse(null);
     }
 
     // The field's first distinct values, white space made single spaces, each cut.

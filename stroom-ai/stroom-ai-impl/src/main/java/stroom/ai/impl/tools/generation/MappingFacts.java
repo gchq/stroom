@@ -447,6 +447,47 @@ public final class MappingFacts {
         return Map.copyOf(out);
     }
 
+    /// The innermost held field a field is read through, of either kind (decided by the user 2026-12-01: held values
+    /// read to a fixed point, JSON in XML in JSON...): the longer of the json_fields and xml_fields it is below.
+    ///
+    /// @param jsonFields The mapping's json_fields.
+    /// @param xmlFields  The mapping's xml_fields.
+    /// @param fieldName  A field's name.
+    /// @return The held field and its kind, or null for a field no held field holds.
+    public static HeldField heldField(final List<String> jsonFields,
+                                      final List<String> xmlFields,
+                                      final String fieldName) {
+        final String xml = heldXmlField(xmlFields, fieldName);
+        final String json = heldJsonField(jsonFields, fieldName);
+        if (xml != null && (json == null || xml.length() > json.length())) {
+            return new HeldField(xml, true);
+        }
+        return json == null
+                ? null
+                : new HeldField(json, false);
+    }
+
+    /// What a field of a mapping is (the registry of a record's fields: a lane of 2026-12-01 reads list and pair
+    /// shapes per kind from it).
+    ///
+    /// @param mapping   The mapping.
+    /// @param fieldName A field's name.
+    /// @return Its kind: a key of the record's own JSON, a key of JSON a field holds, a node of the record's own XML,
+    /// a node of XML a field holds, or a field of another input (a Data Splitter's name).
+    public static FieldKind fieldKind(final TranslationMapping mapping, final String fieldName) {
+        final HeldField held = heldField(mapping.jsonFields(), mapping.xmlFields(), fieldName);
+        if (held != null) {
+            return held.xml()
+                    ? FieldKind.HELD_XML_NODE
+                    : FieldKind.HELD_JSON_KEY;
+        }
+        return switch (mapping.input()) {
+            case "json" -> FieldKind.JSON_KEY;
+            case "xml", "xml_fragments" -> FieldKind.XML_NODE;
+            default -> FieldKind.FIELD;
+        };
+    }
+
     /// @param xmlFields The mapping's xml_fields.
     /// @param fieldName A field's name.
     /// @return The longest of the xml_fields the field is a path into (the field, then `/`), or null.
@@ -571,5 +612,32 @@ public final class MappingFacts {
             case "json" -> "http://www.w3.org/2013/XSL/json";
             default -> mapping.xmlNamespace();
         };
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A held field a field is read through.
+    ///
+    /// @param field The held field (one of the json_fields or xml_fields).
+    /// @param xml   Whether it holds XML, else JSON.
+    public record HeldField(String field, boolean xml) {
+
+    }
+
+
+    /// What a mapping's field is.
+    public enum FieldKind {
+        /// A key of the record's own JSON (`event.user`).
+        JSON_KEY,
+        /// A key of JSON a field holds (`payload.user`, payload in json_fields).
+        HELD_JSON_KEY,
+        /// A node of the record's own XML (`EventData/Data[@Name='TargetUserName']`).
+        XML_NODE,
+        /// A node of XML a field holds (`payload/Root/User`, payload in xml_fields).
+        HELD_XML_NODE,
+        /// A field of another input: a Data Splitter's name, an extracted value.
+        FIELD
     }
 }

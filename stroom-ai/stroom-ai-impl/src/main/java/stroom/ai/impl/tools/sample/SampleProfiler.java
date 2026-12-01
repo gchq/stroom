@@ -468,21 +468,6 @@ public final class SampleProfiler {
                         "mapping", map("input", "xml_fragments", "xml_namespace", effective, "record", record)));
     }
 
-    // A record's leaf texts by element name, and its attributes as name@attribute.
-    private static Map<String, Object> xmlRecordFields(final XmlTree.Element record) {
-        final Map<String, Object> out = new LinkedHashMap<>();
-        for (final XmlTree.Element node : record.iter()) {
-            for (final XmlTree.Attribute attribute : node.attributes) {
-                out.put(node.localName + "@" + attribute.localName(), attribute.value());
-            }
-            // Its leading and trailing spaces kept, as Stroom's XML parser keeps them (TestE2eAwkwardCharacters).
-            if (node.isLeaf() && !ToolText.isBlank(node.text())) {
-                out.put(node.localName, node.text());
-            }
-        }
-        return out;
-    }
-
     private static Map<String, Integer> localNames(final List<XmlTree.Element> elements) {
         final Map<String, Integer> counts = new LinkedHashMap<>();
         elements.forEach(element -> counts.merge(element.localName, 1, Integer::sum));
@@ -504,12 +489,10 @@ public final class SampleProfiler {
         return best;
     }
 
+    // The records' fields as the draft and the checks name them ([XmlFields]): one path a node, siblings keyed by the
+    // attribute telling them apart over the records profiled.
     private static List<Map<String, Object>> xmlFieldsOf(final List<XmlTree.Element> records, final int most) {
-        final List<Map<String, Object>> fields = new ArrayList<>();
-        for (final XmlTree.Element record : records.subList(0, Math.min(most, records.size()))) {
-            fields.add(xmlRecordFields(record));
-        }
-        return fields;
+        return XmlFields.flats(records.subList(0, Math.min(most, records.size())));
     }
 
     // --------------------------------------------------------------------------------
@@ -689,8 +672,9 @@ public final class SampleProfiler {
         });
     }
 
-    // A field's value put, kept beside those it already has (a repeated key's): its values a Repeated.
-    private static void putRepeated(final Map<String, Object> out, final String name, final Object value) {
+    // A field's value put, kept beside those it already has (a repeated key's, or repeated XML siblings'): its values a
+    // Repeated.
+    static void putRepeated(final Map<String, Object> out, final String name, final Object value) {
         if (!out.containsKey(name)) {
             out.put(name, value);
             return;

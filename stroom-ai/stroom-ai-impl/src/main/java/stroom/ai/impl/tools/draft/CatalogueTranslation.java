@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.catalogue.Placement;
 import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.generation.Condition;
+import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.ListChange;
 import stroom.ai.impl.tools.generation.MappingFacts;
@@ -98,6 +99,8 @@ final class CatalogueTranslation {
 
     private final Map<String, Object> mapping;
     private final List<String> names;
+    // Each field's Data Name, worked out when first asked for.
+    private Map<String, String> dataNames;
     private final Map<String, List<String>> values;
     private final Catalogue catalogue;
     private final List<Map<String, Object>> detailFields;
@@ -310,6 +313,15 @@ final class CatalogueTranslation {
     /// @return The Data name the vendor's code in it is written under: its last segment (`System/EventID` is
     /// `EventID`, `event.logger_name` is `logger_name`, `@id` is `id`; a key in brackets as written). A Data
     /// Splitter's field is named as it is.
+    // The Name of a field's Data: the item it holds, told apart from another field's of the same item name over the
+    // records' fields (decided by the user 2026-12-01: never a path).
+    private String dataName(final String field) {
+        if (dataNames == null) {
+            dataNames = DataNames.itemNames(names);
+        }
+        return dataNames.getOrDefault(field, DataNames.itemName(field));
+    }
+
     static String vendorCodeName(final String fieldName, final boolean jsonKeys) {
         return VendorCode.dataName(fieldName, jsonKeys);
     }
@@ -633,7 +645,7 @@ final class CatalogueTranslation {
         way.names().stream().filter(name -> !leftOver.contains(name)).forEach(leftOver::add);
         for (final String name : leftOver) {
             if (!read.contains(name) && !emptyEverywhere(name)) {
-                fields.add(entry(PATH, prefix + "Data", DATA_NAME, name, FIELD, name));
+                fields.add(entry(PATH, prefix + "Data", DATA_NAME, dataName(name), FIELD, name));
                 read.add(name);
             }
         }
@@ -646,7 +658,7 @@ final class CatalogueTranslation {
             for (final String kept : placement.reads(heldJson())) {
                 if (field(kept) != null && fields.stream()
                         .noneMatch(field -> kept.equals(field.get(FIELD)) && field.get(DATA_NAME) != null)) {
-                    fields.add(entry(PATH, prefix + "Data", DATA_NAME, kept, FIELD, kept));
+                    fields.add(entry(PATH, prefix + "Data", DATA_NAME, dataName(kept), FIELD, kept));
                 }
             }
         }
@@ -682,14 +694,14 @@ final class CatalogueTranslation {
         for (final String name : names) {
             if (!inCommon.contains(name) && !notMapped.contains(name) && !NullSafe.isEmptyCollection(values.get(name))
                 && !emptyEverywhere(name)) {
-                fields.add(entry(PATH, data, DATA_NAME, name, FIELD, name));
+                fields.add(entry(PATH, data, DATA_NAME, dataName(name), FIELD, name));
             }
         }
         if (fields.size() == fixed && !names.isEmpty() && UNKNOWN.equals(detail)) {
             // Every field read in common: an Unknown with no Data has no action element's content.
             final String first = names.stream().filter(name -> !notMapped.contains(name)).findFirst()
                     .orElse(names.getFirst());
-            fields.add(entry(PATH, data, DATA_NAME, first, FIELD, first));
+            fields.add(entry(PATH, data, DATA_NAME, dataName(first), FIELD, first));
         }
         final Map<String, Object> rule = new LinkedHashMap<>();
         rule.put(NAME, catchAllName);

@@ -41,6 +41,8 @@ public final class XPathText {
     public static final List<String> FUNCTION_TRANSFORMS = List.of("strip_domain", "domain", "digits");
 
     // The control characters no XML 1.0 text holds.
+    // A predicate's attribute, with or without a prefix: read by local name in held XML.
+    private static final Pattern PREDICATE_ATTRIBUTE = Pattern.compile("\\[\\s*@(?:(?:[\\w.-]+|\\*):)?([\\w.-]+)");
     private static final Pattern XML_10_FORBIDDEN = Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]");
 
     private XPathText() {
@@ -386,32 +388,77 @@ public final class XPathText {
         return "substring(" + one + ", 1, " + maxLength + ")";
     }
 
-    /// @param path A path into XML held in a field (`/Envelope/Body/User`, `//User`, `/Login/@id`).
-    /// @return It as XPath steps matched by local name, whatever the XML's namespaces.
+    /// @param path A path into XML held in a field (`/Envelope/Body/User`, `//User`, `/Login/@id`,
+    ///             `/EventData/Data[@Name='TargetUserName']`).
+    /// @return It as XPath steps matched by local name, whatever the XML's namespaces: each name's prefix (if any)
+    /// made `*:`, an attribute's (a predicate's too) `@*:`; split at slashes outside predicates and quotes.
     public static String xmlSteps(final String path) {
         final StringBuilder out = new StringBuilder();
-        String rest = path;
-        while (!rest.isEmpty()) {
-            final String separator = rest.startsWith("//")
-                    ? "//"
-                    : "/";
-            if (rest.startsWith(separator)) {
-                rest = rest.substring(separator.length());
+        int at = 0;
+        while (at < path.length()) {
+            String separator = "/";
+            if (path.startsWith("//", at)) {
+                separator = "//";
+                at += 2;
+            } else if (path.charAt(at) == '/') {
+                at++;
             }
-            final int slash = rest.indexOf('/');
-            final String step = slash < 0
-                    ? rest
-                    : rest.substring(0, slash);
-            final String after = slash < 0
-                    ? ""
-                    : rest.substring(slash + 1);
-            rest = after.isEmpty()
-                    ? ""
-                    : "/" + after;
-            out.append(separator).append(step.startsWith("@")
-                    ? "@*:" + step.substring(1)
-                    : "*:" + step);
+            final int end = stepEnd(path, at);
+            if (end > at) {
+                out.append(separator).append(localStep(path.substring(at, end)));
+            }
+            at = end;
         }
         return out.toString();
+    }
+
+    // Where a step ends: the next slash outside brackets and quotes, or the path's end.
+    private static int stepEnd(final String path, final int from) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = from; i < path.length(); i++) {
+            final char c = path.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '[') {
+                depth++;
+            } else if (c == ']') {
+                depth--;
+            } else if (c == '/' && depth == 0) {
+                return i;
+            }
+        }
+        return path.length();
+    }
+
+    // One step matched by local name: `Data[@Name='x']` as `*:Data[@*:Name='x']`, `@kind` as `@*:kind`.
+    private static String localStep(final String step) {
+        if (".".equals(step) || step.isEmpty()) {
+            return step;
+        }
+        if (step.startsWith("@")) {
+            return "@*:" + withoutPrefix(step.substring(1));
+        }
+        final int bracket = step.indexOf('[');
+        final String name = withoutPrefix(bracket < 0
+                ? step
+                : step.substring(0, bracket));
+        final String predicates = bracket < 0
+                ? ""
+                : PREDICATE_ATTRIBUTE.matcher(step.substring(bracket)).replaceAll("[@*:$1");
+        return ("*".equals(name)
+                ? "*"
+                : "*:" + name) + predicates;
+    }
+
+    private static String withoutPrefix(final String name) {
+        final int colon = name.indexOf(':');
+        return colon < 0
+                ? name
+                : name.substring(colon + 1);
     }
 }

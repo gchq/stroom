@@ -20,9 +20,13 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.sample.ToolJson;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /// The same input a rule writes to two places, one of them (or both) a Data: the event says it twice. Seen (chat
 /// 182, rule update_inboxrule): `event.Parameters`' items written as Data of `EventDetail/Update/After/Object` (the
@@ -35,7 +39,7 @@ import java.util.Map;
 /// is checked against the rule's entries too (two common entries alike would be said once per rule, so they are
 /// not). A `repeat` entry writes its field's values one by one, as a group over the field (`for_each: {array:
 /// <field>}`) does with its item: the same input.
-final class WrittenTwice {
+public final class WrittenTwice {
 
     private static final String TYPE_ID = "EventDetail/TypeId";
 
@@ -48,12 +52,34 @@ final class WrittenTwice {
     /// @return A warning for each pair of the rule's entries (or of a common entry and one of the rule's) writing
     /// the same input twice, naming the rule, the inputs, both places and the change removing one.
     static List<String> warnings(final List<FieldMapping> common, final EventRule rule) {
+        return warnings(common, rule, UnaryOperator.identity());
+    }
+
+    /// The same input written twice where two fields are one node read by two paths (decided by the user
+    /// 2026-12-01: two paths to one node are one value, written twice), as the sample shows them.
+    ///
+    /// @param common The mapping's common entries, written in every rule's events.
+    /// @param rule   A rule.
+    /// @param node   Each field as the node it reads: one name for every field reading the same node of the sample
+    ///               (`payload//User` as `payload/Root/User`), any other field itself.
+    /// @return A warning for each pair of entries writing the same node twice, as [#warnings(List, EventRule)] says
+    /// them, only where the two read it by different fields (the generator warns of the rest).
+    public static List<String> sameNodeWarnings(final List<FieldMapping> common,
+                                                final EventRule rule,
+                                                final UnaryOperator<String> node) {
+        final Set<String> said = new HashSet<>(warnings(common, rule));
+        return warnings(common, rule, node).stream().filter(warning -> !said.contains(warning)).toList();
+    }
+
+    private static List<String> warnings(final List<FieldMapping> common,
+                                         final EventRule rule,
+                                         final UnaryOperator<String> node) {
         final List<Placed> placed = new ArrayList<>();
         final List<FieldMapping> entries = new ArrayList<>(common);
         entries.addAll(rule.fields());
         for (int top = 0; top < entries.size(); top++) {
             final FieldMapping entry = entries.get(top);
-            collect(entry, top, top < common.size(), entry, "", List.of(), placed);
+            collect(entry, top, top < common.size(), entry, "", List.of(), node, placed);
         }
         // Each pair of top-level entries once, the inputs they both write listed.
         final Map<List<Integer>, List<String>> pairs = new LinkedHashMap<>();
@@ -69,9 +95,13 @@ final class WrittenTwice {
                     continue;
                 }
                 final List<Integer> pair = List.of(first.top(), second.top());
+                // One node read by two fields (2026-12-01): both named.
+                final String also = Objects.equals(first.entry().field(), second.entry().field())
+                        ? ""
+                        : " (read there as " + second.describe() + ", the same node)";
                 pairs.computeIfAbsent(pair, ignored -> new ArrayList<>()).add(first.describe() + " as "
                                                                               + first.place() + " and as "
-                                                                              + second.place());
+                                                                              + second.place() + also);
                 removed.putIfAbsent(pair, toRemove(first, second));
             }
         }
@@ -88,13 +118,14 @@ final class WrittenTwice {
                                 final FieldMapping holder,
                                 final String parent,
                                 final List<ItemSource> groups,
+                                final UnaryOperator<String> node,
                                 final List<Placed> out) {
         final String place = placeOf(entry, parent);
         if (entry.isGroup()) {
             final List<ItemSource> inner = new ArrayList<>(groups);
             inner.add(entry.group().forEach());
             for (final FieldMapping field : entry.group().fields()) {
-                collect(field, top, common, holder, place, List.copyOf(inner), out);
+                collect(field, top, common, holder, place, List.copyOf(inner), node, out);
             }
             return;
         }
@@ -102,11 +133,14 @@ final class WrittenTwice {
             // A constant is no input; a TypeId is what tells kinds apart, not a copy of what it is read from.
             return;
         }
-        final Input input = entry.repeat() && entry.field() != null && groups.isEmpty()
+        final FieldMapping read = entry.field() == null || !groups.isEmpty()
+                ? entry
+                : entry.withField(node.apply(entry.field()));
+        final Input input = read.repeat() && read.field() != null && groups.isEmpty()
                 // Each value of the field, as a group over its values reads its item.
-                ? new Input(List.of(new ItemSource(null, null, entry.field(), null, null, null)),
-                        written(entry.asGroupItem()))
-                : new Input(groups, written(entry));
+                ? new Input(List.of(new ItemSource(null, null, read.field(), null, null, null)),
+                        written(read.asGroupItem()))
+                : new Input(groups, written(read));
         out.add(new Placed(top, common, holder, input, place, entry.dataName() != null, entry));
     }
 

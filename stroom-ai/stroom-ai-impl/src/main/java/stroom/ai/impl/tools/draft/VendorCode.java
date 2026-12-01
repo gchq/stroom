@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.generation.Condition;
+import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 
 import java.util.ArrayList;
@@ -60,6 +61,10 @@ public final class VendorCode {
     /// `EventID`, `event.logger_name` is `logger_name`, `@id` is `id`; a key in brackets as written). A Data
     /// Splitter's field is named as it is.
     public static String dataName(final String fieldName, final boolean jsonKeys) {
+        if (fieldName.contains("[@") || fieldName.contains("//") || fieldName.contains("@*:")) {
+            // A path into XML: the item it holds, never the path (decided by the user 2026-12-01).
+            return DataNames.itemName(fieldName);
+        }
         String last = fieldName;
         final int slash = last.lastIndexOf('/');
         if (slash >= 0 && !last.contains("[")) {

@@ -121,7 +121,12 @@ class TestConditionParity extends XsltRuns {
         assertThat(verdicts(heldXml, equalsTo("payload//User", "bob"))).element(1).isEqualTo(false);
         assertThat(LocalCheck.sampleRecords(mapping(heldXml, List.of(equalsTo("payload//User", " bob "))),
                 heldXml.sample(), null).records().get(1)).asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsEntry("payload//User", " bob ").containsEntry("payload/Envelope/Body/User", " bob ");
+                .containsEntry("payload/Envelope/Body/User", " bob ");
+        // A keyed sibling's predicate and a fragment's path, as the XSLT reads them (before 2026-12-01: false in the
+        // tools, true in the XSLT).
+        assertThat(verdicts(heldXml, equalsTo("payload/EventData/Data[@Name='Operation']", "op3"))).element(6)
+                .isEqualTo(true);
+        assertThat(verdicts(heldXml, equalsTo("payload/UserId", "u4"))).element(7).isEqualTo(true);
 
         final Case xml = byName.get("xml input, namespaced");
         // XML by local name in the record's namespace, entities and CDATA decoded, repeated elements any.
@@ -351,13 +356,20 @@ class TestConditionParity extends XsltRuns {
                 "{\"payload\": \"<Envelope><Body><User><![CDATA[x < y]]></User></Body></Envelope>\"}",
                 "{\"payload\": \"<Envelope><Body><User>cut\"}",
                 "{\"payload\": \"<Envelope><Body><User>has<b>bold</b>text</User></Body></Envelope>\"}",
+                // Siblings keyed by an attribute, and fragments with no single root (2026-12-01 probe 1201D).
+                "{\"payload\": \"<EventData><Data Name=\\\"UserId\\\">u3</Data><Data Name=\\\"Operation\\\">op3"
+                + "</Data></EventData>\"}",
+                "{\"payload\": \"<UserId>u4</UserId><Op>op4</Op>\"}",
                 "{\"other\": 1}");
         out.add(new Case("xml held in json", Map.of("input", "json", "json_layout", "lines", "xml_fields",
                 List.of("payload")), String.join("\n", xmlHeld), TestSourceTypeReadingParity.stroomRecords(xmlHeld),
                 null, 0, xmlHeld.size(),
                 List.of("payload/Envelope/Body/User", "payload//User", "payload//User/@id",
-                        "payload/Envelope/Body/User/@id"),
-                List.of("alice", " bob ", "bob", "a & b", "second", "x < y", "hasboldtext", "u1", "u2")));
+                        "payload/Envelope/Body/User/@id", "payload/Envelope/Body/User/b",
+                        "payload/EventData/Data[@Name='Operation']", "payload//Data[@Name=\"UserId\"]",
+                        "payload/EventData/Data[2]", "payload/UserId", "payload//Op"),
+                List.of("alice", " bob ", "bob", "a & b", "second", "x < y", "hasboldtext", "u1", "u2", "bold", "u3",
+                        "op3", "u4", "op4")));
 
         final String xml = "<Events xmlns=\"urn:e\">"
                            + "<Event><Header id=\"1\"><Op>Login</Op></Header><Data Name=\"a\">x</Data>"

@@ -15,7 +15,12 @@
     <xsl:if test="starts-with(normalize-space($xml), '&lt;')">
       <xsl:try>
         <xsl:sequence select="parse-xml($xml)"/>
-        <xsl:catch/>
+        <xsl:catch>
+          <xsl:try>
+            <xsl:sequence select="parse-xml-fragment($xml)"/>
+            <xsl:catch/>
+          </xsl:try>
+        </xsl:catch>
       </xsl:try>
     </xsl:if>
   </xsl:function>

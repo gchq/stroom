@@ -97,8 +97,9 @@ final class HeldKindRecords {
                                               final Map<String, Object> mapping,
                                               final PairMatches matches) {
         final List<Object> held = new ArrayList<>(records);
-        LocalCheck.withJsonFields(held, JsonValues.strings(mapping.get("json_fields")));
-        LocalCheck.withXmlFields(held, JsonValues.strings(mapping.get("xml_fields")));
+        // Each held value read once, JSON and XML held in each other to a fixed point, as the checks read them.
+        LocalCheck.withHeldFields(held, JsonValues.strings(mapping.get("json_fields")),
+                JsonValues.strings(mapping.get("xml_fields")));
         // The draft's extractions alone, each read on its own: the rest of the draft may still be unfinished (seen in
         // chat 171: its time left for the agent to choose, the whole mapping refused, and every field the draft read
         // from NetScaler's message bodies missing from the listing).

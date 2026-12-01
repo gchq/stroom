@@ -24,6 +24,8 @@ import stroom.ai.impl.tools.generation.XPathRegex;
 import stroom.ai.impl.tools.generation.XPathText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.sample.XmlFields;
+import stroom.ai.impl.tools.sample.XmlPaths;
 import stroom.ai.impl.tools.sample.XmlTree;
 
 import java.util.ArrayList;
@@ -110,15 +112,16 @@ final class ConditionValues {
     /// @return The field's values in the record, every node's, in document order (none when it has none), as the XSLT
     /// selects them before its predicates.
     static List<String> values(final TranslationMapping mapping, final String field, final Object record) {
-        final String xmlHeld = MappingFacts.heldXmlField(mapping.xmlFields(), field);
-        if (xmlHeld != null) {
-            final List<String> base = values(mapping, xmlHeld, record);
+        // The innermost held field the field is read through, of either kind (XML held in JSON held in XML...).
+        final MappingFacts.HeldField held = MappingFacts.heldField(mapping.jsonFields(), mapping.xmlFields(), field);
+        if (held != null && held.xml()) {
+            final List<String> base = values(mapping, held.field(), record);
             return base.isEmpty()
                     ? List.of()
-                    : heldXmlValues(base.getFirst(), field.substring(xmlHeld.length()));
+                    : heldXmlValues(base.getFirst(), field.substring(held.field().length()));
         }
-        final String jsonHeld = MappingFacts.heldJsonField(mapping.jsonFields(), field);
-        if (jsonHeld != null) {
+        if (held != null) {
+            final String jsonHeld = held.field();
             final List<String> base = values(mapping, jsonHeld, record);
             return base.isEmpty()
                     ? List.of()
@@ -270,43 +273,17 @@ final class ConditionValues {
                 : text.replace("\0", "");
     }
 
-    // An XML record's values of a path (steps by name in the mapping's namespace, `@name` attributes of none,
-    // `name[@attr='value']` steps): every node's string value.
+    // An XML record's values of a path ([XmlPaths]: steps by name in the mapping's namespace, `@name` attributes of
+    // none, predicates, `//`): every node's string value.
     private static List<String> xmlValues(final TranslationMapping mapping,
                                           final XmlTree.Element record,
                                           final String path) {
         final String namespace = MappingFacts.inputNamespace(mapping);
-        List<XmlTree.Element> nodes = List.of(record);
-        final List<String> steps = new ArrayList<>();
-        for (final String step : path.split("/", -1)) {
-            if (!step.isEmpty() && !".".equals(step)) {
-                steps.add(step);
-            }
-        }
-        for (int i = 0; i < steps.size(); i++) {
-            final String step = steps.get(i);
-            if (step.startsWith("@")) {
-                if (i != steps.size() - 1) {
-                    return List.of();
-                }
-                final String name = step.substring(1);
-                return nodes.stream().map(node -> node.get(name)).filter(Objects::nonNull).toList();
-            }
-            final XmlStep parsed = XmlStep.of(step);
-            if (parsed == null) {
-                return List.of();
-            }
-            final List<XmlTree.Element> found = new ArrayList<>();
-            for (final XmlTree.Element node : nodes) {
-                for (final XmlTree.Element child : node.elements()) {
-                    if (parsed.matches(child) && inNamespace(child, namespace, mapping.input())) {
-                        found.add(child);
-                    }
-                }
-            }
-            nodes = found;
-        }
-        return nodes.stream().map(node -> String.join("", node.itertext())).toList();
+        final List<Object> nodes = XmlPaths.select(record, path,
+                element -> inNamespace(element, namespace, mapping.input()));
+        return nodes == null
+                ? List.of()
+                : XmlPaths.values(nodes);
     }
 
     // Whether an element is in the namespace an unprefixed step selects: the mapping's; for fragments, also none (the
@@ -373,102 +350,16 @@ final class ConditionValues {
         }
     }
 
-    // XML held in a field, read as mcp:parse-xml reads it, then the path from its document (`/Envelope/Body/User`,
-    // `//User`, `/Login/@id`), every step by local name: the nodes' values.
+    // XML held in a field, read as mcp:parse-xml reads it (fragments with no single root as parse-xml-fragment
+    // reads them), then the path from its document (`/Envelope/Body/User`, `//User`, `/Login/@id`,
+    // `/EventData/Data[@Name='Operation']`), every step by local name ([XmlPaths]): the nodes' values.
     private static List<String> heldXmlValues(final String text, final String path) {
         if (!normalizeSpace(text).startsWith("<")) {
             return List.of();
         }
-        final XmlTree.Element root;
-        try {
-            root = XmlTree.parse(text);
-        } catch (final XmlTree.XmlException e) {
-            return List.of();
-        }
-        // The document's node: its one child the root.
-        List<XmlTree.Element> nodes = null;
-        String rest = path;
-        while (!rest.isEmpty()) {
-            final boolean anywhere = rest.startsWith("//");
-            rest = rest.substring(anywhere
-                    ? 2
-                    : rest.startsWith("/")
-                            ? 1
-                            : 0);
-            final int slash = rest.indexOf('/');
-            final String step = slash < 0
-                    ? rest
-                    : rest.substring(0, slash);
-            rest = slash < 0
-                    ? ""
-                    : rest.substring(slash);
-            if (step.startsWith("@")) {
-                final String name = step.substring(1);
-                final List<XmlTree.Element> owners = anywhere
-                        ? below(root, nodes, true)
-                        : Objects.requireNonNullElse(nodes, List.of());
-                return rest.isEmpty()
-                        ? owners.stream().flatMap(node -> node.attrib().entrySet().stream()
-                                .filter(attribute -> localName(attribute.getKey()).equals(name))
-                                .map(Map.Entry::getValue)).toList()
-                        : List.of();
-            }
-            nodes = below(root, nodes, anywhere).stream()
-                    .filter(node -> "*".equals(step) || node.localName().equals(step))
-                    .toList();
-        }
-        return nodes == null
-                ? List.of()
-                : nodes.stream().map(node -> String.join("", node.itertext())).toList();
-    }
-
-    // The elements a step looks at: the children of the nodes (the root, for the document), or with // every element
-    // below them.
-    private static List<XmlTree.Element> below(final XmlTree.Element root,
-                                               final List<XmlTree.Element> nodes,
-                                               final boolean anywhere) {
-        if (nodes == null) {
-            return anywhere
-                    ? root.iter()
-                    : List.of(root);
-        }
-        final List<XmlTree.Element> out = new ArrayList<>();
-        for (final XmlTree.Element node : nodes) {
-            if (anywhere) {
-                node.iter().stream().filter(inner -> inner != node && !out.contains(inner)).forEach(out::add);
-            } else {
-                out.addAll(node.elements());
-            }
-        }
-        return out;
-    }
-
-    private static String localName(final String clarkName) {
-        return clarkName.startsWith("{")
-                ? clarkName.substring(clarkName.indexOf('}') + 1)
-                : clarkName;
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    // One step of an XML record's path: a name (or *), and an attribute it must have, or none.
-    private record XmlStep(String name, String attribute, String value) {
-
-        private static final Pattern STEP = Pattern.compile("^(?<name>[\\w.-]+|\\*)(?:\\[@(?<attr>[\\w.-]+)="
-                                                            + "(?<q>['\"])(?<value>.*?)\\k<q>])?$");
-
-        private static XmlStep of(final String step) {
-            final Matcher m = STEP.matcher(step);
-            return m.matches()
-                    ? new XmlStep(m.group("name"), m.group("attr"), m.group("value"))
-                    : null;
-        }
-
-        private boolean matches(final XmlTree.Element element) {
-            return ("*".equals(name) || element.localName().equals(name))
-                   && (attribute == null || value.equals(element.get(attribute)));
-        }
+        return XmlFields.held(text)
+                .map(held -> XmlPaths.selectInDocument(held.tops(), path))
+                .map(XmlPaths::values)
+                .orElse(List.of());
     }
 }

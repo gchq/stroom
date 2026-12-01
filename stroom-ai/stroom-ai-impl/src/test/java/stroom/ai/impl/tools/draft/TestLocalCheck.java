@@ -40,6 +40,12 @@ class TestLocalCheck extends DraftFixtures {
 
     private static final SplitterSpec CSV = specOf("{\"kind\": \"delimited\", \"delimiter\": \",\", "
                                                                + "\"header\": true}");
+    // A mapping reading XML held in a JSON record's payload.
+    private static final String HELD_XML = """
+            {"input": "json", "json_layout": "lines", "xml_fields": ["payload"],
+             "common": [{"path": "EventDetail/TypeId", "value": "x"}],
+             "events": [{"name": "login", "fields": [{"path": "EventDetail/Authenticate/Action",
+                                                      "value": "Logon"}]}]}""";
 
     @SuppressWarnings("unchecked")
     private static List<String> problems(final Map<String, Object> check) {
@@ -544,8 +550,14 @@ class TestLocalCheck extends DraftFixtures {
                                                       + ToolJson.dumps(payload) + "}\n", null);
         @SuppressWarnings("unchecked")
         final Map<String, Object> first = (Map<String, Object>) records.getFirst();
-        assertThat(first).containsEntry("payload//User", "alice").containsEntry("payload//Account/@id", "ACC-1")
-                .containsEntry("payload/Envelope/Body/Login/User", "alice");
+        // One path a node (decided by the user 2026-12-01): `//` is how a mapping may read one, never a field.
+        assertThat(first).containsEntry("payload/Envelope/Body/Login/User", "alice")
+                .containsEntry("payload/Envelope/Body/Login/Account/@id", "ACC-1")
+                .doesNotContainKeys("payload//User", "payload//Account/@id");
+        assertThat(LocalCheck.valueOf(first, "payload//User")).isEqualTo("alice");
+        assertThat(LocalCheck.valueOf(first, "payload//Account/@id")).isEqualTo("ACC-1");
+        assertThat(LocalCheck.checkMapping(mapping, records).get("warnings").toString())
+                .doesNotContain("payload//User");
     }
 
     @Test
@@ -563,14 +575,123 @@ class TestLocalCheck extends DraftFixtures {
         final List<Object> records = records(mapping, "{\"payload\": " + ToolJson.dumps(payload) + "}\n", null);
         @SuppressWarnings("unchecked")
         final Map<String, Object> first = (Map<String, Object>) records.getFirst();
-        assertThat(first).containsEntry("payload/Envelope/Body/User", " bob ").containsEntry("payload//User", " bob ")
+        final String body = "payload/Envelope/Body/";
+        assertThat(first).containsEntry(body + "User", " bob ")
                 // A leaf's whole text, its character references and CDATA as one.
-                .containsEntry("payload//Text", "a & b < c ")
+                .containsEntry(body + "Text", "a & b < c ")
                 // A blank leaf, like an empty one, is an empty value: its white space isn't kept.
-                .containsEntry("payload//Note", "").containsEntry("payload//Empty", "")
-                // An element holding others: its text before them, without the white space round it.
-                .containsEntry("payload//Mixed", "lead").doesNotContainKey("payload//Wrap")
-                .containsEntry("payload//Inner", "x");
+                .containsEntry(body + "Note", "").containsEntry(body + "Empty", "")
+                // Mixed content: its whole string value, as XPath's string() gives it (2026-12-01: the text before
+                // its first child only disagreed with what the XSLT writes); an element holding only elements is no
+                // field.
+                .containsEntry(body + "Mixed", " lead bold").doesNotContainKey(body + "Wrap")
+                .containsEntry(body + "Wrap/Inner", "x");
+        assertThat(LocalCheck.valueOf(first, "payload//User")).isEqualTo(" bob ");
+    }
+
+    // Held XML read by the one reader (2026-12-01 probe 1201D): a held value's paths as a record's own, its field
+    // and root before them.
+    private static Map<String, Object> heldRecord(final String mappingJson, final List<String> payloads) {
+        final TranslationMapping mapping = mapping(json(mappingJson));
+        final StringBuilder lines = new StringBuilder();
+        for (int n = 0; n < payloads.size(); n++) {
+            lines.append("{\"id\": \"").append(n).append("\", \"payload\": ").append(ToolJson.dumps(payloads.get(n)))
+                    .append("}\n");
+        }
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> first = (Map<String, Object>) records(mapping, lines.toString(), null).getFirst();
+        return first;
+    }
+
+    @Test
+    void heldXmlSiblingsAreKeyedByTheAttributeThatTellsThemApartAndEveryValueKept() {
+        final List<String> payloads = new ArrayList<>();
+        for (int n = 0; n < 3; n++) {
+            payloads.add("<EventData><Data Name=\"UserId\">user" + n + "</Data><Data Name=\"Operation\">op" + n
+                         + "</Data></EventData>");
+        }
+        final Map<String, Object> keyed = heldRecord(HELD_XML, payloads);
+        final Map<String, Object> repeated = heldRecord(HELD_XML, List.of("<Group><Member>a</Member><Member>b"
+                                                                          + "</Member></Group>"));
+
+        // Before: payload/EventData/Data held the first Data's value only, and payload/EventData/Data/@Name its Name.
+        assertThat(keyed).containsEntry("payload/EventData/Data[@Name='UserId']", "user0")
+                .containsEntry("payload/EventData/Data[@Name='Operation']", "op0")
+                .doesNotContainKeys("payload/EventData/Data", "payload/EventData/Data/@Name");
+        assertThat(repeated).containsEntry("payload/Group/Member", new ToolJson.Repeated(List.of("a", "b")));
+    }
+
+    @Test
+    void aConditionOnAKeyedHeldXmlNodeHoldsAsTheXsltTestsIt() {
+        // Before: false in the tools (no predicates in held XML), true in the XSLT.
+        final TranslationMapping mapping = mapping(json(HELD_XML));
+        final Map<String, Object> record = heldRecord(HELD_XML, List.of("<EventData><Data Name=\"UserId\">user0"
+                                                                        + "</Data><Data Name=\"Operation\">op0</Data>"
+                                                                        + "</EventData>"));
+
+        assertThat(LocalCheck.conditionValues(mapping, "payload/EventData/Data[@Name='Operation']", record, null))
+                .containsExactly("op0");
+        assertThat(LocalCheck.conditionValues(mapping, "payload//Data[@Name=\"UserId\"]", record, null))
+                .containsExactly("user0");
+    }
+
+    @Test
+    void heldXmlFragmentsAndMixedContentAreReadAsTheXsltReadsThem() {
+        final Map<String, Object> fragments = heldRecord(HELD_XML, List.of("<UserId>user0</UserId><Op>op0</Op>"));
+        final Map<String, Object> mixed = heldRecord(HELD_XML, List.of("<Root><Msg>text <b>bold</b> tail</Msg>"
+                                                                       + "</Root>"));
+        final TranslationMapping mapping = mapping(json(HELD_XML));
+
+        // Before: fragments with no single root gave no fields, and mixed content the text before its child only.
+        assertThat(fragments).containsEntry("payload/UserId", "user0").containsEntry("payload/Op", "op0");
+        assertThat(LocalCheck.conditionValues(mapping, "payload//Op", fragments, null)).containsExactly("op0");
+        assertThat(mixed).containsEntry("payload/Root/Msg", "text bold tail").containsEntry("payload/Root/Msg/b",
+                "bold");
+    }
+
+    @Test
+    void jsonHeldInAnElementOfHeldXmlIsReadToo() {
+        // Before: json_fields were read before xml_fields, so JSON inside held XML was never read.
+        final String mappingJson = """
+                {"input": "json", "json_layout": "lines", "xml_fields": ["payload"],
+                 "json_fields": ["payload/Rec/Body"],
+                 "common": [{"path": "EventSource/User/Id", "field": "payload/Rec/Body.user"},
+                            {"path": "EventDetail/TypeId", "value": "x"}],
+                 "events": [{"name": "login", "fields": [{"path": "EventDetail/Authenticate/Action",
+                                                          "value": "Logon"}]}]}""";
+        final Map<String, Object> record = heldRecord(mappingJson, List.of("<Rec><Kind>k0</Kind><Body>{\"user\": "
+                                                                           + "\"user0\"}</Body></Rec>"));
+
+        assertThat(record).containsEntry("payload/Rec/Body.user", "user0");
+        assertThat(LocalCheck.conditionValues(mapping(json(mappingJson)), "payload/Rec/Body.user", record, null))
+                .containsExactly("user0");
+    }
+
+    @Test
+    void aNodeReadByTwoPathsAndWrittenByBothIsWrittenTwice() {
+        final TranslationMapping mapping = mapping(json("""
+                {"input": "json", "json_layout": "lines", "xml_fields": ["payload"],
+                 "common": [{"path": "EventDetail/TypeId", "value": "x"}],
+                 "events": [{"name": "login", "fields": [
+                     {"path": "EventDetail/Authenticate/Action", "value": "Logon"},
+                     {"path": "EventDetail/Authenticate/Data", "data_name": "User", "field": "payload/Root/User"},
+                     {"path": "EventDetail/Authenticate/Data", "data_name": "AnyUser",
+                      "field": "payload//User"}]}]}"""));
+        final List<Object> records = records(mapping, "{\"payload\": \"<Root><User>u0</User></Root>\"}\n", null);
+
+        assertThat(warnings(LocalCheck.checkMapping(mapping, records))).anySatisfy(warning -> assertThat(warning)
+                .contains("[login] the same input is written twice").contains("'payload/Root/User'")
+                .contains("read there as 'payload//User', the same node"));
+    }
+
+    @Test
+    void aNamespacedAttributeIsAFieldByItsLocalName() {
+        // Before: `Root/Op/@{urn:x}kind`, which the generated XSLT could not compile.
+        final XmlTree.Element record = XmlTree.parse("<a:Root xmlns:a=\"urn:x\"><a:Op a:kind=\"k0\">op0</a:Op>"
+                                                     + "</a:Root>");
+
+        assertThat(LocalCheck.xmlFlat(record)).containsEntry("Op/@*:kind", "k0").containsEntry("Op", "op0");
+        assertThat(LocalCheck.xmlValue(record, "Op/@*:kind")).isEqualTo("k0");
     }
 
     @Test
@@ -588,7 +709,9 @@ class TestLocalCheck extends DraftFixtures {
                 null);
         @SuppressWarnings("unchecked")
         final Map<String, Object> first = (Map<String, Object>) records.getFirst();
-        assertThat(first).containsEntry("msg.xml//User", "alice").containsEntry("msg.xml/Event/User", "alice");
+        assertThat(first).containsEntry("msg.xml/Event/User", "alice").doesNotContainKey("msg.xml//User");
+        assertThat(LocalCheck.conditionValues(mapping, "msg.xml//User", first,
+                LocalCheck.extractedValues(mapping, first))).containsExactly("alice");
     }
 
     @Test

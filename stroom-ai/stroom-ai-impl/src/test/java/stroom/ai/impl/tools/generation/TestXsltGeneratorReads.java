@@ -18,7 +18,6 @@ package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.draft.DraftMapping;
-import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.pipeline.xml.converter.json.JSONParserFactory;
 
@@ -105,8 +104,8 @@ class TestXsltGeneratorReads extends XsltRuns {
             records.add(record(i, "headers['host']", "h" + i));
         }
         final Map<String, Object> mapping = drafted(records);
-        // The key spelt in brackets, as a key holding a dot is, so keys() reads it back whole.
-        final String name = JsonFieldNames.of(List.of("headers['host']"));
+        // The Data named by the key as it is spelt (2026-12-01: by the item, not the field's bracketed spelling).
+        final String name = "headers['host']";
         assertThat(dataNames(mapping)).as("the draft's Data").contains(name);
 
         final XmlElement event = events(mapping, records).getFirst();

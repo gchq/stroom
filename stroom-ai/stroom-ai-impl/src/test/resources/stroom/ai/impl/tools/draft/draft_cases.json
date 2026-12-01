@@ -1213,7 +1213,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "@action",
+        "data_name": "action",
         "field": "@action"
        }
       ]
@@ -1229,7 +1229,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "@action",
+        "data_name": "action",
         "field": "@action"
        }
       ]
@@ -1239,7 +1239,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "@action",
+        "data_name": "action",
         "field": "@action"
        }
       ],
@@ -1415,12 +1415,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -1436,12 +1431,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -1457,12 +1447,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -1472,12 +1457,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ],
@@ -1500,14 +1480,12 @@
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
-    "EventData/Data/@Name",
     "EventData/Data[@Name='LogonType']"
    ],
    "fields_seen": [
     "System/TimeCreated/@SystemTime",
     "System/Computer",
     "System/EventID",
-    "EventData/Data/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='IpAddress']",
     "EventData/Data[@Name='LogonType']"
@@ -5028,27 +5006,22 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetDomainName']",
+        "data_name": "TargetDomainName",
         "field": "EventData/Data[@Name='TargetDomainName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -5064,32 +5037,27 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetDomainName']",
+        "data_name": "TargetDomainName",
         "field": "EventData/Data[@Name='TargetDomainName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='FailureReason']",
+        "data_name": "FailureReason",
         "field": "EventData/Data[@Name='FailureReason']"
        }
       ]
@@ -5105,22 +5073,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='SubjectDomainName']",
+        "data_name": "SubjectDomainName",
         "field": "EventData/Data[@Name='SubjectDomainName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='PrivilegeList']",
+        "data_name": "PrivilegeList",
         "field": "EventData/Data[@Name='PrivilegeList']"
        }
       ]
@@ -5136,22 +5099,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetDomainName']",
+        "data_name": "TargetDomainName",
         "field": "EventData/Data[@Name='TargetDomainName']"
        }
       ]
@@ -5167,22 +5125,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetDomainName']",
+        "data_name": "TargetDomainName",
         "field": "EventData/Data[@Name='TargetDomainName']"
        }
       ]
@@ -5198,27 +5151,22 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetDomainName']",
+        "data_name": "TargetDomainName",
         "field": "EventData/Data[@Name='TargetDomainName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -5228,42 +5176,37 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetDomainName']",
+        "data_name": "TargetDomainName",
         "field": "EventData/Data[@Name='TargetDomainName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='SubjectDomainName']",
+        "data_name": "SubjectDomainName",
         "field": "EventData/Data[@Name='SubjectDomainName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='PrivilegeList']",
+        "data_name": "PrivilegeList",
         "field": "EventData/Data[@Name='PrivilegeList']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='FailureReason']",
+        "data_name": "FailureReason",
         "field": "EventData/Data[@Name='FailureReason']"
        }
       ],
@@ -5291,7 +5234,6 @@
    ],
    "unmapped_fields": [
     "System/Provider/@Name",
-    "EventData/Data/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='TargetDomainName']",
     "EventData/Data[@Name='LogonType']",
@@ -5304,7 +5246,6 @@
     "System/EventID",
     "System/TimeCreated/@SystemTime",
     "System/Computer",
-    "EventData/Data/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='TargetDomainName']",
     "EventData/Data[@Name='LogonType']",
@@ -7018,22 +6959,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -7049,22 +6985,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -7080,22 +7011,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        }
       ]
@@ -7111,17 +7037,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7137,22 +7058,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetServerName']",
+        "data_name": "TargetServerName",
         "field": "EventData/Data[@Name='TargetServerName']"
        }
       ]
@@ -7168,17 +7084,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='PrivilegeList']",
+        "data_name": "PrivilegeList",
         "field": "EventData/Data[@Name='PrivilegeList']"
        }
       ]
@@ -7194,22 +7105,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='NewProcessName']",
+        "data_name": "NewProcessName",
         "field": "EventData/Data[@Name='NewProcessName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='CommandLine']",
+        "data_name": "CommandLine",
         "field": "EventData/Data[@Name='CommandLine']"
        }
       ]
@@ -7225,13 +7131,8 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
        }
       ]
      },
@@ -7246,22 +7147,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='ServiceName']",
+        "data_name": "ServiceName",
         "field": "EventData/Data[@Name='ServiceName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='ServiceFileName']",
+        "data_name": "ServiceFileName",
         "field": "EventData/Data[@Name='ServiceFileName']"
        }
       ]
@@ -7277,22 +7173,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='CategoryId']",
+        "data_name": "CategoryId",
         "field": "EventData/Data[@Name='CategoryId']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='AuditPolicyChanges']",
+        "data_name": "AuditPolicyChanges",
         "field": "EventData/Data[@Name='AuditPolicyChanges']"
        }
       ]
@@ -7308,17 +7199,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7334,17 +7220,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7360,17 +7241,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7386,17 +7262,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7412,17 +7283,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7438,17 +7304,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7464,17 +7325,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
@@ -7505,17 +7361,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
@@ -7546,17 +7397,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7572,17 +7418,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
       ]
@@ -7598,13 +7439,8 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
        }
       ]
      },
@@ -7619,17 +7455,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='ShareName']",
+        "data_name": "ShareName",
         "field": "EventData/Data[@Name='ShareName']"
        }
       ]
@@ -7639,62 +7470,57 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetUserName']",
+        "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='LogonType']",
+        "data_name": "LogonType",
         "field": "EventData/Data[@Name='LogonType']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='TargetServerName']",
+        "data_name": "TargetServerName",
         "field": "EventData/Data[@Name='TargetServerName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='PrivilegeList']",
+        "data_name": "PrivilegeList",
         "field": "EventData/Data[@Name='PrivilegeList']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='NewProcessName']",
+        "data_name": "NewProcessName",
         "field": "EventData/Data[@Name='NewProcessName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='CommandLine']",
+        "data_name": "CommandLine",
         "field": "EventData/Data[@Name='CommandLine']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='ServiceName']",
+        "data_name": "ServiceName",
         "field": "EventData/Data[@Name='ServiceName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='ServiceFileName']",
+        "data_name": "ServiceFileName",
         "field": "EventData/Data[@Name='ServiceFileName']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='CategoryId']",
+        "data_name": "CategoryId",
         "field": "EventData/Data[@Name='CategoryId']"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='AuditPolicyChanges']",
+        "data_name": "AuditPolicyChanges",
         "field": "EventData/Data[@Name='AuditPolicyChanges']"
        },
        {
@@ -7714,7 +7540,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data[@Name='ShareName']",
+        "data_name": "ShareName",
         "field": "EventData/Data[@Name='ShareName']"
        }
       ],
@@ -7759,7 +7585,6 @@
    ],
    "unmapped_fields": [
     "System/Provider/@Name",
-    "EventData/Data/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='LogonType']",
     "EventData/Data[@Name='TargetServerName']",
@@ -7780,7 +7605,6 @@
     "System/EventID",
     "System/TimeCreated/@SystemTime",
     "System/Computer",
-    "EventData/Data/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='LogonType']",
     "EventData/Data[@Name='IpAddress']",
@@ -8421,42 +8245,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -8587,42 +8411,42 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -8685,42 +8509,42 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -8751,42 +8575,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -8847,42 +8671,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -8972,42 +8796,42 @@
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -9048,42 +8872,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -9146,42 +8970,42 @@
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -9222,42 +9046,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -9308,42 +9132,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -9398,42 +9222,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -9894,42 +9718,42 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -9982,42 +9806,42 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -10048,42 +9872,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -10128,42 +9952,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -10510,42 +10334,42 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -10618,42 +10442,42 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -10689,42 +10513,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -10769,42 +10593,42 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Level",
+        "data_name": "Level",
         "field": "System/Level"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Task",
+        "data_name": "Task",
         "field": "System/Task"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Opcode",
+        "data_name": "Opcode",
         "field": "System/Opcode"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Keywords",
+        "data_name": "Keywords",
         "field": "System/Keywords"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventRecordID",
+        "data_name": "EventRecordID",
         "field": "System/EventRecordID"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Channel",
+        "data_name": "Channel",
         "field": "System/Channel"
        },
        {
@@ -11844,7 +11668,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "cs(Referer)",
+        "data_name": "cs_Referer",
         "field": "cs(Referer)"
        },
        {
@@ -11864,7 +11688,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "rs(Content-Type)",
+        "data_name": "rs_Content-Type",
         "field": "rs(Content-Type)"
        },
        {
@@ -11894,7 +11718,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "cs(User-Agent)",
+        "data_name": "cs_User-Agent",
         "field": "cs(User-Agent)"
        },
        {
@@ -17485,7 +17309,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "payload/Envelope/Body/Login/Result",
+        "data_name": "Login.Result",
         "field": "payload/Envelope/Body/Login/Result"
        }
       ]
@@ -17506,12 +17330,12 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Account/@id",
+        "data_name": "GetAccount.Account.id",
         "field": "payload/Envelope/Body/GetAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Result",
+        "data_name": "GetAccount.Result",
         "field": "payload/Envelope/Body/GetAccount/Result"
        }
       ]
@@ -17532,12 +17356,12 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Account/@id",
+        "data_name": "UpdateAccount.Account.id",
         "field": "payload/Envelope/Body/UpdateAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Result",
+        "data_name": "UpdateAccount.Result",
         "field": "payload/Envelope/Body/UpdateAccount/Result"
        }
       ]
@@ -17552,27 +17376,27 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/Login/Result",
+        "data_name": "Login.Result",
         "field": "payload/Envelope/Body/Login/Result"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Account/@id",
+        "data_name": "GetAccount.Account.id",
         "field": "payload/Envelope/Body/GetAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Result",
+        "data_name": "GetAccount.Result",
         "field": "payload/Envelope/Body/GetAccount/Result"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Account/@id",
+        "data_name": "UpdateAccount.Account.id",
         "field": "payload/Envelope/Body/UpdateAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Result",
+        "data_name": "UpdateAccount.Result",
         "field": "payload/Envelope/Body/UpdateAccount/Result"
        }
       ],
@@ -17612,20 +17436,12 @@
     "status",
     "payload",
     "payload/Envelope/Header",
-    "payload//Header",
     "payload/Envelope/Body/Login/User",
-    "payload//User",
     "payload/Envelope/Body/Login/Result",
-    "payload//Result",
     "payload/Envelope/Body/GetAccount/User",
-    "payload/Envelope/Body/GetAccount/Account",
-    "payload//Account",
     "payload/Envelope/Body/GetAccount/Account/@id",
-    "payload//Account/@id",
-    "payload//@id",
     "payload/Envelope/Body/GetAccount/Result",
     "payload/Envelope/Body/UpdateAccount/User",
-    "payload/Envelope/Body/UpdateAccount/Account",
     "payload/Envelope/Body/UpdateAccount/Account/@id",
     "payload/Envelope/Body/UpdateAccount/Result"
    ]
@@ -17709,7 +17525,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "payload/Envelope/Body/Login/Result",
+        "data_name": "Login.Result",
         "field": "payload/Envelope/Body/Login/Result"
        }
       ]
@@ -17730,12 +17546,12 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Account/@id",
+        "data_name": "GetAccount.Account.id",
         "field": "payload/Envelope/Body/GetAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Result",
+        "data_name": "GetAccount.Result",
         "field": "payload/Envelope/Body/GetAccount/Result"
        }
       ]
@@ -17756,12 +17572,12 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Account/@id",
+        "data_name": "UpdateAccount.Account.id",
         "field": "payload/Envelope/Body/UpdateAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Result",
+        "data_name": "UpdateAccount.Result",
         "field": "payload/Envelope/Body/UpdateAccount/Result"
        }
       ]
@@ -17776,27 +17592,27 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/Login/Result",
+        "data_name": "Login.Result",
         "field": "payload/Envelope/Body/Login/Result"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Account/@id",
+        "data_name": "GetAccount.Account.id",
         "field": "payload/Envelope/Body/GetAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/GetAccount/Result",
+        "data_name": "GetAccount.Result",
         "field": "payload/Envelope/Body/GetAccount/Result"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Account/@id",
+        "data_name": "UpdateAccount.Account.id",
         "field": "payload/Envelope/Body/UpdateAccount/Account/@id"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload/Envelope/Body/UpdateAccount/Result",
+        "data_name": "UpdateAccount.Result",
         "field": "payload/Envelope/Body/UpdateAccount/Result"
        }
       ],
@@ -17836,20 +17652,12 @@
     "status",
     "payload",
     "payload/Envelope/Header",
-    "payload//Header",
     "payload/Envelope/Body/Login/User",
-    "payload//User",
     "payload/Envelope/Body/Login/Result",
-    "payload//Result",
     "payload/Envelope/Body/GetAccount/User",
-    "payload/Envelope/Body/GetAccount/Account",
-    "payload//Account",
     "payload/Envelope/Body/GetAccount/Account/@id",
-    "payload//Account/@id",
-    "payload//@id",
     "payload/Envelope/Body/GetAccount/Result",
     "payload/Envelope/Body/UpdateAccount/User",
-    "payload/Envelope/Body/UpdateAccount/Account",
     "payload/Envelope/Body/UpdateAccount/Account/@id",
     "payload/Envelope/Body/UpdateAccount/Result"
    ]
@@ -21590,12 +21398,12 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
@@ -21638,12 +21446,12 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
@@ -21669,12 +21477,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
@@ -21714,12 +21522,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/Provider/@Name",
+        "data_name": "Name",
         "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "System/EventID",
+        "data_name": "EventID",
         "field": "System/EventID"
        },
        {
@@ -23084,23 +22892,23 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "data/@name",
-        "field": "data/@name"
+        "data_name": "id.value",
+        "field": "data[@name='id']/@value"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "data/@value",
-        "field": "data/@value"
+        "data_name": "text.value",
+        "field": "data[@name='text']/@value"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "data/data/data/@name",
-        "field": "data/data/data/@name"
+        "data_name": "name",
+        "field": "data[@name='user_mentions']/data/data/@name"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "data/data/data/@value",
-        "field": "data/data/data/@value"
+        "data_name": "data.value",
+        "field": "data[@name='user_mentions']/data/data/@value"
        }
       ],
       "catch_all": true
@@ -23120,16 +22928,16 @@
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
-    "data/@name",
-    "data/@value",
-    "data/data/data/@name",
-    "data/data/data/@value"
+    "data[@name='id']/@value",
+    "data[@name='text']/@value",
+    "data[@name='user_mentions']/data/data/@name",
+    "data[@name='user_mentions']/data/data/@value"
    ],
    "fields_seen": [
-    "data/@name",
-    "data/@value",
-    "data/data/data/@name",
-    "data/data/data/@value"
+    "data[@name='id']/@value",
+    "data[@name='text']/@value",
+    "data[@name='user_mentions']/data/data/@name",
+    "data[@name='user_mentions']/data/data/@value"
    ]
   }
  },
@@ -27828,7 +27636,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "@action",
+        "data_name": "action",
         "field": "@action"
        }
       ],
@@ -28037,8 +27845,8 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
+        "data_name": "EventID",
+        "field": "System/EventID"
        }
       ]
      },
@@ -28053,8 +27861,8 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
+        "data_name": "EventID",
+        "field": "System/EventID"
        }
       ]
      },
@@ -28063,8 +27871,8 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "EventData/Data/@Name",
-        "field": "EventData/Data/@Name"
+        "data_name": "EventID",
+        "field": "System/EventID"
        }
       ],
       "catch_all": true
@@ -28084,14 +27892,11 @@
     "One rule per value of 'System/EventID' (4624, 4634): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
-   "unmapped_fields": [
-    "EventData/Data/@Name"
-   ],
+   "unmapped_fields": [],
    "fields_seen": [
     "System/EventID",
     "System/TimeCreated/@SystemTime",
     "System/Computer",
-    "EventData/Data/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='IpAddress']"
    ]

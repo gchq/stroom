@@ -344,7 +344,9 @@ class TestSampleProfiler {
                 .containsEntry("namespace", XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j")
                 .containsEntry(SampleProfiler.UNDECLARED_PREFIXES,
                         Map.of("log4j", XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j"));
-        assertThat(fields(result)).containsKeys("event@logger", "message");
+        // Named as the draft and the checks name them (2026-12-01: one flattener): the record's attribute, its paths.
+        assertThat(fields(result)).containsKeys("@logger", "message", "properties/data/@value")
+                .doesNotContainKey("properties/data");
         final Map<?, ?> converter = (Map<?, ?>) result.get("text_converter");
         assertThat((String) converter.get("code"))
                 .contains("<records xmlns:log4j=\"" + XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j\"");
@@ -387,8 +389,8 @@ class TestSampleProfiler {
 
         assertThat(result).containsEntry("format", "xml fragments").containsEntry("record_element", "Event")
                 .containsEntry("records", 3).containsEntry("namespace", null);
-        assertThat((String) fields(result).get("TimeCreated@SystemTime").get("type")).startsWith("timestamp");
-        assertThat(fields(result).get("Computer")).containsEntry("fill_rate", 100L);
+        assertThat((String) fields(result).get("System/TimeCreated/@SystemTime").get("type")).startsWith("timestamp");
+        assertThat(fields(result).get("System/Computer")).containsEntry("fill_rate", 100L);
         final Map<?, ?> converter = (Map<?, ?>) result.get("text_converter");
         assertThat(converter.get("type")).isEqualTo("XML_FRAGMENT");
         assertThat((String) converter.get("code")).contains("&fragment;");

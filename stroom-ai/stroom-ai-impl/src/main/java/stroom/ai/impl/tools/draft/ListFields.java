@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.sample.NameValueLists;
 import stroom.ai.impl.tools.sample.NameValueLists.ChangeList;
 import stroom.ai.impl.tools.sample.NameValueLists.NameValueList;
@@ -774,7 +775,8 @@ final class ListFields {
                                              final List<Map<String, Object>> fields) {
         final Map<String, Object> group = new LinkedHashMap<>();
         group.put(PATH, path);
-        group.put(DATA_NAME, field);
+        // Named by the item the field holds, never a path (decided by the user 2026-12-01).
+        group.put(DATA_NAME, DataNames.itemName(field));
         group.put("for_each", forEach);
         group.put("as", as);
         group.put(FIELDS, fields);

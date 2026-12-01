@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.FieldHomes;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.ZoneSource;
@@ -35,6 +36,7 @@ import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.SyslogHeaders;
 import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.sample.XmlFields;
 import stroom.ai.impl.tools.sample.XmlTree;
 
 import java.util.ArrayList;
@@ -88,6 +90,8 @@ public final class DraftMapping {
     private static final int MAX_KINDS = 200;
     // How deep JSON held in held JSON is read for keys of its own: JSON text in JSON text in JSON text.
     private static final int MAX_HELD_JSON_LEVELS = 3;
+    // The most passes over JSON and XML held in each other.
+    private static final int MAX_HELD_PASSES = 4;
     // The records a naming field's values must each be in one of, a value a record, for it to read as an
     // identifier rather than kinds.
     private static final int EACH_ONCE_RECORDS = 5;
@@ -488,6 +492,8 @@ public final class DraftMapping {
         final String fmt = (String) info.get("format");
         final List<Map<String, Object>> records = new ArrayList<>();
         final Set<String> repeated = new LinkedHashSet<>();
+        // XML records, read together: the attribute keying siblings is found over them all.
+        final List<XmlTree.Element> elements = new ArrayList<>();
         SplitterSpec spec = given;
         for (final String text : named.values()) {
             switch (fmt) {
@@ -517,8 +523,7 @@ public final class DraftMapping {
                                 .names(List.of("json")).build();
                     }
                 }
-                case SampleProfiler.XML, SampleProfiler.XML_FRAGMENTS -> xmlElements(fmt, text)
-                        .forEach(element -> records.add(new LinkedHashMap<>(LocalCheck.xmlFlat(element))));
+                case SampleProfiler.XML, SampleProfiler.XML_FRAGMENTS -> elements.addAll(xmlElements(fmt, text));
                 default -> {
                     if (spec == null) {
                         spec = SplitterDryRun.inferSpec(text).spec();
@@ -533,6 +538,7 @@ public final class DraftMapping {
                 }
             }
         }
+        LocalCheck.xmlFlats(elements).forEach(flat -> records.add(asText(flat, "")));
         if (repeated.isEmpty()) {
             return new Records(info, records, spec);
         }
@@ -945,17 +951,11 @@ public final class DraftMapping {
         }
     }
 
-    // A field value that is an XML element, as text (a SOAP payload held in a JSON string).
+    // A field value that is XML, as text (a SOAP payload held in a JSON string), as the one reader reads it
+    // (XmlFields.held): a whole document, or fragments with no single root and nothing but white space between them
+    // (2026-12-01: `<UserId>u</UserId><Op>x</Op>` held in a field was one Data value).
     private static boolean xmlElement(final String value) {
-        if (!ToolText.strip(value).startsWith("<")) {
-            return false;
-        }
-        try {
-            XmlTree.parse(ToolText.strip(value));
-            return true;
-        } catch (final XmlTree.XmlException e) {
-            return false;
-        }
+        return XmlFields.held(value).map(XmlFields.Held::elementsOnly).orElse(false);
     }
 
     private static String reprs(final List<String> names) {
@@ -1053,10 +1053,11 @@ public final class DraftMapping {
         // The headers' fields around the source's own (a relay's, a collector's): their times last.
         private Set<String> relayFields = Set.of();
         private final List<Map<String, Object>> timeCandidates = new ArrayList<>();
-        // The other paths of each held-XML node, beside the one the draft maps it by (HeldXmlPaths.leftOut).
-        private final Set<String> heldXmlOtherPaths = new HashSet<>();
         // The fields holding XML that is a document (HeldMarkup), kept as one Data value each: never read further.
         private final Set<String> documents = new LinkedHashSet<>();
+        // Each field's Data Name, and the field names they were worked out for.
+        private Map<String, String> dataNames;
+        private List<String> dataNamesOf;
         // The source notes' catalogue of event types, or null: a held field's structure is measured within each.
         private Catalogue catalogue;
 
@@ -1095,8 +1096,17 @@ public final class DraftMapping {
             }
             heldContinuation();
             survey();
-            List<String> heldFields = heldJson();
-            heldFields = heldXml(heldFields, false);
+            // JSON and XML held in each other, to a fixed point: JSON in an element of held XML, XML in a key of
+            // held JSON, read in turn until a pass finds no field holding more.
+            List<String> heldFields = new ArrayList<>();
+            for (int pass = 0; pass < MAX_HELD_PASSES; pass++) {
+                final int before = heldFields.size();
+                heldFields = heldJson(heldFields);
+                heldFields = heldXml(heldFields, false);
+                if (heldFields.size() == before) {
+                    break;
+                }
+            }
             heldFields = heldSyslog(heldFields);
             // A syslog line's message, read from the line, may hold XML too: read before its pairs (an element's
             // attributes aren't the text's pairs), and once more after them (a pair's value holding XML).
@@ -1315,6 +1325,17 @@ public final class DraftMapping {
                     : Optional.empty();
         }
 
+        // The fields JSON and XML held in the records' fields give them, read as the checks read them (the one reader,
+        // LocalCheck.withHeldFields), each value as the draft's records hold values: as text, a repeated one's first.
+        private void readHeld(final List<String> json, final List<String> xml) {
+            LocalCheck.withHeldFields(new ArrayList<>(records), json, xml);
+            for (final Map<String, Object> record : records) {
+                record.replaceAll((name, value) -> value instanceof String
+                        ? value
+                        : JsonValues.jsonText(value));
+            }
+        }
+
         // Fields holding JSON text: their keys are fields of their own (<field>.<key>, read through json_fields),
         // and the text itself is never mapped into an element. Seen: a whole JSON line written into TypeId.
         // An object only: a JSON array in the record (seen: "tags": ["vpn"]) is the record's own, not text holding
@@ -1323,24 +1344,31 @@ public final class DraftMapping {
         // keys fields of their own (<field>.<key>.<inner key>), each level listed after the one holding it, as the
         // XSLT reads it through each in turn. Seen in testing: a key of an event's original JSON held a JSON
         // object as text, so its keys, one of them placed, were never fields and stayed in one Data.
-        private List<String> heldJson() {
+        @SuppressWarnings("unchecked")
+        private List<String> heldJson(final List<String> heldFields) {
+            final List<String> already = mapping.get("json_fields") instanceof final List<?> held
+                    ? (List<String>) held
+                    : List.of();
             final List<String> jsonFields = new ArrayList<>();
             for (int level = 0; level < MAX_HELD_JSON_LEVELS; level++) {
                 final List<String> found = names.stream()
-                        .filter(n -> !jsonFields.contains(n) && "embedded json".equals(types.get(n))
+                        .filter(n -> !jsonFields.contains(n) && !already.contains(n)
+                                     && "embedded json".equals(types.get(n))
                                      && values.get(n).stream().anyMatch(DraftMapping::jsonObject))
                         .toList();
                 if (found.isEmpty()) {
                     break;
                 }
-                LocalCheck.withJsonFields(new ArrayList<>(records), found);
+                readHeld(found, List.of());
                 survey();
                 jsonFields.addAll(found);
             }
             if (jsonFields.isEmpty()) {
-                return new ArrayList<>();
+                return heldFields;
             }
-            mapping.put("json_fields", new ArrayList<>(jsonFields));
+            final List<String> allJson = new ArrayList<>(already);
+            allJson.addAll(jsonFields);
+            mapping.put("json_fields", allJson);
             final List<String> inside = names.stream()
                     .filter(n -> !jsonFields.contains(n) && jsonFields.stream().anyMatch(j -> n.startsWith(j + ".")))
                     .limit(4)
@@ -1349,7 +1377,9 @@ public final class DraftMapping {
                     ? "holds"
                     : "hold") + " JSON: its keys are fields of their own, e.g. " + reprs(inside)
                       + " (json_fields). The text itself isn't mapped.");
-            return new ArrayList<>(jsonFields);
+            final List<String> out = new ArrayList<>(heldFields);
+            out.addAll(jsonFields);
+            return out;
         }
 
         // Fields holding XML text (a SOAP payload, a syslog message): their elements are fields of their own
@@ -1399,19 +1429,13 @@ public final class DraftMapping {
                         FIELD, name, "regex", XML_TAIL, "flags", "s", NAMES, new ArrayList<>(List.of(tail))));
                 xmlFields.add(tail);
             }
-            LocalCheck.withXmlFields(new ArrayList<>(records), xmlFields);
+            readHeld(List.of(), xmlFields);
             survey();
-            // Each node mapped once, by one of the paths it is read by (chat 182: a value written three times).
-            final Set<String> otherPaths = HeldXmlPaths.leftOut(names, xmlFields);
-            taken.addAll(otherPaths);
-            notMapped.addAll(otherPaths);
-            heldXmlOtherPaths.addAll(otherPaths);
             final List<String> allXml = new ArrayList<>(already);
             allXml.addAll(xmlFields);
             mapping.put("xml_fields", allXml);
             final List<String> inside = names.stream()
-                    .filter(n -> xmlFields.stream().anyMatch(x -> n.startsWith(x + "/") && !n.contains("//"))
-                                 && !otherPaths.contains(n))
+                    .filter(n -> xmlFields.stream().anyMatch(x -> n.startsWith(x + "/")))
                     .limit(4)
                     .toList();
             final List<String> holding = new ArrayList<>(wholes);
@@ -1799,9 +1823,8 @@ public final class DraftMapping {
         private String time() {
             containerFields = EventTimes.containerFields(spec);
             relayFields = EventTimes.relayFields(spec);
-            // A time held in XML once, by the path it is drafted by, not by each it is read by.
             final List<String> stamps = names.stream()
-                    .filter(n -> type(n).startsWith(TIMESTAMP) && !heldXmlOtherPaths.contains(n))
+                    .filter(n -> type(n).startsWith(TIMESTAMP))
                     .toList();
             stamps.stream().filter(n -> EventTimes.rank(timeKey(n)) != EventTimes.Rank.OBJECT)
                     .sorted(Comparator.comparingInt(this::timeOrder))
@@ -2595,7 +2618,7 @@ public final class DraftMapping {
                 mapped.add(found.split());
                 for (final String n : held(taken(ofKind, foundRule), rest)) {
                     if (!mapped.contains(n)) {
-                        fields.add(dict(PATH, dataHome(element, n) + "/Data", DATA_NAME, n, FIELD, n));
+                        fields.add(dict(PATH, dataHome(element, n) + "/Data", DATA_NAME, dataName(n), FIELD, n));
                     }
                 }
             }
@@ -2652,10 +2675,21 @@ public final class DraftMapping {
                     fields);
         }
 
-        private static List<Map<String, Object>> dataEntries(final String action, final List<String> fields) {
+        private List<Map<String, Object>> dataEntries(final String action, final List<String> fields) {
             final List<Map<String, Object>> out = new ArrayList<>();
-            fields.forEach(n -> out.add(dict(PATH, "EventDetail/" + action + "/Data", DATA_NAME, n, FIELD, n)));
+            fields.forEach(n -> out.add(dict(PATH, "EventDetail/" + action + "/Data", DATA_NAME, dataName(n), FIELD,
+                    n)));
             return out;
+        }
+
+        // The Name of a field's Data: the item it holds (decided by the user 2026-12-01: `TargetUserName`, never a
+        // path), told apart from another field's of the same item name over all the records' fields.
+        private String dataName(final String field) {
+            if (dataNames == null || dataNamesOf != names) {
+                dataNames = DataNames.itemNames(names);
+                dataNamesOf = names;
+            }
+            return dataNames.getOrDefault(field, DataNames.itemName(field));
         }
 
         // No field names kinds, but every record runs a command (sudo, a job scheduler): Process, not an Unknown
@@ -2673,7 +2707,8 @@ public final class DraftMapping {
                 fields.add(dict(PATH, "EventDetail/Process/Type", VALUE, "Application"));
                 fields.add(dict(PATH, "EventDetail/Process/Command", FIELD, command));
                 kinds.rest().stream().filter(n -> !n.equals(command))
-                        .forEach(n -> fields.add(dict(PATH, "EventDetail/Process/Data", DATA_NAME, n, FIELD, n)));
+                        .forEach(n -> fields.add(dict(PATH, "EventDetail/Process/Data", DATA_NAME, dataName(n), FIELD,
+                                n)));
                 rules.add(dict("name", "command", FIELDS, fields));
                 final boolean runsAs = common.stream().anyMatch(e -> "EventSource/RunAs/Id".equals(e.get(PATH)));
                 notes.add("Every record runs a command ('" + command + "'): drafted as Process (Action Execute, Type "

@@ -19,6 +19,8 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.GoldenFiles;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.MappingCompaction;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -38,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -800,8 +803,10 @@ class TestDraftMapping extends DraftFixtures {
         // documentation (theDraftFollowsTheDocumentationAndGenerates) and the user.
         final Map<String, Map<String, Object>> windows = formatRules("xml_fragments_ns");
         assertThat(windows).containsKeys("4624", "4634");
-        assertThat(String.valueOf(windows.get("4624"))).contains("data_name=EventData/Data/@Name")
-                .doesNotContain("EventDetail/Authenticate");
+        assertThat(String.valueOf(windows.get("4624"))).contains("data_name=EventID")
+                .doesNotContain("EventData/Data/@Name").doesNotContain("EventDetail/Authenticate");
+        assertThat(String.valueOf(mappingOf(draft(List.of(format("xml_fragments_ns")), "")).get("common")))
+                .contains("field=EventData/Data[@Name='TargetUserName']");
         final SplitterSpec named = SplitterSpec.builder("delimited").header(List.of("time", "user", "src_ip",
                 "action")).build();
         assertThat(rules(DraftMapping.draft(List.of(format("csv_noheader")), "", null, null, null, null,
@@ -809,6 +814,162 @@ class TestDraftMapping extends DraftFixtures {
         // A real array isn't JSON text.
         assertThat(mappingOf(draft(List.of(format("json_array_nested")), "")))
                 .doesNotContainKey("json_fields");
+    }
+
+    // Windows Event XML held in a JSON string (an aggregated feed's source type, Azure Log Analytics), drafted as
+    // the same events read standalone are (2026-12-01 note 10).
+    private static String heldWindowsEvents() {
+        final List<String> ids = List.of("4624", "4688", "4624", "4688", "4624", "4688");
+        return IntStream.range(0, ids.size()).mapToObj(n -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("TimeGenerated", "2026-11-20T10:0" + n + ":00Z");
+            record.put("Computer", "pc" + n);
+            record.put("EventID", ids.get(n));
+            record.put("EventData", "4624".equals(ids.get(n))
+                    ? "<EventData xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">"
+                      + "<Data Name=\"SubjectUserSid\">S-1-5-18</Data><Data Name=\"TargetUserName\">u" + n
+                      + "</Data><Data Name=\"LogonType\">3</Data></EventData>"
+                    : "<EventData xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">"
+                      + "<Data Name=\"SubjectUserSid\">S-1-5-18</Data><Data Name=\"NewProcessName\">cmd"
+                      + n + ".exe</Data></EventData>");
+            return ToolJson.dumps(Map.of("event", record));
+        }).collect(Collectors.joining("\n"));
+    }
+
+    // Every Data entry of the mapping: each rule's and common's.
+    private static List<Map<String, Object>> dataEntries(final Map<String, Object> mapping) {
+        final List<Map<String, Object>> out = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> out.addAll(JsonValues.maps(rule.get("fields"))));
+        return out.stream().filter(entry -> entry.get("data_name") != null).toList();
+    }
+
+    @Test
+    void heldWindowsEventDataIsDraftedByEachItemsNameNeverASelector() {
+        // Before: data_name 'event.EventData/EventData/Data' and 'event.EventData/EventData/Data/@Name', the first
+        // Data's value and Name for every Data.
+        final Map<String, Object> mapping = mappingOf(DraftMapping.draft(List.of(heldWindowsEvents()), "Windows",
+                "Windows", "Test", null, null, null));
+
+        assertThat(mapping.get("xml_fields")).isEqualTo(List.of("event.EventData"));
+        assertThat(dataEntries(mapping)).extracting(entry -> entry.get("data_name"))
+                .contains("LogonType", "NewProcessName", "SubjectUserSid")
+                .noneMatch(name -> DataNames.selectorLike((String) name));
+        assertThat(dataEntries(mapping)).extracting(entry -> entry.get("field"))
+                .contains("event.EventData/EventData/Data[@Name='LogonType']")
+                .doesNotContain("event.EventData/EventData/Data/@Name", "event.EventData/EventData/Data",
+                        "event.EventData//Data");
+        // The user's name read by its Name too, into the user's element.
+        assertThat(String.valueOf(mapping)).contains("field=event.EventData/EventData/Data[@Name='TargetUserName']");
+        // And it generates: no data_name refused.
+        assertThat(generate(decided(mapping), SCHEMA, "4.1.0").problems()).isEmpty();
+    }
+
+    @Test
+    void windowsEventsHeldAndStandaloneDraftTheSameFieldsBarTheFieldBeforeThem() {
+        final String held = heldWindowsEvents();
+        final StringBuilder standalone = new StringBuilder("<Events>");
+        for (final Map<String, Object> line : JsonValues.maps(ToolText.splitlines(held).stream()
+                .map(ToolJson::loads).map(value -> ((Map<?, ?>) value).get("event")).toList())) {
+            standalone.append("<Event><System><EventID>").append(line.get("EventID")).append("</EventID><Computer>")
+                    .append(line.get("Computer")).append("</Computer><TimeCreated SystemTime=\"")
+                    .append(line.get("TimeGenerated")).append("\"/></System>").append(line.get("EventData"))
+                    .append("</Event>");
+        }
+        standalone.append("</Events>");
+
+        final Set<String> heldFields = new HashSet<>();
+        dataEntries(mappingOf(DraftMapping.draft(List.of(held), "Windows", "Windows", "Test", null, null, null)))
+                .forEach(entry -> heldFields.add(((String) entry.get("field")).replace("event.EventData/", "")));
+        final Set<String> nativeFields = new HashSet<>();
+        dataEntries(mappingOf(DraftMapping.draft(List.of(standalone.toString()), "Windows", "Windows", "Test", null,
+                null, null))).forEach(entry -> nativeFields.add((String) entry.get("field")));
+
+        // The EventData read alike: keyed by Name, no stray EventData/Data/@Name (before: standalone keyed by the
+        // literal Name and added EventData/Data/@Name; held read first values under plain paths).
+        assertThat(nativeFields).contains("EventData/Data[@Name='LogonType']")
+                .doesNotContain("EventData/Data/@Name");
+        assertThat(heldFields.stream().filter(field -> field.startsWith("EventData/")).toList())
+                .containsExactlyInAnyOrderElementsOf(nativeFields.stream()
+                        .filter(field -> field.startsWith("EventData/")).toList());
+    }
+
+    @Test
+    void eachNodeOfAHeldBodyIsDraftedOnceByItsOnePath() {
+        // Seen in chat 182 (a body's //p and /div/p each written as Data): one path a node since 2026-12-01.
+        final String lines = Stream.of("alice", "bob", "carol")
+                .map(user -> ToolJson.dumps(Map.of("time", "2026-11-20T10:00:00Z", "user", user, "event",
+                        Map.of("Body", Map.of("Content", "<audit><actor id=\"" + user + "\"><name>" + user
+                                                         + "</name></actor><target><path>/a</path><name>doc</name>"
+                                                         + "</target></audit>")))))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines), "Audit", null, null, null, null, null);
+        final Map<String, Object> mapping = mappingOf(draft);
+
+        assertThat(mapping.get("xml_fields")).isEqualTo(List.of("event.Body.Content"));
+        assertThat(dataEntries(mapping)).extracting(entry -> (String) entry.get("field"))
+                .doesNotHaveDuplicates().noneMatch(name -> name.contains("//"))
+                .contains("event.Body.Content/audit/actor/name", "event.Body.Content/audit/actor/@id");
+        // Two items of one name told apart by the step before them.
+        assertThat(dataEntries(mapping)).extracting(entry -> entry.get("data_name"))
+                .contains("actor.name", "target.name", "id", "path");
+    }
+
+    @Test
+    void eachTimeHeldInXmlIsATimeCandidateOnce() {
+        final String lines = Stream.of(0, 1, 2)
+                .map(n -> ToolJson.dumps(Map.of("user", "u" + n, "event", Map.of("Body", Map.of("Content",
+                        "<audit><ts>2026-11-20T10:0" + n + ":00Z</ts><logged_at>2026-11-20T11:0" + n
+                        + ":30Z</logged_at></audit>")))))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines), "Audit", null, null, null, null, null);
+
+        final List<Map<String, Object>> candidates = JsonValues.maps(draft.get(DraftMapping.TIME_CANDIDATES));
+        assertThat(candidates).singleElement().satisfies(candidate -> assertThat(JsonValues.maps(
+                candidate.get("fields")).stream().map(field -> field.get("field")).toList())
+                .containsExactlyInAnyOrder("event.Body.Content/audit/ts", "event.Body.Content/audit/logged_at"));
+    }
+
+    @Test
+    void xmlFragmentsWithNoSingleRootHeldInAFieldAreDraftedAsHeldXml() {
+        // Before: XML fragments (Azure SharePoint's EventData) held in a field were one Data value of their text.
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("id", String.valueOf(n), "time", "2026-11-20T10:0" + n + ":00Z",
+                        "payload", "<UserId>user" + n + "</UserId><ClientIP>10.0.0." + n + "</ClientIP>"
+                                   + "<Operation>op" + (n % 2) + "</Operation>")))
+                .collect(Collectors.joining("\n"));
+        final String prose = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("id", String.valueOf(n), "time", "2026-11-20T10:0" + n + ":00Z",
+                        "payload", "<b>Note</b> the user " + n + " logged in")))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> mapping = mappingOf(DraftMapping.draft(List.of(lines), "App", null, null, null,
+                null, null));
+
+        assertThat(mapping.get("xml_fields")).isEqualTo(List.of("payload"));
+        assertThat(String.valueOf(mapping)).contains("field=payload/Operation").doesNotContain("field=payload}");
+        // Markup in prose is no held XML.
+        assertThat(mappingOf(DraftMapping.draft(List.of(prose), "App", null, null, null, null, null)))
+                .doesNotContainKey("xml_fields");
+    }
+
+    @Test
+    void jsonHeldInAnElementOfHeldXmlIsDraftedThroughBoth() {
+        // Before: the held XML's element holding JSON stayed one Data value (json_fields were looked for first).
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("id", String.valueOf(n), "time", "2026-11-20T10:0" + n + ":00Z",
+                        "payload", "<Rec><Kind>k" + (n % 2) + "</Kind><Body>"
+                                   + ToolJson.dumps(Map.of("user", "user" + n, "ip", "10.0.0." + n))
+                                           .replace("\"", "&quot;") + "</Body></Rec>")))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> mapping = mappingOf(DraftMapping.draft(List.of(lines), "App", null, null, null,
+                null, null));
+
+        assertThat(mapping.get("xml_fields")).isEqualTo(List.of("payload"));
+        assertThat(mapping.get("json_fields")).isEqualTo(List.of("payload/Rec/Body"));
+        assertThat(String.valueOf(mapping)).contains("payload/Rec/Body.user").contains("payload/Rec/Body.ip");
     }
 
     @Test

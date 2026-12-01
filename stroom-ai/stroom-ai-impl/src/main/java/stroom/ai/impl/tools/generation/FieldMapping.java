@@ -279,6 +279,11 @@ public record FieldMapping(String path,
             return null;
         }
         final String where = "'" + path + "'";
+        final String named = DataNames.problem(path, dataName, null);
+        if (named != null) {
+            fields.valueError(named);
+            return null;
+        }
         final List<String> extra = GROUP_REFUSES.stream().filter(fields::has).toList();
         if (!extra.isEmpty()) {
             fields.valueError(where + ": a group (for_each) writes its element once per item, each holding its "
@@ -532,6 +537,10 @@ public record FieldMapping(String path,
                    + "'members', or 'a/b' for one inside another), so it goes with a path ending in Data and its "
                    + "data_name";
         }
+        final String named = DataNames.problem(path, dataName, field);
+        if (named != null) {
+            return named;
+        }
         if (join != null && (join.size() < 2 || join.stream().anyMatch(ToolText::isBlank))) {
             return "'" + path + "': join lists the fields whose values are joined, two or more, e.g. {\"path\": \""
                    + path + "\", \"join\": [\"event\", \"action\"]} for User-Login";
@@ -746,6 +755,14 @@ public record FieldMapping(String path,
     /// @param defaultValue The output when the input is empty.
     /// @return This entry with that default.
     public FieldMapping withDefault(final String defaultValue) {
+        return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
+                timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+    }
+
+    /// @param field The input field.
+    /// @return This entry reading that field.
+    public FieldMapping withField(final String field) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
                 zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);

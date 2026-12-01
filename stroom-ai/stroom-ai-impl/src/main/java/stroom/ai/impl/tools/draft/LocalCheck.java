@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.ItemSource;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.generation.WrittenTwice;
 import stroom.ai.impl.tools.generation.ZoneSource;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.Placeholders;
@@ -36,12 +37,15 @@ import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.sample.XmlFields;
+import stroom.ai.impl.tools.sample.XmlPaths;
 import stroom.ai.impl.tools.sample.XmlTree;
 import stroom.ai.impl.tools.validation.CloseMatches;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.workspace.SafePattern;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -77,11 +81,8 @@ public final class LocalCheck {
     // How [#ruleOf] names a drop rule: this, then its reason.
     static final String DROP = "drop: ";
 
-    private static final Pattern STEP = ToolText.re("^(?:@(?<attr>[\\w.-]+)|(?<name>[\\w.-]+|\\*)(?:\\[@(?<pattr>"
-                                                  + "[\\w.-]+)=(?<q>['\"])(?<pval>.*?)\\k<q>\\])?)$");
     private static final Pattern TOKEN = ToolText.re("^[A-Za-z][\\w.:-]{0,39}$");
     private static final Pattern WORD = ToolText.re("[A-Za-z_][\\w.-]*");
-    private static final String NAME = "Name";
     // An element that holds a user's id, e.g. EventSource/User/Id, EventDetail/Authenticate/User/Id: without the
     // schema, by its name.
     private static final Pattern USER_ID = Pattern.compile("(^|/)User/Id$");
@@ -97,6 +98,8 @@ public final class LocalCheck {
     private static final int CACHED_PATTERNS = 512;
     // The most sample values a warning names.
     private static final int MAX_VALUES_SHOWN = 8;
+    // The most records two fields are compared over, to tell whether they read the same node.
+    private static final int SAME_NODE_RECORDS = 200;
     private static final Map<String, Optional<Pattern>> PATTERNS = new ConcurrentHashMap<>();
 
     private LocalCheck() {
@@ -107,105 +110,61 @@ public final class LocalCheck {
         return JsonValues.dict(keysAndValues);
     }
 
-    /// The text a simple relative path selects in a record, matching by local name: `System/Computer`,
-    /// `System/TimeCreated/@SystemTime`, `EventData/Data[@Name='IpAddress']`. Anything beyond this shape
-    /// (functions, unions) is not evaluated.
+    /// The text a path selects in a record ([XmlPaths]: steps by local name, `//`, attribute and position
+    /// predicates): `System/Computer`, `System/TimeCreated/@SystemTime`, `EventData/Data[@Name='IpAddress']`.
+    /// Anything beyond that shape (functions, unions) is not evaluated.
     ///
     /// @param record An XML record.
     /// @param path   The path.
     /// @return The text, or null when it selects nothing.
     public static String xmlValue(final XmlTree.Element record, final String path) {
-        List<XmlTree.Element> nodes = List.of(record);
-        for (final String segment : segments(path)) {
-            if (".".equals(segment)) {
-                continue;
-            }
-            final Matcher m = STEP.matcher(segment);
-            if (!m.matches()) {
-                return null;
-            }
-            if (m.group("attr") != null) {
-                return nodes.stream()
-                        .map(node -> node.get(m.group("attr")))
-                        .filter(value -> value != null)
-                        .findFirst()
-                        .orElse(null);
-            }
-            nodes = children(nodes, m);
-            if (nodes.isEmpty()) {
-                return null;
-            }
+        final List<Object> nodes = XmlPaths.select(record, path, element -> true);
+        if (nodes == null || nodes.isEmpty()) {
+            return null;
         }
-        // A leaf's text as Stroom's XML parser keeps it, its leading and trailing spaces too (as [#xmlFlat] gives
+        if (!(nodes.getFirst() instanceof final XmlTree.Element first)) {
+            return (String) nodes.getFirst();
+        }
+        // A leaf's text as Stroom's XML parser keeps it, its leading and trailing spaces too (as [#xmlFlats] gives
         // it); an element holding others', the white space round them left out.
-        final String text = String.join("", nodes.getFirst().itertext());
-        return nodes.getFirst().isLeaf()
+        final String text = XmlPaths.stringValue(first);
+        return first.elements().isEmpty()
                 ? text
                 : ToolText.strip(text);
     }
 
-    private static List<String> segments(final String path) {
-        final List<String> out = new ArrayList<>();
-        for (final String segment : ToolText.strip(path, "/").split("/", -1)) {
-            if (!segment.isEmpty()) {
-                out.add(segment);
-            }
-        }
-        return out;
-    }
-
-    private static List<XmlTree.Element> children(final List<XmlTree.Element> nodes, final Matcher step) {
-        final String name = step.group("name");
-        final List<XmlTree.Element> found = new ArrayList<>();
-        for (final XmlTree.Element node : nodes) {
-            for (final XmlTree.Element child : node.elements()) {
-                if ("*".equals(name) || child.localName().equals(name)) {
-                    if (step.group("pattr") != null && !step.group("pval").equals(child.get(step.group("pattr")))) {
-                        continue;
-                    }
-                    found.add(child);
-                }
-            }
-        }
-        return found;
-    }
-
-    /// An XML record as path to value, the paths as [#xmlValue(XmlTree.Element, String)] reads them: each leaf
-    /// element's text and each attribute, a Windows EventData Data by its Name
-    /// (`EventData/Data[@Name='TargetUserName']`), not the last one standing for all.
+    /// An XML record as path to value, the paths as [#xmlValue(XmlTree.Element, String)] reads them
+    /// ([XmlFields]): the record alone telling which attribute keys its siblings. [#xmlFlats(List)] reads a sample's
+    /// records, the attribute found over them all.
     ///
     /// @param record An XML record.
-    /// @return Its values by path.
-    public static Map<String, String> xmlFlat(final XmlTree.Element record) {
-        final Map<String, String> flat = new LinkedHashMap<>();
-        for (final XmlTree.Element node : record.iter()) {
-            final String here = node == record
-                    ? ""
-                    : ToolText.strip(ancestorPath(node, record) + "/" + node.localName(), "/");
-            node.attrib().forEach((attribute, value) -> flat.put((here.isEmpty()
-                    ? ""
-                    : here + "/") + "@" + attribute, value));
-            // A leaf's text with its leading and trailing spaces, as Stroom's XML parser keeps them and the XSLT
-            // reads the field (TestE2eAwkwardCharacters).
-            if (node != record && node.isLeaf() && !ToolText.strip(node.text()).isEmpty()) {
-                final String named = node.get(NAME);
-                flat.put(named != null && !named.isEmpty()
-                        ? here + "[@Name='" + named + "']"
-                        : here, node.text());
-            }
-        }
-        return flat;
+    /// @return Its values by path, a repeated path's a [ToolJson.Repeated].
+    public static Map<String, Object> xmlFlat(final XmlTree.Element record) {
+        return XmlFields.flats(List.of(record)).getFirst();
     }
 
-    // The local names of a node's ancestors from the top, the record and the element it is in left out.
-    private static String ancestorPath(final XmlTree.Element node, final XmlTree.Element record) {
-        final List<String> names = new ArrayList<>();
-        for (XmlTree.Element at = node.parent(); at != null; at = at.parent()) {
-            if (at != record && at != record.parent()) {
-                names.addFirst(at.localName());
+    /// The XML records of a sample as path to value ([XmlFields]): each leaf element's text and each attribute,
+    /// siblings keyed by the attribute that tells them apart over the sample (a Windows EventData Data by its Name,
+    /// `EventData/Data[@Name='TargetUserName']`), not the last one standing for all.
+    ///
+    /// @param records The sample's records.
+    /// @return For each record, its values by path; null for a record that isn't XML.
+    public static List<Map<String, Object>> xmlFlats(final List<?> records) {
+        final List<XmlTree.Element> elements = new ArrayList<>();
+        records.forEach(record -> {
+            if (record instanceof final XmlTree.Element element) {
+                elements.add(element);
             }
+        });
+        final List<Map<String, Object>> flats = XmlFields.flats(elements);
+        final List<Map<String, Object>> out = new ArrayList<>();
+        int n = 0;
+        for (final Object record : records) {
+            out.add(record instanceof XmlTree.Element
+                    ? flats.get(n++)
+                    : null);
         }
-        return String.join("/", names);
+        return out;
     }
 
     /// Records with the keys of the JSON their json_fields hold added as `<field>.<key>`, as the XSLT reads them.
@@ -213,25 +172,81 @@ public final class LocalCheck {
     /// @param records    The records (changed in place).
     /// @param jsonFields The fields holding JSON text.
     /// @return The records.
-    @SuppressWarnings("unchecked")
     public static List<Object> withJsonFields(final List<Object> records, final List<String> jsonFields) {
-        if (jsonFields == null || jsonFields.isEmpty()) {
+        return withHeldFields(records, jsonFields, List.of());
+    }
+
+    /// Records with the elements and attributes of the XML their xml_fields hold added as `<field>/<path>` from
+    /// the root, as the XSLT reads them ([XmlFields]).
+    ///
+    /// @param records   The records (changed in place).
+    /// @param xmlFields The fields holding XML text.
+    /// @return The records.
+    public static List<Object> withXmlFields(final List<Object> records, final List<String> xmlFields) {
+        return withHeldFields(records, List.of(), xmlFields);
+    }
+
+    /// Records with the fields their json_fields and xml_fields hold added, each held value parsed once into the
+    /// tree a record of its kind reads to (decided by the user 2026-12-01), to a fixed point: JSON held in JSON held
+    /// in XML and so on, each held field read once the one holding it is.
+    ///
+    /// * JSON: its keys as `<field>.<key>`, valued as a JSON record's own are (numbers as written, an array a list,
+    ///   a repeated key every value); JSON encoded twice read again, as the XSLT's mcp:json-to-xml reads it.
+    /// * XML: its nodes as `<field>/<root>/<path>` ([XmlFields]), the siblings' keys found over every record's value
+    ///   of the field; fragments with no single root each at the top (`<field>/<fragment>`).
+    ///
+    /// @param records    The records (changed in place; those that aren't maps left as they are).
+    /// @param jsonFields The fields holding JSON text, or null.
+    /// @param xmlFields  The fields holding XML text, or null.
+    /// @return The records.
+    @SuppressWarnings("unchecked")
+    public static List<Object> withHeldFields(final List<Object> records,
+                                              final List<String> jsonFields,
+                                              final List<String> xmlFields) {
+        final List<String> json = Objects.requireNonNullElse(jsonFields, List.of());
+        final List<String> xml = Objects.requireNonNullElse(xmlFields, List.of());
+        if (json.isEmpty() && xml.isEmpty()) {
             return records;
         }
-        for (final Object item : records) {
-            if (!(item instanceof Map)) {
-                continue;
+        // The field holding another's is always shorter than it: read in this order, each is there when read.
+        final List<String> fields = new ArrayList<>(new LinkedHashSet<>(json));
+        xml.stream().filter(field -> !fields.contains(field)).forEach(fields::add);
+        fields.sort(Comparator.comparingInt(String::length));
+        final List<Map<String, Object>> maps = new ArrayList<>();
+        records.forEach(record -> {
+            if (record instanceof Map) {
+                maps.add((Map<String, Object>) record);
             }
-            final Map<String, Object> record = (Map<String, Object>) item;
-            for (final String field : jsonFields) {
-                final Object held = parsedJson(record.get(field));
-                if (held instanceof Map) {
-                    SampleProfiler.flatten(held).forEach((key, value) ->
-                            record.putIfAbsent(JsonFieldNames.join(field, key), JsonValues.jsonText(value)));
-                }
+        });
+        for (final String field : fields) {
+            if (xml.contains(field)) {
+                addXmlFields(maps, field);
+            } else {
+                addJsonFields(maps, field);
             }
         }
         return records;
+    }
+
+    private static void addJsonFields(final List<Map<String, Object>> records, final String field) {
+        for (final Map<String, Object> record : records) {
+            final Object held = parsedJson(ToolJson.first(record.get(field)));
+            if (held instanceof Map) {
+                SampleProfiler.flatten(held).forEach((key, value) ->
+                        record.putIfAbsent(JsonFieldNames.join(field, key), value));
+            }
+        }
+    }
+
+    private static void addXmlFields(final List<Map<String, Object>> records, final String field) {
+        final List<Object> values = new ArrayList<>();
+        records.forEach(record -> values.add(ToolJson.first(record.get(field))));
+        final XmlFields.Layout layout = XmlFields.heldLayout(values);
+        for (int n = 0; n < records.size(); n++) {
+            final Map<String, Object> record = records.get(n);
+            XmlFields.held(values.get(n)).ifPresent(held -> XmlFields.heldFlat(field, held, layout)
+                    .forEach(record::putIfAbsent));
+        }
     }
 
     private static Object parsedJson(final Object value) {
@@ -240,7 +255,7 @@ public final class LocalCheck {
         }
         try {
             // JSON encoded twice (a JSON string holding it) read again, as the XSLT's mcp:json-to-xml does; read as
-            // json-to-xml() reads it: numbers as written, a repeated key's first value written.
+            // json-to-xml() reads it: numbers as written, a repeated key's every value.
             final String text = value == null
                     ? ""
                     : (String) value;
@@ -251,90 +266,6 @@ public final class LocalCheck {
         } catch (final ToolJson.JsonDecodeException e) {
             return null;
         }
-    }
-
-    /// Records with the elements and attributes of the XML their xml_fields hold added as `<field>/<path>` from
-    /// the root and `<field>//<name>` for anywhere below, by local name, as the XSLT reads them (the first value).
-    ///
-    /// @param records   The records (changed in place).
-    /// @param xmlFields The fields holding XML text.
-    /// @return The records.
-    @SuppressWarnings("unchecked")
-    public static List<Object> withXmlFields(final List<Object> records, final List<String> xmlFields) {
-        if (xmlFields == null || xmlFields.isEmpty()) {
-            return records;
-        }
-        for (final Object item : records) {
-            if (!(item instanceof Map)) {
-                continue;
-            }
-            final Map<String, Object> record = (Map<String, Object>) item;
-            for (final String field : xmlFields) {
-                final XmlTree.Element root = parsedXml(record.get(field));
-                if (root != null) {
-                    addXmlFields(record, field, root);
-                }
-            }
-        }
-        return records;
-    }
-
-    private static XmlTree.Element parsedXml(final Object value) {
-        if (!(value instanceof final String held)) {
-            return null;
-        }
-        final String text = ToolText.strip(held);
-        if (!text.startsWith("<")) {
-            return null;
-        }
-        try {
-            return XmlTree.parse(text);
-        } catch (final XmlTree.XmlException e) {
-            return null;
-        }
-    }
-
-    private static void addXmlFields(final Map<String, Object> record, final String field,
-                                     final XmlTree.Element root) {
-        for (final XmlTree.Element node : root.iter()) {
-            final List<String> steps = new ArrayList<>();
-            for (XmlTree.Element at = node; at != null; at = at.parent()) {
-                steps.addFirst(at.localName());
-            }
-            final String path = String.join("/", steps);
-            final String value = heldXmlValue(node);
-            for (final String name : List.of(field + "/" + path, field + "//" + node.localName())) {
-                if (!value.isEmpty() || node.isLeaf()) {
-                    record.putIfAbsent(name, value);
-                }
-            }
-            node.attrib().forEach((attribute, attributeValue) -> {
-                final String local = localName(attribute);
-                for (final String name : List.of(field + "/" + path + "/@" + local,
-                        field + "//" + node.localName() + "/@" + local, field + "//@" + local)) {
-                    record.putIfAbsent(name, attributeValue);
-                }
-            });
-        }
-    }
-
-    // An element's value in held XML: a leaf's whole text as Stroom's XML parser keeps it, its leading and trailing
-    // spaces too, as every other reader keeps them and the XSLT's mcp:parse-xml() reads it (a blank leaf an empty
-    // value); an element holding others, its text before them, without the white space round it.
-    private static String heldXmlValue(final XmlTree.Element node) {
-        if (node.isLeaf()) {
-            final String text = String.join("", node.itertext());
-            return ToolText.isBlank(text)
-                    ? ""
-                    : text;
-        }
-        return ToolText.strip(node.text());
-    }
-
-    private static String localName(final String clarkName) {
-        return clarkName.startsWith("{")
-                ? clarkName.substring(clarkName.indexOf('}') + 1)
-                : clarkName;
     }
 
     /// The sample's records as the mapping's input reads them, with the fields json_fields and xml_fields hold.
@@ -364,8 +295,7 @@ public final class LocalCheck {
     public static SampleRecords sampleRecords(final TranslationMapping mapping, final Object sample,
                                               final SplitterSpec splitter, final int stringTruncateLength) {
         final SampleRecords found = rawRecords(mapping, sample, splitter, stringTruncateLength);
-        final List<Object> records = withXmlFields(withJsonFields(found.records(), mapping.jsonFields()),
-                mapping.xmlFields());
+        final List<Object> records = withHeldFields(found.records(), mapping.jsonFields(), mapping.xmlFields());
         return new SampleRecords(withExtractedXml(mapping, records), found.note());
     }
 
@@ -382,22 +312,25 @@ public final class LocalCheck {
         if (fields.isEmpty()) {
             return records;
         }
-        for (final Object item : records) {
-            if (!(item instanceof Map)) {
-                continue;
-            }
-            final Map<String, Object> record = (Map<String, Object>) item;
-            final Map<String, String> values = extractedValues(mapping, record);
-            if (values == null) {
-                continue;
-            }
-            for (final String field : fields) {
-                final XmlTree.Element root = record.containsKey(field)
-                        ? null
-                        : parsedXml(values.get(field));
-                if (root != null) {
-                    addXmlFields(record, field, root);
+        for (final String field : fields) {
+            final List<Map<String, Object>> held = new ArrayList<>();
+            final List<Object> values = new ArrayList<>();
+            for (final Object item : records) {
+                if (!(item instanceof Map) || ((Map<String, Object>) item).containsKey(field)) {
+                    continue;
                 }
+                final Map<String, Object> record = (Map<String, Object>) item;
+                final Map<String, String> given = extractedValues(mapping, record);
+                if (given != null && given.get(field) != null) {
+                    held.add(record);
+                    values.add(given.get(field));
+                }
+            }
+            final XmlFields.Layout layout = XmlFields.heldLayout(values);
+            for (int n = 0; n < held.size(); n++) {
+                final Map<String, Object> record = held.get(n);
+                XmlFields.held(values.get(n)).ifPresent(xml -> XmlFields.heldFlat(field, xml, layout)
+                        .forEach(record::putIfAbsent));
             }
         }
         return records;
@@ -632,13 +565,33 @@ public final class LocalCheck {
     public static String valueOf(final Object record, final String field) {
         if (record instanceof final Map<?, ?> map) {
             final Object value = map.get(field);
-            return value == null
-                    ? null
-                    : JsonValues.jsonText(value);
+            if (value == null) {
+                return heldXmlValue(map, field);
+            }
+            return JsonValues.jsonText(value);
         }
         return record instanceof final XmlTree.Element element
                 ? xmlValue(element, field)
                 : null;
+    }
+
+    // A path into XML a record's field holds that isn't one of the field's own paths (`payload//User`, a predicate
+    // quoted the other way): read from the held value, as the XSLT reads it; null where none is.
+    private static String heldXmlValue(final Map<?, ?> map, final String field) {
+        if (field == null) {
+            return null;
+        }
+        for (int slash = field.lastIndexOf('/'); slash > 0; slash = field.lastIndexOf('/', slash - 1)) {
+            final Object held = ToolJson.first(map.get(field.substring(0, slash)));
+            final Optional<XmlFields.Held> xml = XmlFields.held(held);
+            if (xml.isPresent()) {
+                final List<Object> nodes = XmlPaths.selectInDocument(xml.get().tops(), field.substring(slash));
+                return nodes == null || nodes.isEmpty()
+                        ? null
+                        : XmlPaths.values(nodes).getFirst();
+            }
+        }
+        return null;
     }
 
     /// @param record A record.
@@ -656,23 +609,10 @@ public final class LocalCheck {
         if (!(record instanceof final XmlTree.Element element)) {
             return items;
         }
-        List<XmlTree.Element> nodes = List.of(element);
-        for (final String segment : segments(path)) {
-            final Matcher m = STEP.matcher(segment);
-            if (!m.matches() || m.group("attr") != null) {
-                return items;
-            }
-            final List<XmlTree.Element> found = new ArrayList<>();
-            for (final XmlTree.Element node : nodes) {
-                for (final XmlTree.Element child : node.elements()) {
-                    if ("*".equals(m.group("name")) || child.localName().equals(m.group("name"))) {
-                        found.add(child);
-                    }
-                }
-            }
-            nodes = found;
+        final List<Object> nodes = XmlPaths.select(element, path, inner -> true);
+        if (nodes != null) {
+            nodes.stream().filter(XmlTree.Element.class::isInstance).forEach(items::add);
         }
-        items.addAll(nodes);
         return items;
     }
 
@@ -952,13 +892,15 @@ public final class LocalCheck {
                 .filter(rule -> MappingFacts.writesUnknown(mapping, rule))
                 .forEach(rule -> writesUnknown.put(rule.name(), rule));
         final Map<String, List<Object>> caught = new LinkedHashMap<>();
+        final List<Map<String, Object>> flats = checked.xmlFlats();
         for (int n = 0; n < records.size(); n++) {
             final Map<String, String> values = checked.extracted(n);
             final String name = checked.ruleOf(n);
             if (name != null && writesUnknown.containsKey(name)) {
                 // An XML record as its paths, and what extract finds in it, so what it holds is shown and its
                 // actions found as a flat record's are.
-                caught.computeIfAbsent(name, k -> new ArrayList<>()).add(caughtRecord(records.get(n), values));
+                caught.computeIfAbsent(name, k -> new ArrayList<>()).add(caughtRecord(records.get(n), flats.get(n),
+                        values));
             }
         }
         final List<String> problems = new ArrayList<>();
@@ -972,9 +914,11 @@ public final class LocalCheck {
         return new Coverage(problems, kept);
     }
 
-    private static Object caughtRecord(final Object record, final Map<String, String> values) {
-        final Object flat = record instanceof final XmlTree.Element element
-                ? new LinkedHashMap<String, Object>(xmlFlat(element))
+    private static Object caughtRecord(final Object record,
+                                       final Map<String, Object> xmlFlat,
+                                       final Map<String, String> values) {
+        final Object flat = record instanceof XmlTree.Element
+                ? new LinkedHashMap<>(xmlFlat)
                 : record;
         if (!(flat instanceof final Map<?, ?> map) || values == null || values.isEmpty()) {
             return flat;
@@ -1894,6 +1838,8 @@ public final class LocalCheck {
         private final List<String> problems = new ArrayList<>();
         private final List<String> warnings = new ArrayList<>();
         private final List<String> notChecked = new ArrayList<>();
+        // The fields seen with a value in some record (a blank one is none).
+        private final Set<String> populated = new HashSet<>();
         private final Set<String> derived;
         private final List<Object> items;
         private final boolean xml;
@@ -1925,6 +1871,7 @@ public final class LocalCheck {
             checkTimeFormats();
             checkZoneSources();
             checkItemFields();
+            checkSameNodes();
             unread(wanted, seen, suggested);
             // Once a record, not once a check: seen, 60 extract entries over 8,600 records took 9 s, three times
             // over. Worked out here, within the check's time limit for regexes.
@@ -1948,13 +1895,20 @@ public final class LocalCheck {
 
         private List<String> seenFields() {
             final Set<String> seen = new LinkedHashSet<>();
-            for (final Object record : records) {
+            final List<Map<String, Object>> flats = checked.xmlFlats();
+            for (int n = 0; n < records.size(); n++) {
                 // An XML record's paths too: seen, fields_seen [] and no word on unread fields for a whole XML
                 // sample.
-                if (record instanceof final Map<?, ?> map) {
-                    map.keySet().forEach(k -> seen.add((String) k));
-                } else if (record instanceof final XmlTree.Element element) {
-                    seen.addAll(xmlFlat(element).keySet());
+                final Map<?, ?> fields = records.get(n) instanceof final Map<?, ?> map
+                        ? map
+                        : flats.get(n);
+                if (fields != null) {
+                    fields.forEach((k, v) -> {
+                        seen.add((String) k);
+                        if (v != null && !(v instanceof final String text && ToolText.isBlank(text))) {
+                            populated.add((String) k);
+                        }
+                    });
                 }
             }
             if (hasText(mapping.forEach()) && items.isEmpty()) {
@@ -2015,8 +1969,7 @@ public final class LocalCheck {
                 if (derived.contains(name)) {
                     return;
                 }
-                if (xml && !segments(name).stream().filter(s -> !".".equals(s))
-                        .allMatch(s -> STEP.matcher(s).matches())) {
+                if (xml && XmlPaths.steps(name) == null) {
                     // A path xml_value can't follow (*:Name, a function): not looked up here.
                     unreadPaths.add(name);
                     return;
@@ -2094,6 +2047,89 @@ public final class LocalCheck {
                     }
                 }
             }
+        }
+
+        // Two fields reading one node of the sample by different paths (`payload//User` and `payload/Root/User`, a
+        // predicate and a position), both written: one value written twice (decided by the user 2026-12-01), as
+        // WrittenTwice says of one field written twice.
+        private void checkSameNodes() {
+            final Set<String> read = new LinkedHashSet<>();
+            mapping.allEntries().stream().map(FieldMapping::field).filter(LocalCheck::hasText).forEach(read::add);
+            final List<String> xmlRead = read.stream().filter(this::readsXml).toList();
+            final Map<String, String> node = new LinkedHashMap<>();
+            final List<Object> sampled = records.subList(0, Math.min(records.size(), SAME_NODE_RECORDS));
+            for (final String field : xmlRead) {
+                if (!field.contains("//") && !field.contains("[") && !field.contains("*")) {
+                    continue;
+                }
+                for (final String other : xmlRead) {
+                    if (!other.equals(field) && !node.containsKey(other) && sameNodes(field, other, sampled)) {
+                        node.putIfAbsent(field, other);
+                        break;
+                    }
+                }
+            }
+            if (node.isEmpty()) {
+                return;
+            }
+            for (final EventRule rule : mapping.events()) {
+                warnings.addAll(WrittenTwice.sameNodeWarnings(mapping.common(), rule,
+                        field -> node.getOrDefault(field, field)));
+            }
+        }
+
+        // Whether a field is a path into XML: the record's own, or XML a field holds.
+        private boolean readsXml(final String field) {
+            return xml || MappingFacts.heldXmlField(mapping.xmlFields(), field) != null;
+        }
+
+        // Whether two fields select the very same nodes in every record, some record holding one.
+        private boolean sameNodes(final String one, final String two, final List<Object> sampled) {
+            boolean any = false;
+            for (final Object record : sampled) {
+                final List<Object> first = nodes(record, one);
+                final List<Object> second = nodes(record, two);
+                if (first == null || second == null || first.size() != second.size()) {
+                    return false;
+                }
+                for (int i = 0; i < first.size(); i++) {
+                    if (first.get(i) != second.get(i)) {
+                        return false;
+                    }
+                }
+                any |= !first.isEmpty();
+            }
+            return any;
+        }
+
+        // The elements a field selects in a record (an attribute's, its owner's then the attribute's name), or null
+        // where it can't be told.
+        private List<Object> nodes(final Object record, final String field) {
+            final int at = field.lastIndexOf("/@");
+            final String element = at < 0
+                    ? field
+                    : field.substring(0, at);
+            final List<Object> found;
+            if (record instanceof final XmlTree.Element xmlRecord) {
+                found = XmlPaths.select(xmlRecord, element, inner -> true);
+            } else if (record instanceof final Map<?, ?> map) {
+                final String held = MappingFacts.heldXmlField(mapping.xmlFields(), element);
+                if (held == null) {
+                    return null;
+                }
+                found = XmlFields.held(ToolJson.first(map.get(held)))
+                        .map(xmlHeld -> XmlPaths.selectInDocument(xmlHeld.tops(), element.substring(held.length())))
+                        .orElse(List.of());
+            } else {
+                return null;
+            }
+            if (found == null || at < 0) {
+                return found;
+            }
+            // An attribute: the same node where the owners are, and the attribute's step the same.
+            final List<Object> out = new ArrayList<>(found);
+            out.add(field.substring(at).replace("@*:", "@").intern());
+            return out;
         }
 
         // A typed entry (not Data, not a group) reading a field whose values are items with fields of their own
@@ -2255,6 +2291,8 @@ public final class LocalCheck {
                     // Left out on purpose: not read by nothing (seen in eval case 105 on Haiku, src_ip listed in
                     // ignored_fields and still warned of).
                     .filter(k -> !mapping.ignoredFields().contains(k))
+                    // An XML node blank in every record (an empty element): nothing to read.
+                    .filter(k -> populated.contains(k) || !readsXml(k))
                     .toList();
             if (!unread.isEmpty()) {
                 // A parsed field no output reads is lost from every event: often one the request asked for (a

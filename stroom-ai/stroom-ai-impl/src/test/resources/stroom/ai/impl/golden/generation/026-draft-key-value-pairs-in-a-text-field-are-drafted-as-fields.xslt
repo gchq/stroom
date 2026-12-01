@@ -58,8 +58,8 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('System/Provider/@Name', System/Provider/@Name)"/>
-          <xsl:sequence select="mcp:data('System/EventID', System/EventID)"/>
+          <xsl:sequence select="mcp:data('Name', System/Provider/@Name)"/>
+          <xsl:sequence select="mcp:data('EventID', System/EventID)"/>
           <xsl:apply-templates select="." mode="data_by_user_to_secret_id"/>
         </Authenticate>
       </EventDetail>
@@ -77,8 +77,8 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('System/Provider/@Name', System/Provider/@Name)"/>
-          <xsl:sequence select="mcp:data('System/EventID', System/EventID)"/>
+          <xsl:sequence select="mcp:data('Name', System/Provider/@Name)"/>
+          <xsl:sequence select="mcp:data('EventID', System/EventID)"/>
           <xsl:apply-templates select="." mode="data_by_user_to_secret_id"/>
         </Authenticate>
       </EventDetail>
@@ -203,8 +203,8 @@
     <xsl:variable name="action_parts" select="analyze-string(string($event_data_data[1]), '(?:^|[;|()\]]|\s-)\s*Action: \[([^\]]*)\]')"/>
     <xsl:if test="(System/Provider/@Name)[normalize-space(.)] or (System/EventID)[normalize-space(.)] or ($action_parts/fn:match//fn:group[@nr=1])[normalize-space(.)] or normalize-space(mcp:keyed_value($event_data_data, 'By User')) or normalize-space(mcp:keyed_value($event_data_data, 'Item Id')) or normalize-space(mcp:keyed_value($event_data_data, 'Client')) or normalize-space(mcp:keyed_value($event_data_data, 'Secret')) or normalize-space(mcp:keyed_value($event_data_data, 'Secret Id'))">
       <Unknown>
-        <xsl:sequence select="mcp:data('System/Provider/@Name', System/Provider/@Name)"/>
-        <xsl:sequence select="mcp:data('System/EventID', System/EventID)"/>
+        <xsl:sequence select="mcp:data('Name', System/Provider/@Name)"/>
+        <xsl:sequence select="mcp:data('EventID', System/EventID)"/>
         <xsl:sequence select="mcp:data('action', $action_parts/fn:match//fn:group[@nr=1])"/>
         <xsl:apply-templates select="." mode="data_by_user_to_secret_id"/>
       </Unknown>

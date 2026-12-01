@@ -697,7 +697,7 @@ public final class NameValueLists {
     }
 
     // Most of the names are words or identifiers: a letter, and longer than a code.
-    private static boolean wordy(final Set<String> names) {
+    static boolean wordy(final Set<String> names) {
         final long words = names.stream()
                 .filter(name -> name.strip().length() >= MIN_NAME_LENGTH && LETTER.matcher(name).find())
                 .count();

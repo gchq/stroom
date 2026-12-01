@@ -52,6 +52,8 @@ public final class CheckedRecords {
     private final Extracted extracted;
     private final Object[] rules;
     private final Map<List<Condition>, byte[]> held;
+    // The XML records' fields, worked out when first asked for.
+    private List<Map<String, Object>> xmlFlats;
 
     private CheckedRecords(final MappingConditions conditions,
                            final List<Object> records,
@@ -106,6 +108,15 @@ public final class CheckedRecords {
     /// @return The records.
     public List<Object> records() {
         return records;
+    }
+
+    /// @return Each XML record's fields ([LocalCheck#xmlFlats(List)], the attributes keying siblings found over the
+    /// whole sample), null for a record that isn't XML; worked out once.
+    public List<Map<String, Object>> xmlFlats() {
+        if (xmlFlats == null) {
+            xmlFlats = LocalCheck.xmlFlats(records);
+        }
+        return xmlFlats;
     }
 
     /// @return How many records there are.

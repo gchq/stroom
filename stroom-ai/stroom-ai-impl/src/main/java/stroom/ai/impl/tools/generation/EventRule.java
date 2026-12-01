@@ -135,16 +135,19 @@ public record EventRule(String name,
             have.add(Arrays.asList(entry.strippedPath(), entry.dataKey()));
         }
         final List<FieldMapping> expanded = new ArrayList<>(entries);
+        // Each Data named by the item its field holds (decided by the user 2026-12-01), never by a path.
+        final Map<String, String> dataNames = DataNames.itemNames(data);
         for (final String field : data) {
-            if (!have.contains(Arrays.asList(home + "/Data", field))) {
-                final FieldMapping entry = FieldMapping.data(home + "/Data", field, field);
+            final String dataName = dataNames.get(field);
+            if (!have.contains(Arrays.asList(home + "/Data", dataName))) {
+                final FieldMapping entry = FieldMapping.data(home + "/Data", dataName, field);
                 // Made as any Data entry is, so checked as one: a field that is a function call, say.
                 final String problem = entry.problem();
                 if (problem != null) {
                     // The entry's own error, reported at the rule, with the entry as the input.
                     final Map<String, Object> made = new LinkedHashMap<>();
                     made.put("path", home + "/Data");
-                    made.put("data_name", field);
+                    made.put("data_name", dataName);
                     made.put("field", field);
                     reader.valueError(loc, problem, made);
                     return null;
