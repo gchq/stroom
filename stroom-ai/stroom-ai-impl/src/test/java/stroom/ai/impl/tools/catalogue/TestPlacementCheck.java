@@ -924,45 +924,65 @@ class TestPlacementCheck {
                         "{path: 'Name', change: {list: 'modifiedProperties', name: '");
     }
 
-    // The list a pair placement reads, inside JSON a field holds: the pair's XSLT reads the list as the record's own,
-    // which finds nothing there, so it is refused, whatever the list's key holds (a dot: `msg['rule.params']`).
+    // The list a pair placement reads, inside JSON a field holds, is read as the generator reads it
+    // ([stroom.ai.impl.tools.generation.ListItems], lane 1b), whatever the list's key holds (a dot:
+    // `msg['rule.params']`). Before (eval case 134): refused as not a list of a JSON input's records.
     @Test
-    void aPairOfAListInHeldJsonIsRefusedWhateverTheListsKeyHolds() {
+    void aPairOfAListInHeldJsonIsReadWhateverTheListsKeyHolds() {
         final CatalogueSample sample = heldListSample();
         final EventType plain = heldListType("Create", Map.of("path", "Configuration/Name", "pair",
                 Map.of("list", "msg.params", "name", "Name")));
         final EventType dotted = heldListType("Create", Map.of("path", "Configuration/Name", "pair",
                 Map.of("list", "msg['rule.params']", "name", "Name")));
+        final EventType missing = heldListType("Create", Map.of("path", "Configuration/Name", "pair",
+                Map.of("list", "msg.params", "name", "Title")));
         assertThat(MappingFacts.heldJsonField(List.of("msg"), "msg['rule.params']")).as("held, as the generator "
                                                                                         + "tells it")
                 .isEqualTo("msg");
 
-        final List<String> plainProblems = said(CatalogueCheck.check(catalogue(plain), sample, SCHEMA).problems());
-        final List<String> dottedProblems = said(CatalogueCheck.check(catalogue(dotted), sample, SCHEMA)
-                .problems());
-
-        assertThat(plainProblems).as("the control").anyMatch(problem -> problem.contains("isn't one"));
-        assertThat(dottedProblems).as("a held list whose key holds a dot")
-                .anyMatch(problem -> problem.contains("isn't one"));
+        assertThat(said(CatalogueCheck.check(catalogue(plain), sample, SCHEMA).problems())).isEmpty();
+        assertThat(said(CatalogueCheck.check(catalogue(dotted), sample, SCHEMA).problems())).isEmpty();
+        assertThat(said(CatalogueCheck.check(catalogue(missing), sample, SCHEMA).problems())).singleElement()
+                .asString().contains("msg.params has no pair named 'Title'", "Name", "From");
     }
 
-    // The old/new list a change placement reads, inside JSON a field holds, is refused as a pair's is, whatever the
+    // The old/new list a change placement reads, inside JSON a field holds, is read as a pair's is, whatever the
     // list's key holds.
     @Test
-    void aChangeOfAListInHeldJsonIsRefusedWhateverTheListsKeyHolds() {
+    void aChangeOfAListInHeldJsonIsReadWhateverTheListsKeyHolds() {
         final CatalogueSample sample = heldListSample();
         final EventType plain = heldListType("Update", Map.of("path", "Configuration/Name", "change",
                 Map.of("list", "msg.changes", "name", "Name")));
         final EventType dotted = heldListType("Update", Map.of("path", "Configuration/Name", "change",
                 Map.of("list", "msg['rule.changes']", "name", "Name")));
 
-        final List<String> plainProblems = said(CatalogueCheck.check(catalogue(plain), sample, SCHEMA).problems());
-        final List<String> dottedProblems = said(CatalogueCheck.check(catalogue(dotted), sample, SCHEMA)
-                .problems());
+        assertThat(said(CatalogueCheck.check(catalogue(plain), sample, SCHEMA).problems())).isEmpty();
+        assertThat(said(CatalogueCheck.check(catalogue(dotted), sample, SCHEMA).problems())).isEmpty();
+    }
 
-        assertThat(plainProblems).as("the control").anyMatch(problem -> problem.contains("isn't one"));
-        assertThat(dottedProblems).as("a held list whose key holds a dot")
-                .anyMatch(problem -> problem.contains("isn't one"));
+    // Eval case 134 (Entra audit logs in Log Analytics): TargetResources is a column holding a JSON array as text
+    // (json_fields), each target with its properties changed (an old/new list). A group over the targets reading
+    // each one's list by the change form is read as the generator reads it; a field through the array's items
+    // (TargetResources.userPrincipalName) is no field of the records, as the generator reads nothing there.
+    @Test
+    void aGroupOverAHeldArrayOfTargetsReadsEachTargetsOldNewList() {
+        final CatalogueSample sample = heldTargetSample();
+        final EventType group = heldTargetType("Update", List.of(Map.of("path", "After/User", "for_each",
+                Map.of("array", "TargetResources"), "fields", List.of(Map.of("path", "Id", "field",
+                        "userPrincipalName"), Map.of("path", "Name", "change", Map.of("list", "modifiedProperties",
+                        "name", "DisplayName", "name_key", "displayName", "old_key", "oldValue", "new_key",
+                        "newValue"))))));
+        final EventType missing = heldTargetType("Update", List.of(Map.of("path", "After/User", "for_each",
+                Map.of("array", "TargetResources"), "fields", List.of(Map.of("path", "Name", "change",
+                        Map.of("list", "modifiedProperties", "name", "Title"))))));
+        final EventType throughItems = heldTargetType("Create", List.of(placement("User/Id",
+                "TargetResources.userPrincipalName")));
+
+        assertThat(said(CatalogueCheck.check(catalogue(group), sample, SCHEMA).problems())).isEmpty();
+        assertThat(said(CatalogueCheck.check(catalogue(missing), sample, SCHEMA).problems())).singleElement()
+                .asString().contains("modifiedProperties has no property named 'Title'");
+        assertThat(said(CatalogueCheck.check(catalogue(throughItems), sample, SCHEMA).problems())).singleElement()
+                .asString().contains("no record has the field TargetResources.userPrincipalName");
     }
 
     // Four users updated, each with the properties changed (an old/new list, a name's old and new values) and the
@@ -1224,6 +1244,49 @@ class TestPlacementCheck {
         final TranslationMapping reading = CatalogueSample.reading("json", null, null, List.of("msg"), null, null,
                 null);
         return CatalogueSample.read(reading, String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null);
+    }
+
+    // Users updated as Log Analytics holds Entra's audit log: TargetResources a column of JSON text, an array of
+    // targets, each with its properties changed.
+    private static CatalogueSample heldTargetSample() {
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 3; n++) {
+            final Map<String, Object> target = new LinkedHashMap<>();
+            target.put("id", "u-" + n);
+            target.put("type", "User");
+            target.put("userPrincipalName", "user" + n + "@example.org");
+            target.put("modifiedProperties", List.of(Map.of("displayName", "DisplayName", "oldValue",
+                    "[\"U" + n + "\"]", "newValue", "[\"User " + n + "\"]"), Map.of("displayName",
+                    "AccountEnabled", "oldValue", n % 2 == 0
+                    ? "[true]"
+                    : "[false]", "newValue", n % 2 == 0
+                    ? "[false]"
+                    : "[true]")));
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("OperationName", "Update user");
+            record.put("Identity", "Admin " + n);
+            record.put("TargetResources", ToolJson.dumps(List.of(target)));
+            lines.add(ToolJson.dumps(record));
+        }
+        final TranslationMapping reading = CatalogueSample.reading("json", null, null, List.of("TargetResources"),
+                null, null, null);
+        return CatalogueSample.read(reading, String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null);
+    }
+
+    private static EventType heldTargetType(final String detail, final List<Map<String, Object>> placements) {
+        final Way way = Way.read(new ModelReader(), Map.of("when", List.of(Map.of("field", "OperationName",
+                "equals", "Update user"))), List.of());
+        return EventType.builder()
+                .typeId(detail + "-User")
+                .title(detail + " user")
+                .eventDetail(detail)
+                .actor("Identity")
+                .recognisedBy(List.of(way))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .placements(placements.stream().map(TestPlacementCheck::placement).toList())
+                .build();
     }
 
     private static EventType heldListType(final String detail, final Map<String, Object> placement) {

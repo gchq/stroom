@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.VendorCode;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.generation.ListItems;
 import stroom.ai.impl.tools.generation.MappingError;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.MappingValidationException;
@@ -1465,16 +1466,29 @@ final class PlacementCheck {
         });
     }
 
-    // The field's values in the records given (those holding it).
+    // The field's values in the records given (those holding it); a json_fields field's text read as the JSON it
+    // holds, as the generator reads it (eval case 134: a column holding an array of targets as text).
     private List<Object> heldBy(final String field, final BitSet recognised) {
         final List<Object> records = index.sample().records();
+        final boolean heldText = NullSafe.list(index.sample().reading().jsonFields()).contains(field);
         final List<Object> out = new ArrayList<>();
         for (int n = recognised.nextSetBit(0); n >= 0 && n < records.size(); n = recognised.nextSetBit(n + 1)) {
             if (records.get(n) instanceof final Map<?, ?> record && record.get(field) != null) {
-                out.add(record.get(field));
+                out.add(heldText && record.get(field) instanceof final String text
+                        ? parsedOrText(text)
+                        : record.get(field));
             }
         }
         return out;
+    }
+
+    // JSON text as the JSON it holds (encoded twice too), else the text.
+    private static Object parsedOrText(final String text) {
+        try {
+            return SampleProfiler.loadsDecoded(text);
+        } catch (final ToolJson.JsonDecodeException e) {
+            return text;
+        }
     }
 
     // Whether a field is one the reading's json_fields hold as JSON text, or a key inside one, however its key is
@@ -1484,16 +1498,44 @@ final class PlacementCheck {
         return held.contains(field) || MappingFacts.heldJsonField(held, field) != null;
     }
 
+    // Why a pair's or change's list can't be read where it is, as the generator reads it ([ListItems]): a list of the
+    // JSON input's records, the XML input's, or JSON or XML a field holds (lane 1b, 2026-12-01) reads; a Data
+    // Splitter's has no list shape. Null when it reads (eval case 134: a held column's lists were refused here while
+    // the generator read them).
+    private String unreadable(final String form, final String list) {
+        final TranslationMapping reading = index.sample().reading();
+        if (ListItems.readable(reading.input(), listItems(list))) {
+            return null;
+        }
+        return form + " of JSON or XML (the records', or a field's held through json_fields or xml_fields); "
+               + list + " is a field of a " + reading.input() + " input (read a value of it with an xpath)";
+    }
+
+    // Whether a list's items are XML elements (the XML input's, or XML a field holds).
+    private boolean xmlList(final String list) {
+        final ListItems items = listItems(list);
+        return items != null && items.xml();
+    }
+
+    private ListItems listItems(final String list) {
+        final TranslationMapping reading = index.sample().reading();
+        return ListItems.of(reading.input(), NullSafe.list(reading.jsonFields()), NullSafe.list(reading.xmlFields()),
+                list);
+    }
+
     // Why a placement's pair can't be read: the input isn't JSON's own, the list no record has, isn't a name/value
     // list, its keys aren't the items', or no pair has the name. Null when it reads.
     private String pairProblem(final Placement placement) {
         final Map<String, Object> pair = placement.pair();
         final String list = ToolText.str(pair.get("list"));
         final String name = ToolText.str(pair.get("name"));
-        final TranslationMapping reading = index.sample().reading();
-        if (!"json".equals(reading.input()) || inHeldJson(reading, list)) {
-            return "pair reads a name/value list of a JSON input's records; " + list + " isn't one (read a value "
-                   + "of it with an xpath)";
+        final String unreadable = unreadable("pair reads a name/value list", list);
+        if (unreadable != null) {
+            return unreadable;
+        }
+        if (xmlList(list)) {
+            // XML's list shape isn't told here: its form alone is checked.
+            return null;
         }
         if (!index.untold(list) && !index.anyHas(list)) {
             return nearest(list);
@@ -1628,7 +1670,6 @@ final class PlacementCheck {
     // Why a placement's changes can't be read: the input isn't JSON's own, a list no record has, isn't an old/new
     // list, its keys aren't the items', or no property has the name. Null when they read.
     private String changeProblem(final Placement placement) {
-        final TranslationMapping reading = index.sample().reading();
         final String array = placement.group()
                 ? ToolText.str(JsonValues.mapOrEmpty(placement.entry().get(Placement.FOR_EACH)).get("array"))
                 : null;
@@ -1644,9 +1685,13 @@ final class PlacementCheck {
             final String read = array == null
                     ? list
                     : array;
-            if (!"json".equals(reading.input()) || inHeldJson(reading, read)) {
-                return "change reads an old/new list of a JSON input's records; " + list + " isn't one (read a "
-                       + "value of it with an xpath)";
+            final String unreadable = unreadable("change reads an old/new list", read);
+            if (unreadable != null) {
+                return unreadable;
+            }
+            if (xmlList(read)) {
+                // XML's list shape isn't told here: its form alone is checked.
+                continue;
             }
             if (array == null && !index.untold(list) && !index.anyHas(list)) {
                 return nearest(list);
