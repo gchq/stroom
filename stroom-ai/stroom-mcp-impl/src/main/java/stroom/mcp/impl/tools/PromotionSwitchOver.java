@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.StroomLinks;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocDependencyService;
@@ -205,9 +206,8 @@ class PromotionSwitchOver {
         return out;
     }
 
-    /// The switch-over, for each new filter whose feeds old filters select: its steps (said in order, each linked)
-    /// and its buttons, the new filter's enable button last, after the others. The new filter is disabled, as every
-    /// filter promotion makes; nothing else is changed.
+    /// As [#handOver(StroomLinks, List, List, List, ToolTimeZone)], with no new filter's start time known: the
+    /// steps say the risk without the time to end the old filter at.
     ///
     /// @param links    How the caller links to Stroom.
     /// @param overlaps What [#overlaps] found, in the plan's order.
@@ -215,20 +215,59 @@ class PromotionSwitchOver {
     void handOver(final StroomLinks links,
                   final List<List<OldSelection>> overlaps,
                   final List<Map<String, Object>> made) {
+        handOver(links, overlaps, made, List.of(), ToolTimeZone.UTC);
+    }
+
+    /// The switch-over, for each new filter whose feeds old filters select: its steps (said in order, each linked)
+    /// and its buttons, the new filter's enable button last, after the others. The new filter is disabled, as every
+    /// filter promotion makes; nothing else is changed: the switch-over stays the user's (decided by the user,
+    /// 2026-12-02). Every new filter's switch-over is given, a build's own filter never taken as covering the feed
+    /// ([PromotionProcessing#buildFilters]).
+    ///
+    /// The steps say what a switch-over by disabling costs (L-02 in a review, 2026-12-02): streams arriving between
+    /// promotion and the old filter's change are processed by both versions, and those the old filter had not taken
+    /// when disabled by neither. Where the new filter reads from a time T and the old filter selects only the feeds
+    /// that move, the old filter is ended rather than disabled: its max create time set just before T (Stroom
+    /// includes both ends of a filter's window), so it finishes every stream created before T and takes none from T
+    /// on, which the new filter takes.
+    ///
+    /// @param links      How the caller links to Stroom.
+    /// @param overlaps   What [#overlaps] found, in the plan's order.
+    /// @param made       What [PromotionProcessing#createPromotionFilters] made, in the plan's order: changed in
+    ///                   place.
+    /// @param startTimes The time each new filter reads from (its min create time), in the plan's order; null, or
+    ///                   none given, where it reads every stream.
+    /// @param zone       The zone the times are said in: the user's.
+    void handOver(final StroomLinks links,
+                  final List<List<OldSelection>> overlaps,
+                  final List<Map<String, Object>> made,
+                  final List<Long> startTimes,
+                  final ToolTimeZone zone) {
         for (int i = 0; i < made.size() && i < overlaps.size(); i++) {
             final Map<String, Object> result = made.get(i);
             final List<OldSelection> old = overlaps.get(i);
-            if (old.isEmpty() || Boolean.TRUE.equals(result.get("existing"))) {
+            if (old.isEmpty()) {
                 continue;
             }
             final Object filterId = result.get("filter_id");
+            final Long start = i < startTimes.size()
+                    ? startTimes.get(i)
+                    : null;
             final List<String> steps = new ArrayList<>();
             final List<Map<String, Object>> actions = new ArrayList<>();
             final List<String> after = new ArrayList<>();
             final Set<String> dictionariesSaid = new LinkedHashSet<>();
+            if (result.get(PromotionProcessing.BUILD_FILTERS_RUNNING) != null) {
+                steps.add(String.valueOf(result.get(PromotionProcessing.BUILD_FILTERS_RUNNING)));
+            }
             for (final OldSelection selection : old) {
-                steps.add(selection.change(links, dictionariesSaid));
-                for (final Map<String, Object> action : selection.actions(links)) {
+                final boolean ended = start != null && selection.onlyMoving();
+                steps.add(ended
+                        ? selection.end(links, filterId, start, zone)
+                        : selection.change(links, dictionariesSaid) + ". " + selection.risk(filterId, start, zone));
+                for (final Map<String, Object> action : ended
+                        ? selection.endActions(links, start, zone)
+                        : selection.actions(links)) {
                     if (actions.stream().noneMatch(other -> Objects.equals(other.get("id"), action.get("id")))) {
                         actions.add(action);
                         after.add(String.valueOf(action.get("id")));
@@ -236,6 +275,10 @@ class PromotionSwitchOver {
                 }
             }
             for (final OldSelection selection : old) {
+                if (start != null && selection.onlyMoving()) {
+                    // Ended at T, it may go on with what it has left from before T: nothing waits on it.
+                    continue;
+                }
                 final int open = openTasks(selection);
                 steps.add("Let filter " + selection.filterId() + "'s in-flight tasks finish (" + open + (open
                         >= StreamProcessing.MAX_TASKS
@@ -602,6 +645,67 @@ class PromotionSwitchOver {
                         : " stay with it");
             }
             return sb.toString();
+        }
+
+        /// @return True if it selects only feeds that move, by its own terms: ending it ends only them.
+        boolean onlyMoving() {
+            return unlisted == null && staying.isEmpty() && dictionaries.isEmpty();
+        }
+
+        /// The step ending it just before the new filter's start, in place of disabling it.
+        ///
+        /// @param links    How the caller links to Stroom.
+        /// @param filterId The new filter.
+        /// @param start    The new filter's start, T.
+        /// @param zone     The zone the times are said in.
+        /// @return The step, linked, with both times.
+        String end(final StroomLinks links, final Object filterId, final long start, final ToolTimeZone zone) {
+            return "Set the max create time of filter " + filterId() + " of pipeline " + links.document(pipeline)
+                   + " (its Processors tab, edit the filter) to " + zone.dateTime(start - 1) + ", just before "
+                   + zone.dateTime(start) + ", when the new filter " + filterId + "'s streams start (Stroom "
+                   + "includes both ends of a filter's window): it then finishes every stream of "
+                   + String.join(", ", moving) + " created before that and takes none from then on, which filter "
+                   + filterId + " takes. Rather than disabling it: streams arriving between the promotion and the "
+                   + "disabling would be processed by both versions, and those it had not taken when disabled by "
+                   + "neither";
+        }
+
+        /// What changing it rather than ending it at the new filter's start leaves to happen.
+        ///
+        /// @param filterId The new filter.
+        /// @param start    The new filter's start, T, or null when it reads every stream.
+        /// @param zone     The zone the times are said in.
+        /// @return The gap and the duplicates, said with the times.
+        String risk(final Object filterId, final Long start, final ToolTimeZone zone) {
+            final String feeds = String.join(", ", moving);
+            if (start == null) {
+                return "Filter " + filterId + " reads every stream of " + feeds + ", existing ones too: once "
+                       + "enabled it processes again what filter " + filterId() + " processed, so both versions' "
+                       + "output exists for those streams whenever the switch-over is made";
+            }
+            return "Streams of " + feeds + " arriving from " + zone.dateTime(start) + " (when filter " + filterId
+                   + "'s streams start) until this change are processed by both versions, and those created "
+                   + "before then that filter " + filterId() + " has not taken when changed by neither. A filter's "
+                   + "max create time ends all its feeds, so it can't end these alone"
+                   + (unlisted == null
+                    ? ": make the change soon after the promotion, and check processing_status for what filter "
+                      + filterId() + " still had to take"
+                    : "");
+        }
+
+        /// @param links How the caller links to Stroom.
+        /// @param start The new filter's start, T.
+        /// @param zone  The zone the times are said in.
+        /// @return Its button: open the pipeline to end the filter just before T.
+        List<Map<String, Object>> endActions(final StroomLinks links, final long start, final ToolTimeZone zone) {
+            final Map<String, Object> open = UserActionEntries.openDocument(links, pipeline, "set filter "
+                                                                                              + filterId
+                                                                                              + "'s max create "
+                                                                                              + "time to "
+                                                                                              + zone.dateTime(
+                    start - 1));
+            open.put("id", "switch-" + filterId);
+            return List.of(open);
         }
 
         /// @param links            How the caller links to Stroom.

@@ -17,17 +17,24 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.StroomLinks;
+import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
+import stroom.docstore.api.DocDependencyService;
+import stroom.feed.shared.FeedDoc;
 import stroom.meta.shared.Meta;
+import stroom.meta.shared.Status;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.processor.shared.Processor;
 import stroom.processor.shared.ProcessorFilter;
+import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionItem;
-import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
-import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.ExpressionTerm;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,12 +42,14 @@ import org.mockito.Mockito;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 
 /// What promoted pipelines go on processing, and the filters promotion creates.
 class TestPromotionProcessing {
@@ -295,7 +304,10 @@ class TestPromotionProcessing {
     }
 
     @Test
-    void aFeedAnEnabledFilterAlreadySelectsIsLeftOutOfTheNewFilterAndSaid() {
+    void aFeedTheBuildsOwnEnabledFilterSelectsStaysInTheNewFilterAndTheBuildsFilterIsNamed() {
+        // Decided by the user (2026-12-02; L-01 in a review): a build's own filter never counts as already selecting
+        // what arrives. Before, ACME-A was left out of the new filter, so once the build's filter was ended or
+        // disabled nothing selected it.
         w.feedAt("System/Feeds/Acme", "ACME-A", "feed-a", "Raw Events");
         w.feedAt("System/Feeds/Acme", "ACME-B", "feed-b", "Raw Events");
         w.pipeline(TP, true, null);
@@ -309,16 +321,51 @@ class TestPromotionProcessing {
         final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
                 new PromotionProcessing.Entry(TP, List.of("ACME-A", "ACME-B"), "Raw Events", List.of())));
 
-        assertThat(made.getFirst()).containsEntry("filter_id", 41).containsEntry("feed", "ACME-B")
-                .doesNotContainKey("existing");
-        assertThat(String.valueOf(made.getFirst().get("already_selected"))).contains("ACME-A (enabled filter 5)");
-        assertThat(((ExpressionTerm) w.lastExpression().getChildren().getFirst()).getDocRef().getName())
-                .isEqualTo("ACME-B");
-        // Both already selected: no new filter.
+        assertThat(made.getFirst()).containsEntry("filter_id", 41)
+                .containsEntry("feeds", List.of("ACME-A", "ACME-B"))
+                .doesNotContainKey("existing")
+                .doesNotContainKey("already_selected");
+        assertThat(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)).asList().containsExactly(
+                "filter 5: enabled with no end time, it goes on processing what arrives until disabled");
+        assertThat(String.valueOf(made.getFirst().get(PromotionProcessing.BUILD_FILTERS_RUNNING)))
+                .startsWith("Disable filter 5 (the build's, on the pipeline's Processors tab) before enabling "
+                            + "filter 41");
+        // The build's filter is left as it is.
+        assertThat(w.filters.get("tp").getFirst().isEnabled()).isTrue();
+        // Only ACME-A: a new filter all the same.
         final List<Map<String, Object>> again = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
                 new PromotionProcessing.Entry(TP, List.of("ACME-A"), "Raw Events", List.of())));
-        assertThat(again.getFirst()).containsEntry("existing", true).containsEntry("filter_id", 5);
-        assertThat(w.created).hasSize(1);
+        assertThat(again.getFirst()).containsEntry("filter_id", 42).doesNotContainKey("existing");
+        assertThat(w.created).hasSize(2);
+    }
+
+    @Test
+    void aBuildsBoundedFeedFilterIsNamedAsEndedAndItsSampleFiltersAsReadingTheirStreams() {
+        // As create_processor_filter makes them since 2026-12-02: a feed filter of a window that ended when it was
+        // made, beside the sample's filter by stream id. Neither takes what arrives; both are left and named.
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.pipeline(TP, true, null);
+        w.translation("tp");
+        w.idFilter("tp", 4, 6);
+        w.filters.get("tp").add(ProcessorFilter.builder().id(5).pipelineUuid("tp").enabled(true)
+                .queryData(QueryData.builder().expression(ExpressionOperator.builder().op(Op.AND)
+                        .addTerm(ProcessorFilterWrites.term("Feed", "ACME"))
+                        .addTerm(ProcessorFilterWrites.term("Type", "Raw Events"))
+                        .build()).build())
+                .minMetaCreateTimeMs(ProcessingWorld.FEED_MADE)
+                .maxMetaCreateTimeMs(ProcessingWorld.FEED_MADE + 1_000)
+                .build());
+        w.nextFilterId = 30;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(TP, List.of("ACME"), "Raw Events", List.of())));
+
+        assertThat(made.getFirst()).containsEntry("filter_id", 30)
+                .doesNotContainKey(PromotionProcessing.BUILD_FILTERS_RUNNING);
+        assertThat(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)).asList().containsExactly(
+                "filter 4: by stream id, the build's samples and reprocessing, so only those streams; left as it is",
+                "filter 5: streams created up to 2026-10-09T21:06:41.000Z, so it takes nothing arriving later; "
+                + "left as it is");
     }
 
     @Test
@@ -604,9 +651,10 @@ class TestPromotionProcessing {
     }
 
     @Test
-    void promotionMakesNoSecondFilterWhereAnEnabledOneSelectsWhatArrives() {
-        // Asked for by the user: an enabled filter already selecting the feed's new streams gets no twin; a build's
-        // sample filter, by stream id, selects nothing new, so a filter is made beside it.
+    void promotionMakesItsFilterBesideTheBuildsOwnEnabledOnes() {
+        // Was: an enabled filter already selecting the feed's new streams got no twin. Decided by the user
+        // (2026-12-02; L-01 in a review): every promoted pipeline's filter is the build's own, so none counts as
+        // covering the feed; each is made, and the build's own named.
         w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
         w.pipeline(TP, true, null);
         w.translation("tp");
@@ -627,12 +675,14 @@ class TestPromotionProcessing {
                 new PromotionProcessing.Entry(TP, List.of("ACME"), "Raw Events", List.of()),
                 new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))));
 
-        assertThat(made.getFirst().get("existing")).isEqualTo(true);
-        assertThat(made.getFirst().get("filter_id")).isEqualTo(5);
-        assertThat(String.valueOf(made.getFirst().get("note"))).contains("no new filter");
-        assertThat(made.get(1).get("filter_id")).isEqualTo(30);
+        assertThat(made.getFirst()).containsEntry("filter_id", 30).doesNotContainKey("existing");
+        assertThat(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)).asList().singleElement().asString()
+                .startsWith("filter 5: enabled with no end time");
+        assertThat(made.get(1).get("filter_id")).isEqualTo(31);
         assertThat(made.get(1)).doesNotContainKey("existing");
-        assertThat(w.created).hasSize(1);
+        assertThat(made.get(1).get(PromotionProcessing.BUILD_FILTERS)).asList().singleElement().asString()
+                .startsWith("filter 6: by stream id");
+        assertThat(w.created).hasSize(2);
     }
 
     @Test
@@ -658,5 +708,155 @@ class TestPromotionProcessing {
                 .containsExactly("enable-31");
         assertThat(TestCreateProcessorFilterTool.actions(made.get(1)).getLast().get("after")).isEqualTo(List.of(
                 "drop-ecs-acme-v2", "enable-31", "filter 31 has processed what the build processed again"));
+    }
+
+    @Test
+    void aBuildsOwnFeedFilterIsNotTakenAsTheSwitchOverDone() {
+        // L-01 in a review (2026-12-02): during a next-version build a feed filter of the new version ran on the
+        // existing feed; at promotion it was taken as "an enabled filter already selecting what arrives", so no new
+        // filter was made and no switch-over given, though V1.0's filter 12 still selected the feed: both versions
+        // processed every stream that arrived. Decided by the user: a build's filter never counts as covering. Its
+        // feed filter is the window create_processor_filter made, ended when it was made.
+        final LiveFeed live = new LiveFeed();
+        live.buildFilter(30, ProcessingWorld.FEED_MADE + 1_000L);
+
+        final List<Map<String, Object>> made = live.promote();
+
+        assertThat(made.getFirst()).doesNotContainKey("existing").containsEntry("filter_id", 9)
+                .containsKey("switch_over")
+                .doesNotContainKey(PromotionProcessing.BUILD_FILTERS_RUNNING);
+        assertThat(String.valueOf(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)))
+                .contains("filter 30: streams created up to 2026-10-09T21:06:41.000Z, so it takes nothing arriving "
+                          + "later; left as it is");
+        // A stream arriving after promotion is processed by one version: V1.0's, until the switch-over.
+        assertThat(live.selecting(live.raw(70, LiveFeed.PROMOTED + LiveFeed.MINUTE))).containsExactly(12);
+    }
+
+    @Test
+    void aBuildsOwnFeedFilterWithNoEndIsNamedForDisablingFirstInTheSwitchOver() {
+        // One made before a build's feed filters were bounded (or by hand), enabled with no end: left as it is, as
+        // promotion leaves a build's filters, and named as the switch-over's first step.
+        final LiveFeed live = new LiveFeed();
+        live.buildFilter(30, null);
+
+        final List<Map<String, Object>> made = live.promote();
+
+        assertThat(made.getFirst()).containsEntry("filter_id", 9);
+        assertThat(made.getFirst().get("switch_over")).asList().first().asString()
+                .startsWith("Disable filter 30 (the build's, on the pipeline's Processors tab) before enabling "
+                            + "filter 9: enabled with no end time, it processes each stream that arrives");
+        assertThat(w.filters.get(LiveFeed.V11.getUuid()).getFirst().isEnabled()).isTrue();
+    }
+
+    @Test
+    void theSwitchOverSaysTheOldFilterIsEndedJustBeforeTheNewFiltersStartAndWhatDisablingWouldCost() {
+        // L-02a/L-02b in a review (2026-12-02): "From now on" bounds the new filter at promotion, T; the old filter
+        // goes on until the user changes it. Disabled, streams it processed after T were processed again by the new
+        // filter (L-02a), and streams created before T it had not yet taken by neither (L-02b). Decided by the user:
+        // the switch-over stays the user's; its steps say both, and how to avoid them, with T.
+        final LiveFeed live = new LiveFeed();
+
+        final List<Map<String, Object>> made = live.promote();
+
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(LiveFeed.PROMOTED);
+        assertThat(made.getFirst().get("switch_over")).asList().hasSize(2).first().asString()
+                .contains("Set the max create time of filter 12 of pipeline", "to 2026-10-11T00:53:19.999Z, just "
+                                                                              + "before 2026-10-11T00:53:20.000Z, "
+                                                                              + "when the new filter 9's streams "
+                                                                              + "start",
+                        "streams arriving between the promotion and the disabling would be processed by both "
+                        + "versions", "those it had not taken when disabled by neither");
+        // Done as said: a stream after T is the new filter's alone, one before T the old one's alone.
+        final ProcessorFilter ended = w.filters.get(LiveFeed.V10.getUuid()).getFirst().copy()
+                .maxMetaCreateTimeMs(LiveFeed.PROMOTED - 1).build();
+        final ProcessorFilter enabled = w.filters.get(LiveFeed.V11.getUuid()).getLast().copy().enabled(true).build();
+        final Meta after = live.raw(71, LiveFeed.PROMOTED + 10 * LiveFeed.MINUTE);
+        final Meta before = live.raw(72, LiveFeed.PROMOTED - 10 * LiveFeed.MINUTE);
+        assertThat(StreamProcessing.willProcess(ended, after)).isFalse();
+        assertThat(StreamProcessing.willProcess(enabled, after)).isTrue();
+        assertThat(StreamProcessing.willProcess(ended, before)).isTrue();
+        assertThat(StreamProcessing.willProcess(enabled, before)).isFalse();
+        assertThat(StreamProcessing.willProcess(ended, live.raw(73, LiveFeed.PROMOTED))).isFalse();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A next version, V1.1, of ACME's translation promoted from now on while production's V1.0 translates ACME as
+    // it arrives.
+    private final class LiveFeed {
+
+        static final DocRef V11 = new DocRef(PipelineDoc.TYPE, "tp", "ACME-V1.1-Events");
+        static final DocRef V10 = new DocRef(PipelineDoc.TYPE, "v10", "ACME-V1.0-Events");
+        static final String RAW = "Raw Events";
+        // When promote_build runs (ProcessingWorld's promotion clock): the new filter's start, T.
+        static final long PROMOTED = ProcessingWorld.FEED_MADE + 100_000_000L;
+        static final long MINUTE = 60_000L;
+
+        private final PromotionSwitchOver switchOver;
+
+        LiveFeed() {
+            final ProcessorFilters processorFilters = Mockito.mock(ProcessorFilters.class);
+            Mockito.when(processorFilters.all()).thenAnswer(inv -> w.filters.values().stream()
+                    .flatMap(List::stream)
+                    .toList());
+            final DocDependencyService dependencies = Mockito.mock(DocDependencyService.class);
+            Mockito.when(dependencies.fetchDependencies(any(), any())).thenReturn(new ResultPage<>(List.of()));
+            switchOver = new PromotionSwitchOver(() -> processorFilters,
+                    new PipelineFeeds(Mockito.mock(ProcessorFilterAccess.class), w.world.documentAccess, null),
+                    () -> dependencies, Mockito.mock(StreamProcessing.class));
+            w.feedAt("System/Feeds/Acme", "ACME", "acme", RAW);
+            w.pipeline(V11, true, null);
+            w.translation(V11.getUuid());
+            w.filter(V10.getUuid(), 12, true, feedAndType(), null);
+        }
+
+        // The build's own feed filter of V1.1, enabled, from when the feed was made to the end given (none: open).
+        void buildFilter(final int id, final Long endMs) {
+            w.filters.computeIfAbsent(V11.getUuid(), uuid -> new ArrayList<>()).add(ProcessorFilter.builder().id(id)
+                    .processor(Processor.builder().id(70).enabled(true).build())
+                    .pipelineUuid(V11.getUuid()).enabled(true)
+                    .queryData(QueryData.builder().expression(feedAndType()).build())
+                    .minMetaCreateTimeMs(ProcessingWorld.FEED_MADE).maxMetaCreateTimeMs(endMs).build());
+        }
+
+        // promote_build's filter for V1.1 from now on, and the switch-over handed over with its start.
+        List<Map<String, Object>> promote() {
+            final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(V11, List.of("ACME"), RAW,
+                    List.of());
+            final List<List<PromotionSwitchOver.OldSelection>> overlaps = switchOver.overlaps(List.of(entry),
+                    uuid -> uuid.equals(V11.getUuid()));
+            final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT,
+                    List.of(entry), Set.of(), Map.of(V11.getUuid(), PROMOTED), Map.of(V11.getUuid(), Set.of("ACME")));
+            final List<Long> starts = new ArrayList<>();
+            starts.add(PROMOTED);
+            switchOver.handOver(StroomLinks.CHAT, overlaps, made, starts, ToolTimeZone.UTC);
+            return made;
+        }
+
+        Meta raw(final long id, final long createMs) {
+            final Meta meta = Meta.builder().id(id).feedName("ACME").typeName(RAW).status(Status.UNLOCKED)
+                    .createMs(createMs).build();
+            w.stream(meta);
+            return meta;
+        }
+
+        // The filters that process the stream.
+        List<Integer> selecting(final Meta meta) {
+            return w.filters.values().stream()
+                    .flatMap(List::stream)
+                    .filter(filter -> StreamProcessing.willProcess(filter, meta))
+                    .map(ProcessorFilter::getId)
+                    .toList();
+        }
+
+        private static ExpressionOperator feedAndType() {
+            return ExpressionOperator.builder().op(Op.AND)
+                    .addTerm(ExpressionTerm.builder().field("Feed").condition(Condition.IS_DOC_REF)
+                            .docRef(new DocRef(FeedDoc.TYPE, "acme", "ACME")).build())
+                    .addTerm(ProcessorFilterWrites.term("Type", RAW))
+                    .build();
+        }
     }
 }

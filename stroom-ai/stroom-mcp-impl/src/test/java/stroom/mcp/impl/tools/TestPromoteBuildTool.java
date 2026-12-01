@@ -1642,13 +1642,20 @@ class TestPromoteBuildTool {
 
         assertThat(promoted.get("follow_on_filters")).asList().hasSize(1);
         assertThat(promoted.get("next_steps")).asList().hasSize(3);
+        // Decided by the user (2026-12-02; L-02): the old filter is ended just before the new one's start, the
+        // promotion's time (from now on), rather than disabled; what disabling would cost is said.
         assertThat(String.valueOf(asList(promoted.get("next_steps")).getFirst())).startsWith(
                 "1. The new filter 40 ('ACME-V1.1-Events') has been drafted and is disabled: old filters already "
                 + "select its feeds, so the switch-over is the user's (the tools change no old filter or "
-                + "dictionary; in-flight tasks make it unsafe), in this order: (a) Disable filter 3 of pipeline "
-                + "[ACME-V1.0-Events](?action=open-doc&docType=Pipeline&docUuid=ev1) (its Processors tab): it "
-                + "selects only ACME, which the new filter takes over (b) Let filter 3's in-flight tasks finish (0 "
-                + "open now for ACME;").contains("(c) Enable the new filter 40 ('ACME-V1.1-Events')");
+                + "dictionary; in-flight tasks make it unsafe), in this order: (a) Set the max create time of "
+                + "filter 3 of pipeline [ACME-V1.0-Events](?action=open-doc&docType=Pipeline&docUuid=ev1) (its "
+                + "Processors tab, edit the filter) to ")
+                .contains("when the new filter 40's streams start", "Rather than disabling it: streams arriving "
+                                                                    + "between the promotion and the disabling "
+                                                                    + "would be processed by both versions",
+                        "(b) Enable the new filter 40 ('ACME-V1.1-Events')")
+                .doesNotContain("in-flight tasks finish");
+
         assertThat(asList(promoted.get("next_steps")).subList(1, 3)).isEqualTo(List.of(
                 "2. Enable the other new filters when ready: filter 41 ('ACME-CEF', reading the Events of "
                 + "'ACME-V1.1-Events').",
@@ -1657,6 +1664,34 @@ class TestPromoteBuildTool {
                 + "filter 5 (reading the Events of 'ACME-V1.0-Events')."));
         assertThat(String.valueOf(promoted.get("user_actions"))).doesNotContain("disable_processor_filter")
                 .contains("switch-3");
+    }
+
+    @Test
+    void theNextStepSaysANewVersionsFilterReadsFromPromotionOnAsNewVersionReadsSays() {
+        // Found in a review (2026-12-02): after a new version's promotion, next said "Enabled, it processes
+        // everything on its feed, existing data included", while new_version_reads said "streams arriving from
+        // promotion on", which is what its filter reads.
+        final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
+                ProcessorFilterWrites.term("Feed", "ACME"), ProcessorFilterWrites.term("Type", "Raw Events"))));
+
+        assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams arriving from promotion on");
+        assertThat(String.valueOf(promoted.get("next"))).contains("Enabled, filter 40 (from ",
+                        "processes only the streams created from that time on (reads_from)")
+                .doesNotContain("everything on its feed");
+    }
+
+    @Test
+    void theNextStepSaysAFilterReadingEverythingProcessesTheFeedsHistory() {
+        final List<Map<String, Object>> filters = List.of(
+                new LinkedHashMap<>(Map.of("filter_id", 7, "pipeline", "A")),
+                new LinkedHashMap<>(Map.of("filter_id", 8, "pipeline", "B", "reads_from", "2026-12-02T03:00:00Z",
+                        "reads_from_feeds", List.of("ACME-A"), "reads_whole", List.of("ACME-B"))));
+
+        assertThat(PromoteBuildTool.readsSaid(filters))
+                .contains("Enabled, filter 8 (from 2026-12-02T03:00:00Z for [ACME-A]; [ACME-B] whole) processes "
+                          + "only the streams created from that time on")
+                .contains("Enabled, filter 7 processes everything on its feed, existing data included");
+        assertThat(PromoteBuildTool.readsSaid(List.of())).isEmpty();
     }
 
     @Test
@@ -1797,6 +1832,11 @@ class TestPromoteBuildTool {
             final Map<String, Object> made = new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline",
                     "ACME-V1.1-Events", "feed", "ACME", "enabled", false, "pipeline_link",
                     StroomLinks.CHAT.documentTarget(version)));
+            // As PromotionProcessing says a filter bounded to the time the user chose.
+            final Map<String, Long> since = inv.getArgument(3);
+            if (since.get(version.getUuid()) != null) {
+                made.put("reads_from", Instant.ofEpochMilli(since.get(version.getUuid())).toString());
+            }
             made.put(UserActionEntries.USER_ACTIONS, new ArrayList<>(List.of(UserActionEntries.enableFilter(
                     StroomLinks.CHAT, 40, version, "processes feed ACME"))));
             return new ArrayList<>(List.of(made));

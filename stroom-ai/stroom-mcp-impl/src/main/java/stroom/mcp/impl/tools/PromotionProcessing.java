@@ -35,6 +35,7 @@ import jakarta.inject.Provider;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -50,6 +51,11 @@ import java.util.function.Predicate;
 /// What a build's pipelines go on processing once promoted, and the feed-wide filters made for them, disabled for the
 /// user to enable, for `promote_build` to use.
 class PromotionProcessing {
+
+    /// The key of a promoted filter's result naming the build's own filters on its pipeline.
+    static final String BUILD_FILTERS = "build_filters";
+    /// The key of a promoted filter's result saying which of the build's own filters to disable before enabling it.
+    static final String BUILD_FILTERS_RUNNING = "disable_first";
 
     private final ProcessorFilterWrites filterWrites;
     private final StreamProcessing streamProcessing;
@@ -453,9 +459,11 @@ class PromotionProcessing {
     /// for by the user): enabled, a filter processes the feed's data, existing data included, and what the pipeline
     /// processed in its build too: Stroom does those again for a new filter. An index starts fresh: dropped (or
     /// emptied) before its filter is enabled, it holds each event once (asked for by the user, in place of leaving out
-    /// the streams processed in the build, which an index would otherwise hold twice). A pipeline with an enabled
-    /// filter already selecting what arrives is given none (asked for by the user): a second would process everything
-    /// twice.
+    /// the streams processed in the build, which an index would otherwise hold twice). Every promoted pipeline gets
+    /// its filter: a filter the build made never counts as already selecting what arrives (decided by the user,
+    /// 2026-12-02, L-01 in a review: an enabled feed filter of the build's was taken as covering the feed, so no
+    /// switch-over was given and both versions processed each stream that arrived). The build's own filters are
+    /// left as they are and named ([#buildFilters]).
     ///
     /// @param links How the caller links to Stroom.
     /// @param plan  What [#promotionProcessing] planned.
@@ -539,24 +547,8 @@ class PromotionProcessing {
         final List<Map<String, Object>> made = new ArrayList<>();
         for (final Entry entry : plan) {
             final String link = links.documentTarget(entry.pipeline());
-            final Map<String, ProcessorFilter> coveredBy = coveredFeeds(entry);
-            final List<String> feeds = entry.feeds().stream()
-                    .filter(feed -> !coveredBy.containsKey(feed))
-                    .toList();
-            final Optional<ProcessorFilter> covering = entry.feeds().isEmpty()
-                    ? coveringFilter(entry, null)
-                    : feeds.isEmpty()
-                            ? Optional.of(coveredBy.get(entry.feeds().getFirst()))
-                            : Optional.empty();
-            if (covering.isPresent()) {
-                final Map<String, Object> existing = entryFor(covering.get().getId(), entry, entry.feeds(), true);
-                existing.put("existing", true);
-                existing.put("note", "no new filter: enabled filter " + covering.get().getId() + " already selects "
-                                     + "what arrives");
-                existing.put("pipeline_link", link);
-                made.add(existing);
-                continue;
-            }
+            final List<String> feeds = entry.feeds();
+            final BuildFilters own = buildFilters(entry);
             final Long chosen = NullSafe.map(since).get(entry.pipeline().getUuid());
             final Bounded bounded = bounded(feeds, chosen, readBefore == null
                     ? null
@@ -589,11 +581,15 @@ class PromotionProcessing {
                     ? "processes " + feedsSaid(feeds) + " (" + entry.streamType() + "), " + data
                     : "processes " + entry.streamType() + " from its source pipeline, " + data;
             final Map<String, Object> result = entryFor(created.getId(), entry, feeds, false);
-            if (!coveredBy.isEmpty()) {
-                final List<String> already = new ArrayList<>();
-                coveredBy.forEach((feed, filter) -> already.add(feed + " (enabled filter " + filter.getId() + ")"));
-                result.put("already_selected", "no second filter for " + String.join(", ", already) + ": it "
-                                               + "already selects what arrives");
+            if (!own.said().isEmpty()) {
+                result.put(BUILD_FILTERS, own.said());
+            }
+            if (!own.running().isEmpty()) {
+                result.put(BUILD_FILTERS_RUNNING, "Disable " + String.join(", ", own.running()) + " (the build's, "
+                                                  + "on the pipeline's Processors tab) before enabling filter "
+                                                  + created.getId() + ": enabled with no end time, it processes "
+                                                  + "each stream that arrives, as filter " + created.getId()
+                                                  + " will");
             }
             if (chosen != null && (from != null || !bounded.fromTime().isEmpty())) {
                 result.put("reads_from", zone.format(Instant.ofEpochMilli(chosen)));
@@ -683,15 +679,6 @@ class PromotionProcessing {
         }
     }
 
-    // Each of the entry's feeds an enabled filter of the pipeline already selects what arrives from, with that filter.
-    private Map<String, ProcessorFilter> coveredFeeds(final Entry entry) {
-        final Map<String, ProcessorFilter> out = new LinkedHashMap<>();
-        for (final String feed : entry.feeds()) {
-            coveringFilter(entry, feed).ifPresent(filter -> out.put(feed, filter));
-        }
-        return out;
-    }
-
     /// The condition on a promoted filter's feeds (decided by the user, 2026-11-25): each feed by reference
     /// (`Feed is <feed>`, so Stroom tracks it as the feed's dependency), several under an OR; never by name or by
     /// a dictionary.
@@ -714,34 +701,80 @@ class PromotionProcessing {
                 : "feeds ") + String.join(", ", feeds);
     }
 
-    // An enabled filter of the pipeline (its processor on) that selects the streams arriving from now on for this
-    // entry: the feed and type, Events from its source pipeline. A filter by stream id (a build's sample) doesn't.
-    private Optional<ProcessorFilter> coveringFilter(final Entry entry, final String feed) {
+    /// The build's own filters on a promoted pipeline that select what its new filter will (the entry's feeds and
+    /// type, or Events from its source pipeline), each said with what it does from now on: left as they are, as
+    /// promotion leaves a build's filters. A filter by stream id reads only its streams; one with an end time stops
+    /// there; one still enabled with no end (made before a build's feed filters were bounded, or by hand) goes on
+    /// processing what arrives, so the user disables it before enabling the new filter.
+    ///
+    /// @param entry A filter to make for a promoted pipeline.
+    /// @return What is said of each, and those still running on what arrives.
+    BuildFilters buildFilters(final Entry entry) {
         final List<String> sources = ProcessorFilterWrites.pipelineUuids(entry.extraTerms());
-        final Meta arriving = Meta.builder()
-                .id(-1)
-                .feedName(NullSafe.string(feed))
-                .typeName(entry.streamType())
-                .pipelineUuid(sources.isEmpty()
-                        ? null
-                        : sources.getFirst())
-                .createMs(clockMs.getAsLong())
-                .build();
+        final List<String> feeds = entry.feeds().isEmpty()
+                ? Collections.singletonList(null)
+                : entry.feeds();
+        final long now = clockMs.getAsLong();
+        final List<Integer> byId = new ArrayList<>();
+        final List<String> said = new ArrayList<>();
+        final List<String> running = new ArrayList<>();
         for (final ProcessorFilter filter : filterWrites.filters(entry.pipeline())) {
-            final Processor processor = filter.getProcessor();
-            if (processor != null && !processor.isEnabled()) {
+            final ExpressionOperator expression = ProcessorFilterWrites.expressionOf(filter);
+            if (!ProcessorFilterWrites.selectedIds(expression).isEmpty()) {
+                byId.add(filter.getId());
                 continue;
             }
-            final ExpressionOperator expression = ProcessorFilterWrites.expressionOf(filter);
-            if (feed == null && !ProcessorFilterWrites.namesPipeline(expression)) {
+            if (entry.feeds().isEmpty() && !ProcessorFilterWrites.namesPipeline(expression)) {
                 // Any feed's Events: only a filter naming the source pipeline is the same selection.
                 continue;
             }
-            if (StreamProcessing.willProcess(filter, arriving)) {
-                return Optional.of(filter);
+            final boolean selects = feeds.stream().anyMatch(feed -> StreamProcessing.selects(expression,
+                    arriving(feed, entry.streamType(), sources, 0)));
+            if (!selects) {
+                continue;
+            }
+            final boolean goesOn = feeds.stream().anyMatch(feed -> StreamProcessing.willProcess(filter,
+                    arriving(feed, entry.streamType(), sources, now)))
+                                   && Optional.ofNullable(filter.getProcessor()).map(Processor::isEnabled)
+                                           .orElse(true);
+            final Long end = filter.getMaxMetaCreateTimeMs();
+            if (goesOn) {
+                running.add("filter " + filter.getId());
+                said.add("filter " + filter.getId() + ": enabled with no end time, it goes on processing what "
+                         + "arrives until disabled");
+            } else if (end != null && end != 0) {
+                said.add("filter " + filter.getId() + ": streams created up to " + StreamProcessing.iso(end)
+                         + ", so it takes nothing arriving later; left as it is");
+            } else {
+                said.add("filter " + filter.getId() + ": disabled; left as it is");
             }
         }
-        return Optional.empty();
+        if (!byId.isEmpty()) {
+            said.addFirst((byId.size() == 1
+                    ? "filter "
+                    : "filters ") + String.join(", ", byId.stream().map(String::valueOf).toList()) + ": by stream "
+                          + "id, the build's samples and reprocessing, so only those streams; left as "
+                          + (byId.size() == 1
+                    ? "it is"
+                    : "they are"));
+        }
+        return new BuildFilters(List.copyOf(said), List.copyOf(running));
+    }
+
+    // A stream of the feed and type (Events from the source pipeline) made at the time, as a filter would see it.
+    private static Meta arriving(final String feed,
+                                 final String streamType,
+                                 final List<String> sources,
+                                 final long createMs) {
+        return Meta.builder()
+                .id(-1)
+                .feedName(NullSafe.string(feed))
+                .typeName(streamType)
+                .pipelineUuid(sources.isEmpty()
+                        ? null
+                        : sources.getFirst())
+                .createMs(createMs)
+                .build();
     }
 
     // What a promoted indexing pipeline's index needs before its filter is enabled, dropped or emptied so it starts
@@ -891,6 +924,14 @@ class PromotionProcessing {
 
     // A feed and a stream type a pipeline's sample came from.
     private record FeedAndType(String feed, String streamType) {
+
+    }
+
+    /// The build's own filters on a promoted pipeline, as [#buildFilters] says them.
+    ///
+    /// @param said    What is said of each.
+    /// @param running Those still enabled with no end time, e.g. `filter 30`.
+    record BuildFilters(List<String> said, List<String> running) {
 
     }
 

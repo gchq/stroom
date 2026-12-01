@@ -812,7 +812,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                         ? null
                         : readBefore(processing, overlaps), zone);
         if (switchOverProvider != null) {
-            switchOverProvider.get().handOver(context.links(), overlaps, filters);
+            // Each new filter's start, T, for ending an old filter just before it (decided by the user, 2026-12-02).
+            final List<Long> startTimes = processing.stream()
+                    .map(entry -> since.get(entry.pipeline().getUuid()))
+                    .toList();
+            switchOverProvider.get().handOver(context.links(), overlaps, filters, startTimes, zone);
         }
         final List<Map<String, Object>> followOnFilters = followOns.isEmpty()
                 ? List.of()
@@ -1046,6 +1050,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                           + "its feeds, so the switch-over is the user's (the tools change no old filter or "
                           + "dictionary; in-flight tasks make it unsafe), in this order: " + String.join(" ", ordered)
                           + ".");
+            }
+        }
+        // A build's own filter still running with no end, on a pipeline with no switch-over (whose steps say it).
+        for (final Map<String, Object> filter : filters) {
+            if (filter.get("switch_over") == null
+                && filter.get(PromotionProcessing.BUILD_FILTERS_RUNNING) != null) {
+                steps.add((steps.size() + 1) + ". " + filter.get(PromotionProcessing.BUILD_FILTERS_RUNNING) + ".");
             }
         }
         final List<String> enable = new ArrayList<>();
@@ -1864,13 +1875,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         if (!filters.isEmpty()) {
             result.put("processing_filters", filters);
-            result.put("next", "Tell the user each promoted pipeline has a processing filter, created disabled (one "
-                               + "marked existing is an enabled filter it already had, selecting what arrives: no "
-                               + "second one was made): review the pipeline (pipeline_link) and enable it on its "
-                               + "Processors tab when ready. Enabled, it processes everything on its feed, existing "
-                               + "data included, and what the build processed again: if an earlier version still "
-                               + "processes the same feed, it processes that history again, so decide with them "
-                               + "first (limit the filter in Stroom, say). Give them the next_steps as they are: "
+            result.put("next", "Tell the user each promoted pipeline has a processing filter, created disabled: "
+                               + "review the pipeline (pipeline_link) and enable it on its Processors tab when ready. "
+                               + readsSaid(filters) + " Give them the next_steps as they are: "
                                + "where old filters already select a new filter's feeds (its switch_over), the "
                                + "switch-over is the user's, in its order, each step linked; changing, disabling or "
                                + "removing any old filter or dictionary is the user's or the admin's, never the "
@@ -1882,6 +1889,43 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                     : ""));
         }
         return result;
+    }
+
+    /// What the promoted filters read once enabled, as each was made (seen in a review, 2026-12-02: `next` said every
+    /// filter processed everything on its feed, existing data included, while a new version's read only the streams
+    /// arriving from promotion on, as `new_version_reads` said).
+    ///
+    /// @param filters What [PromotionProcessing#createPromotionFilters] made.
+    /// @return What those reading from a time and those reading everything do once enabled.
+    static String readsSaid(final List<Map<String, Object>> filters) {
+        final List<String> fromTime = new ArrayList<>();
+        final List<String> whole = new ArrayList<>();
+        for (final Map<String, Object> filter : filters) {
+            final String named = "filter " + filter.get("filter_id");
+            if (filter.get("reads_from") == null) {
+                whole.add(named);
+            } else if (filter.get("reads_whole") instanceof final List<?> readWhole && !readWhole.isEmpty()) {
+                fromTime.add(named + " (from " + filter.get("reads_from") + " for " + filter.get("reads_from_feeds")
+                             + "; " + readWhole + " whole)");
+            } else {
+                fromTime.add(named + " (from " + filter.get("reads_from") + ")");
+            }
+        }
+        final List<String> said = new ArrayList<>();
+        if (!fromTime.isEmpty()) {
+            said.add("Enabled, " + String.join(", ", fromTime) + (fromTime.size() == 1
+                    ? " processes"
+                    : " process") + " only the streams created from that time on (reads_from), as the user chose "
+                     + "for a new version: streams created before it stay with the earlier version.");
+        }
+        if (!whole.isEmpty()) {
+            said.add("Enabled, " + String.join(", ", whole) + (whole.size() == 1
+                    ? " processes"
+                    : " process") + " everything on its feed, existing data included, and what the build "
+                     + "processed again: if an earlier version still processes the same feed, it processes that "
+                     + "history again, so decide with them first (limit the filter in Stroom, say).");
+        }
+        return String.join(" ", said);
     }
 
     // The feeds earlier filters select already, by the pipeline whose new filter takes them over: the only ones the

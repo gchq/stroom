@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.StroomLinks;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.dictionary.shared.DictionaryDoc;
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -108,7 +110,9 @@ class TestPromotionSwitchOver {
 
         assertThat(made.getFirst().get("switch_over")).asList().containsExactly(
                 "Remove ACME-A from filter 12 of pipeline [ACME-V1.0-Events](?action=open-doc&docType=Pipeline"
-                + "&docUuid=v10) (its Processors tab); it goes on selecting ACME-B",
+                + "&docUuid=v10) (its Processors tab); it goes on selecting ACME-B. Filter 40 reads every stream of "
+                + "ACME-A, existing ones too: once enabled it processes again what filter 12 processed, so both "
+                + "versions' output exists for those streams whenever the switch-over is made",
                 "Let filter 12's in-flight tasks finish (2 open now for ACME-A; processing_status shows them): "
                 + "[ACME-V1.0-Events](?action=open-doc&docType=Pipeline&docUuid=v10)",
                 "Enable the new filter 40 ('ACME-V1.1-Events'): ?action=open-doc&docType=Pipeline&docUuid=v11");
@@ -134,6 +138,60 @@ class TestPromotionSwitchOver {
         assertThat(String.valueOf(made.getFirst().get("switch_over"))).contains("Disable filter 12 of pipeline",
                 "it selects only ACME-A, which the new filter takes over");
         assertThat(switchOver.keeps(V10, Set.of("ACME-A"))).isEmpty();
+    }
+
+    @Test
+    void anOldFilterSelectingOnlyTheMovingFeedsIsEndedJustBeforeTheNewFiltersStartRatherThanDisabled() {
+        // Decided by the user (2026-12-02; L-02a/b in a review): the switch-over stays the user's, and its steps
+        // spell out what disabling costs: streams arriving between promotion and the disabling are processed by both
+        // versions, and those the old filter had not taken when disabled by neither. Ending the old filter just
+        // before the new one's start T avoids both; Stroom includes both ends of a window, so T - 1 ms.
+        filter(12, V10, true, all(feed("ACME-A"), type(RAW)));
+        final long start = Instant.parse("2026-12-02T03:00:00Z").toEpochMilli();
+
+        final List<List<PromotionSwitchOver.OldSelection>> overlaps = switchOver.overlaps(List.of(entry("ACME-A")),
+                uuid -> false);
+        final List<Map<String, Object>> made = made(40);
+        switchOver.handOver(StroomLinks.CHAT, overlaps, made, List.of(start), ToolTimeZone.UTC);
+
+        assertThat(made.getFirst().get("switch_over")).asList().containsExactly(
+                "Set the max create time of filter 12 of pipeline [ACME-V1.0-Events](?action=open-doc&docType="
+                + "Pipeline&docUuid=v10) (its Processors tab, edit the filter) to 2026-12-02T02:59:59.999Z, just "
+                + "before 2026-12-02T03:00:00.000Z, when the new filter 40's streams start (Stroom includes both "
+                + "ends of a filter's window): it then finishes every stream of ACME-A created before that and "
+                + "takes none from then on, which filter 40 takes. Rather than disabling it: streams arriving "
+                + "between the promotion and the disabling would be processed by both versions, and those it had "
+                + "not taken when disabled by neither",
+                "Enable the new filter 40 ('ACME-V1.1-Events'): ?action=open-doc&docType=Pipeline&docUuid=v11");
+        final List<Map<String, Object>> actions = TestCreateProcessorFilterTool.actions(made.getFirst());
+        assertThat(actions).extracting(action -> action.get("id")).containsExactly("switch-12", "enable-40");
+        assertThat(String.valueOf(actions.getFirst().get("summary")))
+                .contains("set filter 12's max create time to 2026-12-02T02:59:59.999Z");
+        // Nothing is changed: the old filter as it was, the new one disabled.
+        assertThat(filters.getFirst().isEnabled()).isTrue();
+        assertThat(filters.getFirst().getMaxMetaCreateTimeMs()).isNull();
+        assertThat(made.getFirst()).containsEntry("enabled", false);
+    }
+
+    @Test
+    void anOldFilterKeepingOtherFeedsIsChangedWithTheGapAndTheDuplicatesSaidAtTheNewFiltersStart() {
+        // A filter's max create time ends all its feeds, so one keeping ACME-B can't be ended for ACME-A alone: the
+        // step says what the change costs, with T.
+        filter(12, V10, true, all(either(feed("ACME-A"), feed("ACME-B")), type(RAW)));
+        final long start = Instant.parse("2026-12-02T03:00:00Z").toEpochMilli();
+
+        final List<List<PromotionSwitchOver.OldSelection>> overlaps = switchOver.overlaps(List.of(entry("ACME-A")),
+                uuid -> false);
+        final List<Map<String, Object>> made = made(40);
+        switchOver.handOver(StroomLinks.CHAT, overlaps, made, List.of(start), ToolTimeZone.UTC);
+
+        assertThat(String.valueOf(made.getFirst().get("switch_over")))
+                .contains("Remove ACME-A from filter 12", "Streams of ACME-A arriving from 2026-12-02T03:00:00.000Z "
+                                                          + "(when filter 40's streams start) until this change are "
+                                                          + "processed by both versions",
+                        "those created before then that filter 12 has not taken when changed by neither",
+                        "A filter's max create time ends all its feeds")
+                .contains("Let filter 12's in-flight tasks finish");
     }
 
     @Test
