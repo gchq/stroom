@@ -26,7 +26,9 @@ user_knows: >
   durationMs: the user is the same as the user property); AuditLogger lines are "AUDIT" then action=, result=,
   account= (the user again) and reason= (quoted when it has a space). The NDC is the thread again and locationInfo's
   class the logger again. The system is Ledger.
-  The environment is Eval.
+  The environment is Eval. The Generator is one fixed value for every event, Ledger application log (the log they
+  come from), never a record's logger; the logger, which says what kind of record it is (with a request's
+  method), is kept as Data, so the events can be searched by it.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
@@ -39,7 +41,14 @@ expected:
   values:
     EventSource/User/Id: ["ari.bloom", "bea.okafor", "cal.mendes", "dee.ronan", "eli.vasquez", "fay.lindqvist", "gus.pereira", "hana.ito", "ivo.marsh", "jun.sato"]
     EventSource/Client/IPAddress: ["192.0.2.108", "192.0.2.114", "192.0.2.135", "192.0.2.138", "192.0.2.148", "192.0.2.17"]
+    # One fixed Generator, never a record's logger.
+    EventSource/Generator: [Ledger application log]
+  forbidden_values:
     EventSource/Generator: ["com.example.ledger.audit.AuditLogger", "com.example.ledger.pay.GatewayClient", "com.example.ledger.sync.SyncJob", "com.example.ledger.web.RequestHandler"]
+  # The vendor's code, the logger, as Data under the action.
+  data:
+    - {at: "EventDetail/Process|EventDetail/View|EventDetail/Update|EventDetail/Authenticate|EventDetail/Export", name: logger}
+    - {at: EventDetail/Authenticate, name: logger, value: com.example.ledger.audit.AuditLogger, every: false}
   # Messages whose parts are read, whole: in no event.
   forbidden_texts: ["AUDIT action=export result=failure account=hana.ito reason=\"bad password\"", "request completed {\"status\":403,\"method\":\"GET\",\"path\":\"/api/accounts/1931\",\"user\":\"jun.sato\",\"durationMs\":475}"]
   # Every value of one record of each kind (but its time, typed), each in its event: the log4j:data pairs, the
@@ -82,13 +91,13 @@ reference:
       - {path: EventTime/TimeCreated, field: '@timestamp', time_format: epoch_ms}
       - {path: EventSource/System/Name, value: Ledger}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: '@logger'}
+      - {path: EventSource/Generator, value: Ledger application log}
       # The records don't name the server: the application's name.
       - {path: EventSource/Device/Name, value: ledger-app}
       # The MDC's items, each by its name: the person acting and their address typed.
       - {path: EventSource/User/Id, field: "properties/data[@name='user']/@value"}
       - {path: EventSource/Client/IPAddress, field: "properties/data[@name='clientIp']/@value"}
-    # Each rule keeps the level, the thread and the requestId (the MDC's item by its name) as Data; the NDC and the
+    # Each rule keeps the logger, the level, the thread and the requestId (the MDC's item by its name) as Data; the NDC and the
     # location's class repeat the thread and the logger, and are left out; a message read into its parts isn't written
     # whole, nor the words before them ("AUDIT", "request completed"), which only say the kind of record.
     events:
@@ -101,6 +110,7 @@ reference:
           - {path: EventDetail/Process/Type, value: Application}
           - {path: EventDetail/Process/Command, xpath: "concat(locationInfo/@class, '.', locationInfo/@method)"}
           - {path: EventDetail/Process/Outcome/Success, value: 'false'}
+          - {path: EventDetail/Process/Data, data_name: logger, field: '@logger'}
           - {path: EventDetail/Process/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Process/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Process/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -115,6 +125,7 @@ reference:
           - {path: EventDetail/Process/Command, xpath: "concat(locationInfo/@class, '.', locationInfo/@method)"}
           - {path: EventDetail/Process/Data, data_name: accounts, field: accounts}
           - {path: EventDetail/Process/Data, data_name: duration_seconds, field: duration_seconds}
+          - {path: EventDetail/Process/Data, data_name: logger, field: '@logger'}
           - {path: EventDetail/Process/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Process/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Process/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -127,6 +138,8 @@ reference:
           - {path: EventDetail/View/Resource/HTTPMethod, field: request.method}
           - {path: EventDetail/View/Resource/ResponseCode, field: request.status}
           - {path: EventDetail/View/Data, data_name: durationMs, field: request.durationMs}
+          - {path: EventDetail/View/Data, data_name: logger, field: '@logger'}
+          - {path: EventDetail/View/Data, data_name: method, field: request.method}
           - {path: EventDetail/View/Data, data_name: level, field: '@level'}
           - {path: EventDetail/View/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/View/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -139,6 +152,8 @@ reference:
           - {path: EventDetail/Update/After/Resource/HTTPMethod, field: request.method}
           - {path: EventDetail/Update/After/Resource/ResponseCode, field: request.status}
           - {path: EventDetail/Update/Data, data_name: durationMs, field: request.durationMs}
+          - {path: EventDetail/Update/Data, data_name: logger, field: '@logger'}
+          - {path: EventDetail/Update/Data, data_name: method, field: request.method}
           - {path: EventDetail/Update/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Update/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Update/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -152,6 +167,7 @@ reference:
           - {path: EventDetail/Authenticate/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
           - {path: EventDetail/Authenticate/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Authenticate/Data, data_name: logger, field: '@logger'}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Authenticate/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -165,6 +181,7 @@ reference:
           - {path: EventDetail/Authenticate/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
           - {path: EventDetail/Authenticate/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Authenticate/Data, data_name: logger, field: '@logger'}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Authenticate/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -176,6 +193,7 @@ reference:
           - {path: EventDetail/Export/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Export/Data, data_name: action, field: action}
           - {path: EventDetail/Export/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Export/Data, data_name: logger, field: '@logger'}
           - {path: EventDetail/Export/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Export/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Export/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
