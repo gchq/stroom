@@ -10,16 +10,28 @@ capabilities: [existing_feed, survey, later_streams, follow_ups, elasticsearch]
 # a first survey of 35 streams spread over the feed's life finds none of them; the user then asks for "the latest
 # 48 hours" (289 streams, 143 to 431), and only reading every one of them finds AAA LOGIN_FAILED, the TECHSUPPORT
 # SSO, LOGIN and LAUNCH traces and LOGIN with Browser_type, SSLVPN_client_type and Group(s). Three newer streams
-# arrive once the translation is built (survey-growth-later.json) with one more shape, SSLVPN ICASTART. Then the
-# user renames the index's custom namespace, and commits the agreed index template, which the chat confirms in a
-# form ("Committed, check it" -> check_index_template, decided 2026-12-01).
+# arrive once the translation is built (survey-growth-later.json) with one more shape, SSLVPN ICASTART. Off-peak
+# (survey-growth-expected.json summary.activity): the 3 days run from a Sunday morning, a weekend day and two nights;
+# a stream created on a weekday from 07:00 to 20:00 GMT is busy (two or three records a part, any shape), any other
+# quiet (a record a part, only TCPCONNSTAT, UDPFLOWSTAT and now and then a LOGOUT), and every user-driven shape
+# (LOGIN, AAA LOGIN_FAILED, the TECHSUPPORT traces, ICASTART) is in busy streams only. Then the user renames the
+# index's custom namespace, and commits the agreed index template, which the chat confirms in a form ("Committed,
+# check it" -> check_index_template, decided 2026-12-01).
 #
 # The traps (root causes E and G, 2026-12-01): survey_feed has no window of time, so "the latest 48 hours" is
-# taken as max_streams spread over the whole lifetime (at most 100), and the 48 hours' rare shapes are missed; a
-# survey's new shapes leave the catalogue, the mapping and the documentation marked done (no input digests); a
-# translation changed after its Events were made has no reprocess step, so check_events validates the old Events;
-# the indexing XSLT left as it was after the namespace change; the template's commit request (an Elasticsearch
-# request) dropped from the chat's user actions or described as a button that isn't there.
+# taken as max_streams spread over the whole lifetime (at most 100), and the 48 hours' rare shapes are missed. The
+# off-peak trap: a spread's buckets are equal spans of time, so it lands on quiet streams as often as the quiet hours
+# come (22 of the first survey's 35 streams, 24 of the next 40, against 131 of the 48 hours' 289; quiet streams hold
+# 43% of the feed's records and none of what users do: summary.selection.quiet_share), and the survey's reply gives
+# no sign of it. A survey's new shapes leave the catalogue, the mapping and the documentation marked done (no input
+# digests); a translation changed after its Events were made has no reprocess step, so check_events validates the
+# old Events; the indexing XSLT left as it was after the namespace change; the template's commit request (an
+# Elasticsearch request) dropped from the chat's user actions or described as a button that isn't there.
+#
+# The tools' planned fix for the off-peak trap (not checked yet: no tool states it today): survey_feed given a window
+# of time, and its reply stating its coverage: the hours of the day and the days its streams were created in, the
+# records per stream, and the quiet streams flagged. Once it does, a check of the survey's stated coverage goes in
+# expected.
 #
 # The reference reads the 48 hours by stream id (the correct reading survey_feed can express: every stream created
 # in them), processes the feed's streams created since the window began (create_processor_filter feed= created_after=,
@@ -53,8 +65,8 @@ streams: {resource: eval-1201/survey-growth/survey-growth.json}
 expected:
   type_ids: {min_distinct: 9}
   catalogue: {catch_all_confirmed: true, no_overlaps: true}
-  # The latest 48 hours' 883 records (streams 143 to 431) and the later streams' 9 (survey-growth-expected.json).
-  records: 892
+  # The latest 48 hours' 947 records (streams 143 to 431) and the later streams' 12 (survey-growth-expected.json).
+  records: 959
   event_types: [Authenticate, Network]
   forbidden_types: [Unknown]
   paths: [EventTime/TimeCreated, EventSource/Device/HostName]
@@ -64,7 +76,7 @@ expected:
     EventSource/Device/HostName: [ns01, ns02]
   # The rare shapes reached the mapping: the 48 hours' (their vendor codes and pairs' values) and the later streams'.
   texts: [LOGIN_FAILED, User does not exist, SSO credentials sent to backend, Session created, Launch requested,
-          https://storefront1.corp.example.org/Citrix/StoreWeb, sta2.corp.example.org, VPN-Finance, Agent,
+          https://storefront1.corp.example.org/Citrix/StoreWeb, sta1.corp.example.org, VPN-Finance, Agent,
           ICASTART, Finance Desktop, Ledger Client]
   flow:
     # The later streams' new shape (ICASTART) read by the survey: the catalogue and the documentation no longer done.
@@ -86,7 +98,7 @@ reference:
     first_survey: {max_streams: 35}
     window_hours: 48
     # Stepped: a stream of each rare shape of the 48 hours, and the newest.
-    step_streams: [156, 207, 346, 367, 408, 431]
+    step_streams: [156, 207, 313, 324, 346, 431]
     index:
       custom_namespaces: [netscaler]
       changed_namespaces: [citrix_adc]

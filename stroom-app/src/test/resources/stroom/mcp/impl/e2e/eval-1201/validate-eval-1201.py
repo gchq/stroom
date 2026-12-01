@@ -314,5 +314,55 @@ for k, v in want.items():
     check(summary["shapes"][k] == v, f"sg {k}: {summary['shapes'][k]}")
 check(not any("spread" in r_ for sh in want["only_in_latest_48h_all"] for r_ in found_by[sh]), "sg (a) in a spread")
 
+# Off-peak: a stream created on a weekday from 07:00 to 20:00 GMT is busy, else quiet. Quiet streams hold a record a
+# part and only the background shapes; busy ones more, and every user-driven shape is in busy streams only.
+all_creates = {s: created(parts) for s, parts in enumerate(allst, start=1)}
+
+
+def activity_at(ms):
+    t = dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc)
+    return "busy" if t.weekday() < 5 and 7 <= t.hour < 20 else "quiet"
+
+
+acts = {s: activity_at(ms) for s, ms in all_creates.items()}
+held = Counter(rec["stream"] for rec in recs)
+background = {"SSLVPN TCPCONNSTAT", "SSLVPN UDPFLOWSTAT", "SSLVPN LOGOUT"}
+check(sorted(summary["activity"]["quiet_shapes"]) == sorted(background), "sg quiet shapes")
+days = {dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).weekday() for ms in creates.values()}
+check(days & {5, 6}, "sg no weekend day in the feed's span")
+per = {row["stream"]: row for row in summary["per_stream"]}
+check(sorted(per) == sorted(all_creates), "sg per_stream streams")
+for s, parts in enumerate(allst, start=1):
+    check(per[s]["activity"] == acts[s], f"sg activity {s}")
+    check(per[s]["records"] == held[s], f"sg records {s}")
+    if acts[s] == "quiet":
+        check(all(len(part["lines"]) == 1 for part in parts), f"sg quiet stream {s} not a record a part")
+        check(shapes_by_stream[s] <= background, f"sg quiet stream {s} holds {shapes_by_stream[s] - background}")
+    else:
+        check(all(len(part["lines"]) >= 2 for part in parts), f"sg busy stream {s} has a part of one record")
+user_driven = {sh for v in shapes_by_stream.values() for sh in v} - background
+check(not any(sh in shapes_by_stream[s] for s in acts if acts[s] == "quiet" for sh in user_driven),
+      "sg a user-driven shape in a quiet stream")
+
+
+def share(ss):
+    quiet = [s for s in ss if acts[s] == "quiet"]
+    n_held = sum(held[s] for s in ss)
+    n_quiet = sum(held[s] for s in quiet)
+    return {"streams": len(ss), "quiet_streams": len(quiet), "quiet_share": round(len(quiet) / len(ss), 3),
+            "records": n_held, "quiet_records": n_quiet,
+            "quiet_record_share": round(n_quiet / n_held, 3) if n_held else 0.0}
+
+
+for k, ss in reads.items():
+    check(summary["selection"]["quiet_share"][k] == share(ss), f"sg quiet_share {k}")
+check(summary["activity"]["feed"] == share(list(creates)), "sg activity feed")
+# The trap: a spread over the feed's life lands on quiet streams as often as the quiet hours come, far more than
+# the share of the records they hold, and more than reading every stream of the latest 48 hours does.
+feed_share = share(list(creates))
+for k in ("spread_35", "spread_40_after_35"):
+    check(share(reads[k])["quiet_share"] > feed_share["quiet_record_share"] + .1, f"sg {k} not mostly quiet")
+    check(share(reads[k])["quiet_share"] > share(latest48)["quiet_share"], f"sg {k} less quiet than the 48 hours")
+
 print("\n".join(problems[:40]) if problems else "all checks passed")
 print(len(problems), "problems")

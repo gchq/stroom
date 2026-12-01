@@ -55,8 +55,14 @@
 #                  Browser_type, SSLVPN_client_type and Group(s). Each stream's planned create time is its first
 #                  part's ReceivedTime header (the loader must store each stream with that create time, or all
 #                  shifted by the same amount, for the plan to hold). Three newer streams that arrive during the build
-#                  (survey-growth-later.json) bring one more shape, SSLVPN ICASTART. Simplified: one to two records a
-#                  part, to keep the file under 1 MB.
+#                  (survey-growth-later.json) bring one more shape, SSLVPN ICASTART. Off-peak: the 3 days run from a
+#                  Sunday morning, so a weekend day and two nights; a stream created on a weekday from 07:00 to 20:00
+#                  GMT is busy (its parts two records each, now and then three, any shape), any other quiet (a record
+#                  a part, only TCPCONNSTAT, UDPFLOWSTAT and now and then a LOGOUT: what keeps running overnight),
+#                  and every user-driven shape (LOGIN, AAA LOGIN_FAILED, the TECHSUPPORT traces, ICASTART) is in busy
+#                  streams only. A spread's buckets are equal spans of time, so some 60% of a spread over the feed's
+#                  life are quiet streams, which hold some 40% of the records and none of the user-driven shapes
+#                  (summary.selection.quiet_share). Simplified: few records a part, to keep the files under 1 MB.
 #
 # Usage: python3 eval-1201-generator.py <dir>
 # Writes, under <dir>:
@@ -150,14 +156,24 @@ def write_streams(path, streams):
         f.write("\n")
 
 
-def write_expected(path, summary, records, about, compact=False):
+def write_expected(path, summary, records, about, compact=False, rows=None):
     # The summary pretty, the records a line each, so a diff shows the record that changed (compact: without the
-    # spaces after separators, for a set with many records).
+    # spaces after separators, for a set with many records). rows: the summary's last key, a list written an item a
+    # line as the records are (a summary row per stream, say).
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write('{\n "about": ' + json.dumps(about, ensure_ascii=False) + ',\n')
-        f.write(' "summary": ' + json.dumps(summary, indent=1, ensure_ascii=False).replace("\n", "\n ") + ',\n')
-        f.write(' "records": [\n')
         separators = (",", ":") if compact else None
+        if rows is None:
+            f.write(' "summary": ' + json.dumps(summary, indent=1, ensure_ascii=False).replace("\n", "\n ") + ',\n')
+        else:
+            assert list(summary)[-1] == rows, f"{rows} is not the summary's last key"
+            rest = {k: v for k, v in summary.items() if k != rows}
+            head = json.dumps(rest, indent=1, ensure_ascii=False).replace("\n", "\n ")[:-2]
+            f.write(' "summary": ' + head + ',\n  ' + json.dumps(rows) + ': [\n')
+            f.write(",\n".join("   " + json.dumps(row, ensure_ascii=False, separators=separators)
+                               for row in summary[rows]))
+            f.write("\n  ]\n },\n")
+        f.write(' "records": [\n')
         f.write(",\n".join("  " + json.dumps(rec, ensure_ascii=False, separators=separators) for rec in records))
         f.write("\n ]\n}\n")
 
@@ -1623,6 +1639,22 @@ def pick_spread(creates, count, skip):
     return picked, bounds
 
 
+# When people use the VPN: weekdays 07:00 to 20:00 (the appliances' clocks and the site keep GMT). A stream created
+# then is busy, else quiet (overnight and at the weekend).
+BUSY_DAYS = range(0, 5)
+BUSY_HOURS = range(7, 20)
+# A quiet stream's parts hold a record each, the background left running overnight: connections and flows closing,
+# and now and then a session timing out. A busy one's hold two each (now and then three), the user-driven shapes among
+# them.
+QUIET_KINDS = [("TCPCONNSTAT", 60), ("UDPFLOWSTAT", 30), ("LOGOUT", 10)]
+BUSY_KINDS = [("LOGIN", 30), ("LOGOUT", 12), ("TCPCONNSTAT", 40), ("UDPFLOWSTAT", 18)]
+QUIET_SHAPES = {"SSLVPN TCPCONNSTAT", "SSLVPN UDPFLOWSTAT", "SSLVPN LOGOUT"}
+
+
+def activity(t):
+    return "busy" if t.weekday() in BUSY_DAYS and t.hour in BUSY_HOURS else "quiet"
+
+
 def survey_growth():
     r = random.Random(12015)
     appliances = [(Ns(r, "ns01", "203.0.113.10"), "203.0.113.20"), (Ns(r, "ns02", "203.0.113.10"), "203.0.113.21")]
@@ -1650,14 +1682,15 @@ def survey_growth():
         set(reads["default_10"])
     found_by_40 = sorted(s for s in reads["spread_40_after_35"] if s in latest48)
     only_all = sorted(set(latest48) - spreads)
-    b_streams = r.sample(found_by_40, 3)
-    a_streams = r.sample(only_all, 3)
+    # Planted in busy streams only: what people do happens in working hours.
+    busy = {s for s, t in enumerate(times, start=1) if activity(t) == "busy"}
+    b_streams = r.sample([s for s in found_by_40 if s in busy], 3)
+    a_streams = r.sample([s for s in only_all if s in busy], 3)
     # (b) found by the 40-stream read, not the 35; (a) only by reading every stream of the latest 48 hours. LOGIN's
     # new fields are ns02's (a firmware trial on one appliance).
     plant = {"LOGIN_FAILED": b_streams[0:1], "TECHSUPPORT/LAUNCH": b_streams[1:2], "TECHSUPPORT/LOGIN": b_streams[2:3],
              "TECHSUPPORT/SSO": a_streams[0:1], "LOGIN+": a_streams[1:3]}
     later_times = [newest + dt.timedelta(minutes=m) for m in (9, 21, 30)]
-    base = [("LOGIN", 30), ("LOGOUT", 12), ("TCPCONNSTAT", 40), ("UDPFLOWSTAT", 18)]
 
     def shape_of(et, pairs):
         if et == "SSLVPN LOGIN" and any(p[0] == "Browser_type" for p in pairs):
@@ -1667,12 +1700,15 @@ def survey_growth():
     def make_stream(s, created, extra_kinds, login_plus):
         parts, stream_records = [], []
         start = created - dt.timedelta(minutes=7)
+        quiet = activity(created) == "quiet"
+        assert not (quiet and (extra_kinds or login_plus)), f"a shape planted in quiet stream {s}"
+        base = QUIET_KINDS if quiet else BUSY_KINDS
         for p, (ns, address) in enumerate(appliances):
             forced = list(extra_kinds) if p == 0 else []
             if login_plus and p == 1:
                 forced += ["LOGIN+"]
-            kinds = forced + r.choices([k for k, _ in base], [w for _, w in base],
-                                       k=max(1, r.randint(1, 2) - len(forced)))
+            size = 1 if quiet else 2 if r.random() < .85 else 3
+            kinds = forced + r.choices([k for k, _ in base], [w for _, w in base], k=max(1, size - len(forced)))
             r.shuffle(kinds)
             stamps = sorted(start + dt.timedelta(seconds=r.randint(0, 400)) for _ in kinds)
             lines = []
@@ -1742,10 +1778,34 @@ def survey_growth():
                          "only_in_latest_48h_all": sorted(sh for sh, by in found_by.items()
                                                           if by == ["latest_48h_all"]),
                          "only_in_later_streams": sorted(sh for sh, by in found_by.items() if by == ["later_streams"])}
+    # How much of each read is quiet streams: equal spans of time, so a spread lands on the quiet hours as often
+    # as they come, though they hold few records and none of the user-driven shapes.
+    activity_of = {s: activity(t) for s, t in enumerate(times + later_times, start=1)}
+    records_of = {}
+    for rec in records:
+        records_of[rec["stream"]] = records_of.get(rec["stream"], 0) + 1
+
+    def share(ss):
+        quiet = [s for s in ss if activity_of[s] == "quiet"]
+        held = sum(records_of[s] for s in ss)
+        quiet_held = sum(records_of[s] for s in quiet)
+        return {"streams": len(ss), "quiet_streams": len(quiet), "quiet_share": round(len(quiet) / len(ss), 3),
+                "records": held, "quiet_records": quiet_held,
+                "quiet_record_share": round(quiet_held / held, 3) if held else 0.0}
+
+    summary["activity"] = {
+        "rule": "busy: a stream created on a weekday (Monday to Friday) from 07:00 to 20:00 GMT, its parts two or "
+                "three records each, any shape; quiet: overnight and at the weekend, a record a part, only "
+                "TCPCONNSTAT, UDPFLOWSTAT and now and then a LOGOUT. Every user-driven shape (LOGIN, AAA "
+                "LOGIN_FAILED, the TECHSUPPORT traces, ICASTART) is in busy streams only.",
+        "feed": share(range(1, count + 1)),
+        "quiet_shapes": sorted(QUIET_SHAPES)}
+    summary["selection"]["quiet_share"] = {name: share(ss) for name, ss in reads.items()}
     summary["planted"] = dict(plant)
     summary["planted"]["ICASTART"] = reads["later_streams"]
     summary["first_appearance"] = first_seen
     summary["per_stream"] = [{"stream": s, "create_time": t.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                              "activity": activity_of[s], "records": records_of[s],
                               "reads": [name for name, ss in reads.items() if s in ss],
                               "shapes": sorted(shapes_by_stream[s])}
                              for s, t in enumerate(times + later_times, start=1)]
@@ -1753,8 +1813,10 @@ def survey_growth():
                    "Records by stream (1-%d in survey-growth.json, %d-%d its streams 1-3 in survey-growth-later.json), "
                    "part, line. shape: the event type, LOGIN told apart when it has Browser_type, SSLVPN_client_type "
                    "and Group(s). summary.selection.reads: the streams each survey read takes; summary.shapes."
-                   "found_by: which reads find each shape; per_stream: each stream's create time, the reads that "
-                   "take it and its shapes." % (count, count + 1, count + 3), compact=True)
+                   "found_by: which reads find each shape; summary.selection.quiet_share: how many of each read's "
+                   "streams and records are quiet; per_stream: each stream's create time, activity (busy or quiet, "
+                   "summary.activity.rule), records, the reads that take it and its shapes." % (count, count + 1, count + 3), compact=True,
+                   rows="per_stream")
 
 
 if __name__ == "__main__":
