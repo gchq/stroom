@@ -2037,6 +2037,34 @@ class TestPromoteBuildTool {
         assertThat(tool.definition().description()).startsWith("Onboarding step 18 of 18 (promoted): ");
     }
 
+    @Test
+    void roleFoldersPromotionLeavesEmptyAreRemovedButNotOnesStillHoldingAnything() {
+        // The survey doc keeps the build folder alive, so it isn't removed whole: promotion left an empty Events
+        // folder behind (seen in TestE2eProductionHandEdits).
+        final Map<String, Object> destinations = buildWithTestData();
+        final String buildPath = "System/" + BuildWorld.WORKSPACE + "/" + BUILD;
+        world.move("p", world.folder(buildPath + "/Events").uuid);
+        world.folder(buildPath + "/Indexing/Notes");
+        final BuildWorld.Node secret = world.add(XsltDoc.TYPE, "Secret", world.folder(buildPath + "/Reference").uuid,
+                "secret");
+        world.hidden.add(secret.uuid);
+        final String scratch = world.folder(buildPath + "/Scratch").uuid;
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> promoted = promote(user, destinations);
+
+        assertThat(world.documentAccess.path(new DocRef(PipelineDoc.TYPE, "p"))).isEqualTo("/Feeds/Acme");
+        final List<String> left = world.nodes.get(world.folder(buildPath).uuid).children.stream()
+                .map(uuid -> world.nodes.get(uuid).name)
+                .toList();
+        // Events, emptied by the move, goes; a role folder holding a folder or a doc the user can't see stays, and
+        // so does a folder that isn't a role's.
+        assertThat(left).containsExactlyInAnyOrder("ACME - Survey", BuildRecords.NAME, "Indexing", "Reference",
+                "Scratch");
+        assertThat(world.nodes).containsKeys("secret", scratch);
+        assertThat(asList(promoted.get("promoted"))).contains("removed the build's empty role folder(s): Events");
+    }
+
     // A build with test data, and the destinations to promote it with: its test feed (2 streams, 3 KiB), its Lucene
     // test index (3 shards) standing in for a production index, the -VERIFY dashboard on it, a pipeline and its
     // documentation to promote, its survey doc, and a production feed and pipeline beside where it goes.

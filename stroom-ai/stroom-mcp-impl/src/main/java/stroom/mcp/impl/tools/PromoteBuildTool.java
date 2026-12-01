@@ -788,6 +788,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 : List.of();
         if (guard.removeBuildFolderIfEmpty(build)) {
             done.add("removed the build's workspace folder, now empty");
+        } else {
+            // What keeps the build folder (its survey doc and record) keeps no role folder emptied by the moves.
+            final List<String> emptied = guard.removeEmptyRoleFolders(build);
+            if (!emptied.isEmpty()) {
+                done.add("removed the build's empty role folder(s): " + String.join(", ", emptied));
+            }
         }
         // What was moved: a production index is never put up for dropping.
         final Set<String> moved = plan.stream()

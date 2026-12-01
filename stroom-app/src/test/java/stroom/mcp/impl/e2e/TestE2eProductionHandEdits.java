@@ -253,6 +253,8 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
         // Promotion leaves the build's survey doc (and its record) in the workspace (DESIGN.md, promotion: "The
         // survey doc and the build record stay in the build"); everything else is promoted.
         assertThat(workspaceLeft(BUILD)).as("promoted").isSubsetOf(FEED + " - Survey", "Build record");
+        // The role folders the promoted documents were in go with them, emptied.
+        assertThat(emptyFoldersLeft(BUILD)).as("empty folders left").isEmpty();
         return new Production(raw, pipeline, xslt);
     }
 

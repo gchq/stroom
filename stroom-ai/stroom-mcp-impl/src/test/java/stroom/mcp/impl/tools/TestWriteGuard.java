@@ -215,6 +215,29 @@ class TestWriteGuard {
     }
 
     @Test
+    void onlyEmptyRoleFoldersAreRemovedFromABuildFolderThatStays() {
+        world.inBuild("b1", DocumentationDoc.TYPE, "ACME - Survey", "s");
+        world.folder(WORKSPACE + "/b1/Events");
+        world.folder(WORKSPACE + "/b1/Records");
+        world.folder(WORKSPACE + "/b1/Indexing/Notes");
+        world.add(XsltDoc.TYPE, "X", world.folder(WORKSPACE + "/b1/CEF").uuid, "x");
+        final BuildWorld.Node secret = world.add(XsltDoc.TYPE, "Secret", world.folder(WORKSPACE + "/b1/Reference")
+                .uuid, "secret");
+        world.hidden.add(secret.uuid);
+        world.folder(WORKSPACE + "/b1/Scratch");
+
+        assertThat(guard.removeEmptyRoleFolders("b1")).containsExactly("Events", "Records");
+
+        assertThat(world.nodes.get(world.folder(WORKSPACE + "/b1").uuid).children.stream()
+                .map(uuid -> world.nodes.get(uuid).name))
+                .containsExactly("ACME - Survey", "Indexing", "CEF", "Reference", "Scratch");
+        // Nothing left to remove; a build with no folder has none.
+        assertThat(guard.removeEmptyRoleFolders("b1")).isEmpty();
+        assertThat(guard.removeEmptyRoleFolders("none")).isEmpty();
+        assertThat(guard.buildFolder("none", false)).isEmpty();
+    }
+
+    @Test
     void readingABuildDoesNotCreateItsFolder() {
         world.folder(WORKSPACE);
         assertThat(guard.folderContents("acme-v1")).isEmpty();

@@ -857,6 +857,29 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return left;
     }
 
+    /// @param build A build.
+    /// @return The names of the folders in its workspace folder, at any depth, that hold nothing (none once the
+    /// folder is gone).
+    List<String> emptyFoldersLeft(final String build) {
+        final List<String> empty = new ArrayList<>();
+        findFolder("System/MCP Workspace/" + build).ifPresent(folder -> emptyFoldersIn(folder, empty));
+        return empty;
+    }
+
+    private void emptyFoldersIn(final ExplorerNode folder, final List<String> into) {
+        for (final ExplorerNode child : securityContext.asProcessingUserResult(() -> explorerNodeService
+                .getChildren(folder.getDocRef()))) {
+            if (ExplorerConstants.FOLDER_TYPE.equals(child.getType())) {
+                if (securityContext.asProcessingUserResult(() -> explorerNodeService
+                        .getChildren(child.getDocRef())).isEmpty()) {
+                    into.add(child.getName());
+                } else {
+                    emptyFoldersIn(child, into);
+                }
+            }
+        }
+    }
+
     private void documentsIn(final ExplorerNode folder, final List<String> into) {
         for (final ExplorerNode child : securityContext.asProcessingUserResult(() -> explorerNodeService
                 .getChildren(folder.getDocRef()))) {

@@ -423,6 +423,32 @@ public class WriteGuard {
         return nodes.getNode(folder.get().docRef()).isEmpty();
     }
 
+    /// Deletes a build's role subfolders ([#ROLES]) that hold nothing at all, for when something else (its survey
+    /// doc and record) keeps the build folder itself. A role folder holding anything, a subfolder or a document
+    /// whoever may view it, is kept, as is any folder that isn't a role's.
+    ///
+    /// @param build A build's name.
+    /// @return The names of the role folders deleted, in the build folder's order; none when it has no folder.
+    public List<String> removeEmptyRoleFolders(final String build) {
+        final Optional<Folder> folder = buildFolder(build, false);
+        if (folder.isEmpty()) {
+            return List.of();
+        }
+        final ExplorerNodeService nodes = explorerNodeServiceProvider.get();
+        final List<String> removed = new ArrayList<>();
+        for (final ExplorerNode child : NullSafe.list(nodes.getChildren(folder.get().docRef()))) {
+            if (ExplorerConstants.isFolder(child)
+                && ROLES.contains(child.getName())
+                && NullSafe.isEmptyCollection(nodes.getChildren(child.getDocRef()))) {
+                explorerServiceProvider.get().delete(List.of(node(child.getDocRef())));
+                if (nodes.getNode(child.getDocRef()).isEmpty()) {
+                    removed.add(child.getName());
+                }
+            }
+        }
+        return removed;
+    }
+
     /// Creates an empty document in the build folder and tags it as the agent's. A name the build already has for
     /// that type is refused, naming the one there: after a long conversation was summarised, an agent made the same
     /// indexing pipeline twice, and the build held two.
