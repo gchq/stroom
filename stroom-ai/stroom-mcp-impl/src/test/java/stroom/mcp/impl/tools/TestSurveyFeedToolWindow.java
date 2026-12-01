@@ -470,6 +470,48 @@ class TestSurveyFeedToolWindow {
     }
 
     @Test
+    void aRoutineStreamOfKnownTextShapesLeavesTheSurveyDigestAsItWas() {
+        // Seen in the live-data review (2026-12-02): a routine stream whose lines differ from a known text template
+        // in one word widened it under a new signature. survey_feed said no new kind of event, but the survey
+        // digest changed, which reopened the catalogue and blocked promotion.
+        sampleFeedInABuild();
+        stream(10, NEWEST - Duration.ofHours(1).toMillis(), cron("root", 5));
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}";
+        final Map<String, Object> first = json(call(args, BuildToolCalls.context()));
+        final String before = InputDigests.surveyDigest(List.of(surveyState(first)));
+
+        stream(11, NEWEST - Duration.ofMinutes(30).toMillis(), cron("alice", 5));
+        final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
+
+        assertThat(second).containsEntry("new_shapes", 0);
+        assertThat(InputDigests.surveyDigest(List.of(surveyState(second)))).isEqualTo(before);
+
+        // A kind of line not seen before changes it.
+        stream(12, NEWEST, "<86>Mar  4 10:30:00 host1 CRON[4100]: (root) CMD (run-parts /etc/cron.hourly)\n");
+        final Map<String, Object> third = json(call(args, BuildToolCalls.context()));
+
+        assertThat(third).containsEntry("new_shapes", 1);
+        assertThat(InputDigests.surveyDigest(List.of(surveyState(third)))).isNotEqualTo(before);
+    }
+
+    @Test
+    void aKnownKindWithAnOptionalFieldIsStillANewKindOfEvent() {
+        // Kept as it is (the user, 2026-12-02): a structured record's shape is the set of its fields, so a login
+        // with a field the survey hadn't seen is a new kind, and the survey digest changes.
+        sampleFeedInABuild();
+        stream(10, NEWEST - Duration.ofHours(1).toMillis(), logins(3));
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}";
+        final Map<String, Object> first = json(call(args, BuildToolCalls.context()));
+        final String before = InputDigests.surveyDigest(List.of(surveyState(first)));
+
+        stream(11, NEWEST, "time=2020-03-04T11:00:00Z action=login user=u7 reason=mfa\n");
+        final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
+
+        assertThat(second).containsEntry("new_shapes", 1);
+        assertThat(InputDigests.surveyDigest(List.of(surveyState(second)))).isNotEqualTo(before);
+    }
+
+    @Test
     void theGoAheadForAWindowIsKeptForItsLaterCallsButNotForAnotherWindow() {
         // Seen in lane 5b's review: the go-ahead was asked while none of the window had been read, so a first call
         // that kept nothing (stopped before a stream was read) had the user asked again.
@@ -601,6 +643,16 @@ class TestSurveyFeedToolWindow {
     private void sampleFeedInABuild() {
         final DocRef feed = world.inBuild(BUILD, FeedDoc.TYPE, FEED, "feed-1");
         Mockito.when(feedNames.feedsNamed(FEED)).thenReturn(List.of(feed));
+    }
+
+    // Syslog lines of cron sessions opened for one user.
+    private static String cron(final String user, final int count) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            out.append("<86>Mar  4 10:%02d:00 host1 CRON[%d]: pam_unix(cron:session): session opened for user %s by "
+                    .formatted(i, 4000 + i, user)).append("(uid=0)\n");
+        }
+        return out.toString();
     }
 
     private static String logins(final int count) {

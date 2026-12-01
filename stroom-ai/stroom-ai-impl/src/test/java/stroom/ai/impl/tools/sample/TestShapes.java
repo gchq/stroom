@@ -68,6 +68,20 @@ class TestShapes {
     }
 
     @Test
+    void aTemplateWidensAnotherWhereItHasAMergedWordForOneOfItsWords() {
+        final String root = "text:CRON|session opened for user root by <n>";
+
+        assertThat(Shapes.widens("text:CRON|session opened for user <*> by <n>", root)).isTrue();
+        assertThat(Shapes.widens("text:CRON|session <*> for user <*> by <n>", root)).isTrue();
+        // Not itself, not the other way round, not another word, nor another length.
+        assertThat(Shapes.widens(root, root)).isFalse();
+        assertThat(Shapes.widens(root, "text:CRON|session opened for user <*> by <n>")).isFalse();
+        assertThat(Shapes.widens("text:CRON|session closed for user <*> by <n>", root)).isFalse();
+        assertThat(Shapes.widens("text:CRON|session opened for user <*> by <n> now", root)).isFalse();
+        assertThat(Shapes.widens(null, root)).isFalse();
+    }
+
+    @Test
     void syslogMessagesGroupByTemplateAcrossUsers() {
         final RecordSplitter.Chunk chunk = RecordSplitter.split(SSH);
 

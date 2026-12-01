@@ -58,6 +58,23 @@ class TestInputDigests {
     }
 
     @Test
+    void aKnownKindsTemplateWidenedLeavesTheSurveyDigestAsItWas() {
+        // Seen in the live-data review (2026-12-02): `user root` then `user alice` widened a text template;
+        // survey_feed said no new kind, but the digest over the signatures changed and the catalogue reopened.
+        final String root = "text:CRON|session opened for user root by <n>";
+        final String wider = "text:CRON|session opened for user <*> by <n>";
+        final Map<String, Object> before = Map.of("shapes", Map.of(root, Map.of()));
+        final Map<String, Object> after = Map.of("shapes", Map.of(root, Map.of(), wider,
+                Map.of(SurveyDoc.WIDENS, List.of(root))));
+        final Map<String, Object> newKind = Map.of("shapes", Map.of(root, Map.of(), wider,
+                Map.of(SurveyDoc.WIDENS, List.of(root)), "text:CRON|(root) CMD (run-parts <*>)", Map.of()));
+
+        assertThat(InputDigests.surveyDigest(List.of(after))).isEqualTo(InputDigests.surveyDigest(List.of(before)));
+        assertThat(InputDigests.surveyDigest(List.of(newKind))).isNotEqualTo(InputDigests.surveyDigest(
+                List.of(before)));
+    }
+
+    @Test
     void theFirstInputThatChangedIsNamed() {
         assertThat(InputDigests.firstChanged(Map.of("survey", "a"), Map.of("survey", "a"))).isEmpty();
         final Map<String, String> kept = new LinkedHashMap<>();

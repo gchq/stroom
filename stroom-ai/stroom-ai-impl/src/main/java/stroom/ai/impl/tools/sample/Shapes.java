@@ -523,6 +523,30 @@ public final class Shapes {
     /// same record as the stream holds it and as an example kept before 2026-11-30 holds it (written again with
     /// [ToolJson#dumps(Object)]: non-ASCII escaped, numbers re-spelt) are one; any other text, itself.
     ///
+    /// Whether one signature is another's text template widened: the same words, each the same or a merged word
+    /// ([#WILD]) where the other has a word, and at least one so. survey_feed counts records of the wider as of the
+    /// kind it widened (known), not a new kind.
+    ///
+    /// @param wider    A signature.
+    /// @param narrower Another.
+    /// @return True if `wider` widens `narrower`.
+    public static boolean widens(final String wider, final String narrower) {
+        if (wider == null || narrower == null || wider.equals(narrower) || !wider.contains(WILD)) {
+            return false;
+        }
+        final String[] wide = wider.split(" ", -1);
+        final String[] narrow = narrower.split(" ", -1);
+        if (wide.length != narrow.length) {
+            return false;
+        }
+        for (int i = 0; i < wide.length; i++) {
+            if (!wide[i].equals(narrow[i]) && !WILD.equals(wide[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// @param text An example's text, or null.
     /// @return Its key.
     public static String exampleKey(final Object text) {

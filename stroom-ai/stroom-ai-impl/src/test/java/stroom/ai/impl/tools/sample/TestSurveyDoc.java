@@ -124,6 +124,29 @@ class TestSurveyDoc {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aKnownShapeUnderAWiderTemplateIsKeptAsTheKindItWidens() {
+        final String root = "text:CRON|session opened for user root by <n>";
+        final String wider = "text:CRON|session opened for user <*> by <n>";
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 2, false), Map.of(root,
+                SampleProfiler.map("signature", root, "known", false, "count", 2, "streams", List.of(1L),
+                        "examples", List.of())), 2, "now");
+
+        // Read on: the template widened by a routine record, counted as known.
+        SurveyDoc.merge(state, result(List.of(2L), 2, false), Map.of(wider, SampleProfiler.map("signature", wider,
+                "known", true, "count", 2, "streams", List.of(2L), "examples", List.of())), 2, "later");
+        // And a kind not seen before.
+        final String cmd = "text:CRON|(root) CMD (run-parts <*>)";
+        SurveyDoc.merge(state, result(List.of(3L), 1, false), Map.of(cmd, SampleProfiler.map("signature", cmd,
+                "known", false, "count", 1, "streams", List.of(3L), "examples", List.of())), 2, "later");
+
+        final Map<String, Object> shapes = (Map<String, Object>) state.get("shapes");
+        assertThat(SurveyDoc.kindsOf(wider, (Map<?, ?>) shapes.get(wider))).containsExactly(root);
+        assertThat(SurveyDoc.kindsOf(root, (Map<?, ?>) shapes.get(root))).containsExactly(root);
+        assertThat((Map<String, Object>) shapes.get(cmd)).doesNotContainKey(SurveyDoc.WIDENS);
+    }
+
+    @Test
     void anUnreadableStreamReadSinceLeavesTheUnreadableStreamsWithItsStatus() {
         // Tried again once its status changed (written since): read now, it is unreadable no more.
         final Map<String, Object> first = new LinkedHashMap<>(result(List.of(4L, 5L, 6L), 2, false));

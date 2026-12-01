@@ -76,6 +76,9 @@ public final class SurveyDoc {
     /// The key, in a survey_feed call's result and the state, for the status each [#UNREADABLE] stream had when
     /// it was tried (e.g. `Unlocked`), by stream id: one whose status has changed since is tried again.
     public static final String UNREADABLE_STATUS = "unreadable_status";
+    /// A kept shape's key for the kinds of event (the earlier shapes' signatures) its text template widens: a known
+    /// kind under a wider template, not a new kind ([#kindsOf]).
+    public static final String WIDENS = "widens";
     /// The state's key for the user's going ahead with the survey as it is (`at`, `streams_read`): covered as far
     /// as they chose, until reading on finds a new kind of event.
     public static final String ACCEPTED = "accepted";
@@ -383,9 +386,16 @@ public final class SurveyDoc {
             if (count == 0) {
                 continue;
             }
+            final List<String> widened = Boolean.TRUE.equals(shape.get("known"))
+                                         && !keptShapes.containsKey(entry.getKey())
+                    ? kindsWidened(keptShapes, entry.getKey())
+                    : List.of();
             final Map<String, Object> kept = (Map<String, Object>) keptShapes.computeIfAbsent(entry.getKey(),
                     k -> SampleProfiler.map("count", 0L, "streams", new ArrayList<>(), "examples", new ArrayList<>(),
                             "first_seen", now));
+            if (!widened.isEmpty()) {
+                kept.put(WIDENS, widened);
+            }
             kept.put("count", ((Number) kept.get("count")).longValue() + count);
             final List<Object> streams = sortedUnion((Collection<Object>) kept.get("streams"),
                     (Collection<Object>) shape.get("streams"));
@@ -455,6 +465,32 @@ public final class SurveyDoc {
         JsonValues.listOrEmpty(merged.get(STREAMS_IN_PART)).forEach(id -> out.add(((Number) id).longValue()));
         out.removeAll(readWhole);
         return new ArrayList<>(out);
+    }
+
+    /// The kinds of event a shape stands for, as survey_feed counts them: those of the kept shapes its text template
+    /// widens ([#WIDENS]), else its own signature.
+    ///
+    /// @param signature A kept shape's signature.
+    /// @param shape     The kept shape.
+    /// @return The kinds.
+    public static List<String> kindsOf(final String signature, final Map<?, ?> shape) {
+        final List<String> widens = JsonValues.strings(shape.get(WIDENS));
+        return widens.isEmpty()
+                ? List.of(signature)
+                : widens;
+    }
+
+    // The kinds of event of the kept shapes a known shape's text template widens: a routine record differing from a
+    // known kind in one word is no new kind (seen in the live-data review, 2026-12-02: `user root` then `user alice`
+    // widened the template, survey_feed said no new kind, and the survey digest changed all the same).
+    private static List<String> kindsWidened(final Map<String, Object> keptShapes, final String signature) {
+        final Set<String> kinds = new TreeSet<>();
+        keptShapes.forEach((kept, shape) -> {
+            if (Shapes.widens(signature, kept) && shape instanceof final Map<?, ?> map) {
+                kinds.addAll(kindsOf(kept, map));
+            }
+        });
+        return new ArrayList<>(kinds);
     }
 
     // The streams Stroom couldn't read, and their status then: a stream read in this call leaves them (tried again,

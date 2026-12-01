@@ -203,11 +203,13 @@ class InputDigests {
     }
 
     /// @param states Survey states.
-    /// @return The digest of the kinds of event they found: their shape signatures, in order.
+    /// @return The digest of the kinds of event they found, as survey_feed counts them: their shape signatures, in
+    /// order, a shape whose text template widens known ones taken as those ([SurveyDoc#kindsOf]).
     static String surveyDigest(final List<Map<String, Object>> states) {
+        // The kinds of event as survey_feed counts them: a known kind's template widened since is the same kind.
         final Set<String> signatures = new TreeSet<>();
-        states.forEach(state -> JsonValues.mapOrEmpty(state.get("shapes")).keySet()
-                .forEach(signature -> signatures.add(String.valueOf(signature))));
+        states.forEach(state -> JsonValues.mapOrEmpty(state.get("shapes")).forEach((signature, shape) ->
+                signatures.addAll(SurveyDoc.kindsOf(String.valueOf(signature), JsonValues.mapOrEmpty(shape)))));
         return XsltCode.sha256(String.join("\n", signatures));
     }
 
