@@ -553,16 +553,19 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private Map<String, Object> built(final ToolCall call, final ToolCallContext context, final Build b) {
         final Request request = b.request;
         if (request.build() != null || request.uuid() != null) {
-            // A save: refused first, whatever the mapping, while the build's catalogue is to do or its catch-all
-            // unconfirmed.
-            final Optional<String> uncatalogued = plan.uncatalogued(buildOf(request));
-            if (uncatalogued.isPresent()) {
-                throw new ToolRefusal(uncatalogued.get());
-            }
+            // A save: refused first, whatever the mapping, while the build's catch-all is unconfirmed.
             refuseUnconfirmedCatchAll(buildOf(request));
         }
         // Nor over an XSLT the build's start keeps as it is (described in place, or a copy not read back yet).
         translationDocs.refuseByStart(request.build(), request.uuid());
+        if (request.build() != null || request.uuid() != null) {
+            // Nor into a build whose catalogue is to do, said after the gates of its start, which name their own
+            // step (decided by the user, 2026-12-01).
+            final Optional<String> uncatalogued = plan.uncatalogued(buildOf(request));
+            if (uncatalogued.isPresent()) {
+                throw new ToolRefusal(uncatalogued.get());
+            }
+        }
         final Optional<Map<String, Object>> early = readMapping(context, b);
         if (early.isPresent()) {
             return early.get();
