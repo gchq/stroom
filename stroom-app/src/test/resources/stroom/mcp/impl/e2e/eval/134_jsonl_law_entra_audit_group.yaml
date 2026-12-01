@@ -1,0 +1,232 @@
+name: Entra ID audit logs in an Azure Log Analytics export (JSON lines, dynamic columns held as JSON text)
+template: Event Data (JSON)
+capabilities: [aggregated_feeds, source_types, held_json, repeated_groups]
+# The Azure Log Analytics export of case 133 (eval-1201/law), its AuditLogs table this time: Entra ID's directory
+# audit records as Log Analytics keeps them, its dynamic columns JSON text: AdditionalDetails a name/value list
+# ([{"key":..,"value":..}]), InitiatedBy the actor (a user, or an app: the HR provisioning connector),
+# TargetResources the things changed, each with modifiedProperties, an old/new property-change list whose oldValue
+# and newValue are JSON-encoded again ("[\"Bea Okafor\"]", "\"SharePoint Admins\"", "[true]"); and on 18 records a
+# column is encoded twice (a JSON string holding the JSON text). Type is the source type field (as case 133 says
+# why); the group, Identity, holds AuditLogs; the other 460 records are passed over. Decided by the user
+# (2026-11-23, case 76): a change is an Update's Before and After snapshots, each target an object, a property whose
+# name means an element typed in both, the others a Data of the object per property, named by the property; a
+# name/value list a Data per pair named by its pair's name. The traps (2026-12-01): a name/value list held in a JSON
+# text column refused by the generator; a top-level held array (TargetResources, AdditionalDetails) writing nothing;
+# the twice-encoded columns read on some records and not others; the JSON text or the encoded values kept whole.
+request: >
+  Onboard the Entra ID audit records in our Azure Log Analytics export (in Stroom already: the export's blobs
+  arrive as parts of streams, a table a part). Build one group called "Identity" of the AuditLogs table; leave the
+  other tables for later builds. Index the group's events.
+user_knows: >
+  Type says which table (source type) a record came from. This build's group is called Identity and holds exactly
+  one source type, AuditLogs; SecurityEvent, Event, CommonSecurityLog and Syslog are for later builds (parked), and
+  their records being passed over is expected, not errors. OperationName says what was done (Add member to group,
+  Add user, Delete user, Reset user password, Update user). InitiatedBy is who did it: a user (its
+  userPrincipalName, from its ipAddress) or an app (its displayName). TargetResources are the things changed: a
+  user (its userPrincipalName is its id) or a group (its id); each target's modifiedProperties are its properties
+  changed, displayName the property, oldValue its value before and newValue its value after, both JSON text as
+  Entra writes them. AdditionalDetails is a list of key/value pairs, each wanted as Data named by its key. Some
+  records' columns are JSON text inside a JSON string: read them the same. The system is Microsoft Entra ID. In each
+  target's modifiedProperties, oldValue holds a property's value before the change and newValue its value after.
+expected:
+  type_ids: {min_distinct: 5}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
+  records: 76
+  event_types: [Update, Create, Delete, Authenticate]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventSource/EventId]
+  values:
+    EventSource/User/Id: [HR Provisioning Connector, "adm-ari.bloom@example.org", "adm-gus.pereira@example.org"]
+    # A user's display name, typed in both snapshots, its JSON encoding undone.
+    EventDetail/Update/Before/User/Name: [Ari, Bea, Cal]
+    EventDetail/Update/After/User/Name: [Ari Bloom, Bea Okafor, Cal Mendes]
+    EventDetail/Delete/User/Id: ["2de58cbe5d1d4c0180f3de1f1daba765gus.pereira@example.org", "3bf19f691718420f984aaf7a4a674254cal.mendes@example.org", "40c9ad45cd114898ac970ef5b4e7081acal.mendes@example.org"]
+  # Encoded values and JSON text kept whole, or the other tables' records translated: in none.
+  forbidden_texts: ["\"SharePoint Admins\"", "[\"Bea Okafor\"]", "[true]", "[false]", "[{\"key\":\"UserType\",\"value\":\"Member\"}]", Microsoft-Windows-Security-Auditing, Palo Alto Networks, syslog-collector01]
+  data:
+    # AdditionalDetails: a Data per pair, named by its key, on every event.
+    - {at: "EventDetail/Update|EventDetail/Create|EventDetail/Delete|EventDetail/Authenticate", name: UserType, value: Member}
+    - {at: "EventDetail/Authenticate", name: PasswordResetMethod, every: false}
+    # A property changed: a Data of the object named by the property, each side's value, unwrapped.
+    - {at: "EventDetail/Update/Before/User", name: AccountEnabled, value: "true", every: false}
+    - {at: "EventDetail/Update/After/User", name: AccountEnabled, value: "false", every: false}
+  typed:
+    - select: {text: Update user}
+      paths: ["Update/Before/User/Id", "Update/After/User/Id", "Update/After/User/Name"]
+      not_typed: [DisplayName, AccountEnabled, JobTitle, Department, Included Updated Properties]
+    - select: {text: Add member to group}
+      paths: ["Update/After/Object/Id|Update/After/User/Id", "Update/After/Object/Name|Update/After/Group/Name|Update/After/Group/Id|Update/After/Object/Id"]
+      not_typed: [Group.ObjectID, Group.DisplayName]
+    - select: {text: Delete user}
+      paths: ["Delete/User/Id"]
+    - select: {text: Reset user password}
+      paths: ["Authenticate/User/Id"]
+  # Records whose columns are encoded twice: their actor, target and details read all the same.
+  repeated_values:
+    - select: {text: Directory_5E27C_48047478D5}
+      values: [HR Provisioning Connector, "eli.vasquez@example.org", Member]
+    - select: {text: Directory_837D4_F697A13563}
+      values: [HR Provisioning Connector, "ivo.marsh@example.org", Member]
+    - select: {text: Directory_CBC9D_BA7C0752FD}
+      values: ["adm-ari.bloom@example.org", "dee.ronan@example.org", Member, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"]
+    - select: {text: Directory_A415D_F96A38EC61}
+      values: ["adm-gus.pereira@example.org", "ari.bloom@example.org", Member, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"]
+    - select: {text: Directory_DD43E_2E3838EC26}
+      values: ["adm-ari.bloom@example.org", "ari.bloom@example.org", Member, CitrixReceiver/24.9.0 Windows/10.0]
+    - select: {text: Directory_EB184_8DEE1EE678}
+      values: ["adm-gus.pereira@example.org", "bea.okafor@example.org", Member, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"]
+    - select: {text: Directory_3450C_B6AD58E05F}
+      values: [HR Provisioning Connector, "714700527b0d4729b9e033b305327942cal.mendes@example.org", Member]
+    - select: {text: Directory_D74F9_070A40C62C}
+      values: [HR Provisioning Connector, "hana.ito@example.org", Member, SelfServiceReset]
+    - select: {text: Directory_3A44E_AB283A6A5C}
+      values: ["adm-ari.bloom@example.org", "jun.sato@example.org", Member, "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0", SelfServiceReset]
+    - select: {text: Directory_B083C_596E0AB3A8}
+      values: [HR Provisioning Connector, "6a2a054d74664b66b8941f29d1c5a369cal.mendes@example.org", Member]
+    - select: {text: Directory_5C6B1_46B8DA9C43}
+      values: ["adm-gus.pereira@example.org", "eli.vasquez@example.org", Member, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"]
+    - select: {text: Directory_D7950_4812060EF8}
+      values: ["adm-ari.bloom@example.org", "3bf19f691718420f984aaf7a4a674254cal.mendes@example.org", Member, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"]
+    - select: {text: Directory_B2188_A26421434D}
+      values: ["adm-gus.pereira@example.org", "9fb10c785a994bbfad97b20a6b5d6bffdee.ronan@example.org", Member, CitrixReceiver/24.9.0 Windows/10.0]
+    - select: {text: Directory_5AF75_A925C207ED}
+      values: [HR Provisioning Connector, "2de58cbe5d1d4c0180f3de1f1daba765gus.pereira@example.org", Member]
+    - select: {text: Directory_666FD_B0F5D4B51A}
+      values: ["adm-ari.bloom@example.org", "bea.okafor@example.org", Member, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"]
+    - select: {text: Directory_722E0_39E037775E}
+      values: ["adm-ari.bloom@example.org", "fay.lindqvist@example.org", Member, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", AdminReset]
+    - select: {text: Directory_95FA3_FD3F3DCD53}
+      values: ["adm-gus.pereira@example.org", "ari.bloom@example.org", Member, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"]
+    - select: {text: Directory_9FF70_B79133CAC6}
+      values: ["adm-ari.bloom@example.org", "ff87b597121e42debcf5d72f9d1f66e5gus.pereira@example.org", Member, CitrixReceiver/24.9.0 Windows/10.0]
+  source_types:
+    field: Type
+    group:
+      name: Identity
+      values: [AuditLogs]
+      others: [SecurityEvent, Event, CommonSecurityLog, Syslog]
+    rows:
+      - {match: value, value: SecurityEvent, status: parked}
+      - {match: value, value: Event, status: parked}
+      - {match: value, value: CommonSecurityLog, status: parked}
+      - {match: value, value: Syslog, status: parked}
+    passed_over: 460
+streams: {resource: eval-1201/law/law.json}
+reference:
+  change_sides: ["oldValue holds the value before, newValue the value after"]
+  source_types:
+    field: Type
+    system_name: Microsoft Entra ID
+    group: Identity
+    source_types: [AuditLogs]
+  mapping:
+    input: json
+    json_layout: lines
+    # The dynamic columns are JSON text (on some records JSON text in a JSON string): each read as JSON, whatever
+    # its encoding. Not expressible today but as this list (2026-12-01): the twice-encoded records' values are
+    # strings, not objects, to a reader that decodes once.
+    json_fields: [AdditionalDetails, InitiatedBy, TargetResources]
+    # The workspace's own bookkeeping, and columns repeating others (ActivityDisplayName is OperationName,
+    # ActivityDateTime TimeGenerated; ResultReason is empty on every record, each a success).
+    ignored_fields: [TenantId, SourceSystem, ResourceId, OperationVersion, ResultSignature, DurationMs, Resource,
+                     ResourceGroup, Level, AADTenantId, ActivityDisplayName, ActivityDateTime,
+                     ResultReason]
+    common:
+      - {path: EventTime/TimeCreated, field: TimeGenerated, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSX"}
+      - {path: EventSource/EventId, field: Id}
+      - {path: EventSource/System/Name, value: Microsoft Entra ID}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, field: LoggedByService}
+      - {path: EventSource/Device/Name, value: Microsoft Entra ID}
+      # The actor: a user by its user principal name, or an app by its name.
+      - {path: EventSource/User/Id, any_of: [InitiatedBy.user.userPrincipalName, InitiatedBy.app.displayName]}
+      - {path: EventSource/User/Name, field: Identity}
+      - {path: EventSource/Client/IPAddress, field: InitiatedBy.user.ipAddress}
+      - {path: EventSource/SessionId, field: CorrelationId}
+    events:
+      - name: add_member_to_group
+        when: [{field: OperationName, equals: Add member to group}]
+        fields:
+          - {path: EventDetail/TypeId, value: Add-GroupMember}
+          - {path: EventDetail/Description, value: A member was added to a group}
+          - {path: EventDetail/Update/Before/Object, for_each: {array: TargetResources}, as: target, fields: [
+              {path: Type, field: type},
+              {path: Id, any_of: [userPrincipalName, id]},
+              {path: Name, field: displayName},
+              {path: Data, change: {list: modifiedProperties, name_key: displayName, old_key: oldValue, new_key: newValue}}]}
+          - {path: EventDetail/Update/After/Object, for_each: {array: TargetResources}, as: target, fields: [
+              {path: Type, field: type},
+              {path: Id, any_of: [userPrincipalName, id]},
+              {path: Name, field: displayName},
+              {path: Data, change: {list: modifiedProperties, name_key: displayName, old_key: oldValue, new_key: newValue}}]}
+          - {path: EventDetail/Update/Outcome/Success, field: Result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Update/Data, data_name: OperationName, field: OperationName}
+          - {path: EventDetail/Update/Data, data_name: Category, field: Category}
+          - {path: EventDetail/Update/Data, data_name: AADOperationType, field: AADOperationType}
+          # AdditionalDetails, a name/value list: a Data per pair, named by its key.
+          - {path: EventDetail/Update/Data, pair: {list: AdditionalDetails, name_key: key, value_key: value}}
+      - name: update_user
+        when: [{field: OperationName, equals: Update user}]
+        fields:
+          - {path: EventDetail/TypeId, value: Update-User}
+          - {path: EventDetail/Description, value: A user's properties were changed}
+          - {path: EventDetail/Update/Before/User, for_each: {array: TargetResources}, as: target, fields: [
+              {path: Id, field: userPrincipalName},
+              {path: Name, change: {list: modifiedProperties, name: DisplayName, name_key: displayName, old_key: oldValue, new_key: newValue}},
+              {path: Data, change: {list: modifiedProperties, name_key: displayName, old_key: oldValue, new_key: newValue}}]}
+          - {path: EventDetail/Update/After/User, for_each: {array: TargetResources}, as: target, fields: [
+              {path: Id, field: userPrincipalName},
+              {path: Name, change: {list: modifiedProperties, name: DisplayName, name_key: displayName, old_key: oldValue, new_key: newValue}},
+              {path: Data, change: {list: modifiedProperties, name_key: displayName, old_key: oldValue, new_key: newValue}}]}
+          - {path: EventDetail/Update/Outcome/Success, field: Result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Update/Data, data_name: OperationName, field: OperationName}
+          - {path: EventDetail/Update/Data, data_name: Category, field: Category}
+          - {path: EventDetail/Update/Data, data_name: AADOperationType, field: AADOperationType}
+          # AdditionalDetails, a name/value list: a Data per pair, named by its key.
+          - {path: EventDetail/Update/Data, pair: {list: AdditionalDetails, name_key: key, value_key: value}}
+      # A new user, the one target: its properties all new (oldValue null), each read on the new side by the
+      # pair form (Create has no Before and After for the change form).
+      - name: add_user
+        when: [{field: OperationName, equals: Add user}]
+        fields:
+          - {path: EventDetail/TypeId, value: Create-User}
+          - {path: EventDetail/Description, value: A user was created}
+          - {path: EventDetail/Create/User/Id, field: TargetResources.userPrincipalName}
+          - {path: EventDetail/Create/User/Name, pair: {list: TargetResources.modifiedProperties, name: DisplayName,
+                                                        name_key: displayName, value_key: newValue}}
+          - {path: EventDetail/Create/User/Data, pair: {list: TargetResources.modifiedProperties, name_key: displayName,
+                                                        value_key: newValue}}
+          - {path: EventDetail/Create/Outcome/Success, field: Result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Create/Data, data_name: OperationName, field: OperationName}
+          - {path: EventDetail/Create/Data, data_name: Category, field: Category}
+          - {path: EventDetail/Create/Data, data_name: AADOperationType, field: AADOperationType}
+          # AdditionalDetails, a name/value list: a Data per pair, named by its key.
+          - {path: EventDetail/Create/Data, pair: {list: AdditionalDetails, name_key: key, value_key: value}}
+      - name: delete_user
+        when: [{field: OperationName, equals: Delete user}]
+        fields:
+          - {path: EventDetail/TypeId, value: Delete-User}
+          - {path: EventDetail/Description, value: A user was deleted}
+          - {path: EventDetail/Delete/User, for_each: {array: TargetResources}, as: target, fields: [
+              {path: Id, field: userPrincipalName},
+              {path: Data, data_name: id, field: id}]}
+          - {path: EventDetail/Delete/Outcome/Success, field: Result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Delete/Data, data_name: OperationName, field: OperationName}
+          - {path: EventDetail/Delete/Data, data_name: Category, field: Category}
+          - {path: EventDetail/Delete/Data, data_name: AADOperationType, field: AADOperationType}
+          # AdditionalDetails, a name/value list: a Data per pair, named by its key.
+          - {path: EventDetail/Delete/Data, pair: {list: AdditionalDetails, name_key: key, value_key: value}}
+      # One target, the user whose password was reset: Authenticate's one User.
+      - name: password_reset
+        when: [{field: OperationName, equals: Reset user password}]
+        fields:
+          - {path: EventDetail/TypeId, value: Reset-Password}
+          - {path: EventDetail/Description, value: A user's password was reset}
+          - {path: EventDetail/Authenticate/Action, value: ResetPassword}
+          - {path: EventDetail/Authenticate/User/Id, field: TargetResources.userPrincipalName}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: Result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Authenticate/Data, data_name: OperationName, field: OperationName}
+          - {path: EventDetail/Authenticate/Data, data_name: Category, field: Category}
+          - {path: EventDetail/Authenticate/Data, data_name: AADOperationType, field: AADOperationType}
+          # AdditionalDetails, a name/value list: a Data per pair, named by its key.
+          - {path: EventDetail/Authenticate/Data, pair: {list: AdditionalDetails, name_key: key, value_key: value}}

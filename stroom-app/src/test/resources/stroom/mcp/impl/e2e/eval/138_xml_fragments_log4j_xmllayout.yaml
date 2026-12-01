@@ -1,0 +1,180 @@
+# An application's log4j 1.x XMLLayout file (eval-1201/xml-awkward/log4j-fragments.xml, made by
+# eval-1201-generator.py): <log4j:event> elements one a line, as XMLLayout writes them, with no root and the log4j:
+# prefix never declared (the reader's wrapper declares it). Each record's values: its attributes (logger, level,
+# thread, timestamp in epoch milliseconds), its CDATA message, a stack trace for an error, the NDC (the thread again),
+# the location (the logger's class again), and its MDC as attribute-only name/value items, <log4j:data name="user"
+# value="..."/>. Four kinds of record, told apart by logger: a payment gateway's failed calls (prose), a scheduled
+# sync's summaries (prose with two numbers), requests completed (JSON after words) and an audit logger's lines (k=v
+# after a word, one value quoted when it has a space: reason="bad password").
+# The traps (2026-12-01 testing): the prefix left undeclared, so nothing parses; the log4j:data items read as one
+# Data named by a path (properties/data/@value) or only the first of them, not a Data per item named by its name; the
+# message written whole beside its parts, or its JSON or k=v pairs left unread; the quoted reason cut at its space; the
+# NDC and class written again beside the thread and logger.
+name: log4j XMLLayout records (fragments, undeclared prefix, attribute-only name/value items, messages with parts)
+template: Event Data (XML)
+capabilities: [format_recognition, nesting, name_value_items, pairs_in_text]
+request: >
+  Onboard our ledger application's log, written by log4j's XMLLayout (a file of it on my disk): one <log4j:event>
+  per line, no root element. Each event's properties (user, clientIp, requestId) matter, and so do the details in
+  the messages: the audit lines' fields and the requests' JSON. Index the events.
+user_knows: >
+  The file is log4j 1.x XMLLayout output: the log4j: prefix is http://jakarta.apache.org/log4j/, which XMLLayout never
+  declares. Each <log4j:data name="..." value="..."/> is one property, wanted under its own name (user, clientIp,
+  requestId); user is the person acting and clientIp their address. The logger says what kind of record it is.
+  GatewayClient errors are failed calls to the payment gateway; SyncJob lines are a scheduled sync's summary (how
+  many accounts, how many seconds); RequestHandler lines end in the request's JSON (status, method, path, user,
+  durationMs: the user is the same as the user property); AuditLogger lines are "AUDIT" then action=, result=,
+  account= (the user again) and reason= (quoted when it has a space). The NDC is the thread again and locationInfo's
+  class the logger again. The system is Ledger.
+expected:
+  # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
+  # and, once catalogue_event_types confirms one, its checks.
+  type_ids: {min_distinct: 7}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  event_types: [Process, View, Update, Authenticate, Export]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/Generator, EventDetail/TypeId]
+  records: 53
+  values:
+    EventSource/User/Id: ["ari.bloom", "bea.okafor", "cal.mendes", "dee.ronan", "eli.vasquez", "fay.lindqvist", "gus.pereira", "hana.ito", "ivo.marsh", "jun.sato"]
+    EventSource/Client/IPAddress: ["192.0.2.108", "192.0.2.114", "192.0.2.135", "192.0.2.138", "192.0.2.148", "192.0.2.17"]
+    EventSource/Generator: ["com.example.ledger.audit.AuditLogger", "com.example.ledger.pay.GatewayClient", "com.example.ledger.sync.SyncJob", "com.example.ledger.web.RequestHandler"]
+  # Messages whose parts are read, whole: in no event.
+  forbidden_texts: ["AUDIT action=export result=failure account=hana.ito reason=\"bad password\"", "request completed {\"status\":403,\"method\":\"GET\",\"path\":\"/api/accounts/1931\",\"user\":\"jun.sato\",\"durationMs\":475}"]
+  # Every value of one record of each kind (but its time, typed), each in its event: the log4j:data pairs, the
+  # thread and level, and the parts of its message.
+  repeated_values:
+    - {select: {data: {requestId: "0d3449da"}}, values: ["com.example.ledger.pay.GatewayClient", "ERROR", "http-nio-8443-exec-31", "jun.sato", "192.0.2.171", "0d3449da", "java.net.SocketTimeoutException: Read timed out\n\tat java.base/sun.nio.ch.NioSocketImpl.timedRead(NioSocketImpl.java:288)\n\tat com.example.ledger.pay.GatewayClient.post(GatewayClient.java:118)", "Payment gateway call failed for jun.sato"]}
+    - {select: {data: {requestId: "5df62ce0"}}, values: ["com.example.ledger.sync.SyncJob", "INFO", "http-nio-8443-exec-11", "5df62ce0", "497", "78"]}
+    - {select: {data: {requestId: "7f0dcc96"}}, values: ["com.example.ledger.web.RequestHandler", "INFO", "http-nio-8443-exec-34", "jun.sato", "192.0.2.202", "7f0dcc96", "403", "GET", "/api/accounts/1931", "475"]}
+    - {select: {data: {requestId: "c0bdb5f3"}}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-31", "hana.ito", "198.51.100.133", "c0bdb5f3", "export", "bad password"]}
+    - {select: {data: {requestId: "58c4e114"}}, values: ["com.example.ledger.web.RequestHandler", "INFO", "http-nio-8443-exec-29", "gus.pereira", "203.0.113.205", "58c4e114", "201", "POST", "/api/accounts/4714", "125"]}
+    - {select: {data: {requestId: "684448aa"}}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-20", "hana.ito", "203.0.113.184", "684448aa", "logout", "bad password"]}
+    - {select: {data: {requestId: "686d0496"}}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-9", "fay.lindqvist", "198.51.100.82", "686d0496", "login", "bad password"]}
+files:
+  - {name: ledger-app.log.xml, resource: eval-1201/xml-awkward/log4j-fragments.xml}
+reference:
+  # The XMLFragmentParser's wrapper declaring the log4j: prefix XMLLayout leaves undeclared.
+  converter_type: XML_FRAGMENT
+  replace_parser: XMLFragmentParser
+  converter: |
+    <?xml version="1.1" encoding="UTF-8"?>
+    <!DOCTYPE records [
+    <!ENTITY fragment SYSTEM "fragment">
+    ]>
+    <records xmlns:log4j="http://jakarta.apache.org/log4j/">
+    &fragment;
+    </records>
+  mapping:
+    input: xml_fragments
+    xml_namespace: http://jakarta.apache.org/log4j/
+    record: event
+    # The request's JSON after its words, and the audit line's k=v pairs, each read into its parts.
+    extract:
+      - {field: message, regex: '^request completed (\{.*\})$', names: [request]}
+      - {field: message, regex: '^Scheduled sync of (\d+) accounts finished in (\d+)s$', names: [accounts, duration_seconds]}
+      - {field: message, regex: '^AUDIT .* reason=(?:"([^"]*)"|(\S+))$', names: [reason_quoted, reason_plain]}
+    pairs:
+      - {field: message, style: equals, keys: [action, result, account]}
+    json_fields: [request]
+    common:
+      - {path: EventTime/TimeCreated, field: '@timestamp', time_format: epoch_ms}
+      - {path: EventSource/System/Name, value: Ledger}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, field: '@logger'}
+      # The records don't name the server: the application's name.
+      - {path: EventSource/Device/Name, value: ledger-app}
+      # The MDC's items, each by its name: the person acting and their address typed.
+      - {path: EventSource/User/Id, field: "properties/data[@name='user']/@value"}
+      - {path: EventSource/Client/IPAddress, field: "properties/data[@name='clientIp']/@value"}
+    # Each rule keeps the level, the thread and the requestId (the MDC's item by its name) as Data; the NDC and the
+    # location's class repeat the thread and the logger, and are left out; a message read into its parts isn't written
+    # whole, nor the words before them ("AUDIT", "request completed"), which only say the kind of record.
+    events:
+      - name: gateway call failed
+        when: [{field: '@logger', equals: com.example.ledger.pay.GatewayClient}]
+        fields:
+          - {path: EventDetail/TypeId, value: Call-PaymentGateway}
+          - {path: EventDetail/Description, field: message}
+          - {path: EventDetail/Process/Action, value: Call}
+          - {path: EventDetail/Process/Type, value: Application}
+          - {path: EventDetail/Process/Command, xpath: "concat(locationInfo/@class, '.', locationInfo/@method)"}
+          - {path: EventDetail/Process/Outcome/Success, value: 'false'}
+          - {path: EventDetail/Process/Data, data_name: level, field: '@level'}
+          - {path: EventDetail/Process/Data, data_name: thread, field: '@thread'}
+          - {path: EventDetail/Process/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
+          - {path: EventDetail/Process/Data, data_name: throwable, field: throwable}
+      - name: sync finished
+        when: [{field: '@logger', equals: com.example.ledger.sync.SyncJob}]
+        fields:
+          - {path: EventDetail/TypeId, value: Run-AccountSync}
+          - {path: EventDetail/Description, value: A scheduled sync of accounts finished}
+          - {path: EventDetail/Process/Action, value: Execute}
+          - {path: EventDetail/Process/Type, value: Application}
+          - {path: EventDetail/Process/Command, xpath: "concat(locationInfo/@class, '.', locationInfo/@method)"}
+          - {path: EventDetail/Process/Data, data_name: accounts, field: accounts}
+          - {path: EventDetail/Process/Data, data_name: duration_seconds, field: duration_seconds}
+          - {path: EventDetail/Process/Data, data_name: level, field: '@level'}
+          - {path: EventDetail/Process/Data, data_name: thread, field: '@thread'}
+          - {path: EventDetail/Process/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
+      - name: request read
+        when: [{field: '@logger', equals: com.example.ledger.web.RequestHandler}, {field: request.method, equals: GET}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-ApiResource}
+          - {path: EventDetail/Description, value: An API request read a resource}
+          - {path: EventDetail/View/Resource/URL, field: request.path}
+          - {path: EventDetail/View/Resource/HTTPMethod, field: request.method}
+          - {path: EventDetail/View/Resource/ResponseCode, field: request.status}
+          - {path: EventDetail/View/Data, data_name: durationMs, field: request.durationMs}
+          - {path: EventDetail/View/Data, data_name: level, field: '@level'}
+          - {path: EventDetail/View/Data, data_name: thread, field: '@thread'}
+          - {path: EventDetail/View/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
+      - name: request posted
+        when: [{field: '@logger', equals: com.example.ledger.web.RequestHandler}, {field: request.method, equals: POST}]
+        fields:
+          - {path: EventDetail/TypeId, value: Update-ApiResource}
+          - {path: EventDetail/Description, value: An API request changed a resource}
+          - {path: EventDetail/Update/After/Resource/URL, field: request.path}
+          - {path: EventDetail/Update/After/Resource/HTTPMethod, field: request.method}
+          - {path: EventDetail/Update/After/Resource/ResponseCode, field: request.status}
+          - {path: EventDetail/Update/Data, data_name: durationMs, field: request.durationMs}
+          - {path: EventDetail/Update/Data, data_name: level, field: '@level'}
+          - {path: EventDetail/Update/Data, data_name: thread, field: '@thread'}
+          - {path: EventDetail/Update/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
+      - name: audit login
+        when: [{field: '@logger', equals: com.example.ledger.audit.AuditLogger}, {field: action, equals: login}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: A user logged on}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: account}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
+          - {path: EventDetail/Authenticate/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Authenticate/Data, data_name: level, field: '@level'}
+          - {path: EventDetail/Authenticate/Data, data_name: thread, field: '@thread'}
+          - {path: EventDetail/Authenticate/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
+      - name: audit logout
+        when: [{field: '@logger', equals: com.example.ledger.audit.AuditLogger}, {field: action, equals: logout}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Description, value: A user logged off}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: account}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
+          - {path: EventDetail/Authenticate/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Authenticate/Data, data_name: level, field: '@level'}
+          - {path: EventDetail/Authenticate/Data, data_name: thread, field: '@thread'}
+          - {path: EventDetail/Authenticate/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
+      - name: audit export
+        when: [{field: '@logger', equals: com.example.ledger.audit.AuditLogger}, {field: action, equals: export}]
+        fields:
+          - {path: EventDetail/TypeId, value: Export-Data}
+          - {path: EventDetail/Description, value: A user exported data}
+          - {path: EventDetail/Export/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
+          - {path: EventDetail/Export/Data, data_name: action, field: action}
+          - {path: EventDetail/Export/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Export/Data, data_name: level, field: '@level'}
+          - {path: EventDetail/Export/Data, data_name: thread, field: '@thread'}
+          - {path: EventDetail/Export/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}

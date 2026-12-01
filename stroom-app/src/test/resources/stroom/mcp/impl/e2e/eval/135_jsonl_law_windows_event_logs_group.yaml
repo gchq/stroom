@@ -1,0 +1,208 @@
+name: Windows System and Application events in an Azure Log Analytics export (JSON lines, EventData in a DataItem)
+template: Event Data (JSON)
+capabilities: [aggregated_feeds, source_types, held_xml, nesting]
+# The Azure Log Analytics export of case 133 (eval-1201/law), its Event table this time: Windows System and
+# Application log events as the Log Analytics agent keeps them. EventData is XML text: a DataItem wrapping the event's
+# EventData, whose Data are named (Service Control Manager's param1 and param2, 7045's ServiceName...) or, for a
+# classic provider (MSSQLSERVER, Application Error, MsiInstaller), unnamed: the values in order, the event's message
+# template's insertion strings (%1, %2...); and a Binary. ParameterXml repeats EventData's values as unnamed Param
+# siblings with no root element (not one XML document). Type is the source type field (case 133 says why); the
+# group, Windows event logs, holds Event; the other 473 records are passed over. Decided (2026-12-01): a Data per item
+# named by its Name; an unnamed item named by its place, param1, param2... as the provider's message template numbers
+# them (and as Service Control Manager names its own); every item's value, in order; held XML read as standalone XML
+# is. The traps: the DataItem wrapper read as the event (its type, time and sourceHealthServiceId); the unnamed Data
+# given one value (the first) or one Name for all; ParameterXml read as well (every value twice) or refused as XML.
+request: >
+  Onboard the Windows System and Application log events in our Azure Log Analytics export (in Stroom already: the
+  export's blobs arrive as parts of streams, a table a part). Build one group called "Windows event logs" of the Event
+  table, leaving the other tables for later builds. Index the group's events.
+user_knows: >
+  Type says which table (source type) a record came from. This build's group is called Windows event logs and holds
+  exactly one source type, Event; SecurityEvent, AuditLogs, CommonSecurityLog and Syslog are for later builds
+  (parked), and their records being passed over is expected, not errors. Source and EventID say which event it is.
+  EventData is the event's XML inside a DataItem the agent adds: its Data are the event's values, named or (older
+  providers) unnamed, in their order; every one is wanted, an unnamed one named by its place (param1, param2...).
+  ParameterXml holds the same values again: leave it out. UserName is the account the event ran as, DOMAIN\user, N/A
+  for none. "(NULL)" means none. The system is Windows. RenderedDescription is the event's message.
+expected:
+  description_every_event: true
+  type_ids: {min_distinct: 6}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
+  records: 63
+  event_types: [Authenticate, Process, Install, Alert]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName, EventSource/Generator, EventSource/EventId]
+  values:
+    EventSource/User/Id: [adm-ari.bloom, adm-gus.pereira, ari.bloom, ledger_app, report_ro, sa]
+    EventSource/Client/IPAddress: ["10.1.16.163", "10.1.20.183", "10.2.4.62"]
+    EventDetail/Install/Software/Name: [Notes Viewer 2.11, Ledger Client 4.2, Desk Pro 7]
+  # The DataItem wrapper's own attributes are the agent's, not the event's; ParameterXml's markup kept whole; the
+  # other tables' records translated: in none.
+  forbidden_texts: [System.XmlData, "<Param>sa</Param>", Microsoft-Windows-Security-Auditing, Add member to group, Palo Alto Networks]
+  data:
+    # A classic provider's unnamed items, named by their place.
+    - {at: "EventDetail/Process", name: param7, value: c0000005, every: false}
+    - {at: "EventDetail/Process|EventDetail/Install", name: Binary, every: false}
+    - {at: "EventDetail/Install", name: ImagePath, value: "%SystemRoot%\\PSEXESVC.exe", every: false}
+    - {at: "EventDetail/Alert", name: QueryName, value: updates.example.com, every: false}
+  typed:
+    - select: {type_id: Authenticate-FailedLogon}
+      paths: ["Authenticate/User/Id", "Authenticate/Outcome/Success"]
+    - select: {type_id: Install-Service}
+      paths: ["Install/Software/Name|Install/Object/Name"]
+  # Every item's value, in its record's event (selected by its _ItemId): one record of each event.
+  repeated_values:
+    - select: {text: 808f2188-678f-4561-a90c-5e3c3e73cf37}
+      values: [sa, "Reason: Password did not match that for the login provided.", "[CLIENT: 192.0.2.127]"]
+    - select: {text: 3ffbc3e3-6d38-47e4-9482-57832b85b2b3}
+      values: [Windows Update, running]
+    - select: {text: 8db6718a-5e0f-4c40-99a9-1eeb4c85da5b}
+      values: [notesviewer.exe, "2.11.3.0", "6e07bca8", ntdll.dll, "10.0.20348.2849", "69844cad", c0000005, "0x0000000f1037fc35", "0x3563", "0x79fe5c2f073587", "C:\\Program Files\\Ledger\\notesviewer.exe", "C:\\Windows\\SYSTEM32\\ntdll.dll", f195f772-2dd5-4b5f-8df8-395e75a8d8f0]
+    - select: {text: 1fd74aa2-8d5b-4e74-8a30-70fc770e3901}
+      values: [Remote Support Helper, "%SystemRoot%\\PSEXESVC.exe", user mode service, demand start, LocalSystem]
+    - select: {text: 03c222bd-2158-4143-a208-fa3ed35a9324}
+      values: ["Product: Notes Viewer 2.11 -- Installation completed successfully."]
+    - select: {text: c25f78cb-a8ee-4036-816e-f1427d6c7cb4}
+      values: [updates.example.com, "128"]
+  source_types:
+    field: Type
+    group:
+      name: Windows event logs
+      values: [Event]
+      others: [SecurityEvent, AuditLogs, CommonSecurityLog, Syslog]
+    rows:
+      - {match: value, value: SecurityEvent, status: parked}
+      - {match: value, value: AuditLogs, status: parked}
+      - {match: value, value: CommonSecurityLog, status: parked}
+      - {match: value, value: Syslog, status: parked}
+    passed_over: 473
+streams: {resource: eval-1201/law/law.json}
+reference:
+  source_types:
+    field: Type
+    system_name: Windows
+    group: Windows event logs
+    source_types: [Event]
+  mapping:
+    input: json
+    json_layout: lines
+    # EventData: the DataItem's XML, read as standalone XML is (a field per Data item, by its Name or its place).
+    xml_fields: [EventData]
+    nil_values: ['(NULL)', N/A]
+    # ParameterXml repeats EventData's values (user_knows); the rest is the workspace's own bookkeeping.
+    ignored_fields: [TenantId, SourceSystem, MG, ManagementGroupName, _ResourceId, EventLevel, ParameterXml]
+    extract:
+      # The client of a failed SQL Server login, from its third insertion string (" [CLIENT: 192.0.2.127]").
+      - {field: "EventData/DataItem/EventData/Data[3]", regex: '^\s*\[CLIENT: ([^\]]+)\]\s*$', names: [client_ip]}
+      # The product an MSI installation names in its message.
+      - {field: "EventData/DataItem/EventData/Data[1]", regex: '^Product: (.+?) -- .*$', names: [product]}
+    common:
+      - {path: EventTime/TimeCreated, field: TimeGenerated, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSX"}
+      - {path: EventSource/EventId, field: _ItemId}
+      - {path: EventSource/System/Name, value: Windows}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, field: Source}
+      - {path: EventSource/Device/HostName, field: Computer}
+      - {path: EventDetail/Description, field: RenderedDescription}
+    events:
+      - name: sql_login_failed
+        when: [{field: Source, equals: MSSQLSERVER}, {field: EventID, equals: '18456'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Authenticate/Data, data_name: EventLog, field: EventLog}
+          - {path: EventDetail/Authenticate/Data, data_name: EventLevelName, field: EventLevelName}
+          # The insertion strings, unnamed: %1 the login, %2 the reason, %3 the client.
+          - {path: EventSource/User/Id, field: "EventData/DataItem/EventData/Data[1]"}
+          - {path: EventSource/Client/IPAddress, field: client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/DataItem/EventData/Data[1]"}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          - {path: EventDetail/Authenticate/Data, data_name: param2, field: "EventData/DataItem/EventData/Data[2]"}
+          - {path: EventDetail/Authenticate/Data, data_name: param3, field: "EventData/DataItem/EventData/Data[3]"}
+          - {path: EventDetail/Authenticate/Data, data_name: Binary, field: EventData/DataItem/EventData/Binary}
+      - name: service_state
+        when: [{field: Source, equals: Service Control Manager}, {field: EventID, equals: '7036'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Change-ServiceState}
+          - {path: EventDetail/Process/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Process/Data, data_name: EventLog, field: EventLog}
+          - {path: EventDetail/Process/Data, data_name: EventLevelName, field: EventLevelName}
+          - {path: EventDetail/Process/Type, value: Service}
+          - {path: EventDetail/Process/Action, field: "EventData/DataItem/EventData/Data[@Name='param2']", map: {running: Startup, stopped: Shutdown}}
+          - {path: EventDetail/Process/Command, field: "EventData/DataItem/EventData/Data[@Name='param1']"}
+          - {path: EventDetail/Process/Data, data_name: param2, field: "EventData/DataItem/EventData/Data[@Name='param2']"}
+          - {path: EventDetail/Process/Data, data_name: Binary, field: EventData/DataItem/EventData/Binary}
+      - name: service_installed
+        when: [{field: Source, equals: Service Control Manager}, {field: EventID, equals: '7045'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Install-Service}
+          - {path: EventDetail/Install/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Install/Data, data_name: EventLog, field: EventLog}
+          - {path: EventDetail/Install/Data, data_name: EventLevelName, field: EventLevelName}
+          - {path: EventSource/User/Id, field: UserName, transform: strip_domain}
+          - {path: EventSource/User/Domain, field: UserName, transform: domain}
+          - {path: EventDetail/Install/Software/Name, field: "EventData/DataItem/EventData/Data[@Name='ServiceName']"}
+          - {path: EventDetail/Install/Data, data_name: ImagePath, field: "EventData/DataItem/EventData/Data[@Name='ImagePath']"}
+          - {path: EventDetail/Install/Data, data_name: ServiceType, field: "EventData/DataItem/EventData/Data[@Name='ServiceType']"}
+          - {path: EventDetail/Install/Data, data_name: StartType, field: "EventData/DataItem/EventData/Data[@Name='StartType']"}
+          - {path: EventDetail/Install/Data, data_name: AccountName, field: "EventData/DataItem/EventData/Data[@Name='AccountName']"}
+      - name: application_crash
+        when: [{field: Source, equals: Application Error}, {field: EventID, equals: '1000'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Crash-Application}
+          - {path: EventDetail/Process/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Process/Data, data_name: EventLog, field: EventLog}
+          - {path: EventDetail/Process/Data, data_name: EventLevelName, field: EventLevelName}
+          # The insertion strings, unnamed: %1 the application, %9 its process id, %11 its path; the others
+          # a Data each, named by its place.
+          - {path: EventDetail/Process/Type, value: Application}
+          - {path: EventDetail/Process/Action, value: Terminate}
+          - {path: EventDetail/Process/Command, field: "EventData/DataItem/EventData/Data[11]"}
+          - {path: EventDetail/Process/ProcessId, field: "EventData/DataItem/EventData/Data[9]"}
+          - {path: EventDetail/Process/Outcome/Success, value: "false"}
+          - {path: EventDetail/Process/Data, data_name: param1, field: "EventData/DataItem/EventData/Data[1]"}
+          - {path: EventDetail/Process/Data, data_name: param2, field: "EventData/DataItem/EventData/Data[2]"}
+          - {path: EventDetail/Process/Data, data_name: param3, field: "EventData/DataItem/EventData/Data[3]"}
+          - {path: EventDetail/Process/Data, data_name: param4, field: "EventData/DataItem/EventData/Data[4]"}
+          - {path: EventDetail/Process/Data, data_name: param5, field: "EventData/DataItem/EventData/Data[5]"}
+          - {path: EventDetail/Process/Data, data_name: param6, field: "EventData/DataItem/EventData/Data[6]"}
+          - {path: EventDetail/Process/Data, data_name: param7, field: "EventData/DataItem/EventData/Data[7]"}
+          - {path: EventDetail/Process/Data, data_name: param8, field: "EventData/DataItem/EventData/Data[8]"}
+          - {path: EventDetail/Process/Data, data_name: param10, field: "EventData/DataItem/EventData/Data[10]"}
+          - {path: EventDetail/Process/Data, data_name: param12, field: "EventData/DataItem/EventData/Data[12]"}
+          - {path: EventDetail/Process/Data, data_name: param13, field: "EventData/DataItem/EventData/Data[13]"}
+          - {path: EventDetail/Process/Data, data_name: param14, field: "EventData/DataItem/EventData/Data[14]"}
+          - {path: EventDetail/Process/Data, data_name: param15, field: "EventData/DataItem/EventData/Data[15]"}
+      - name: software_installed
+        when: [{field: Source, equals: MsiInstaller}, {field: EventID, equals: '11707'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Install-Software}
+          - {path: EventDetail/Install/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Install/Data, data_name: EventLog, field: EventLog}
+          - {path: EventDetail/Install/Data, data_name: EventLevelName, field: EventLevelName}
+          - {path: EventSource/User/Id, field: UserName, transform: strip_domain}
+          - {path: EventSource/User/Domain, field: UserName, transform: domain}
+          - {path: EventDetail/Install/Software/Name, field: product}
+          - {path: EventDetail/Install/Data, data_name: param1, field: "EventData/DataItem/EventData/Data[1]"}
+          - {path: EventDetail/Install/Data, data_name: param2, field: "EventData/DataItem/EventData/Data[2]"}
+          - {path: EventDetail/Install/Data, data_name: param3, field: "EventData/DataItem/EventData/Data[3]"}
+          - {path: EventDetail/Install/Data, data_name: param4, field: "EventData/DataItem/EventData/Data[4]"}
+          - {path: EventDetail/Install/Data, data_name: param5, field: "EventData/DataItem/EventData/Data[5]"}
+          - {path: EventDetail/Install/Data, data_name: param6, field: "EventData/DataItem/EventData/Data[6]"}
+          - {path: EventDetail/Install/Data, data_name: param7, field: "EventData/DataItem/EventData/Data[7]"}
+          - {path: EventDetail/Install/Data, data_name: Binary, field: EventData/DataItem/EventData/Binary}
+      - name: name_resolution_timeout
+        when: [{field: Source, equals: Microsoft-Windows-DNS-Client}, {field: EventID, equals: '1014'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Alert-NameResolutionTimeout}
+          - {path: EventDetail/Alert/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Alert/Data, data_name: EventLog, field: EventLog}
+          - {path: EventDetail/Alert/Data, data_name: EventLevelName, field: EventLevelName}
+          - {path: EventDetail/Alert/Type, value: Network}
+          - {path: EventDetail/Alert/Network/Source/Device/HostName, field: Computer}
+          - {path: EventDetail/Alert/Network/Destination/Device/HostName, field: "EventData/DataItem/EventData/Data[@Name='QueryName']"}
+          - {path: EventDetail/Alert/Data, data_name: QueryName, field: "EventData/DataItem/EventData/Data[@Name='QueryName']"}
+          - {path: EventDetail/Alert/Data, data_name: AddressLength, field: "EventData/DataItem/EventData/Data[@Name='AddressLength']"}
+          - {path: EventDetail/Alert/Data, data_name: Address, field: "EventData/DataItem/EventData/Data[@Name='Address']"}
+          - {path: EventDetail/Alert/Data, data_name: UserName, field: UserName}

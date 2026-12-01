@@ -1,0 +1,925 @@
+name: Syslog from many devices (key/value bodies in a vendor's own format each, prose, JSON after words, query strings)
+template: Event Data (Text)
+capabilities: [format_recognition, pairs, mixed_lines]
+# One syslog feed carrying seven devices' lines (eval-1201's kv-bodies set, made by eval-1201-generator.py; its 600
+# lines), each a body format of its own, modelled on the real ones: NetScaler ns.log (SSLVPN LOGIN, LOGOUT,
+# TCPCONNSTAT, UDPFLOWSTAT, HTTPREQUEST, ICASTART, ICAEND_CONNSTAT as "Key value - Key value" pairs, SessionId's
+# "SessionId: 9- User x" with no space before the dash; the TECHSUPPORT "Message" traces holding
+# [..][Remote ip = ..] brackets and {k=v,k=v} braces; AAA LOGIN_FAILED, whose Browser runs on to the end of the
+# line), FortiGate (k=v and k="v w", a url holding escaped quotes), Linux auditd through audispd (msg= twice, the
+# second a quoted k=v list; a hex-encoded cmd=; ENRICHED names after a \x1d separator), Cisco ASA (prose with
+# parentheses, " : k = v" lists, a masked user), sshd prose, an application's log4j line (an AUDIT "k: v | k: v"
+# list whose values hold colons and brackets, or JSON after the words "request completed"), and nginx's access log
+# (a query string: & pairs, a repeated key, + and %20 for spaces). Ground truth: kv-bodies-expected.json, every
+# name/value pair a correct translation carries per line.
+# Decided 2026-12-01: every pair read (each a Data named by its key, or typed); leftover prose kept only where it
+# carries meaning (ASA's direction and protocol, read as values; sshd's words around its fields and a trace's
+# [TECHSUPPORT][..] kind dropped); no body written whole when its parts are read. The traps (defects B): the tools'
+# pair readers disagree, take brackets and braces for values, cut run-on and " : k = v" values at the first space or
+# bracket, read no pairs after & and no JSON after words, and keep a body whole beside its parts.
+# The reference reads each format by its own regex where the tools' pair styles can't read it correctly (recorded on
+# each): SessionId/User, ip:port pairs (split into typed IPs and ports), the TECHSUPPORT brackets, the url's escaped
+# quotes, the ASA lists, the AUDIT list, nginx's query string, the ENRICHED names; and decodes cmd= by an xpath (no
+# transform decodes hex) and the query's + and %20 by replace (no transform decodes a URL: other escapes would need
+# one). One pipeline: the feed's lines are told apart by their headers, as one Data Splitter reads them.
+request: >
+  Onboard our central syslog feed (a file of syslog lines on my disk). It carries our NetScaler gateway, the FortiGate
+  firewall, the Cisco ASA, Linux auditd (through audispd), sshd, our ledger application's log and the nginx web
+  portal's access log, each in its own format. Translate every line into events, keeping every value the lines hold,
+  and index them.
+user_knows: >
+  Every line starts with a syslog priority (<134>). The NetScaler, ASA and FortiGate lines carry their own timestamps
+  (NetScaler's in GMT); the other lines' syslog timestamps and the application's are UTC. The system is "Corporate
+  syslog". Every name/value pair in a body is a value to keep, named by its key; a NetScaler TECHSUPPORT trace's
+  [TECHSUPPORT][LOGIN] part only says which trace it is. auditd's cmd= is the command in hex; the names after the
+  \x1d separator are auditd's own names for the numeric ids. The ASA's masked user (*****) is not a user. In the
+  portal's query string, + and %20 are spaces, and tag may be given more than once. Users' Ids stay as written
+  (LOCAL\eli.vasquez stays whole). The AUDIT line's detail '-' means none.
+expected:
+  # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), an event type a device's kind of line.
+  type_ids: {min_distinct: 33}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  records: 600
+  event_types: [Authenticate, Network, View, Create, Process, Export, Approval, Update, Search]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName, EventDetail/TypeId]
+  values:
+    EventSource/Device/HostName: [ns01, FGT-EDGE01, asa01, lnx01, app01, web01]
+    EventSource/User/Id: [hana.ito, gus.pereira, adm-ari.bloom, "LOCAL\\dee.ronan"]
+    # The portal's search text, decoded: + and %20 are spaces.
+    EventDetail/Search/Query/Raw: [kestrel design, payroll 2026, quarterly report]
+    # auditd's hex cmd= decoded.
+    EventDetail/Process/Command: [cat /etc/shadow, systemctl restart httpd, tail -n 50 /var/log/secure,
+                                  useradd -m kim.hale1]
+  # Values the tools' pair readers cut or misread, each whole somewhere: AAA LOGIN_FAILED's run-on Browser, the url's
+  # escaped quotes undone, the AUDIT details holding a colon and brackets, the ASA's " : k = v" and trailing reasons,
+  # the TECHSUPPORT braces' values. Only values in the 300 events the check reads (blocks spread over the 600): the
+  # AUDIT detail holding a colon ("approved by: second signer") is in none of them.
+  texts: ["CitrixReceiver/24.9.0 Windows/10.0",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+          "https://files.example.net/get?name=budget \"final\".pdf",
+          "batch 2026-11 (34 items)", password expires in 5 days,
+          AAA failure, TCP Reset-O from inside, TCP FINs from outside,
+          sta1.corp.example.org, "https://storefront1.corp.example.org/Citrix/StoreWeb"]
+  # Values as written rather than read: a query's encoded spaces, an escaped quote, a bracket or brace left on a value.
+  forbidden_texts: [kestrel+design, date%20desc, "https://files.example.net/get?name=budget \\", "budget \\\"final\\\".pdf",
+                    "192.0.2.83:40248]", "type=ica}", "{sta-server=sta1.corp.example.org,type=ica}"]
+  # A query string's repeated key: every tag of a search in its event (each event selected by its second tag, which
+  # its first, finance, must be beside).
+  repeated_values:
+    - {select: {type_id: Search-Portal, text: q3}, name: tag, values: [finance, q3]}
+    - {select: {type_id: Search-Portal, text: q4}, name: tag, values: [finance, q4]}
+    - {select: {type_id: Search-Portal, text: draft}, name: tag, values: [finance, draft]}
+  # Each kind's pairs as Data named by their keys, where nothing typed holds them.
+  data:
+    - {at: EventDetail/Authenticate, name: SessionId, every: false}
+    - {at: EventDetail/Authenticate, name: Browser_type, every: false}
+    - {at: EventDetail/Network/Close, name: Total_bytes_recv, every: false}
+    - {at: EventDetail/Network/Close, name: sentbyte, every: false}
+    - {at: EventDetail/Authenticate, name: Browser, every: false}
+    - {at: EventDetail/Network/Open, name: ICAUUID, every: false}
+    - {at: EventDetail/Authenticate, name: backend, every: false}
+    - {at: EventDetail/Network/Deny, name: access_group, value: outside_access_in, every: false}
+    - {at: EventDetail/Authenticate, name: grantors, value: pam_unix, every: false}
+    - {at: EventDetail/Process, name: cwd, every: false}
+    - {at: EventDetail/Search, name: owner, every: false}
+  # The typed homes of what each kind is about.
+  typed:
+    - select: {type_id: Close-VpnTcpConnection}
+      paths: [Network/Close/Source/Device/IPAddress, Network/Close/Source/Port, Network/Close/Destination/Device/IPAddress,
+              Network/Close/Destination/Port]
+    - select: {type_id: Authenticate-FailedVpnLogon}
+      paths: [Authenticate/User/Id, "Authenticate/Outcome/Success|Authenticate/Outcome/Description"]
+    - select: {type_id: Open-IcaLaunch}
+      paths: ["Network/Open/Destination/Device/HostName|Network/Open/Destination/Device/Name"]
+    - select: {type_id: Deny-WebRequest}
+      paths: ["Network/Deny/Destination/Device/HostName|Network/Deny/Destination/Device/IPAddress"]
+    - select: {type_id: Process-UserCommand}
+      paths: [Process/Command]
+    - select: {type_id: Search-Portal}
+      paths: ["Search/Query/Raw|Search/Query/Simple/Include"]
+files:
+  - {name: syslog-central.log, resource: eval-1201/kv-bodies/kv-bodies.log}
+reference:
+  # One Data Splitter, a line a record: its syslog priority, then the body each format's extracts read.
+  splitter: {kind: regex, pattern: '^<(\d+)>\s?(.*)$', names: [pri, body]}
+  mapping:
+    input: data_splitter
+    # The AUDIT line's '-' detail, and nothing else in these bodies, is no value.
+    nil_values: ['-']
+    # The application's JSON after the words "request completed", read as JSON.
+    json_fields: [rq_json]
+    extract:
+      - {field: body, regex: "^([A-Z][a-z]{2} [ \\d]\\d \\d{2}:\\d{2}:\\d{2}) (\\S+) ([A-Za-z0-9_.-]+)(?:\\[(\\d+)\\])?: (.*)$", names: [syslog_time, syslog_host, program, pid, message]}
+      - {field: body, regex: "^(\\d{2}/\\d{2}/\\d{4}:\\d{2}:\\d{2}:\\d{2}) GMT (\\S+) (\\S+) : (\\S+) (\\S+) (\\S+) (\\d+) (\\d+) :\\s+(.*)$", names: [ns_time, ns_host, ns_ppe, ns_partition, ns_module, ns_event, ns_record_id, ns_code, ns_body]}
+      - {field: body, regex: "^([A-Z][a-z]{2} \\d{2} \\d{4} \\d{2}:\\d{2}:\\d{2}) (\\S+) : %ASA-(\\d)-(\\d+): (.*)$", names: [asa_time, asa_host, asa_severity, asa_message_id, asa_message]}
+      - {field: body, regex: "^(date=.*)$", names: [fgt_body]}
+      - {field: ns_body, regex: "SessionId: (\\d+)- User (\\S+) - ", names: [ns_session_id, ns_session_user]}
+      - {field: ns_body, regex: "(?:^|\\s-\\s+)Source ([^:\\s]+):(\\d+)", names: [ns_source_ip, ns_source_port]}
+      - {field: ns_body, regex: "(?:^|\\s-\\s+)Destination ([^:\\s]+):(\\d+)", names: [ns_destination_ip, ns_destination_port]}
+      - {field: ns_body, regex: "(?:^|\\s-\\s+)username:domainname ([^:\\s]+):(\\S+)", names: [ns_ica_user, ns_ica_domain]}
+      - {field: ns_body, regex: "^\"(\\S+) \\[TECHSUPPORT\\]\\[([A-Z]+)\\]\\[Remote ip = ([^:\\]]+):(\\d+)\\]\\[Username = ([^\\]]*)\\] \\[ICAUUID=([^\\]]*)\\] Message = (.*?) \\{(.*)\\}\"$", names: [ns_trace_source, ns_trace_kind, ns_remote_ip, ns_remote_port, ns_trace_user, ns_icauuid, ns_trace_message, ns_trace_details]}
+      - {field: fgt_body, regex: "(?:^|\\s)url=\"((?:[^\"\\\\]|\\\\.)*)\"", names: [fgt_url]}
+      - {field: asa_message, regex: "^Built (inbound|outbound) (TCP|UDP) connection (\\d+) for ([^:]+):([^/]+)/(\\d+) \\(([^/]+)/(\\d+)\\)(?:\\(([^)]*)\\))? to ([^:]+):([^/]+)/(\\d+) \\(([^/]+)/(\\d+)\\)$", names: [b_direction, b_protocol, b_connection_id, b_src_interface, b_src_ip, b_src_port, b_src_mapped_ip, b_src_mapped_port, b_user, b_dst_interface, b_dst_ip, b_dst_port, b_dst_mapped_ip, b_dst_mapped_port]}
+      - {field: asa_message, regex: "^Teardown (TCP|UDP) connection (\\d+) for ([^:]+):([^/]+)/(\\d+) to ([^:]+):([^/]+)/(\\d+) duration (\\S+) bytes (\\d+)(?: (.+))?$", names: [t_protocol, t_connection_id, t_src_interface, t_src_ip, t_src_port, t_dst_interface, t_dst_ip, t_dst_port, t_duration, t_bytes, t_reason]}
+      - {field: asa_message, regex: "^Deny (\\S+) src ([^:]+):([^/]+)/(\\d+) dst ([^:]+):([^/]+)/(\\d+) by access-group \"([^\"]+)\" (\\[[^\\]]*\\])$", names: [d_protocol, d_src_interface, d_src_ip, d_src_port, d_dst_interface, d_dst_ip, d_dst_port, d_access_group, d_hash]}
+      - {field: asa_message, regex: "^AAA user authentication Successful : server =\\s+(\\S+) : user = (\\S+)$", names: [as_server, as_user]}
+      - {field: asa_message, regex: "^AAA user authentication Rejected : reason = (.+?) : server =\\s+(\\S+) : user = (\\S+) : user IP = (\\S+)$", names: [ar_reason, ar_server, ar_user, ar_user_ip]}
+      - {field: message, regex: "^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3}) (\\S+)\\s+\\[([^\\]]+)\\] (\\S+) - (.*)$", names: [app_time, app_level, app_thread, app_logger, app_message]}
+      - {field: app_message, regex: "^AUDIT \\| user: (.*?) \\| action: (.*?) \\| src: (.*?) \\| result: (.*?) \\| detail: (.*)$", names: [au_user, au_action, au_src, au_result, au_detail]}
+      - {field: app_message, regex: "^request completed (\\{.*\\})$", names: [rq_json]}
+      - {field: message, regex: "^node=(\\S+) type=(\\S+) msg=audit\\((\\d+\\.\\d+):(\\d+)\\): (.*?) msg='([^']*)'(.*)$", names: [ad_node, ad_type, "", ad_serial, ad_fields, ad_inner, ad_enriched]}
+      - {field: ad_enriched, regex: "[^A-Z]UID=\"([^\"]*)\"", names: [ad_uid_name]}
+      - {field: ad_enriched, regex: "AUID=\"([^\"]*)\"", names: [ad_auid_name]}
+      - {field: ad_enriched, regex: "[^A-Z]ID=\"([^\"]*)\"", names: [ad_id_name]}
+      - {field: message, regex: "^Accepted (\\S+) for (\\S+) from (\\S+) port (\\d+) ssh2(?:: (\\S+) (\\S+))?$", names: [sa_method, sa_user, sa_source_ip, sa_source_port, sa_key_type, sa_fingerprint]}
+      - {field: message, regex: "^Failed password for (?:(invalid) user )?(\\S+) from (\\S+) port (\\d+) ssh2$", names: [sf_invalid, sf_user, sf_source_ip, sf_source_port]}
+      - {field: message, regex: "^pam_unix\\(sshd:session\\): session opened for user ([^(\\s]+)\\(uid=(\\d+)\\) by \\(uid=(\\d+)\\)$", names: [ss_user, ss_uid, ss_by_uid]}
+      - {field: message, regex: "^(\\S+) - (\\S+) \\[([^\\]]+)\\] \"(\\S+) ([^?\" ]+)(?:\\?(\\S*))? (\\S+)\" (\\d+) (\\d+) \"([^\"]*)\" \"([^\"]*)\"$", names: [ng_remote_addr, ng_remote_user, ng_time_local, ng_method, ng_path, ng_query, ng_protocol, ng_status, ng_body_bytes_sent, ng_http_referer, ng_http_user_agent]}
+      - {field: ng_query, regex: "(?:^|&)owner=([^&]*)", names: [ng_owner]}
+      - {field: ng_query, regex: "(?:^|&)page=([^&]*)", names: [ng_page]}
+    pairs:
+      - {field: ns_body, style: dashed, keys: [Context, User, Vserver, Client_ip, Nat_ip, Start_time, End_time, Duration, Total_bytes_send, Total_bytes_recv, Total_compressedbytes_send, Total_compressedbytes_recv, Compression_ratio_send, Compression_ratio_recv, Access, Group(s), HTTP_resource_accessed, Browser_type, SSLVPN_client_type, Http_resources_accessed, NonHttp_services_accessed, Total_TCP_connections, Total_UDP_flows, Total_policies_allowed, Total_policies_denied, LogoutMethod, customername, applicationName, startTime, endTime, connectionId, Failure_reason, Browser], names: {Context: ns_context, User: ns_user, Vserver: ns_vserver, Client_ip: ns_client_ip, Nat_ip: ns_nat_ip, Start_time: ns_start_time, End_time: ns_end_time, Duration: ns_duration, Total_bytes_send: ns_total_bytes_send, Total_bytes_recv: ns_total_bytes_recv, Total_compressedbytes_send: ns_total_compressedbytes_send, Total_compressedbytes_recv: ns_total_compressedbytes_recv, Compression_ratio_send: ns_compression_ratio_send, Compression_ratio_recv: ns_compression_ratio_recv, Access: ns_access, Group(s): ns_group_s, HTTP_resource_accessed: ns_http_resource_accessed, Browser_type: ns_browser_type, SSLVPN_client_type: ns_sslvpn_client_type, Http_resources_accessed: ns_http_resources_accessed, NonHttp_services_accessed: ns_nonhttp_services_accessed, Total_TCP_connections: ns_total_tcp_connections, Total_UDP_flows: ns_total_udp_flows, Total_policies_allowed: ns_total_policies_allowed, Total_policies_denied: ns_total_policies_denied, LogoutMethod: ns_logoutmethod, customername: ns_customername, applicationName: ns_applicationname, startTime: ns_starttime, endTime: ns_endtime, connectionId: ns_connectionid, Failure_reason: ns_failure_reason, Browser: ns_browser}}
+      - {field: ns_trace_details, style: equals, keys: [session-id, vserver, sta-server, type, backend, method], names: {session-id: tsd_session_id, vserver: tsd_vserver, sta-server: tsd_sta_server, type: tsd_type, backend: tsd_backend, method: tsd_method}}
+      - {field: fgt_body, style: equals, keys: [date, time, eventtime, policyid, sessionid, srcip, dstip, srcport, dstport, proto, duration, sentbyte, rcvdbyte, sentpkt], names: {date: fgt_date, time: fgt_time, eventtime: fgt_eventtime, policyid: fgt_policyid, sessionid: fgt_sessionid, srcip: fgt_srcip, dstip: fgt_dstip, srcport: fgt_srcport, dstport: fgt_dstport, proto: fgt_proto, duration: fgt_duration, sentbyte: fgt_sentbyte, rcvdbyte: fgt_rcvdbyte, sentpkt: fgt_sentpkt}}
+      - {field: fgt_body, style: quoted, keys: [devname, devid, tz, logid, type, subtype, eventtype, level, vd, user, action, reqtype, hostname, profile, catdesc, msg, logdesc, sn, ui, method, status, reason, srcintf, srcintfrole, dstintf, dstintfrole, srccountry, policytype, poluuid, policyname, service, trandisp, appcat], names: {devname: fgt_devname, devid: fgt_devid, tz: fgt_tz, logid: fgt_logid, type: fgt_type, subtype: fgt_subtype, eventtype: fgt_eventtype, level: fgt_level, vd: fgt_vd, user: fgt_user, action: fgt_action, reqtype: fgt_reqtype, hostname: fgt_hostname, profile: fgt_profile, catdesc: fgt_catdesc, msg: fgt_msg, logdesc: fgt_logdesc, sn: fgt_sn, ui: fgt_ui, method: fgt_method, status: fgt_status, reason: fgt_reason, srcintf: fgt_srcintf, srcintfrole: fgt_srcintfrole, dstintf: fgt_dstintf, dstintfrole: fgt_dstintfrole, srccountry: fgt_srccountry, policytype: fgt_policytype, poluuid: fgt_poluuid, policyname: fgt_policyname, service: fgt_service, trandisp: fgt_trandisp, appcat: fgt_appcat}}
+      - {field: ad_fields, style: equals, keys: [pid, uid, auid, ses, subj], names: {pid: ad_pid, uid: ad_uid, auid: ad_auid, ses: ad_ses, subj: ad_subj}}
+      - {field: ad_inner, style: equals, keys: [op, grantors, hostname, addr, terminal, res, id, cmd], names: {op: ad_op, grantors: ad_grantors, hostname: ad_hostname, addr: ad_addr, terminal: ad_terminal, res: ad_res, id: ad_id, cmd: ad_cmd}}
+      - {field: ad_inner, style: quoted, keys: [acct, exe, cwd], names: {acct: ad_acct, exe: ad_exe, cwd: ad_cwd}}
+    common:
+      - {path: EventSource/System/Name, value: Corporate syslog}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Device/HostName, any_of: [syslog_host, ns_host, asa_host, fgt_devname]}
+    events:
+      - name: sslvpn_login
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: LOGIN}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogon}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: A user logged on to the VPN}
+          - {path: EventSource/User/Id, field: ns_session_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ns_session_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Authenticate/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/Authenticate/Data, data_name: SessionId, field: ns_session_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: ns_vserver}
+          - {path: EventDetail/Authenticate/Data, data_name: Browser_type, field: ns_browser_type}
+          - {path: EventDetail/Authenticate/Data, data_name: SSLVPN_client_type, field: ns_sslvpn_client_type}
+          - {path: EventDetail/Authenticate/Data, data_name: Group(s), field: ns_group_s}
+      - name: sslvpn_logout
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: LOGOUT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogoff}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: A user logged off the VPN}
+          - {path: EventSource/User/Id, field: ns_session_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: ns_session_user}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Authenticate/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/Authenticate/Data, data_name: SessionId, field: ns_session_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: ns_vserver}
+          - {path: EventDetail/Authenticate/Data, data_name: Start_time, field: ns_start_time}
+          - {path: EventDetail/Authenticate/Data, data_name: End_time, field: ns_end_time}
+          - {path: EventDetail/Authenticate/Data, data_name: Duration, field: ns_duration}
+          - {path: EventDetail/Authenticate/Data, data_name: Http_resources_accessed, field: ns_http_resources_accessed}
+          - {path: EventDetail/Authenticate/Data, data_name: NonHttp_services_accessed, field: ns_nonhttp_services_accessed}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_TCP_connections, field: ns_total_tcp_connections}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_UDP_flows, field: ns_total_udp_flows}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_policies_allowed, field: ns_total_policies_allowed}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_policies_denied, field: ns_total_policies_denied}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_bytes_send, field: ns_total_bytes_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_bytes_recv, field: ns_total_bytes_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_compressedbytes_send, field: ns_total_compressedbytes_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_compressedbytes_recv, field: ns_total_compressedbytes_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_send, field: ns_compression_ratio_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_recv, field: ns_compression_ratio_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: LogoutMethod, field: ns_logoutmethod}
+          - {path: EventDetail/Authenticate/Data, data_name: Group(s), field: ns_group_s}
+      - name: tcp_connection_stats
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: TCPCONNSTAT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-VpnTcpConnection}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: "A TCP connection through a user's VPN session ended"}
+          - {path: EventSource/User/Id, field: ns_session_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: ns_source_ip}
+          - {path: EventDetail/Network/Close/Source/Port, field: ns_source_port}
+          - {path: EventDetail/Network/Close/Source/TransportProtocol, value: TCP}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: ns_destination_ip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: ns_destination_port}
+          - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Network/Close/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Network/Close/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Network/Close/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Network/Close/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Network/Close/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/Network/Close/Data, data_name: SessionId, field: ns_session_id}
+          - {path: EventDetail/Network/Close/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/Network/Close/Data, data_name: Vserver, field: ns_vserver}
+          - {path: EventDetail/Network/Close/Data, data_name: Start_time, field: ns_start_time}
+          - {path: EventDetail/Network/Close/Data, data_name: End_time, field: ns_end_time}
+          - {path: EventDetail/Network/Close/Data, data_name: Duration, field: ns_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_send, field: ns_total_bytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_recv, field: ns_total_bytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_send, field: ns_total_compressedbytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_recv, field: ns_total_compressedbytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_send, field: ns_compression_ratio_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_recv, field: ns_compression_ratio_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Access, field: ns_access}
+          - {path: EventDetail/Network/Close/Data, data_name: Group(s), field: ns_group_s}
+      - name: udp_flow_stats
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: UDPFLOWSTAT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-VpnUdpFlow}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: "A UDP flow through a user's VPN session ended"}
+          - {path: EventSource/User/Id, field: ns_session_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: ns_source_ip}
+          - {path: EventDetail/Network/Close/Source/Port, field: ns_source_port}
+          - {path: EventDetail/Network/Close/Source/TransportProtocol, value: UDP}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: ns_destination_ip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: ns_destination_port}
+          - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Network/Close/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Network/Close/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Network/Close/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Network/Close/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Network/Close/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/Network/Close/Data, data_name: SessionId, field: ns_session_id}
+          - {path: EventDetail/Network/Close/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/Network/Close/Data, data_name: Vserver, field: ns_vserver}
+          - {path: EventDetail/Network/Close/Data, data_name: Start_time, field: ns_start_time}
+          - {path: EventDetail/Network/Close/Data, data_name: End_time, field: ns_end_time}
+          - {path: EventDetail/Network/Close/Data, data_name: Duration, field: ns_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_send, field: ns_total_bytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_recv, field: ns_total_bytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Access, field: ns_access}
+          - {path: EventDetail/Network/Close/Data, data_name: Group(s), field: ns_group_s}
+      - name: http_request
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: HTTPREQUEST}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-VpnWebResource}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: A user requested a web resource through the VPN}
+          - {path: EventSource/User/Id, field: ns_session_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/View/Resource/URL, field: ns_http_resource_accessed}
+          - {path: EventDetail/View/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/View/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/View/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/View/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/View/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/View/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/View/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/View/Data, data_name: SessionId, field: ns_session_id}
+          - {path: EventDetail/View/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/View/Data, data_name: Vserver, field: ns_vserver}
+          - {path: EventDetail/View/Data, data_name: Group(s), field: ns_group_s}
+      - name: ica_start
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: ICASTART}]
+        fields:
+          - {path: EventDetail/TypeId, value: Open-IcaSession}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: An ICA session to a published application started}
+          - {path: EventSource/User/Id, field: ns_ica_user}
+          - {path: EventSource/User/Domain, field: ns_ica_domain}
+          - {path: EventSource/Client/IPAddress, field: ns_source_ip}
+          - {path: EventSource/Client/Port, field: ns_source_port}
+          - {path: EventDetail/Network/Open/Source/Device/IPAddress, field: ns_source_ip}
+          - {path: EventDetail/Network/Open/Source/Port, field: ns_source_port}
+          - {path: EventDetail/Network/Open/Destination/Device/IPAddress, field: ns_destination_ip}
+          - {path: EventDetail/Network/Open/Destination/Port, field: ns_destination_port}
+          - {path: EventDetail/Network/Open/Destination/Application, field: ns_applicationname}
+          - {path: EventDetail/Network/Open/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Network/Open/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Network/Open/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Network/Open/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Network/Open/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Network/Open/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Network/Open/Data, data_name: customername, field: ns_customername}
+          - {path: EventDetail/Network/Open/Data, data_name: startTime, field: ns_starttime}
+          - {path: EventDetail/Network/Open/Data, data_name: connectionId, field: ns_connectionid}
+      - name: ica_end
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: ICAEND_CONNSTAT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-IcaSession}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: An ICA session ended}
+          - {path: EventSource/User/Id, field: ns_ica_user}
+          - {path: EventSource/User/Domain, field: ns_ica_domain}
+          - {path: EventSource/Client/IPAddress, field: ns_source_ip}
+          - {path: EventSource/Client/Port, field: ns_source_port}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: ns_source_ip}
+          - {path: EventDetail/Network/Close/Source/Port, field: ns_source_port}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: ns_destination_ip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: ns_destination_port}
+          - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Network/Close/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Network/Close/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Network/Close/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Network/Close/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Network/Close/Data, data_name: customername, field: ns_customername}
+          - {path: EventDetail/Network/Close/Data, data_name: startTime, field: ns_starttime}
+          - {path: EventDetail/Network/Close/Data, data_name: endTime, field: ns_endtime}
+          - {path: EventDetail/Network/Close/Data, data_name: Duration, field: ns_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_send, field: ns_total_bytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_recv, field: ns_total_bytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_send, field: ns_total_compressedbytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_recv, field: ns_total_compressedbytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_send, field: ns_compression_ratio_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_recv, field: ns_compression_ratio_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: connectionId, field: ns_connectionid}
+      - name: support_trace_login
+        # The trace's [TECHSUPPORT][LOGIN] are its kind (the rule's condition); ns_vpn_csg.c:5120 the code that wrote it.
+        when: [{field: ns_trace_kind, equals: LOGIN}]
+        fields:
+          - {path: EventDetail/TypeId, value: Create-VpnSession}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: "A support trace: a VPN session was created"}
+          - {path: EventSource/User/Id, field: ns_trace_user}
+          - {path: EventSource/Client/IPAddress, field: ns_remote_ip}
+          - {path: EventSource/Client/Port, field: ns_remote_port}
+          - {path: EventDetail/Create/Object/Type, value: VPN session}
+          - {path: EventDetail/Create/Object/Id, field: tsd_session_id}
+          - {path: EventDetail/Create/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Create/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Create/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Create/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Create/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Create/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Create/Data, data_name: source, field: ns_trace_source}
+          - {path: EventDetail/Create/Data, data_name: ICAUUID, field: ns_icauuid}
+          - {path: EventDetail/Create/Data, data_name: Message, field: ns_trace_message}
+          - {path: EventDetail/Create/Data, data_name: vserver, field: tsd_vserver}
+      - name: support_trace_launch
+        when: [{field: ns_trace_kind, equals: LAUNCH}]
+        fields:
+          - {path: EventDetail/TypeId, value: Open-IcaLaunch}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: "A support trace: a published application launch was requested"}
+          - {path: EventSource/User/Id, field: ns_trace_user}
+          - {path: EventSource/Client/IPAddress, field: ns_remote_ip}
+          - {path: EventSource/Client/Port, field: ns_remote_port}
+          - {path: EventDetail/Network/Open/Source/Device/IPAddress, field: ns_remote_ip}
+          - {path: EventDetail/Network/Open/Source/Port, field: ns_remote_port}
+          - {path: EventDetail/Network/Open/Destination/Device/HostName, field: tsd_sta_server}
+          - {path: EventDetail/Network/Open/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Network/Open/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Network/Open/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Network/Open/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Network/Open/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Network/Open/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Network/Open/Data, data_name: source, field: ns_trace_source}
+          - {path: EventDetail/Network/Open/Data, data_name: ICAUUID, field: ns_icauuid}
+          - {path: EventDetail/Network/Open/Data, data_name: Message, field: ns_trace_message}
+          - {path: EventDetail/Network/Open/Data, data_name: type, field: tsd_type}
+      - name: support_trace_sso
+        when: [{field: ns_trace_kind, equals: SSO}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SingleSignOn}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: "A support trace: single sign-on credentials were sent to a back end"}
+          - {path: EventSource/User/Id, field: ns_trace_user}
+          - {path: EventSource/Client/IPAddress, field: ns_remote_ip}
+          - {path: EventSource/Client/Port, field: ns_remote_port}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ns_trace_user}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Authenticate/Data, data_name: source, field: ns_trace_source}
+          - {path: EventDetail/Authenticate/Data, data_name: ICAUUID, field: ns_icauuid}
+          - {path: EventDetail/Authenticate/Data, data_name: Message, field: ns_trace_message}
+          - {path: EventDetail/Authenticate/Data, data_name: backend, field: tsd_backend}
+          - {path: EventDetail/Authenticate/Data, data_name: method, field: tsd_method}
+      - name: aaa_login_failed
+        # Browser runs on to the end of the line: its value is the whole user agent.
+        when: [{field: ns_module, equals: AAA}, {field: ns_event, equals: LOGIN_FAILED}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedVpnLogon}
+          - {path: EventTime/TimeCreated, field: ns_time, time_format: "MM/dd/yyyy:HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventDetail/Description, value: A VPN logon failed}
+          - {path: EventSource/User/Id, field: ns_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ns_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          - {path: EventDetail/Authenticate/Outcome/Description, field: ns_failure_reason}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
+          - {path: EventDetail/Authenticate/Data, data_name: Browser, field: ns_browser}
+      - name: traffic_denied
+        when: [{field: fgt_type, equals: traffic}, {field: fgt_action, equals: deny}]
+        fields:
+          - {path: EventDetail/TypeId, value: Deny-FirewallSession}
+          - {path: EventTime/TimeCreated, xpath: "replace(data[@name='body']/@value, '^date=(\\S+) time=(\\S+) .*? tz=\"([^\"]*)\".*$', '$1T$2$3', 's')", time_format: "yyyy-MM-dd'T'HH:mm:ssXX"}
+          - {path: EventSource/Generator, value: FortiOS}
+          - {path: EventDetail/Description, value: The firewall denied a session}
+          - {path: EventSource/Client/IPAddress, field: fgt_srcip}
+          - {path: EventDetail/Network/Deny/Source/Device/IPAddress, field: fgt_srcip}
+          - {path: EventDetail/Network/Deny/Source/Port, field: fgt_srcport}
+          - {path: EventDetail/Network/Deny/Source/Data, data_name: srcintf, field: fgt_srcintf}
+          - {path: EventDetail/Network/Deny/Source/Data, data_name: srcintfrole, field: fgt_srcintfrole}
+          - {path: EventDetail/Network/Deny/Source/Data, data_name: srccountry, field: fgt_srccountry}
+          - {path: EventDetail/Network/Deny/Destination/Device/IPAddress, field: fgt_dstip}
+          - {path: EventDetail/Network/Deny/Destination/Port, field: fgt_dstport}
+          - {path: EventDetail/Network/Deny/Destination/Data, data_name: dstintf, field: fgt_dstintf}
+          - {path: EventDetail/Network/Deny/Destination/Data, data_name: dstintfrole, field: fgt_dstintfrole}
+          - {path: EventDetail/Network/Deny/Data, data_name: devid, field: fgt_devid}
+          - {path: EventDetail/Network/Deny/Data, data_name: eventtime, field: fgt_eventtime}
+          - {path: EventDetail/Network/Deny/Data, data_name: logid, field: fgt_logid}
+          - {path: EventDetail/Network/Deny/Data, data_name: type, field: fgt_type}
+          - {path: EventDetail/Network/Deny/Data, data_name: subtype, field: fgt_subtype}
+          - {path: EventDetail/Network/Deny/Data, data_name: level, field: fgt_level}
+          - {path: EventDetail/Network/Deny/Data, data_name: vd, field: fgt_vd}
+          - {path: EventDetail/Network/Deny/Data, data_name: sessionid, field: fgt_sessionid}
+          - {path: EventDetail/Network/Deny/Data, data_name: proto, field: fgt_proto}
+          - {path: EventDetail/Network/Deny/Data, data_name: action, field: fgt_action}
+          - {path: EventDetail/Network/Deny/Data, data_name: policyid, field: fgt_policyid}
+          - {path: EventDetail/Network/Deny/Data, data_name: policytype, field: fgt_policytype}
+          - {path: EventDetail/Network/Deny/Data, data_name: poluuid, field: fgt_poluuid}
+          - {path: EventDetail/Network/Deny/Data, data_name: policyname, field: fgt_policyname}
+          - {path: EventDetail/Network/Deny/Data, data_name: service, field: fgt_service}
+          - {path: EventDetail/Network/Deny/Data, data_name: trandisp, field: fgt_trandisp}
+          - {path: EventDetail/Network/Deny/Data, data_name: duration, field: fgt_duration}
+          - {path: EventDetail/Network/Deny/Data, data_name: sentbyte, field: fgt_sentbyte}
+          - {path: EventDetail/Network/Deny/Data, data_name: rcvdbyte, field: fgt_rcvdbyte}
+          - {path: EventDetail/Network/Deny/Data, data_name: sentpkt, field: fgt_sentpkt}
+          - {path: EventDetail/Network/Deny/Data, data_name: appcat, field: fgt_appcat}
+      - name: traffic
+        when: [{field: fgt_type, equals: traffic}, {field: fgt_action, equals: deny, not: true}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-FirewallSession}
+          - {path: EventTime/TimeCreated, xpath: "replace(data[@name='body']/@value, '^date=(\\S+) time=(\\S+) .*? tz=\"([^\"]*)\".*$', '$1T$2$3', 's')", time_format: "yyyy-MM-dd'T'HH:mm:ssXX"}
+          - {path: EventSource/Generator, value: FortiOS}
+          - {path: EventDetail/Description, value: The firewall logged a session as it ended}
+          - {path: EventSource/Client/IPAddress, field: fgt_srcip}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: fgt_srcip}
+          - {path: EventDetail/Network/Close/Source/Port, field: fgt_srcport}
+          - {path: EventDetail/Network/Close/Source/Data, data_name: srcintf, field: fgt_srcintf}
+          - {path: EventDetail/Network/Close/Source/Data, data_name: srcintfrole, field: fgt_srcintfrole}
+          - {path: EventDetail/Network/Close/Source/Data, data_name: srccountry, field: fgt_srccountry}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: fgt_dstip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: fgt_dstport}
+          - {path: EventDetail/Network/Close/Destination/Data, data_name: dstintf, field: fgt_dstintf}
+          - {path: EventDetail/Network/Close/Destination/Data, data_name: dstintfrole, field: fgt_dstintfrole}
+          - {path: EventDetail/Network/Close/Data, data_name: devid, field: fgt_devid}
+          - {path: EventDetail/Network/Close/Data, data_name: eventtime, field: fgt_eventtime}
+          - {path: EventDetail/Network/Close/Data, data_name: logid, field: fgt_logid}
+          - {path: EventDetail/Network/Close/Data, data_name: type, field: fgt_type}
+          - {path: EventDetail/Network/Close/Data, data_name: subtype, field: fgt_subtype}
+          - {path: EventDetail/Network/Close/Data, data_name: level, field: fgt_level}
+          - {path: EventDetail/Network/Close/Data, data_name: vd, field: fgt_vd}
+          - {path: EventDetail/Network/Close/Data, data_name: sessionid, field: fgt_sessionid}
+          - {path: EventDetail/Network/Close/Data, data_name: proto, field: fgt_proto}
+          - {path: EventDetail/Network/Close/Data, data_name: action, field: fgt_action}
+          - {path: EventDetail/Network/Close/Data, data_name: policyid, field: fgt_policyid}
+          - {path: EventDetail/Network/Close/Data, data_name: policytype, field: fgt_policytype}
+          - {path: EventDetail/Network/Close/Data, data_name: poluuid, field: fgt_poluuid}
+          - {path: EventDetail/Network/Close/Data, data_name: policyname, field: fgt_policyname}
+          - {path: EventDetail/Network/Close/Data, data_name: service, field: fgt_service}
+          - {path: EventDetail/Network/Close/Data, data_name: trandisp, field: fgt_trandisp}
+          - {path: EventDetail/Network/Close/Data, data_name: duration, field: fgt_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: sentbyte, field: fgt_sentbyte}
+          - {path: EventDetail/Network/Close/Data, data_name: rcvdbyte, field: fgt_rcvdbyte}
+          - {path: EventDetail/Network/Close/Data, data_name: sentpkt, field: fgt_sentpkt}
+          - {path: EventDetail/Network/Close/Data, data_name: appcat, field: fgt_appcat}
+      - name: admin_login
+        when: [{field: fgt_type, equals: event}, {field: fgt_subtype, equals: system}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-AdminLogon}
+          - {path: EventTime/TimeCreated, xpath: "replace(data[@name='body']/@value, '^date=(\\S+) time=(\\S+) .*? tz=\"([^\"]*)\".*$', '$1T$2$3', 's')", time_format: "yyyy-MM-dd'T'HH:mm:ssXX"}
+          - {path: EventSource/Generator, value: FortiOS}
+          - {path: EventDetail/Description, value: An administrator logged on to the firewall}
+          - {path: EventSource/User/Id, field: fgt_user}
+          - {path: EventSource/Client/IPAddress, field: fgt_srcip}
+          - {path: EventDetail/Description, field: fgt_msg}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: fgt_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: fgt_status, map: {success: "true", failed: "false"}}
+          - {path: EventDetail/Authenticate/Outcome/Description, field: fgt_reason}
+          - {path: EventDetail/Authenticate/Data, data_name: devid, field: fgt_devid}
+          - {path: EventDetail/Authenticate/Data, data_name: eventtime, field: fgt_eventtime}
+          - {path: EventDetail/Authenticate/Data, data_name: logid, field: fgt_logid}
+          - {path: EventDetail/Authenticate/Data, data_name: type, field: fgt_type}
+          - {path: EventDetail/Authenticate/Data, data_name: subtype, field: fgt_subtype}
+          - {path: EventDetail/Authenticate/Data, data_name: level, field: fgt_level}
+          - {path: EventDetail/Authenticate/Data, data_name: vd, field: fgt_vd}
+          - {path: EventDetail/Authenticate/Data, data_name: dstip, field: fgt_dstip}
+          - {path: EventDetail/Authenticate/Data, data_name: logdesc, field: fgt_logdesc}
+          - {path: EventDetail/Authenticate/Data, data_name: sn, field: fgt_sn}
+          - {path: EventDetail/Authenticate/Data, data_name: ui, field: fgt_ui}
+          - {path: EventDetail/Authenticate/Data, data_name: method, field: fgt_method}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: fgt_action}
+          - {path: EventDetail/Authenticate/Data, data_name: status, field: fgt_status}
+          - {path: EventDetail/Authenticate/Data, data_name: profile, field: fgt_profile}
+      - name: web_filter_block
+        when: [{field: fgt_type, equals: utm}, {field: fgt_subtype, equals: webfilter}]
+        fields:
+          - {path: EventDetail/TypeId, value: Deny-WebRequest}
+          - {path: EventTime/TimeCreated, xpath: "replace(data[@name='body']/@value, '^date=(\\S+) time=(\\S+) .*? tz=\"([^\"]*)\".*$', '$1T$2$3', 's')", time_format: "yyyy-MM-dd'T'HH:mm:ssXX"}
+          - {path: EventSource/Generator, value: FortiOS}
+          - {path: EventSource/User/Id, field: fgt_user}
+          - {path: EventSource/Client/IPAddress, field: fgt_srcip}
+          - {path: EventDetail/Description, field: fgt_msg}
+          - {path: EventDetail/Network/Deny/Source/Device/IPAddress, field: fgt_srcip}
+          - {path: EventDetail/Network/Deny/Destination/Device/IPAddress, field: fgt_dstip}
+          - {path: EventDetail/Network/Deny/Destination/Device/HostName, field: fgt_hostname}
+          - {path: EventDetail/Network/Deny/Destination/Data, data_name: url, field: fgt_url, transform: unescape_backslashes}
+          - {path: EventDetail/Network/Deny/Data, data_name: devid, field: fgt_devid}
+          - {path: EventDetail/Network/Deny/Data, data_name: eventtime, field: fgt_eventtime}
+          - {path: EventDetail/Network/Deny/Data, data_name: logid, field: fgt_logid}
+          - {path: EventDetail/Network/Deny/Data, data_name: type, field: fgt_type}
+          - {path: EventDetail/Network/Deny/Data, data_name: subtype, field: fgt_subtype}
+          - {path: EventDetail/Network/Deny/Data, data_name: level, field: fgt_level}
+          - {path: EventDetail/Network/Deny/Data, data_name: vd, field: fgt_vd}
+          - {path: EventDetail/Network/Deny/Data, data_name: eventtype, field: fgt_eventtype}
+          - {path: EventDetail/Network/Deny/Data, data_name: policyid, field: fgt_policyid}
+          - {path: EventDetail/Network/Deny/Data, data_name: sessionid, field: fgt_sessionid}
+          - {path: EventDetail/Network/Deny/Data, data_name: action, field: fgt_action}
+          - {path: EventDetail/Network/Deny/Data, data_name: reqtype, field: fgt_reqtype}
+          - {path: EventDetail/Network/Deny/Data, data_name: profile, field: fgt_profile}
+          - {path: EventDetail/Network/Deny/Data, data_name: catdesc, field: fgt_catdesc}
+      - name: connection_built
+        # The prose before the pairs says the direction and protocol: read as values, the rest dropped.
+        when: [{field: asa_message_id, equals: "302013"}]
+        fields:
+          - {path: EventDetail/TypeId, value: Open-TcpConnection}
+          - {path: EventTime/TimeCreated, field: asa_time, time_format: "MMM dd yyyy HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: Cisco ASA}
+          - {path: EventSource/User/Id, field: b_user}
+          - {path: EventDetail/Description, value: The firewall built a connection}
+          - {path: EventSource/Client/IPAddress, field: b_src_ip}
+          - {path: EventDetail/Network/Open/Source/Device/IPAddress, field: b_src_ip}
+          - {path: EventDetail/Network/Open/Source/Port, field: b_src_port}
+          - {path: EventDetail/Network/Open/Source/TransportProtocol, field: b_protocol, transform: upper}
+          - {path: EventDetail/Network/Open/Source/Data, data_name: interface, field: b_src_interface}
+          - {path: EventDetail/Network/Open/Destination/Device/IPAddress, field: b_dst_ip}
+          - {path: EventDetail/Network/Open/Destination/Port, field: b_dst_port}
+          - {path: EventDetail/Network/Open/Destination/Data, data_name: interface, field: b_dst_interface}
+          - {path: EventDetail/Network/Open/Source/Data, data_name: mapped_ip, field: b_src_mapped_ip}
+          - {path: EventDetail/Network/Open/Source/Data, data_name: mapped_port, field: b_src_mapped_port}
+          - {path: EventDetail/Network/Open/Destination/Data, data_name: mapped_ip, field: b_dst_mapped_ip}
+          - {path: EventDetail/Network/Open/Destination/Data, data_name: mapped_port, field: b_dst_mapped_port}
+          - {path: EventDetail/Network/Open/Data, data_name: message_id, field: asa_message_id}
+          - {path: EventDetail/Network/Open/Data, data_name: severity, field: asa_severity}
+          - {path: EventDetail/Network/Open/Data, data_name: direction, field: b_direction}
+          - {path: EventDetail/Network/Open/Data, data_name: connection_id, field: b_connection_id}
+      - name: connection_teardown
+        when: [{field: asa_message_id, equals: "302014"}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-TcpConnection}
+          - {path: EventTime/TimeCreated, field: asa_time, time_format: "MMM dd yyyy HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: Cisco ASA}
+          - {path: EventSource/Client/IPAddress, field: t_src_ip}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: t_src_ip}
+          - {path: EventDetail/Network/Close/Source/Port, field: t_src_port}
+          - {path: EventDetail/Network/Close/Source/TransportProtocol, field: t_protocol, transform: upper}
+          - {path: EventDetail/Network/Close/Source/Data, data_name: interface, field: t_src_interface}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: t_dst_ip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: t_dst_port}
+          - {path: EventDetail/Network/Close/Destination/Data, data_name: interface, field: t_dst_interface}
+          - {path: EventDetail/Network/Close/Data, data_name: message_id, field: asa_message_id}
+          - {path: EventDetail/Network/Close/Data, data_name: severity, field: asa_severity}
+          - {path: EventDetail/Network/Close/Data, data_name: connection_id, field: t_connection_id}
+          - {path: EventDetail/Network/Close/Data, data_name: duration, field: t_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: bytes, field: t_bytes}
+          - {path: EventDetail/Network/Close/Data, data_name: reason, field: t_reason}
+      - name: access_denied
+        when: [{field: asa_message_id, equals: "106023"}]
+        fields:
+          - {path: EventDetail/TypeId, value: Deny-Connection}
+          - {path: EventTime/TimeCreated, field: asa_time, time_format: "MMM dd yyyy HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: Cisco ASA}
+          - {path: EventSource/Client/IPAddress, field: d_src_ip}
+          - {path: EventDetail/Network/Deny/Source/Device/IPAddress, field: d_src_ip}
+          - {path: EventDetail/Network/Deny/Source/Port, field: d_src_port}
+          - {path: EventDetail/Network/Deny/Source/TransportProtocol, field: d_protocol, transform: upper}
+          - {path: EventDetail/Network/Deny/Source/Data, data_name: interface, field: d_src_interface}
+          - {path: EventDetail/Network/Deny/Destination/Device/IPAddress, field: d_dst_ip}
+          - {path: EventDetail/Network/Deny/Destination/Port, field: d_dst_port}
+          - {path: EventDetail/Network/Deny/Destination/Data, data_name: interface, field: d_dst_interface}
+          - {path: EventDetail/Network/Deny/Data, data_name: message_id, field: asa_message_id}
+          - {path: EventDetail/Network/Deny/Data, data_name: severity, field: asa_severity}
+          - {path: EventDetail/Network/Deny/Data, data_name: access_group, field: d_access_group}
+          - {path: EventDetail/Network/Deny/Data, data_name: hash, field: d_hash}
+      - name: aaa_success
+        when: [{field: asa_message_id, equals: "113004"}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-AaaLogon}
+          - {path: EventTime/TimeCreated, field: asa_time, time_format: "MMM dd yyyy HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: Cisco ASA}
+          - {path: EventSource/User/Id, field: as_user}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: as_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
+          - {path: EventDetail/Authenticate/Data, data_name: message_id, field: asa_message_id}
+          - {path: EventDetail/Authenticate/Data, data_name: severity, field: asa_severity}
+          - {path: EventDetail/Authenticate/Data, data_name: server, field: as_server}
+      - name: aaa_rejected
+        # The user is masked (*****): kept as Data, never a User Id.
+        when: [{field: asa_message_id, equals: "113005"}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedAaaLogon}
+          - {path: EventTime/TimeCreated, field: asa_time, time_format: "MMM dd yyyy HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: Cisco ASA}
+          - {path: EventSource/Client/IPAddress, field: ar_user_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/Device/IPAddress, field: ar_user_ip}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          - {path: EventDetail/Authenticate/Outcome/Description, field: ar_reason}
+          - {path: EventDetail/Authenticate/Data, data_name: message_id, field: asa_message_id}
+          - {path: EventDetail/Authenticate/Data, data_name: severity, field: asa_severity}
+          - {path: EventDetail/Authenticate/Data, data_name: server, field: ar_server}
+          - {path: EventDetail/Authenticate/Data, data_name: user, field: ar_user}
+      - name: pam_authentication
+        # msg= twice: the first the record's audit(time:serial), read as its time and serial; the second a quoted k=v list.
+        when: [{field: ad_type, equals: USER_AUTH}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-PamAuthentication}
+          - {path: EventTime/TimeCreated, xpath: "replace(data[@name='body']/@value, '^.*? msg=audit\\((\\d+)\\.(\\d+):.*$', '$1$2', 's')", time_format: epoch_ms}
+          - {path: EventSource/Generator, value: auditd}
+          - {path: EventSource/User/Id, field: ad_acct}
+          - {path: EventSource/Client/IPAddress, field: ad_addr}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ad_acct}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: ad_res, map: {success: "true", failed: "false"}}
+          - {path: EventDetail/Authenticate/Data, data_name: node, field: ad_node}
+          - {path: EventDetail/Authenticate/Data, data_name: type, field: ad_type}
+          - {path: EventDetail/Authenticate/Data, data_name: serial, field: ad_serial}
+          - {path: EventDetail/Authenticate/Data, data_name: pid, field: ad_pid}
+          - {path: EventDetail/Authenticate/Data, data_name: uid, field: ad_uid}
+          - {path: EventDetail/Authenticate/Data, data_name: auid, field: ad_auid}
+          - {path: EventDetail/Authenticate/Data, data_name: ses, field: ad_ses}
+          - {path: EventDetail/Authenticate/Data, data_name: subj, field: ad_subj}
+          - {path: EventDetail/Authenticate/Data, data_name: op, field: ad_op}
+          - {path: EventDetail/Authenticate/Data, data_name: exe, field: ad_exe}
+          - {path: EventDetail/Authenticate/Data, data_name: hostname, field: ad_hostname}
+          - {path: EventDetail/Authenticate/Data, data_name: terminal, field: ad_terminal}
+          - {path: EventDetail/Authenticate/Data, data_name: res, field: ad_res}
+          - {path: EventDetail/Authenticate/Data, data_name: grantors, field: ad_grantors}
+      - name: user_login
+        # The names after the \x1d separator are auditd's ENRICHED form of the numeric ids.
+        when: [{field: ad_type, equals: USER_LOGIN}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventTime/TimeCreated, xpath: "replace(data[@name='body']/@value, '^.*? msg=audit\\((\\d+)\\.(\\d+):.*$', '$1$2', 's')", time_format: epoch_ms}
+          - {path: EventSource/Generator, value: auditd}
+          - {path: EventSource/User/Id, any_of: [ad_id_name, ad_id]}
+          - {path: EventSource/Client/IPAddress, field: ad_addr}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, any_of: [ad_id_name, ad_id]}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: ad_res, map: {success: "true", failed: "false"}}
+          - {path: EventDetail/Authenticate/Data, data_name: node, field: ad_node}
+          - {path: EventDetail/Authenticate/Data, data_name: type, field: ad_type}
+          - {path: EventDetail/Authenticate/Data, data_name: serial, field: ad_serial}
+          - {path: EventDetail/Authenticate/Data, data_name: pid, field: ad_pid}
+          - {path: EventDetail/Authenticate/Data, data_name: uid, field: ad_uid}
+          - {path: EventDetail/Authenticate/Data, data_name: auid, field: ad_auid}
+          - {path: EventDetail/Authenticate/Data, data_name: ses, field: ad_ses}
+          - {path: EventDetail/Authenticate/Data, data_name: subj, field: ad_subj}
+          - {path: EventDetail/Authenticate/Data, data_name: op, field: ad_op}
+          - {path: EventDetail/Authenticate/Data, data_name: exe, field: ad_exe}
+          - {path: EventDetail/Authenticate/Data, data_name: hostname, field: ad_hostname}
+          - {path: EventDetail/Authenticate/Data, data_name: terminal, field: ad_terminal}
+          - {path: EventDetail/Authenticate/Data, data_name: res, field: ad_res}
+          - {path: EventDetail/Authenticate/Data, data_name: id, field: ad_id}
+          - {path: EventDetail/Authenticate/Data, data_name: UID, field: ad_uid_name}
+          - {path: EventDetail/Authenticate/Data, data_name: AUID, field: ad_auid_name}
+          - {path: EventDetail/Authenticate/Data, data_name: ID, field: ad_id_name}
+      - name: user_command
+        # Its cmd is hex: the Command decoded by an xpath (no transform decodes hex), the hex kept as Data.
+        when: [{field: ad_type, equals: USER_CMD}]
+        fields:
+          - {path: EventDetail/TypeId, value: Process-UserCommand}
+          - {path: EventTime/TimeCreated, xpath: "replace(data[@name='body']/@value, '^.*? msg=audit\\((\\d+)\\.(\\d+):.*$', '$1$2', 's')", time_format: epoch_ms}
+          - {path: EventSource/Generator, value: auditd}
+          - {path: EventSource/User/Id, any_of: [ad_uid_name, ad_uid]}
+          - {path: EventDetail/Process/Action, value: Execute}
+          - {path: EventDetail/Process/Type, value: OS}
+          - {path: EventDetail/Process/Command, xpath: "codepoints-to-string(for $h in replace(data[@name='body']/@value, '^.* cmd=([0-9A-Fa-f]+) .*$', '$1', 's'), $i in 1 to string-length($h) idiv 2 return 16 * (string-length(substring-before('0123456789ABCDEF', upper-case(substring($h, 2 * $i - 1, 1))))) + string-length(substring-before('0123456789ABCDEF', upper-case(substring($h, 2 * $i, 1)))))"}
+          - {path: EventDetail/Process/Outcome/Success, field: ad_res, map: {success: "true", failed: "false"}}
+          - {path: EventDetail/Process/Data, data_name: node, field: ad_node}
+          - {path: EventDetail/Process/Data, data_name: type, field: ad_type}
+          - {path: EventDetail/Process/Data, data_name: serial, field: ad_serial}
+          - {path: EventDetail/Process/Data, data_name: pid, field: ad_pid}
+          - {path: EventDetail/Process/Data, data_name: uid, field: ad_uid}
+          - {path: EventDetail/Process/Data, data_name: auid, field: ad_auid}
+          - {path: EventDetail/Process/Data, data_name: ses, field: ad_ses}
+          - {path: EventDetail/Process/Data, data_name: subj, field: ad_subj}
+          - {path: EventDetail/Process/Data, data_name: cwd, field: ad_cwd}
+          - {path: EventDetail/Process/Data, data_name: cmd, field: ad_cmd}
+          - {path: EventDetail/Process/Data, data_name: terminal, field: ad_terminal}
+          - {path: EventDetail/Process/Data, data_name: res, field: ad_res}
+          - {path: EventDetail/Process/Data, data_name: UID, field: ad_uid_name}
+          - {path: EventDetail/Process/Data, data_name: AUID, field: ad_auid_name}
+      - name: ssh_accepted
+        # sshd's prose holds its fields: read by position, the words around them dropped.
+        when: [{field: sa_user, present: true}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SshLogon}
+          - {path: EventTime/TimeCreated, field: syslog_time, time_format: "MMM dd HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: sshd}
+          - {path: EventSource/User/Id, field: sa_user}
+          - {path: EventSource/Client/IPAddress, field: sa_source_ip}
+          - {path: EventSource/Client/Port, field: sa_source_port}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: sa_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
+          - {path: EventDetail/Authenticate/Data, data_name: pid, field: pid}
+          - {path: EventDetail/Authenticate/Data, data_name: method, field: sa_method}
+          - {path: EventDetail/Authenticate/Data, data_name: key_type, field: sa_key_type}
+          - {path: EventDetail/Authenticate/Data, data_name: fingerprint, field: sa_fingerprint}
+      - name: ssh_failed
+        when: [{field: sf_user, present: true}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedSshLogon}
+          - {path: EventTime/TimeCreated, field: syslog_time, time_format: "MMM dd HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: sshd}
+          - {path: EventSource/User/Id, field: sf_user}
+          - {path: EventSource/Client/IPAddress, field: sf_source_ip}
+          - {path: EventSource/Client/Port, field: sf_source_port}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: sf_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          - {path: EventDetail/Authenticate/Outcome/Description, field: sf_invalid, map: {invalid: No such user}}
+          - {path: EventDetail/Authenticate/Data, data_name: pid, field: pid}
+      - name: ssh_session_opened
+        when: [{field: ss_user, present: true}]
+        fields:
+          - {path: EventDetail/TypeId, value: Open-SshSession}
+          - {path: EventTime/TimeCreated, field: syslog_time, time_format: "MMM dd HH:mm:ss", timezone: UTC}
+          - {path: EventSource/Generator, value: sshd}
+          - {path: EventSource/User/Id, field: ss_user}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ss_user}
+          - {path: EventDetail/Authenticate/Data, data_name: pid, field: pid}
+          - {path: EventDetail/Authenticate/Data, data_name: uid, field: ss_uid}
+          - {path: EventDetail/Authenticate/Data, data_name: by_uid, field: ss_by_uid}
+      - name: audit_login
+        # An AUDIT line: "k: v | k: v", its values running to the next " | " (a detail may hold a colon or brackets).
+        when: [{field: au_action, equals: login}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-AppLogon}
+          - {path: EventTime/TimeCreated, field: app_time, time_format: "yyyy-MM-dd HH:mm:ss,SSS", timezone: UTC}
+          - {path: EventSource/Generator, value: ledger}
+          - {path: EventSource/User/Id, field: au_user}
+          - {path: EventSource/Client/IPAddress, field: au_src}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: au_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: au_result, map: {success: "true", failure: "false"}}
+          - {path: EventDetail/Authenticate/Data, data_name: pid, field: pid}
+          - {path: EventDetail/Authenticate/Data, data_name: level, field: app_level}
+          - {path: EventDetail/Authenticate/Data, data_name: thread, field: app_thread}
+          - {path: EventDetail/Authenticate/Data, data_name: logger, field: app_logger}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: au_action}
+          - {path: EventDetail/Authenticate/Data, data_name: result, field: au_result}
+          - {path: EventDetail/Authenticate/Data, data_name: detail, field: au_detail}
+      - name: audit_logout
+        when: [{field: au_action, equals: logout}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-AppLogoff}
+          - {path: EventTime/TimeCreated, field: app_time, time_format: "yyyy-MM-dd HH:mm:ss,SSS", timezone: UTC}
+          - {path: EventSource/Generator, value: ledger}
+          - {path: EventSource/User/Id, field: au_user}
+          - {path: EventSource/Client/IPAddress, field: au_src}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: au_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: au_result, map: {success: "true", failure: "false"}}
+          - {path: EventDetail/Authenticate/Data, data_name: pid, field: pid}
+          - {path: EventDetail/Authenticate/Data, data_name: level, field: app_level}
+          - {path: EventDetail/Authenticate/Data, data_name: thread, field: app_thread}
+          - {path: EventDetail/Authenticate/Data, data_name: logger, field: app_logger}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: au_action}
+          - {path: EventDetail/Authenticate/Data, data_name: result, field: au_result}
+          - {path: EventDetail/Authenticate/Data, data_name: detail, field: au_detail}
+      - name: audit_export
+        when: [{field: au_action, equals: export}]
+        fields:
+          - {path: EventDetail/TypeId, value: Export-Ledger}
+          - {path: EventTime/TimeCreated, field: app_time, time_format: "yyyy-MM-dd HH:mm:ss,SSS", timezone: UTC}
+          - {path: EventSource/Generator, value: ledger}
+          - {path: EventSource/User/Id, field: au_user}
+          - {path: EventSource/Client/IPAddress, field: au_src}
+          - {path: EventDetail/Export/Outcome/Success, field: au_result, map: {success: "true", failure: "false"}}
+          - {path: EventDetail/Export/Data, data_name: pid, field: pid}
+          - {path: EventDetail/Export/Data, data_name: level, field: app_level}
+          - {path: EventDetail/Export/Data, data_name: thread, field: app_thread}
+          - {path: EventDetail/Export/Data, data_name: logger, field: app_logger}
+          - {path: EventDetail/Export/Data, data_name: action, field: au_action}
+          - {path: EventDetail/Export/Data, data_name: result, field: au_result}
+          - {path: EventDetail/Export/Data, data_name: detail, field: au_detail}
+      - name: audit_approve_payment
+        when: [{field: au_action, equals: approve payment}]
+        fields:
+          - {path: EventDetail/TypeId, value: Approve-Payment}
+          - {path: EventTime/TimeCreated, field: app_time, time_format: "yyyy-MM-dd HH:mm:ss,SSS", timezone: UTC}
+          - {path: EventSource/Generator, value: ledger}
+          - {path: EventSource/User/Id, field: au_user}
+          - {path: EventSource/Client/IPAddress, field: au_src}
+          - {path: EventDetail/Approval/Action, value: Approve}
+          - {path: EventDetail/Approval/Subject/Object/Type, value: Payment}
+          - {path: EventDetail/Approval/Outcome/Success, field: au_result, map: {success: "true", failure: "false"}}
+          - {path: EventDetail/Approval/Data, data_name: pid, field: pid}
+          - {path: EventDetail/Approval/Data, data_name: level, field: app_level}
+          - {path: EventDetail/Approval/Data, data_name: thread, field: app_thread}
+          - {path: EventDetail/Approval/Data, data_name: logger, field: app_logger}
+          - {path: EventDetail/Approval/Data, data_name: action, field: au_action}
+          - {path: EventDetail/Approval/Data, data_name: result, field: au_result}
+          - {path: EventDetail/Approval/Data, data_name: detail, field: au_detail}
+      - name: request_get
+        # JSON after the words "request completed": the words the Description, the JSON read as JSON.
+        when: [{field: rq_json.method, equals: GET}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-Account}
+          - {path: EventTime/TimeCreated, field: app_time, time_format: "yyyy-MM-dd HH:mm:ss,SSS", timezone: UTC}
+          - {path: EventSource/Generator, value: ledger}
+          - {path: EventSource/User/Id, field: rq_json.user}
+          - {path: EventSource/Client/IPAddress, field: rq_json.client}
+          - {path: EventDetail/Description, value: request completed}
+          - {path: EventDetail/View/Resource/URL, field: rq_json.path}
+          - {path: EventDetail/View/Resource/HTTPMethod, field: rq_json.method}
+          - {path: EventDetail/View/Resource/ResponseCode, field: rq_json.status}
+          - {path: EventDetail/View/Data, data_name: pid, field: pid}
+          - {path: EventDetail/View/Data, data_name: level, field: app_level}
+          - {path: EventDetail/View/Data, data_name: thread, field: app_thread}
+          - {path: EventDetail/View/Data, data_name: logger, field: app_logger}
+          - {path: EventDetail/View/Data, data_name: durationMs, field: rq_json.durationMs}
+      - name: request_post
+        when: [{field: rq_json.method, equals: POST}]
+        fields:
+          - {path: EventDetail/TypeId, value: Update-Account}
+          - {path: EventTime/TimeCreated, field: app_time, time_format: "yyyy-MM-dd HH:mm:ss,SSS", timezone: UTC}
+          - {path: EventSource/Generator, value: ledger}
+          - {path: EventSource/User/Id, field: rq_json.user}
+          - {path: EventSource/Client/IPAddress, field: rq_json.client}
+          - {path: EventDetail/Description, value: request completed}
+          - {path: EventDetail/Update/After/Resource/URL, field: rq_json.path}
+          - {path: EventDetail/Update/After/Resource/HTTPMethod, field: rq_json.method}
+          - {path: EventDetail/Update/After/Resource/ResponseCode, field: rq_json.status}
+          - {path: EventDetail/Update/Data, data_name: pid, field: pid}
+          - {path: EventDetail/Update/Data, data_name: level, field: app_level}
+          - {path: EventDetail/Update/Data, data_name: thread, field: app_thread}
+          - {path: EventDetail/Update/Data, data_name: logger, field: app_logger}
+          - {path: EventDetail/Update/Data, data_name: durationMs, field: rq_json.durationMs}
+      - name: portal_search
+        # An access log line with a query string: its pairs read one by one (tag twice), decoded.
+        when: [{field: ng_path, equals: /portal/search}]
+        fields:
+          - {path: EventDetail/TypeId, value: Search-Portal}
+          - {path: EventTime/TimeCreated, field: ng_time_local, time_format: "dd/MMM/yyyy:HH:mm:ss Z"}
+          - {path: EventSource/Generator, value: nginx}
+          - {path: EventSource/User/Id, field: ng_remote_user}
+          - {path: EventSource/Client/IPAddress, field: ng_remote_addr}
+          - {path: EventDetail/Search/Query/Raw, xpath: "for $p in tokenize(replace(data[@name='body']/@value, '^.*\\?(\\S*) HTTP/.*$', '$1', 's'), '&')[starts-with(., 'q=')] return replace(replace(substring-after($p, '='), '\\+', ' '), '%20', ' ')"}
+          - {path: EventDetail/Search/Data, data_name: sort, xpath: "for $p in tokenize(replace(data[@name='body']/@value, '^.*\\?(\\S*) HTTP/.*$', '$1', 's'), '&')[starts-with(., 'sort=')] return replace(replace(substring-after($p, '='), '\\+', ' '), '%20', ' ')"}
+          - {path: EventDetail/Search/Data, data_name: tag, xpath: "for $p in tokenize(replace(data[@name='body']/@value, '^.*\\?(\\S*) HTTP/.*$', '$1', 's'), '&')[starts-with(., 'tag=')] return replace(replace(substring-after($p, '='), '\\+', ' '), '%20', ' ')", repeat: true}
+          - {path: EventDetail/Search/Data, data_name: owner, field: ng_owner}
+          - {path: EventDetail/Search/Data, data_name: page, field: ng_page}
+          - {path: EventDetail/Search/Data, data_name: path, field: ng_path}
+          - {path: EventDetail/Search/Data, data_name: method, field: ng_method}
+          - {path: EventDetail/Search/Data, data_name: protocol, field: ng_protocol}
+          - {path: EventDetail/Search/Data, data_name: status, field: ng_status}
+          - {path: EventDetail/Search/Data, data_name: body_bytes_sent, field: ng_body_bytes_sent}
+          - {path: EventDetail/Search/Data, data_name: http_referer, field: ng_http_referer}
+          - {path: EventDetail/Search/Data, data_name: http_user_agent, field: ng_http_user_agent}
