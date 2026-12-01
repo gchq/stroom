@@ -982,6 +982,11 @@ final class EventTrees {
         }
         if (ex.flags().chars().anyMatch(ch -> "imsxq".indexOf(ch) < 0)) {
             note(problems, where + ": flags are any of i, m, s, x, q; not " + ToolText.repr(ex.flags()));
+        } else if (XPathRegex.matchesEmpty(ex.regex(), ex.flags())) {
+            // Seen in TestE2eMixedLines: a regex whose every part was optional stopped each record read through it
+            // with a fatal error in Stroom, and the schema validator failed every record after.
+            note(problems, where + ": the regex matches an empty text, which the XSLT's analyze-string() refuses "
+                           + "for every record it reads: make it match at least one character");
         }
     }
 

@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.generation.XPathRegex;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -29,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -254,6 +257,37 @@ class TestDraftPairs extends DraftFixtures {
         final XsltGenerator.Generated generated = TestDraftMapping.generate(mappingOf(draft), SCHEMA, "4.1.0");
         assertThat(generated.problems()).noneMatch(problem -> problem.contains(MESSAGE));
         assertThat(generated.warnings()).noneMatch(warning -> warning.contains("'" + MESSAGE + "'"));
+    }
+
+    @Test
+    void theProseRegexNeverMatchesAnEmptyTextAndReadsTheWordsBeforeTheFirstPair() {
+        // Seen in TestE2eMixedLines: every part of the prose regex was optional, so it matched an empty text, which
+        // the XSLT's analyze-string() refuses for every record it reads (a fatal error in Stroom).
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "User alice" + n + " logged in from "
+                                                                                 + "the north gate src=10.0.0." + n
+                                                                                 + " action=login")), "Gateway",
+                "Gateway", "Test", null, null, null);
+        final List<Map<String, Object>> extracts = JsonValues.maps(mappingOf(draft).get("extract"));
+        assertThat(extracts).isNotEmpty().allSatisfy(extract -> assertThat(XPathRegex.matchesEmpty(
+                (String) extract.get("regex"), (String) extract.get("flags"))).as(String.valueOf(extract)).isFalse());
+
+        final Pattern prose = Pattern.compile(DraftMapping.proseRegex(List.of("src", "user")), Pattern.DOTALL);
+        assertThat(prose.matcher("").find()).isFalse();
+        assertThat(firstGroup(prose, "logged in from the gate src=10.0.0.1 action=login"))
+                .isEqualTo("logged in from the gate");
+        assertThat(firstGroup(prose, "[ok] (user=pat)")).isEqualTo("[ok]");
+        assertThat(firstGroup(prose, "no pairs here")).isEqualTo("no pairs here");
+        // A text starting with a pair has no prose.
+        assertThat(firstGroup(prose, "user=pat src=10.0.0.1")).isNull();
+        assertThat(firstGroup(prose, "  src: 10.0.0.1")).isNull();
+    }
+
+    // The regex's first group in a text, as the XSLT's analyze-string() reads it (the first match); null if none.
+    private static String firstGroup(final Pattern regex, final String text) {
+        final Matcher matcher = regex.matcher(text);
+        return matcher.find()
+                ? matcher.group(1)
+                : null;
     }
 
     @Test

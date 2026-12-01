@@ -85,6 +85,7 @@
  "result": {
   "ok": false,
   "problems": [
+   "extract[0] (msg): the regex matches an empty text, which the XSLT's analyze-string() refuses for every record it reads: make it match at least one character",
    "xpath '$kv' reads $kv: an extract's names are fields, not variables, and the XSLT declares none by that name, so it wouldn't compile. Read one with field: 'kv' (an extraction takes an earlier extraction's name as its field too); to change the text first, put the change in the xpath that reads the source itself.",
    "[logon] Event/EventDetail/Authenticate needs one of ['User', 'Device', 'Group']. Already mapped elsewhere in the event: EventSource/Device/HostName (field 'host'), EventSource/User/Id (field 'user'). If the action is about one of them, map the same input here as well (EventDetail/Authenticate/Device/HostName or EventDetail/Authenticate/User/Id), and keep the existing mapping: it says something different"
   ],

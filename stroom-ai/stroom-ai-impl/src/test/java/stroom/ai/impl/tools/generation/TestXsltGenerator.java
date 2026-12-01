@@ -450,6 +450,45 @@ class TestXsltGenerator extends XsltRuns {
     }
 
     @Test
+    void anExtractionWhoseRegexMatchesAnEmptyTextIsAProblemNotAnXsltStroomStopsOn() {
+        // Seen in TestE2eMixedLines: the draft's leftover-prose extraction, ^(.*?)\s*(?:...)?$, matched an empty
+        // text, which analyze-string() refuses (FORX0003: "must not be one that matches a zero-length string") for
+        // every record it reads, whatever its text: each such record stopped with a fatal error in Stroom, and the
+        // schema validator, its events cut off, failed every record after.
+        final Map<String, Object> json = baseJson();
+        json.put("extract", List.of(Map.of("field", "msg",
+                "regex", "^(.*?)\\s*(?:(?:^|[\\s\\[({<,;|&])\\s*(?:user)(?: = |=|: ).*)?$", "flags", "s",
+                "names", List.of("msg.text"))));
+        json.put("events", List.of(rule("any", List.of(), List.of(
+                Map.of("path", "EventDetail/TypeId", "value", "Logon"),
+                Map.of("path", "EventDetail/Description", "field", "msg.text"),
+                Map.of("path", "EventDetail/Authenticate/Action", "value", "Logon"),
+                Map.of("path", "EventDetail/Authenticate/User/Id", "field", "user")))));
+
+        assertThat(generate(TranslationMapping.fromJson(json)).problems()).anySatisfy(problem -> assertThat(problem)
+                .startsWith("extract[0] (msg): the regex matches an empty text"));
+
+        // The draft's shape now: a text starting with a pair its own alternative, any other a character or more.
+        json.put("extract", List.of(Map.of("field", "msg",
+                "regex", "^(?:\\s*(?:user)(?: = |=|: ).*|(.+?)\\s*(?:[\\s\\[({<,;|&]\\s*(?:user)(?: = |=|: ).*)?)$",
+                "flags", "s", "names", List.of("msg.text"))));
+        final XsltGenerator.Generated generated = generate(TranslationMapping.fromJson(json));
+        assertThat(generated.problems()).isEmpty();
+        final String records = "<records xmlns=\"records:2\"><record><data name=\"time\" value=\"t\"/>"
+                               + "<data name=\"user\" value=\"pat\"/><data name=\"msg\" value=\"logged in user=pat\"/>"
+                               + "</record><record><data name=\"time\" value=\"t\"/><data name=\"user\" value=\"sam\"/>"
+                               + "<data name=\"msg\" value=\"user=sam\"/></record><record><data name=\"time\" "
+                               + "value=\"t\"/><data name=\"user\" value=\"kim\"/><data name=\"msg\" value=\"\"/>"
+                               + "</record></records>";
+        final List<XmlElement> events = children(transform(generated.xslt(), records), "Event");
+        assertThat(events).hasSize(3);
+        assertThat(find(events.get(0), "EventDetail/Description").text()).isEqualTo("logged in");
+        // A text of pairs only, or empty, has no prose: no Description.
+        assertThat(find(events.get(1), "EventDetail/Description")).isNull();
+        assertThat(find(events.get(2), "EventDetail/Description")).isNull();
+    }
+
+    @Test
     void aFieldNoRuleReadsIsLoggedOnceAStreamUnlessIgnored() {
         // Seen in testing: a field only some records had was never mapped, and nothing said so. Processing now says,
         // by name, once a stream.

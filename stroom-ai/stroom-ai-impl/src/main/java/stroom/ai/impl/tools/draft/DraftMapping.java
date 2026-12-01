@@ -869,10 +869,13 @@ public final class DraftMapping {
     }
 
     // The regex reading the words before a text's first pair (all of a text with none), by the keys its values'
-    // pairs start with. No lookahead: the XSLT's regexes have none.
-    private static String proseRegex(final List<String> firstKeys) {
+    // pairs start with. No lookahead: the XSLT's regexes have none. Never matching an empty text, which the XSLT's
+    // analyze-string() refuses for every record (seen in TestE2eMixedLines, where every part was optional): a text
+    // starting with a pair is the first alternative, its group left empty; any other has a character or more.
+    static String proseRegex(final List<String> firstKeys) {
         final String keys = firstKeys.stream().map(Pairs::literal).collect(Collectors.joining("|"));
-        return "^(.*?)\\s*(?:(?:^|[\\s\\[({<,;|&])\\s*(?:" + keys + ")(?: = |=|: ).*)?$";
+        final String pair = "(?:" + keys + ")(?: = |=|: ).*";
+        return "^(?:\\s*" + pair + "|(.+?)\\s*(?:[\\s\\[({<,;|&]\\s*" + pair + ")?)$";
     }
 
     /// Each record given the values the extracts find in it, as the XSLT's analyze-string does (the first match).

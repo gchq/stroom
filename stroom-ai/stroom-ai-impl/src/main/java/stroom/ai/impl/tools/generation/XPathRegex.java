@@ -79,6 +79,23 @@ public final class XPathRegex {
         return countGroups(regex);
     }
 
+    /// Whether a regex matches the empty text, which `analyze-string()`, `replace()` and `tokenize()` refuse
+    /// (FORX0003, "must not be one that matches a zero-length string"), whatever text they are given: Saxon asks
+    /// before reading it, so every record the XSLT reads the regex for stops with a fatal error.
+    ///
+    /// @param regex A regular expression.
+    /// @param flags Its XPath flags, or null for none.
+    /// @return True if it matches the empty text; false if it doesn't, or doesn't compile as XPath compiles it.
+    public static boolean matchesEmpty(final String regex, final String flags) {
+        try {
+            return new ARegularExpression(regex, flags == null
+                    ? ""
+                    : flags, HOST_LANGUAGE, new ArrayList<>(), CONFIGURATION).matches("");
+        } catch (final XPathException e) {
+            return false;
+        }
+    }
+
     /// @param regex A regular expression, compiled as XPath's `matches()` compiles it.
     /// @param value A value.
     /// @return True if the regex finds a match in it, as `matches($value, $regex)` does (anywhere in it, unless
