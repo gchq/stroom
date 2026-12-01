@@ -245,6 +245,37 @@ class TestCreateProcessorFilterTool {
         assertThat(PipelineDocs.addedProperties(w.pipelineDoc("p1"))).isEmpty();
     }
 
+    // Decision 13 (2026-12-01): seen, the approval said "only once the agreed template is committed", was accepted
+    // before it was, and 56 documents and more were indexed with a dynamic mapping the template could no longer
+    // change.
+    @Test
+    void elasticsearchIndexingIsRefusedWhileNoMatchingTemplateIsOnTheCluster() {
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        w.elasticIndexDoc("ecs-acme-v2", null);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final ToolResult called = call(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"),
+                user.context());
+
+        assertThat(called.text()).contains("No index template matching Elasticsearch index 'ecs-acme-v2' is on "
+                                           + "cluster ES_DEV (read through Elastic Index 'ecs-acme-v2')")
+                .contains("the agreed index template 'ecs-acme-v2' (PUT _index_template/ecs-acme-v2,")
+                .contains("then create_processor_filter again");
+        assertThat(user.forms()).isEmpty();
+        assertThat(w.created).isEmpty();
+    }
+
+    @Test
+    void elasticsearchIndexingIsApprovedWhenATemplateMatchingTheIndexIsOnTheCluster() {
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        w.elasticIndexDoc("ecs-acme-v2", "ecs-acme-v2");
+
+        final Gated gated = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+
+        assertThat(gated.statuses()).last().isEqualTo("needs_approval");
+        assertThat(w.created.getLast().isEnabled()).isTrue();
+    }
+
     @ParameterizedTest
     @MethodSource("drops")
     void anIndexThePipelineWroteToIsDroppedFirst(final String devTools, final String drop) {

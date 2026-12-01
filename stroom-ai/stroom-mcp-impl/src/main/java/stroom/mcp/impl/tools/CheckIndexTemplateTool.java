@@ -300,11 +300,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
             return TemplateReviews.asking(gate.get(), result);
         }
         result.put("agreed", true);
-        TemplateReviews.withCommitAction(result, templateName, destination);
-        result.put("hint", "The user agreed this index template; it is kept with the pipeline. Once they say the "
-                           + "cluster admin has committed it to the cluster, create_processor_filter: its approval "
-                           + "asks them to confirm that, and starts indexing.");
-        return result;
+        return reviews.afterAgreement(context, result, templateName, destination, streamIds);
     }
 
     private int maxRecords(final ToolCall call) {

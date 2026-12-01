@@ -110,7 +110,7 @@ class TestIndexTemplateTools {
     private final IndexExamples examples = new IndexExamples(Mockito.mock(DocumentAccess.class), null, null, null,
             Mockito.mock(WriteGuard.class), Mockito.mock(BuildPlan.class), memory, Mockito.mock(DocumentWrites.class));
     private final TemplateReviews reviews = new TemplateReviews(world.feeds.consent, memory, world.pipelineDocs,
-            world.world.guard(), world.agreements);
+            world.world.guard(), world.agreements, world.clusterTemplates);
     private List<Map<String, Object>> documents = DOCS;
 
     @BeforeEach
@@ -308,7 +308,14 @@ class TestIndexTemplateTools {
         assertThat(user.shown().getFirst()).hasSizeLessThan(400);
         assertThat(agreed.get("from_example")).isNotNull();
         assertThat(agreed).containsEntry("agreed", true);
-        assertThat(String.valueOf(agreed.get("hint"))).contains("commit to the cluster");
+        // Decided by the user (2026-12-01): the turn ends asking, in a form, whether it is committed; on
+        // "Committed, check it" check_index_template reads the cluster.
+        assertThat(String.valueOf(agreed.get("hint"))).contains("'Committed, check it' or 'Not yet'")
+                .contains("check_index_template with reviewed='" + shown.get("review_id") + "'")
+                .contains("events_stream_ids=[")
+                .contains("never a button")
+                .doesNotContain("create_processor_filter:");
+        assertThat(String.valueOf(agreed.get("on_cluster"))).startsWith("not known: ");
         // As a button for the cluster admin to copy (asked for by the user): the request exactly as agreed.
         final List<Map<String, Object>> actions = (List<Map<String, Object>>) agreed.get("user_actions");
         assertThat(actions).hasSize(1);
@@ -324,8 +331,16 @@ class TestIndexTemplateTools {
         // The agreed template checked again, retyped on one line: already agreed, not reviewed and confirmed again
         // (seen in Ask Stroom AI, once the user said it was committed).
         final String again = "PUT _index_template/ecs-acme-v2 " + ToolJson.dumps(agreed.get("template"));
+        // Committed by then: read on the cluster, so no request is shown again, and indexing is next.
+        world.elasticIndexDoc("ecs-acme-v2", "ecs-acme-v2");
         final Map<String, Object> checked = check(args("template", again, "component_templates", COMPONENTS));
-        assertThat(checked).containsEntry("agreed", true).doesNotContainKey("status");
+        assertThat(checked).containsEntry("agreed", true).doesNotContainKey("status")
+                .doesNotContainKey("user_actions");
+        assertThat(String.valueOf(checked.get("on_cluster"))).isEqualTo("'ecs-acme-v2' is committed to cluster "
+                                                                         + "ES_DEV and applies to 'ecs-acme-v2' "
+                                                                         + "(read through Elastic Index "
+                                                                         + "'ecs-acme-v2')");
+        assertThat(String.valueOf(checked.get("hint"))).contains("create_processor_filter next");
 
         // The user corrects it (a higher priority): their version is confirmed and replaces the agreed one.
         final Map<String, Object> corrected = new LinkedHashMap<>((Map<String, Object>) agreed.get("template"));

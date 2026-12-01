@@ -431,12 +431,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             return TemplateReviews.asking(gate.get(), result);
         }
         result.put("agreed", true);
-        TemplateReviews.withCommitAction(result, name, destination);
-        result.put("hint", "The user agreed this index template; it is kept with the pipeline. Give them dev_tools for "
-                           + "the cluster admin to commit to the cluster, and end your turn. Once they say it is "
-                           + "committed, create_processor_filter: its approval asks them to confirm that, and starts "
-                           + "indexing.");
-        return result;
+        return reviews.afterAgreement(context, result, name, destination, streamIds);
     }
 
     private Map<String, Map<String, Object>> components(final Object given,

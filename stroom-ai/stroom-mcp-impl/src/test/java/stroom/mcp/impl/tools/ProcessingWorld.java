@@ -17,6 +17,11 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexTemplates.IndexTemplate;
+import stroom.ai.api.ElasticIndexTemplates.IndexTemplates;
+import stroom.ai.api.ElasticIndexTemplates.Reason;
+import stroom.ai.api.ElasticIndexTemplates.ReadException;
+import stroom.ai.api.ElasticIndexTemplates;
 import stroom.ai.impl.AiBuildsConfig;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -93,6 +98,17 @@ final class ProcessingWorld {
         lookedUp.add(cluster.getUuid() + ":" + indexName);
         return presences.getOrDefault(indexName, Presence.absent());
     });
+    // The index template Stroom reads as applying to each Elastic Index doc's index, by the doc's uuid: none read
+    // (the cluster can't be reached), unless a test says.
+    final Map<String, IndexTemplate> clusterTemplatesRead = new LinkedHashMap<>();
+    final ClusterTemplates clusterTemplates = new ClusterTemplates(new PipelineIndex(() -> feeds.docFinder,
+            world.documentAccess), world.documentAccess, () -> index -> {
+                final IndexTemplate template = clusterTemplatesRead.get(index.getUuid());
+                if (template == null) {
+                    throw new ReadException(Reason.CLUSTER_UNAVAILABLE, "Cluster ES_DEV can't be reached");
+                }
+                return new IndexTemplates(index.getName(), null, null, template, List.of());
+            });
     // Which pipelines are templates: none, unless a test says.
     final PipelineTemplates templates = Mockito.mock(PipelineTemplates.class);
     final ProductionIndexes productionIndexes = new ProductionIndexes(new PipelineIndex(() -> feeds.docFinder,
@@ -156,9 +172,11 @@ final class ProcessingWorld {
 
     /// @return create_processor_filter, on this world.
     CreateProcessorFilterTool createTool() {
-        return new CreateProcessorFilterTool(filterWrites, sources, approvals, indexingRuns, agreements,
-                pipelineOutputs, world.pipelineShapes, sampleStreamTexts, world.records(), feeds.consent,
-                feeds.plan);
+        final CreateProcessorFilterTool tool = new CreateProcessorFilterTool(filterWrites, sources, approvals,
+                indexingRuns, agreements, pipelineOutputs, world.pipelineShapes, sampleStreamTexts, world.records(),
+                feeds.consent, feeds.plan);
+        tool.setClusterTemplates(() -> clusterTemplates);
+        return tool;
     }
 
     /// @return reprocess_streams, on this world.
@@ -196,6 +214,22 @@ final class ProcessingWorld {
                             .map(BuildWorld.Node::docRef)
                             .toList());
         }
+    }
+
+    /// Adds the build's Elastic Index doc for an index on ES_DEV, listed with every pipeline and Elastic Index doc, with
+    /// the index template Stroom reads as applying to its index.
+    ///
+    /// @param indexName The doc's index name.
+    /// @param applies   The template that applies, or null for none matching.
+    void elasticIndexDoc(final String indexName, final String applies) {
+        final DocRef ref = world.inBuild(BUILD, ElasticIndexDoc.TYPE, indexName, "ix-" + indexName);
+        world.docs.put(ref.getUuid(), ElasticIndexDoc.builder().uuid(ref.getUuid()).name(indexName).version("v0")
+                .indexName(indexName).clusterRef(CLUSTER).build());
+        listsEveryPipelineAndIndexDoc();
+        clusterTemplatesRead.put(ref.getUuid(), applies == null
+                ? new IndexTemplate(ElasticIndexTemplates.Status.NOT_FOUND, null, null, List.of(), "No index template matches '"
+                                                                           + indexName + "'")
+                : new IndexTemplate(ElasticIndexTemplates.Status.OK, applies, "{}", List.of(), null));
     }
 
     /// Adds a pipeline outside the workspace whose own layer is the one given (what the doc itself holds).

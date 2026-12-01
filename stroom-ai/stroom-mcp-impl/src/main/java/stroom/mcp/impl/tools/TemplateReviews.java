@@ -54,20 +54,23 @@ class TemplateReviews {
     private final PipelineDocs pipelineDocs;
     private final WriteGuard guard;
     private final IndexTemplateAgreements agreements;
+    private final ClusterTemplates clusterTemplates;
     private final Supplier<Instant> clock;
 
-    /// @param consent      Asks the user to confirm.
-    /// @param memory       Keeps the template shown, by its review id.
-    /// @param pipelineDocs Reads and saves the pipeline.
-    /// @param guard        Checks the pipeline is the build's own.
-    /// @param agreements   Digests the pipeline's indexing XSLT.
+    /// @param consent          Asks the user to confirm.
+    /// @param memory           Keeps the template shown, by its review id.
+    /// @param pipelineDocs     Reads and saves the pipeline.
+    /// @param guard            Checks the pipeline is the build's own.
+    /// @param agreements       Digests the pipeline's indexing XSLT.
+    /// @param clusterTemplates Reads which template applies to the index on the cluster.
     @Inject
     TemplateReviews(final Consent consent,
                     final IndexingMemory memory,
                     final PipelineDocs pipelineDocs,
                     final WriteGuard guard,
-                    final IndexTemplateAgreements agreements) {
-        this(consent, memory, pipelineDocs, guard, agreements, Instant::now);
+                    final IndexTemplateAgreements agreements,
+                    final ClusterTemplates clusterTemplates) {
+        this(consent, memory, pipelineDocs, guard, agreements, clusterTemplates, Instant::now);
     }
 
     /// As the injected constructor, with the clock given, for tests.
@@ -76,12 +79,14 @@ class TemplateReviews {
                     final PipelineDocs pipelineDocs,
                     final WriteGuard guard,
                     final IndexTemplateAgreements agreements,
+                    final ClusterTemplates clusterTemplates,
                     final Supplier<Instant> clock) {
         this.consent = consent;
         this.memory = memory;
         this.pipelineDocs = pipelineDocs;
         this.guard = guard;
         this.agreements = agreements;
+        this.clusterTemplates = clusterTemplates;
         this.clock = clock;
     }
 
@@ -277,6 +282,65 @@ class TemplateReviews {
                                   + "template: leave template_name out (the new index's name is used), or give a name "
                                   + "of its own.");
         }
+    }
+
+    /// Once the user has agreed the template: whether it is on the cluster yet (read through the index's Elastic Index
+    /// doc), and when it isn't known to be, its request shown for the cluster admin to copy, and a hint to end the
+    /// turn asking the user, in a form, whether it is committed (decided by the user, 2026-12-01: seen, the agent
+    /// went on as though it were, and the approval that asked was accepted before it was).
+    ///
+    /// @param context     The call's context.
+    /// @param result      The tool's result, with `dev_tools`.
+    /// @param name        The template's name.
+    /// @param destination Where the pipeline writes.
+    /// @param streamIds   The Events streams the template was checked over.
+    /// @return The result, with `on_cluster`, the hint, and the request in `user_actions` when not yet committed.
+    Map<String, Object> afterAgreement(final ToolCallContext context,
+                                       final Map<String, Object> result,
+                                       final String name,
+                                       final Map<String, Object> destination,
+                                       final List<Long> streamIds) {
+        final String devTools = NullSafe.string((String) result.get("dev_tools"));
+        final Object cluster = destination.get("cluster");
+        final Object index = destination.get("index name");
+        final ClusterTemplates.OnCluster onCluster = clusterTemplates.read(destination);
+        if (onCluster.state() == ClusterTemplates.State.APPLIES && name.equals(onCluster.applies())) {
+            result.put("on_cluster", "'" + name + "' is committed to cluster " + cluster + " and applies to '"
+                                     + index + "' (read through Elastic Index '" + onCluster.readThrough() + "')");
+            result.put("hint", "The user agreed this index template, it is kept with the pipeline, and it is on the "
+                               + "cluster (on_cluster): create_processor_filter next; its approval starts indexing.");
+            return result;
+        }
+        result.put("on_cluster", switch (onCluster.state()) {
+            case APPLIES -> onCluster.matches(name)
+                    ? "'" + name + "' is on cluster " + cluster + ", but '" + onCluster.applies() + "' applies to '"
+                      + index + "' over it (a higher priority): the cluster admin decides which is meant"
+                    : "'" + name + "' is not on cluster " + cluster + " yet: '" + onCluster.applies()
+                      + "' applies to '" + index + "' now";
+            case NONE -> "no index template matching '" + index + "' is on cluster " + cluster + " yet";
+            case UNKNOWN -> "not known: " + onCluster.why();
+        });
+        if (onCluster.state() == ClusterTemplates.State.APPLIES && onCluster.matches(name)) {
+            result.put("hint", "The user agreed this index template and it is on the cluster, but another applies "
+                               + "over it (on_cluster): tell the user, and index only once they say which is meant.");
+            return result;
+        }
+        withCommitAction(result, name, destination);
+        // Kept for the session, so check_index_template can be given its review id rather than the template.
+        memory.showTemplate(devTools);
+        final String reviewId = Consent.reviewId(devTools);
+        final String ask = context.session() != null && context.session().isChat()
+                ? "End your turn with an ask_user form asking whether the cluster admin has committed it, with the "
+                  + "options 'Committed, check it' and 'Not yet'."
+                : "End your turn asking the user whether the cluster admin has committed it ('Committed, check it' "
+                  + "or 'Not yet').";
+        result.put("hint", "The user agreed this index template; it is kept with the pipeline. Its request "
+                           + "(dev_tools) is shown for the cluster admin to copy (user_actions), never a button. "
+                           + ask + " On 'Committed, check it': check_index_template with reviewed='" + reviewId
+                           + "' and events_stream_ids=" + streamIds + ", which reads the cluster; on 'Not yet', "
+                           + "wait for them to say it is. Don't create_processor_filter before it is on the "
+                           + "cluster.");
+        return result;
     }
 
     /// The agreed template's request, shown for the cluster admin to copy (asked for by the user).
