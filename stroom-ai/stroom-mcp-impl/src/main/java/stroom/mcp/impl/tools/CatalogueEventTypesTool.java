@@ -1205,10 +1205,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // The drop rules of the draft and of the build's latest mapping: the uncatalogued records they drop are told
         // apart from those the catch-all writes as Unknown (seen in testing: every record of the sample said to
         // become Unknown, whatever the drops planned).
-        return CatalogueCheck.check(catalogue, read.sample(), schema, CatalogueCheck.Drafted.of(
-                JsonValues.mapOrEmpty(read.draft().get("mapping"))).withChangeSides(ChangeSides.kept(
-                buildRecords.get(), calling.build())).withDropsOf(builds.latestMapping(calling.context(),
-                calling.build()).orElse(null)));
+        // The build's own latest mapping, where it writes fields, is judged rather than a fresh draft (root cause D,
+        // 2026-12-01: fields the build's mapping writes at their elements were counted as Data).
+        final Map<String, Object> latest = builds.latestMapping(calling.context(), calling.build()).orElse(null);
+        final Map<String, Object> judged = CatalogueCheck.Drafted.writesFields(latest)
+                ? latest
+                : JsonValues.mapOrEmpty(read.draft().get("mapping"));
+        return CatalogueCheck.check(catalogue, read.sample(), schema, CatalogueCheck.Drafted.of(judged)
+                .withChangeSides(ChangeSides.kept(buildRecords.get(), calling.build())).withDropsOf(latest));
     }
 
     // The full listing (the catalogue and its check, in full) saved to the session's workspace: its path, or empty

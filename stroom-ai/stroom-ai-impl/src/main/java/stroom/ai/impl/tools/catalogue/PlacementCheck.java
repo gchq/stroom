@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.Typing;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.VendorCode;
 import stroom.ai.impl.tools.generation.Condition;
+import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.ListItems;
 import stroom.ai.impl.tools.generation.MappingError;
@@ -315,8 +316,16 @@ final class PlacementCheck {
 
     // The paths, from the root, the draft's own rule taking most of the records writes.
     private List<String> draftedFromRoot(final BitSet recognised) {
+        final CatalogueCheck.Drafted.Rule rule = draftedRule(recognised);
+        return rule == null
+                ? List.of()
+                : rule.paths();
+    }
+
+    // The draft's own rule taking most of the records (each record the first rule's that takes it), or null.
+    private CatalogueCheck.Drafted.Rule draftedRule(final BitSet recognised) {
         if (rules.isEmpty() || recognised.isEmpty()) {
-            return List.of();
+            return null;
         }
         if (byRule == null) {
             byRule = rules.stream().map(rule -> recognises.apply(rule.when())).toList();
@@ -337,8 +346,8 @@ final class PlacementCheck {
             }
         }
         return best < 0
-                ? List.of()
-                : rules.get(best).paths();
+                ? null
+                : rules.get(best);
     }
 
     // --------------------------------------------------------------------------------
@@ -1283,6 +1292,13 @@ final class PlacementCheck {
                 typed.add(placement.change().get("list") + " (" + placement.change().get("name") + ")");
             }
         });
+        // What the rule its translation starts from writes at elements of their own: the build's mapping's, else
+        // the draft's.
+        final CatalogueCheck.Drafted.Rule rule = draftedRule(recognised);
+        if (rule != null) {
+            typed.addAll(rule.typed());
+            placedOnly.addAll(rule.typed());
+        }
         if (NullSafe.isNonBlankString(type.actor())) {
             typed.add(type.actor());
         }
@@ -1293,10 +1309,11 @@ final class PlacementCheck {
         final Set<String> codes = new HashSet<>();
         type.recognisedBy().forEach(way -> codes.addAll(VendorCode.fields(way, catalogue)));
         final Set<String> names = index.fieldNames();
+        final Set<String> sources = readInParts();
         final Set<String> data = new LinkedHashSet<>();
         for (final String name : names) {
             if (typed.contains(name) && (!codes.contains(name) || placedOnly.contains(name)) || common.contains(name)
-                || parent(name, names)) {
+                || parent(name, names) || sources.contains(name)) {
                 continue;
             }
             if (filled(name, recognised) > 0) {
@@ -1315,6 +1332,20 @@ final class PlacementCheck {
                 : new CouldType(dataFields(data, codes, recognised), homes(detail, written, sourceWritten),
                         arraysOfObjects(type, detail, data, codes, recognised));
         return new Typing(typedCount, data.size(), fill, note, couldType);
+    }
+
+    // The fields whose text the reading's extractions read into fields of their own: their parts (the text left
+    // over among them) are the fields, so the text itself is no Data field (external test note 6, 2026-12-01: a body
+    // read by an extraction was counted as Data beside its parts). JSON and XML a field holds are passed over as
+    // parents of their keys.
+    private Set<String> readInParts() {
+        final TranslationMapping reading = index.sample().reading();
+        final Set<String> out = new HashSet<>();
+        NullSafe.list(reading.extract()).stream()
+                .map(Extraction::field)
+                .filter(Objects::nonNull)
+                .forEach(out::add);
+        return out;
     }
 
     // The fields kept as Data, but the vendor codes recognising the type (Data keeps those by design): those most

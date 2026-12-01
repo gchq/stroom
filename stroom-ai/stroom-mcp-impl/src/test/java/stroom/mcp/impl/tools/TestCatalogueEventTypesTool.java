@@ -355,6 +355,38 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void theChecksJudgeTheBuildsLatestMappingNotAFreshDraft() {
+        // Root cause D (2026-12-01): the typing judged a fresh draft, so fields the build's own mapping writes at
+        // elements of their own were counted as Data.
+        Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", sample().replace("object=rec-99", "object=rec-99 table=orders reason=retention "
+                                                                     + "rows=40 owner=al days=90")), List.of()));
+        final Map<String, Object> fresh = map(map(map(propose(List.of(type("Delete-Records", "Delete", "low",
+                "purge"))).get("check")).get("typing")).get("Delete-Records"));
+        Mockito.when(builds.latestMapping(Mockito.any(), Mockito.eq(BUILD))).thenReturn(Optional.of(Map.of(
+                "input", "data_splitter", "common", List.of(Map.of("path", "EventTime/TimeCreated", "field", "time"),
+                        Map.of("path", "EventSource/User/Id", "field", "user"),
+                        Map.of("path", "EventSource/Device/HostName", "field", "host"),
+                        Map.of("path", "EventSource/Client/IPAddress", "field", "src"),
+                        Map.of("path", "EventDetail/Classification/Text", "field", "level")),
+                "events", List.of(Map.of("name", "purge", "when", List.of(Map.of("field",
+                        "action", "equals", "purge")), "fields", List.of(
+                        Map.of("path", "EventDetail/TypeId", "value", "Delete-Records"),
+                        Map.of("path", "EventDetail/Delete/Document/Title", "field", "table"),
+                        Map.of("path", "EventDetail/Delete/Document/Description", "field", "reason"),
+                        Map.of("path", "EventSource/User/Name", "field", "owner"),
+                        Map.of("path", "EventDetail/Delete/Data", "data_name", "days", "field", "days")))))));
+
+        final Map<String, Object> built = map(map(map(propose(List.of(type("Delete-Records", "Delete", "low",
+                "purge"))).get("check")).get("typing")).get("Delete-Records"));
+
+        assertThat(fresh.get("data")).as("the fresh draft's").isNotEqualTo(built.get("data"));
+        // table, reason and owner typed by the build's rule; days still Data.
+        assertThat(List.of(built.get("typed"), built.get("data"))).as("fresh: " + fresh).isEqualTo(List.of(
+                ((Number) fresh.get("typed")).intValue() + 3, ((Number) fresh.get("data")).intValue() - 3));
+    }
+
+    @Test
     void aSetLeavingAnElementTheSchemaRequiresEmptyIsNotPutToTheUserUntilPlaced() {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 withKeys(type("Delete-Records", "Delete", "low", "purge"), "placements", List.of())));

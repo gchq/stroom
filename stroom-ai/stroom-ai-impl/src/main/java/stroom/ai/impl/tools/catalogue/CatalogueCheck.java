@@ -1451,6 +1451,7 @@ public final class CatalogueCheck {
                 }
                 JsonValues.strings(entry.get("any_of")).forEach(fields::add);
             }
+            final List<String> heldJson = JsonValues.strings(json.get("json_fields"));
             final List<Rule> rules = new ArrayList<>();
             for (final Map<String, Object> rule : JsonValues.maps(json.get("events"))) {
                 final List<Map<String, Object>> when = JsonValues.maps(rule.get("when"));
@@ -1459,15 +1460,36 @@ public final class CatalogueCheck {
                 }
                 try {
                     final List<Condition> conditions = when.stream().map(Condition::fromJson).toList();
-                    final List<String> paths = JsonValues.maps(rule.get("fields")).stream()
-                            .map(entry -> ToolText.strip(String.valueOf(entry.get("path")), "/"))
-                            .toList();
-                    rules.add(new Rule(conditions, paths));
+                    final List<String> paths = new ArrayList<>();
+                    final Set<String> typed = new LinkedHashSet<>();
+                    for (final Map<String, Object> entry : JsonValues.maps(rule.get("fields"))) {
+                        final String path = ToolText.strip(String.valueOf(entry.get("path")), "/");
+                        paths.add(path);
+                        if (!isData(path)) {
+                            typed.addAll(new Placement(entry).reads(heldJson));
+                        }
+                    }
+                    rules.add(new Rule(conditions, paths, typed));
                 } catch (final IllegalArgumentException e) {
                     // A rule whose conditions don't read takes no records here.
                 }
             }
             return new Drafted(fields, user, commonPaths, rules, Map.of(), dropsOf(json));
+        }
+
+        /// @param mapping A mapping (JSON), or null.
+        /// @return Whether it writes fields of the records: a common entry or an events rule's entry reading one
+        /// (the build's own mapping the catalogue's checks then judge, not a fresh draft's).
+        public static boolean writesFields(final Map<String, Object> mapping) {
+            final Map<String, Object> json = NullSafe.map(mapping);
+            final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(json.get("common")));
+            JsonValues.maps(json.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+            return entries.stream().anyMatch(entry -> !new Placement(entry).reads().isEmpty());
+        }
+
+        // Whether an entry's path is Data: the Data element itself, at any depth.
+        private static boolean isData(final String path) {
+            return "Data".equals(path) || path.endsWith("/Data");
         }
 
 
@@ -1478,12 +1500,16 @@ public final class CatalogueCheck {
         ///
         /// @param when  Its conditions.
         /// @param paths The paths its fields write, below Event.
-        public record Rule(List<Condition> when, List<String> paths) {
+        /// @param typed The fields its entries read into elements other than Data: typed by the rule an event type's
+        ///              translation starts from (TestRepro1201A, 2026-12-01: extracted fields the rule wrote at their
+        ///              elements were counted as Data).
+        public record Rule(List<Condition> when, List<String> paths, Set<String> typed) {
 
-            /// Copies the lists.
+            /// Copies the parts.
             public Rule {
                 when = List.copyOf(when);
                 paths = List.copyOf(paths);
+                typed = Set.copyOf(Objects.requireNonNullElse(typed, Set.of()));
             }
         }
 
