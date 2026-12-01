@@ -7248,20 +7248,33 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   * It stays read-only although it records the chosen version, System Name and Environment in the build's record
     (`BuildRecords.rememberSystem`): that record is the tools' own bookkeeping. The System Name and Environment are
     kept there because, in the chat 163 review, the user answered Test and a later draft was sent Prod.
-  * Bodies of `Key value` parts separated by ` - ` (`DraftMapping.pairsIn`, Pairs style `dashed`, keys such as
-    `Group(s)` with their brackets escaped) are read as pairs where a text holds at least two spaced dashes and more
-    such keys than `Key: value` keys (Secret Server's colon pairs hold a dash in a value: `Secret: Firewall - Edge
-    Admin`); a key whose value is quoted is read to its closing quote (`dashed_quoted`), so a dash inside it is kept
-    (`Group(s) "Staff - North"`), the others to the next spaced dash. Covered by a golden draft case (`netscaler
-    sslvpn dashed pairs`) and through Stroom (`TestE2eDashedPairs`). A quote is a quoted value only where its closing
-  quote is followed by a spaced dash or the end (an unclosed quote is read as `dashed`), and `pairExtracts` falls back
-  to `dashed` where the quoted regex reads a value empty or past another key. A pairs value that is a list
-  (`rcpt=a@x,b@x;c@x`, items without `=`) is the `listed` style, chosen over `equals` where any value is a list. A text
-  whose pairs are all its record's fields already (the splitter's key=value body) isn't read again, and a key a line
-  gives more than once gets `repeat: true` on its Data entry. A key after the header's ` : ` rather than a
-    dash (`Context`) isn't read. A `key = value` with spaces round the `=` (`spaced_equals`: `(cpu = 99, threshold =
-    90)`, NetScaler's SNMP traps) is read only in a text that holds pairs by its other styles, so SQL's `SET a = 1
-    WHERE id = 2` in a message isn't taken for pairs.
+  * Pairs in text are read by one reader (`PairScanner`, 2026-12-02; root cause B: some twelve readers disagreed),
+    for the draft, the sample check and the survey's shapes, each pair read by one of `Pairs`' regexes, which the
+    generator writes (checked in Java and XPath, `TestPairScanner`). A text is read as spans: a key (one word; one to
+    four words after the start, a separator or a bracket), `=`, ` = ` or `: `, then its value: quoted (escapes kept),
+    `[bracketed]`, or to its style's end. Items are parted by white space, `,` `;` `|` `&`, a tab, ` - ` or ` : `;
+    `[..]` `(..)` `{..}` `<..>` enclose pairs (`[Remote ip = ..]`, `{a=1,b=2}`), one holding none is a tag. A list of
+    `key=` pairs parted by `;`, `,` or a tab has each value read to it, spaces and all (`semicolons`, `commas`,
+    `tabs`); pairs joined by `&` or `|` with no white space (a query string) are `ampersands` and `pipes`. A text of
+    `Key value` parts between spaced dashes (more of them than `Key: value` parts) is `dashed`/`dashed_quoted`, a
+    dash with no space before it (`SessionId: 8- User x`) parts them too and what comes before a spaced colon is a
+    header. Markup (HTML attributes, XML in text) and JSON objects are no pairs. A field is read for pairs where
+    half its values hold two or more pairs whose shape says so (written with `=`, quoted, bracketed, enclosed,
+    dashed, or bounded by separators: `SET a = 1 WHERE b = 2` isn't); each key gets the style whose regex reads its
+    values as the reader did in most of them; a quoted value's own pairs are read where most values giving its key
+    hold them (auditd's `msg='op=.. res=..'`, not a subject's `ref=1 status=paid`). Keys keep their spelling as field
+    names (`SHA256`, `Source_IP`; decision 11) and as Data Names (`Remote.Port`, `Remote ip`). `pairExtracts` gives
+    the coverage (the share of the text read) and examples of what is left; the note says them, and keys no style
+    reads as written. Left to the model, said as left over: a run-on unquoted value (`msg=a b c`), `=>`/`->`, `k:v`
+    with no space, JSON in the middle of words, deeper nesting. A text whose pairs are all its record's fields
+    already (the splitter's key=value body) isn't read again, and a key a line gives more than once gets `repeat:
+    true` on its Data entry.
+  * A text read into parts is never mapped whole (decision 15): its prose before its first pair is
+    `<field>.text` (an extract over the first pairs' keys), which the Description home takes for a message; with no
+    prose left, no raw text is a Description, and the catalogue translation's Description falls back to the event
+    type's own description. Words then JSON (`Session launched {..}`, user note 3) are read out as `<field>.text`
+    (where prose) and `<field>.json` (in `json_fields`). A field of long renderings of many lines (most values 3
+    lines or more and 200 characters or more: Windows' rendered Message) is no Description; a short one-line one is.
 
 ### `build_translation_xslt`
 
@@ -7558,6 +7571,14 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   none and no scope; a name whose mode is the common module's; a later group whose feed's common module can't be
   found; a new group saved with no form and no `own_output_feed`; a promoted group's change with no form and no `pipeline`; a module that doesn't generate.
 * **Notes**:
+  * **A text written whole beside its parts** (`WrittenWhole`, 2026-12-02; decision 15, user note 3): a warning,
+    never a problem, when a rule (or the common entries, said once as `[common]`) writes a text as it is beside two or
+    more of its parts read out of it (the names its extractions give, theirs in turn, and the keys of those held as
+    JSON or XML), naming them: write only the prose they leave over, or leave the text out.
+  * **The text a field's pairs leave unread** (`LocalCheck.checkLeftOver`, 2026-12-02): the sample check warns, for a
+    text read by a pairs regex and not written whole, of what none of its extractions' matches cover (separators
+    and brackets between pairs aside), in how many records and with examples: nothing reads it, so it is in no
+    event.
   * **The same input written twice** (`WrittenTwice`, 2026-11-21): a warning, never a problem, when one rule writes
     the same input (the same entry but for its path, data_name and data_parent, read in the same groups' for_each)
     to two places as Data and Data, or as Data and an element, naming the rule, the input, both places
