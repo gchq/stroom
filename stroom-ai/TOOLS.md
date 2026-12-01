@@ -9200,9 +9200,12 @@ the user is away from (nothing needing agreement is done unattended).
   translation step is `done` and `next` is the pipeline (seen in an end-to-end run: the XSLT was saved, the plan still
   said to choose the work, `stream_meta`, and never reached the pipeline).
 * **Events freshness (decided by the user, 2026-12-01).** An Events stream is current when made after its
-  pipeline's last code change (`EventsFreshness.codeChange`: the latest save of the documents its code fingerprint
-  covers, the pipeline itself, and every XSLT their imports and includes pull in, `ImportClosure`); only a build's
-  pipelines are judged. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
+  pipeline's code last changed (`EventsFreshness.codeChange`: the code of the documents its code fingerprint covers,
+  the pipeline's own elements and properties, and every XSLT their imports and includes pull in, `ImportClosure`);
+  only a build's pipelines are judged. A save that changes no code (a description, the version history comment, a
+  source notes link) is no change: the code's digest is kept in the pipeline's record entry with the time it was
+  first seen (`code_since`), dated by the latest save when new or changed, and taken when the pipeline is processed
+  (create_processor_filter, reprocess_streams), so a later description-only write leaves its Events current. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
   ones, with `staleRaw` (the raw streams whose Events are older and not made anew since); `processed` is to do while
   any are, its call `reprocess_streams` over them (`processed:stale`), then check_events, then the documentation. A
   documented translation stepped again is told to reprocess and check before updating its documentation
