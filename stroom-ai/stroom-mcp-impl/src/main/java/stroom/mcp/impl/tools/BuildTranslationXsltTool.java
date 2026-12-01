@@ -35,6 +35,7 @@ import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.WrittenFieldNameNotes;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.CutHeldDrops;
 import stroom.ai.impl.tools.draft.CutSourceTypes;
@@ -1213,6 +1214,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         b.lost = (List<ConfirmedEventTypes.Lost>) check.remove(MappingSampleCheck.CONFIRMED_LOST);
         b.contradictions = (List<String>) check.remove(MappingSampleCheck.CATALOGUE_CONTRADICTIONS);
         b.lost.forEach(one -> warnings.add(lostWarning(one)));
+        // A Data field whose name names another action element, added since the catalogue perhaps: worth a look,
+        // for the agent (decided by the user, 2026-12-02).
+        WrittenFieldNameNotes.notes(mapping, b.schema, NullSafe.get(b.earlierCheck,
+                        MappingSampleCheck.Earlier::checked), SourceNotes.catalogue(notes))
+                .forEach(note -> warnings.add("worth a look: " + note));
         b.qualified = (List<LocalCheck.QualifiedIds>) check.remove(MappingSampleCheck.DOMAIN_QUALIFIED);
         b.placeholders = (List<Placeholders.Found>) check.remove(MappingSampleCheck.PLACEHOLDERS);
         // What the sample's records all fill is no longer said to be maybe left out (seen in chat 185: the agent

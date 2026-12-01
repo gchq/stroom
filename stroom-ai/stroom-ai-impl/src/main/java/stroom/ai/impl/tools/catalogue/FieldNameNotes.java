@@ -90,6 +90,36 @@ final class FieldNameNotes {
                        final Predicate<String> wordy) {
         final List<String> steps = ToolText.split(ToolText.strip(detail, "/"), "/");
         final Map<String, String> others = otherActions(steps);
+        final Set<String> out = new LinkedHashSet<>(dataFieldNotes(detail, dataFields, wordy));
+        for (final Way way : type.recognisedBy()) {
+            for (final Condition condition : way.when()) {
+                for (final String value : values(condition)) {
+                    FieldMatches.words(value).stream()
+                            .map(others::get)
+                            .filter(Objects::nonNull)
+                            .findFirst()
+                            .ifPresent(other -> out.add("its condition on " + NullSafe.string(condition.field())
+                                                        + " tests '" + value + "', named with " + other + ", an "
+                                                        + "action element of its own, but its records are written "
+                                                        + "as " + detail + ": worth a look"));
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /// The notes on Data fields alone: a word of a field's name that is another action element's name, or that
+    /// names a child of its own action element few action elements have.
+    ///
+    /// @param detail     The action element the fields are written under (`View`, `Network/Permit`).
+    /// @param dataFields The Data fields.
+    /// @param wordy      Whether a field's values hold words (not only numbers or true/false).
+    /// @return Each note, in words; none when nothing is worth a look.
+    List<String> dataFieldNotes(final String detail,
+                                final Collection<String> dataFields,
+                                final Predicate<String> wordy) {
+        final List<String> steps = ToolText.split(ToolText.strip(detail, "/"), "/");
+        final Map<String, String> others = otherActions(steps);
         final Set<String> out = new LinkedHashSet<>();
         for (final String field : dataFields) {
             if (!wordy.test(field)) {
@@ -106,20 +136,6 @@ final class FieldNameNotes {
             childNamed(steps, words).ifPresent(child -> out.add("its Data field " + field + " is named like "
                                                                 + detail + "/" + child + ": worth a look whether "
                                                                 + "that element means it"));
-        }
-        for (final Way way : type.recognisedBy()) {
-            for (final Condition condition : way.when()) {
-                for (final String value : values(condition)) {
-                    FieldMatches.words(value).stream()
-                            .map(others::get)
-                            .filter(Objects::nonNull)
-                            .findFirst()
-                            .ifPresent(other -> out.add("its condition on " + NullSafe.string(condition.field())
-                                                        + " tests '" + value + "', named with " + other + ", an "
-                                                        + "action element of its own, but its records are written "
-                                                        + "as " + detail + ": worth a look"));
-                }
-            }
         }
         return List.copyOf(out);
     }

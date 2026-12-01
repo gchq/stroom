@@ -714,6 +714,47 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aDataFieldNamedWithAnotherActionElementIsWorthALookForTheAgentAtTheSave() {
+        // Decided by the user (2026-12-02): a field added after the catalogue, named with another action element
+        // (a SearchString on a View), is noted at the save, never refused.
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", viewing("SearchString"), "build",
+                "acme-v1", "name", "N", "sample", VIEWS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(JsonValues.strings(saved.get("warnings"))).anySatisfy(warning -> assertThat(warning)
+                .startsWith("worth a look: rule 'view': its Data field SearchString is named with Search"));
+    }
+
+    @Test
+    void aDataFieldOfNumbersOrNamedWithNoOtherElementIsNotNotedAtTheSave() {
+        for (final String field : List.of("port", "host")) {
+            final Map<String, Object> saved = world.call(tool, Map.of("mapping", viewing(field), "build",
+                    "acme-v1", "name", "N-" + field, "sample", VIEWS));
+            assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+            assertThat(ToolJson.dumps(saved.get("warnings"))).as(field).doesNotContain("worth a look: rule");
+        }
+    }
+
+    // Views of a page, each with a search string and a port.
+    private static final String VIEWS = """
+            time,action,user,host,port,SearchString
+            2026-09-28T10:00:00.000Z,view,alice,ws01,443,invoices
+            2026-09-28T10:01:00.000Z,view,bob,ws02,443,payroll 2026
+            """;
+
+    // TranslationWorld.MAPPING's common fields, and one rule writing a View with the field as Data.
+    private static Map<String, Object> viewing(final String field) {
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        mapping.put("events", List.of(JsonUtil.readValue("""
+                {"name": "view", "when": [{"field": "action", "equals": "view"}],
+                 "fields": [{"path": "EventDetail/TypeId", "value": "View"},
+                            {"path": "EventDetail/View/Resource/URL", "value": "https://portal"},
+                            {"path": "EventDetail/View/Data", "data_name": "%s", "field": "%s"}]}"""
+                .formatted(field, field), Map.class)));
+        return mapping;
+    }
+
+    @Test
     void aSaveByUuidAloneIsCheckedAgainstTheBuildsCatalogueAsASaveByBuildIs() {
         // Found profiling: a save naming only the XSLT's uuid read no catalogue (the notes were looked up by the
         // call's build, which it doesn't give), so a confirmed event type translated otherwise was saved unsaid.
