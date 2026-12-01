@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.validation.EventChecks;
 import stroom.ai.impl.tools.validation.EventStreams;
@@ -28,6 +29,9 @@ import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
+import stroom.processor.shared.ProcessorFilter;
+import stroom.processor.shared.QueryData;
+import stroom.query.api.ExpressionOperator;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
@@ -204,6 +208,57 @@ class TestCheckEventsTool {
         valid(true, SYSTEM_ID);
         call(Map.of("stream_ids", List.of(42)));
         assertThat(world.records().checkFailed(P)).isEmpty();
+    }
+
+    @Test
+    void aFailedCheckNamesTheIndexingFiltersStillReadingThePipelinesEventsAndStopsNone() {
+        // Decided by the user (2026-12-02; L-03 in a review): the hold stops new indexing filters and reprocessing
+        // only. An enabled indexing filter reading the pipeline's Events by what they are keeps indexing them, so
+        // the reply names it, and says so, rather than saying indexing is refused; it is never disabled.
+        inBuildWithCode(5_000L);
+        streamsFrom(P.getUuid());
+        valid(false, SYSTEM_ID);
+        final DocRef index = new DocRef(PipelineDoc.TYPE, "ix", "Acme-Index");
+        PipelineLayers.given(world.pipelineService, index.getUuid(), PipelineLayers.of(PipelineLayers.layer(
+                index.getUuid()).chain("xsltFilter", "XSLTFilter", "elasticIndexingFilter", "ElasticIndexingFilter")));
+        world.inBuild("acme-v1", PipelineDoc.TYPE, index.getName(), index.getUuid());
+        final ProcessorFilterAccess access = Mockito.mock(ProcessorFilterAccess.class);
+        final ExpressionOperator byPipeline = ProcessorFilterWrites.allOf(List.of(
+                ProcessorFilterWrites.term("Type", "Events"), ProcessorFilterWrites.pipelineTerm(P)));
+        final List<ProcessorFilter> filters = List.of(
+                filter(31, true, byPipeline),
+                filter(32, true, ProcessorFilterWrites.allOf(List.of(ProcessorFilterWrites.anyOf(List.of(42L)),
+                        ProcessorFilterWrites.pipelineTerm(P)))),
+                filter(33, false, byPipeline));
+        Mockito.when(access.filtersOf(any())).thenAnswer(inv -> index.getUuid().equals(
+                ((DocRef) inv.getArgument(0)).getUuid())
+                ? new ProcessorFilterAccess.Filters(filters, null)
+                : new ProcessorFilterAccess.Filters(List.of(), null));
+        final IndexingHolds holds = new IndexingHolds(world.records(), streamReader, world.documentAccess,
+                world.guard(), world.pipelineShapes);
+        holds.setFilterAccess(access);
+        tool.setHolds(() -> holds);
+
+        final Map<String, Object> failed = call(Map.of("stream_ids", List.of(42)));
+
+        assertThat(String.valueOf(failed.get("indexing_held"))).startsWith("New indexing of the Events of 'Acme' "
+                                                                           + "(create_processor_filter, "
+                                                                           + "reprocess_streams of an indexing "
+                                                                           + "pipeline) is refused");
+        assertThat(String.valueOf(failed.get("indexing_running")))
+                .isEqualTo("Enabled filter 31 of 'Acme-Index' reads these Events by their pipeline, not by stream "
+                           + "id, and keeps indexing them as they are written, these failing ones too: the hold "
+                           + "above stops new filters and reprocessing only.");
+        assertThat(filters).allSatisfy(filter -> assertThat(filter.isEnabled()).isEqualTo(filter.getId() != 33));
+
+        // None running: nothing said of it.
+        Mockito.doReturn(new ProcessorFilterAccess.Filters(List.of(), null)).when(access).filtersOf(any());
+        assertThat(call(Map.of("stream_ids", List.of(42)))).doesNotContainKey("indexing_running");
+    }
+
+    private static ProcessorFilter filter(final int id, final boolean enabled, final ExpressionOperator expression) {
+        return ProcessorFilter.builder().id(id).pipelineUuid("ix").enabled(enabled)
+                .queryData(QueryData.builder().expression(expression).build()).build();
     }
 
     @Test

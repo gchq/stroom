@@ -321,7 +321,7 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                 ProcessorFilterWrites.DEFAULT_PRIORITY, maxTasks, null, true);
         final Map<String, Object> result = result(created, pipeline, streamIds, maxTasks, true);
         result.put("hint", "wait_for_processing with filter_id=" + created.getId() + " so only this run's outputs "
-                           + "count." + reindexHint(verified));
+                           + "count." + reindexHint(verified, runningIndexing(ref)));
         return plan.nextFor(context, ref, result);
     }
 
@@ -335,11 +335,34 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         }
     }
 
+    // The build's enabled indexing filters reading this pipeline's Events by what they are, not stream ids; none
+    // when they can't be read.
+    private List<String> runningIndexing(final DocRef ref) {
+        try {
+            return holdsProvider == null
+                    ? List.of()
+                    : holdsProvider.get().runningIndexing(ref);
+        } catch (final RuntimeException e) {
+            return List.of();
+        }
+    }
+
     // An Events reprocess leaves a verified index without the new Events (seen in testing: the plan still said
     // indexed, over an index of the Events the reprocess replaced), and its documents of the replaced Events out of
     // every search: a search looks up each hit's stream, and the reprocess deletes the Events it replaces (seen in
-    // testing: the agent didn't know why a search of the index found nothing after a reprocess).
-    private static String reindexHint(final List<String> verified) {
+    // testing: the agent didn't know why a search of the index found nothing after a reprocess). An indexing filter
+    // reading this pipeline's Events by what they are (made before a build's indexing took stream ids only) indexes
+    // the new Events itself as they are written: the hint then says so, rather than to index them (L-06 in a review,
+    // 2026-12-02).
+    private static String reindexHint(final List<String> verified, final List<String> running) {
+        if (!running.isEmpty()) {
+            return " Enabled " + String.join(", ", running) + " " + (running.size() == 1
+                    ? "reads"
+                    : "read") + " this pipeline's Events by their pipeline, not by stream id, so the new Events "
+                   + "are indexed as they are written, with no create_processor_filter for them. The index also "
+                   + "keeps the documents of the Events this replaces; searches don't show those, as a search looks "
+                   + "up each hit's stream and reprocessing deletes the Events it replaces.";
+        }
         if (verified.isEmpty()) {
             return "";
         }

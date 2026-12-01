@@ -110,6 +110,44 @@ class TestReprocessStreamsTool {
     }
 
     @Test
+    void reprocessingEventsAnIndexingFilterReadsByTheirPipelineSaysItIndexesTheNewOnes() {
+        // L-06 in a review (2026-12-02): an indexing filter reading the events pipeline's Events by their pipeline
+        // (made before a build's indexing took stream ids only) indexes the new Events as they are written; the
+        // hint said to index them with create_processor_filter, dropping the index first, which would have dropped
+        // what that filter indexed too.
+        w.pipeline(EV, true, null);
+        w.translation("ev");
+        w.buildFeed("ACME");
+        w.steppedClean(EV);
+        w.stream(4, "ACME", "Raw Events", null, null);
+        w.output(4, 6, "Events", "ev", 3);
+        w.idFilter("ev", 3, 4);
+        w.pipeline(P1, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n"
+                                                                                + "{}")));
+        w.elastic("p1");
+        w.steppedClean(P1);
+        w.filter("p1", 31, true, ProcessorFilterWrites.allOf(List.of(
+                ProcessorFilterWrites.term("Type", "Events"), ProcessorFilterWrites.pipelineTerm(EV))),
+                ProcessingWorld.FEED_MADE);
+        w.world.records().recordPassed(P1, BuildRecords.VERIFIED, null, null);
+        final IndexingHolds holds = new IndexingHolds(w.world.records(), w.feeds.streamReader,
+                w.world.documentAccess, w.world.guard(), w.world.pipelineShapes);
+        holds.setFilterAccess(w.processorFilterAccess);
+        final ReprocessStreamsTool tool = w.reprocessTool();
+        tool.setHolds(() -> holds);
+
+        final ToolResult result = tool.execute(BuildToolCalls.call(ReprocessStreamsTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "ev", "stream_ids", List.of(4)))),
+                BuildToolCalls.user(Map.of("value", true)).context());
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        assertThat(String.valueOf(ProcessingWorld.json(result).get("hint")))
+                .contains("Enabled filter 31 of 'Acme' reads this pipeline's Events by their pipeline",
+                        "the new Events are indexed as they are written, with no create_processor_filter for them")
+                .doesNotContain("create_processor_filter on the indexing pipeline with the new Events stream ids");
+    }
+
+    @Test
     void reprocessingWithNoVerifiedIndexSaysNothingOfIndexing() {
         translationInBuild();
         w.idFilter("p1", 3, 5);

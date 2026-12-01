@@ -24,7 +24,6 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
-import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.validation.EventChecks;
@@ -80,6 +79,9 @@ class CheckEventsTool extends AbstractBuiltInTool {
     private Provider<FeedCoverage> coverageProvider;
     // Tells Events made before their pipeline's code last changed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
+    // Names the indexing filters still running on a failed pipeline's Events; none in tests that make the tool
+    // themselves.
+    private Provider<IndexingHolds> holdsProvider;
 
     /// @param eventChecks    Validates events against the schemas this Stroom holds.
     /// @param eventStreams   Reads the events of streams.
@@ -121,6 +123,15 @@ class CheckEventsTool extends AbstractBuiltInTool {
     @Inject
     void setFreshness(final Provider<EventsFreshness> freshness) {
         this.freshnessProvider = freshness;
+    }
+
+    /// Where the indexing filters still reading a pipeline's Events are found (set by injection; none in tests that
+    /// make the tool themselves).
+    ///
+    /// @param holds Names the enabled indexing filters reading a pipeline's Events.
+    @Inject
+    void setHolds(final Provider<IndexingHolds> holds) {
+        this.holdsProvider = holds;
     }
 
     @Override
@@ -275,18 +286,34 @@ class CheckEventsTool extends AbstractBuiltInTool {
             coverageProvider.get().ofStreams(streamIds, records).ifPresent(found -> result.put(BY_FEED, found));
         }
         if (!Boolean.TRUE.equals(result.get("ok"))) {
-            // Indexing these Events is refused until a check of this code passes (decided by the user, 2026-12-01).
+            // New indexing of these Events is refused until a check of this code passes (decided by the user,
+            // 2026-12-01); an indexing filter already running on them is named, never stopped (2026-12-02).
             final List<String> held = new ArrayList<>();
+            final List<String> running = new ArrayList<>();
             for (final DocRef pipeline : writers(streamIds)) {
                 if (buildRecords.recordCheckFailed(pipeline, streamIds)) {
                     held.add(pipeline.getName());
+                    if (holdsProvider != null) {
+                        running.addAll(holdsProvider.get().runningIndexing(pipeline));
+                    }
                 }
             }
             if (!held.isEmpty()) {
-                result.put("indexing_held", "Indexing the Events of " + ToolText.list(held.stream()
-                        .map(name -> "'" + name + "'").toList()) + " is refused until check_events passes for "
+                result.put("indexing_held", "New indexing of the Events of " + String.join(", ", held.stream()
+                        .map(name -> "'" + name + "'").toList()) + " (create_processor_filter, reprocess_streams "
+                                            + "of an indexing pipeline) is refused until check_events passes for "
                                             + "them: fix the translation, step it clean, reprocess_streams, then "
                                             + "check_events over the new Events.");
+            }
+            if (!running.isEmpty()) {
+                result.put("indexing_running", "Enabled " + String.join(", ", running) + " "
+                                               + (running.size() == 1
+                        ? "reads"
+                        : "read") + " these Events by their pipeline, not by stream id, and "
+                                               + (running.size() == 1
+                        ? "keeps"
+                        : "keep") + " indexing them as they are written, these failing ones too: the hold "
+                                               + "above stops new filters and reprocessing only.");
             }
         }
         if (Boolean.TRUE.equals(result.get("ok"))) {

@@ -18,11 +18,14 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.processor.shared.ProcessorFilter;
+import stroom.query.api.ExpressionOperator;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -46,6 +49,8 @@ class IndexingHolds {
     private final DocumentAccess documentAccess;
     private final WriteGuard guard;
     private final PipelineShapes pipelineShapes;
+    // Lists the build's indexing pipelines' filters; none in tests that make this themselves.
+    private ProcessorFilterAccess filterAccess;
 
     /// @param buildRecords   Keeps the failed checks.
     /// @param streamReader   Finds the pipeline that wrote each Events stream.
@@ -63,6 +68,54 @@ class IndexingHolds {
         this.documentAccess = documentAccess;
         this.guard = guard;
         this.pipelineShapes = pipelineShapes;
+    }
+
+    /// @param filterAccess Lists a pipeline's processor filters as the user, for the indexing filters still running.
+    @Inject
+    void setFilterAccess(final ProcessorFilterAccess filterAccess) {
+        this.filterAccess = filterAccess;
+    }
+
+    /// The enabled filters of the build's indexing pipelines that read an events pipeline's Events by what they are
+    /// (its Pipeline condition, not stream ids): each indexes the Events the pipeline writes as they are written,
+    /// whatever check_events said of them. A hold ([#held]) refuses new filters and reprocessing only; these are
+    /// named, never disabled (decided by the user, 2026-12-02).
+    ///
+    /// @param eventsPipeline An events pipeline of a build.
+    /// @return Each such filter, e.g. `filter 31 of 'Acme-Index'`; none outside a build, or when they can't be read.
+    List<String> runningIndexing(final DocRef eventsPipeline) {
+        final String build = guard.buildOf(eventsPipeline).orElse(null);
+        if (filterAccess == null || !NullSafe.isNonBlankString(build)) {
+            return List.of();
+        }
+        final List<String> out = new ArrayList<>();
+        for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
+            if (!PipelineDoc.TYPE.equals(doc.type()) || !indexing(doc.uuid())) {
+                continue;
+            }
+            final DocRef pipeline = new DocRef(PipelineDoc.TYPE, doc.uuid(), doc.name());
+            final ProcessorFilterAccess.Filters filters = filterAccess.filtersOf(pipeline);
+            for (final ProcessorFilter filter : NullSafe.list(filters.filters())) {
+                final ExpressionOperator expression = ProcessorFilterWrites.expressionOf(filter);
+                if (filter.isEnabled()
+                    && ProcessorFilterWrites.selectedIds(expression).isEmpty()
+                    && ProcessorFilterWrites.pipelineUuids(ProcessorFilterWrites.pipelineTerms(expression))
+                            .contains(eventsPipeline.getUuid())) {
+                    out.add("filter " + filter.getId() + " of '" + NullSafe.nonBlankStringElse(doc.name(), doc.uuid())
+                            + "'");
+                }
+            }
+        }
+        return out;
+    }
+
+    // Whether the pipeline indexes; false when it can't be read.
+    private boolean indexing(final String uuid) {
+        try {
+            return "indexing".equals(pipelineShapes.shape(uuid).stage());
+        } catch (final RuntimeException e) {
+            return false;
+        }
     }
 
     /// Why a run of this pipeline is refused, when it is an indexing pipeline and check_events last reported
