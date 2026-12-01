@@ -129,6 +129,7 @@ class TestE2eCoverage extends AbstractE2eTest {
         final long later = upload(FEED, LATER);
         final Map<String, Object> converter = map(agreed("build_data_splitter", args("stream_ids", List.of(first),
                 "save_as", FEED + "-CSV", "build", BUILD)), "saved");
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", MAPPING, "stream_ids",
                 List.of(first), "build", BUILD, "name", FEED + "-Events", "schema_version", VERSION));
         assertThat(built.get("ok")).as("XSLT saved: %s", built.get("problems")).isEqualTo(true);

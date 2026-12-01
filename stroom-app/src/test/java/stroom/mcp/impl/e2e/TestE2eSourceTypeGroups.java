@@ -105,6 +105,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
 
         // The group and its source types are the scope's: none given. The wrapper's entries make the feed's
         // common module; its helpers are made with it.
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> security = agreed("build_translation_xslt", args("build", BUILD, "feeds",
                 List.of(FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping",
                 securityMapping()));
@@ -121,6 +122,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         final String helpersUuid = uuidOf(map(first, "helpers"));
         final String securityUuid = uuidOf(map(first, "xslt"));
         // One source type group a build: another refused, for a later build.
+        surveyAndCatalogue(BUILD);
         assertThat(refusal("build_translation_xslt", args("build", BUILD, "feeds", List.of(FEED), "group",
                 "PEGA integration", "source_types", List.of("PegaIntegration"), "schema_version", VERSION,
                 "stream_ids", List.of(stream), "mapping", integrationMapping())))
@@ -187,6 +189,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 shownAgain.get("review_id"), "group", "PEGA integration"));
 
         // It reuses the feed's common module, promoted beside the feed.
+        surveyAndCatalogue(SECOND_BUILD);
         final Map<String, Object> integration = agreed("build_translation_xslt", args("build", SECOND_BUILD,
                 "feeds", List.of(FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping",
                 integrationMapping()));
@@ -280,6 +283,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
 
         // Built with the draft's System/Name, as the agent sends it.
         final Map<String, Object> mapping = withSystemName(securityMapping(), nameEntry);
+        surveyAndCatalogue(NAMES_BUILD);
         final Map<String, Object> app = agreed("build_translation_xslt", args("build", NAMES_BUILD, "feeds",
                 List.of(NAMES_FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping", mapping));
         dump("build_translation_xslt PEGA app", app);
@@ -318,6 +322,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 "feed", NAMES_FEED));
         json("record_source_types", args("build", NAMES_SECOND_BUILD, "feed", NAMES_FEED, "reviewed",
                 shownAgain.get("review_id"), "group", "PEGA integration"));
+        surveyAndCatalogue(NAMES_SECOND_BUILD);
         final Map<String, Object> integration = agreed("build_translation_xslt", args("build", NAMES_SECOND_BUILD,
                 "feeds", List.of(NAMES_FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping",
                 integrationMapping()));

@@ -97,6 +97,7 @@ class TestE2eFormats extends AbstractE2eTest {
         final Map<String, Object> draft = json("draft_translation_mapping", args("stream_ids", List.of(raw),
                 "source_name", "Acme", "system_name", "Acme", "environment", "Test", "splitter", splitter));
         final Map<String, Object> mapping = decide(map(draft, "mapping"), formatCase);
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", mapping,
                 "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw), "splitter", splitter,
                 "build", build, "name", feed + "-Events"));

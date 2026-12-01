@@ -198,6 +198,7 @@ class TestE2eTranslation extends AbstractE2eTest {
         readBackCopy(fixBuild, csv.feed(), (String) xsltCopy.get("uuid"), (String) copy.get("uuid"),
                 List.of(csv.raw()));
         // The change made in the mapping read back, as the tools say: a save by hand would leave the mapping behind.
+        surveyAndCatalogue(fixBuild);
         final Map<String, Object> remapped = json("build_translation_xslt", args("uuid", xsltCopy.get("uuid"),
                 "build", fixBuild, "stream_ids", List.of(csv.raw()), "change", "Reworded the logon description",
                 "changes", Map.of("events", List.of(Map.of("name", "logon", "fields", List.of(Map.of(

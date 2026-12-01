@@ -184,6 +184,7 @@ class TestE2eContextLookups extends AbstractE2eTest {
         mapping.put("record", "Event");
         mapping.put("common", COMMON);
         mapping.put("events", List.of(rule));
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", mapping,
                 "stream_ids", List.of(stream), "build", build, "name", feed + "-Events", "schema_version", VERSION));
         dump("build_translation_xslt", saved);

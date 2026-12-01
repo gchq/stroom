@@ -728,6 +728,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final String running = uuidOf(copied);
         final String currentXslt = uuidOf(map(rows(registryBeside(folder, feed)).get(firstType), "group_xslt"));
         final String currentCode = readXslt(currentXslt).getData();
+        surveyAndCatalogue(third);
         // The group and its source types are the scope's: none given.
         final Map<String, Object> changed = agreed("build_translation_xslt", args("build", third, "feeds",
                 List.of(feed), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping",

@@ -53,6 +53,7 @@ class TestE2eHostileDocumentation extends AbstractE2eTest {
                         "<PermissionsGranted>");
         createFeed(BUILD, FEED);
         final long raw = upload(FEED, String.join("\n", records) + "\n");
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping(),
                 "stream_ids", List.of(raw), "build", BUILD, "name", FEED + "-Events", "schema_version", VERSION));
         assertThat(built.get("ok")).as("XSLT saved: %s", built.get("problems")).isEqualTo(true);

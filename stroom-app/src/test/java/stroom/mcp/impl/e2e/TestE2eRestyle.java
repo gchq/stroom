@@ -120,6 +120,7 @@ class TestE2eRestyle extends AbstractE2eTest {
         final Map<String, Object> oldStyle = new LinkedHashMap<>(mapping);
         oldStyle.put("style", Map.of("variables", "top", "data_values", "attribute", "data_entries", "guarded",
                 "data_run_min", 99));
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", oldStyle, "stream_ids",
                 raws, "build", BUILD, "name", PIPELINE, "include_xslt", false, "schema_version", VERSION));
         assertThat(built.get("ok")).as("over all %s records: %s", streams.stream().mapToInt(List::size).sum(),

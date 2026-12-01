@@ -144,6 +144,7 @@ class TestE2eSharedXslt extends AbstractE2eTest {
         createFeed(build, feed);
         final long raw = upload(feed, CSV_SAMPLE, Map.of("MyHostName", "collector-01",
                 "GUID", "guid-e2e"));
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", mapping, "build", build,
                 "name", feed + "-Events", "include_xslt", true, "schema_version", VERSION));
         assertThat(saved.get("ok")).as("saved: %s", saved.get("problems")).isEqualTo(true);

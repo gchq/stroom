@@ -77,6 +77,7 @@ class TestE2eSharedTemplates extends AbstractE2eTest {
         assertThat(String.valueOf(draft.get("notes"))).contains("2 existing pipelines", "sourceDevice",
                 "so this mapping calls it too (shared)");
 
+        surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping, "stream_ids",
                 List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION));
         assertThat(built.get("ok")).as("generated: %s", built.get("problems")).isEqualTo(true);

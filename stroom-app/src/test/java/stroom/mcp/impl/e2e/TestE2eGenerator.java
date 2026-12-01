@@ -137,6 +137,7 @@ class TestE2eGenerator extends AbstractE2eTest {
         createFeed(build, feed);
         final long raw = upload(feed, NESTED_DATA_SAMPLE);
         // Saved with its mapping, so the documentation is generated from it.
+        surveyAndCatalogue(build);
         final Map<String, Object> xslt = agreed("build_translation_xslt", args("build", build, "name", name,
                 "mapping", mapping, "schema_version", VERSION));
         assertThat(xslt).as("saved from the mapping: %s", xslt.get("problems")).containsKey("saved");
@@ -228,6 +229,7 @@ class TestE2eGenerator extends AbstractE2eTest {
                                         "value", "Logoff"), Map.of("path", "EventDetail/Authenticate/User/Id",
                                         "field", "user"))))));
 
+        surveyAndCatalogue(build);
         final Map<String, Object> refused = json("build_translation_xslt", args("build", build, "name", name,
                 "mapping", mapping, "schema_version", VERSION, "stream_ids", List.of(raw), "feeds", List.of(feed)));
         assertThat(refused).containsEntry("ok", false).doesNotContainKey("saved");
@@ -240,6 +242,7 @@ class TestE2eGenerator extends AbstractE2eTest {
 
         typeId.remove("field");
         typeId.put("join", List.of("category", "action"));
+        surveyAndCatalogue(build);
         final Map<String, Object> xslt = agreed("build_translation_xslt", args("build", build, "name", name,
                 "mapping", mapping, "schema_version", VERSION, "stream_ids", List.of(raw), "feeds", List.of(feed)));
         assertThat(xslt).as("saved: %s", xslt.get("problems")).containsKey("saved");

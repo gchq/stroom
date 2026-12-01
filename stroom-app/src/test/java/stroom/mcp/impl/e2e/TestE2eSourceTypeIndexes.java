@@ -797,6 +797,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                                       final String sourceType,
                                       final Map<String, Object> mapping,
                                       final long stream) {
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
                 List.of(feed), "group", name, "source_types", List.of(sourceType), "schema_version", VERSION,
                 "stream_ids", List.of(stream), "mapping", mapping));

@@ -106,6 +106,7 @@ class TestE2eCompositeSourceTypes extends AbstractE2eTest {
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(chosen);
 
         // The group: its pairs' records told by both parts.
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", BUILD, "feeds",
                 List.of(FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping", mapping()));
         dump("build_translation_xslt " + GROUP, saved);

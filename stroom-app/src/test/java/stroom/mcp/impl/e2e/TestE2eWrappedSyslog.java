@@ -212,6 +212,7 @@ class TestE2eWrappedSyslog extends AbstractE2eTest {
         if (splitter != null) {
             arguments.put("splitter", splitter);
         }
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", arguments);
         dump("build_translation_xslt", saved);
         assertThat(saved).as("the mapping checked against the sample and saved: %s", saved.get("problems"))

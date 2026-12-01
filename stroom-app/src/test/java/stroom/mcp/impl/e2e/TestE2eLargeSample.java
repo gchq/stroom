@@ -93,10 +93,12 @@ class TestE2eLargeSample extends AbstractE2eTest {
         mapping.put("common", common);
         json("save_text_converter", args("build", BUILD, "name", FEED, "converter_type", "DATA_SPLITTER",
                 "code", CSV_SPLITTER));
+        surveyAndCatalogue(BUILD);
         Map<String, Object> saved = metered("build_translation_xslt", args("mapping", mapping,
                 "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw), "build", BUILD,
                 "name", FEED + "-Events"));
         while ("needs_review".equals(saved.get("status"))) {
+            surveyAndCatalogue(BUILD);
             saved = metered("build_translation_xslt", args("mapping", mapping,
                     "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw), "build", BUILD,
                     "name", FEED + "-Events", "reviewed", saved.get("review_id")));

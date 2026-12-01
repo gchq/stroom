@@ -98,6 +98,7 @@ class TestE2eFragments extends AbstractE2eTest {
                 .orElse("");
         assertThat(problem).contains("matches none of the 4 sample texts", "EN DASH (U+2013)");
         final String fixed = DASHED.replace(" - ", " – ");
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> saved = json("build_translation_xslt", args("mapping", mapping(fixed, namespace),
                 "schema_version", VERSION, "stream_ids", List.of(raw), "build", BUILD,
                 "name", FEED + "-Events"));

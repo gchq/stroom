@@ -92,10 +92,12 @@ class TestE2eRecordsSource extends AbstractE2eTest {
         assertThat(mapping.get("xml_namespace") == null
                 ? ""
                 : mapping.get("xml_namespace")).as("drafted as the source's own XML").isEqualTo(namespace);
+        surveyAndCatalogue(build);
         Map<String, Object> saved = json("build_translation_xslt", args("mapping", mapping,
                 "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw), "build", build,
                 "name", feed + "-Events", "include_xslt", true));
         while ("needs_review".equals(saved.get("status"))) {
+            surveyAndCatalogue(build);
             saved = json("build_translation_xslt", args("mapping", mapping, "schema_version",
                     draft.get("schema_version"), "stream_ids", List.of(raw), "build", build, "name", feed + "-Events",
                     "include_xslt", true, "reviewed", saved.get("review_id")));

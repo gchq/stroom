@@ -117,6 +117,11 @@ public final class McpTestClient {
         this.user = user;
     }
 
+    /// @return How the user answers each form now.
+    public Function<ElicitFormRequest, ElicitResult> answering() {
+        return user;
+    }
+
     /// @return Every form the user has been shown, in order.
     public List<ElicitFormRequest> forms() {
         synchronized (forms) {

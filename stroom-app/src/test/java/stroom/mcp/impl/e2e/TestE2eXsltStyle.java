@@ -140,6 +140,7 @@ class TestE2eXsltStyle extends AbstractE2eTest {
             final Map<String, Object> mapping = styleMapping("modes".equals(layout)
                     ? null
                     : layout, "E2E");
+            surveyAndCatalogue(BUILD);
             final Map<String, Object> result = agreed("build_translation_xslt", args("mapping", mapping,
                     "stream_ids", List.of(raw), "build", BUILD, "name", FEED + "-" + layout, "include_xslt", true,
                     "schema_version", VERSION));
@@ -305,6 +306,7 @@ class TestE2eXsltStyle extends AbstractE2eTest {
                 .anyMatch(problem -> problem.contains("no functions entry binds 'e2e'"));
         withFunctions.put("functions", List.of(Map.of("href", function.get("href"), "prefix", "e2e",
                 "namespace", function.get("namespace"))));
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> result = agreed("build_translation_xslt", args("mapping", withFunctions,
                 "stream_ids", List.of(raw), "build", BUILD, "name", FEED + "-functions", "include_xslt", true,
                 "schema_version", VERSION));

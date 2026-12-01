@@ -104,6 +104,7 @@ class TestE2eInstructions extends AbstractE2eTest {
                 "events", List.of(Map.of("name", "logon", "fields", List.of(
                         Map.of("path", "EventDetail/Authenticate/Action", "value", "Logon"),
                         Map.of("path", "EventDetail/Authenticate/User/Id", "field", "u")))));
+        surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping, "stream_ids",
                 List.of(raw), "build", build, "name", feed + "-Events", "feeds", List.of(feed),
                 "schema_version", VERSION));

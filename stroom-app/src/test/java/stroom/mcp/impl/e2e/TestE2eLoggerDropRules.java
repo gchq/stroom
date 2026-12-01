@@ -148,6 +148,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 SourceTypeFields.NOT_AGGREGATED));
         // The user's choice for the long values: cut, as the parser does by default.
         json("draft_translation_mapping", args("build", build, "stream_ids", raw, "long_values", "cut"));
+        surveyAndCatalogue(build);
         final Set<Integer> kept = records(i -> LoggerFeed.KEPT.contains(LoggerFeed.loggerOf(i)));
         final Set<Integer> longOperational = records(i -> !LoggerFeed.KEPT.contains(LoggerFeed.loggerOf(i))
                                                           && LoggerFeed.isLong(i));

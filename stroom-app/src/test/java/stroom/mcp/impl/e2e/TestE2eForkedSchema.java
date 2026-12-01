@@ -110,6 +110,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
         final long raw = upload(FEED, SAMPLE);
 
         // ### 2. Built with no version given: the fork, inferred from the required import.
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping(),
                 "stream_ids", List.of(raw), "build", BUILD, "name", FEED + "-Events", "feeds", List.of(FEED)));
         dump("build_translation_xslt", built);
@@ -131,6 +132,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
         assertThat(String.valueOf(built)).as("not taken for a hand edit")
                 .doesNotContain("differs from what the mapping generates");
         // Changed (changes=, only what changes): regenerated from the kept mapping, still in the fork.
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> changed = agreed("build_translation_xslt", args("uuid", xsltUuid, "build", BUILD,
                 "stream_ids", List.of(raw), "feeds", List.of(FEED), "change", "Describe each charge",
                 "changes", Map.of("events", List.of(Map.of("name", "charge", "fields", List.of(
@@ -294,6 +296,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
         });
         final Map<String, Object> built;
         try {
+            surveyAndCatalogue(build);
             built = agreed("build_translation_xslt", args("mapping", csvMapping(), "stream_ids", List.of(raw),
                     "build", build, "name", feed + "-Events", "feeds", List.of(feed)));
         } finally {
@@ -335,6 +338,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
         final String other = "fork-template";
         createFeed(other, "E2E-FORK-TPL");
         final long otherRaw = upload("E2E-FORK-TPL", CSV_SAMPLE);
+        surveyAndCatalogue(other);
         final Map<String, Object> settled = agreed("build_translation_xslt", args("mapping", csvMapping(),
                 "stream_ids", List.of(otherRaw), "build", other, "name", "E2E-FORK-TPL-Events",
                 "feeds", List.of("E2E-FORK-TPL")));
@@ -401,11 +405,13 @@ class TestE2eForkedSchema extends AbstractE2eTest {
                 .containsEntry("catch_all", true);
         assertThat(jsonOf(draftedRules.getLast())).as("its records written as Unknown").contains("EventDetail/Unknown");
         completed.put("events", mapping().get("events"));
+        surveyAndCatalogue(build);
         final Map<String, Object> fromDraft = agreed("build_translation_xslt", args("mapping", completed,
                 "stream_ids", List.of(raw), "build", build, "name", feed + "-Draft", "feeds", List.of(feed)));
         dump("build_translation_xslt from the draft", fromDraft);
         assertThat(readXslt(uuidOf(map(fromDraft, "saved"))).getData()).as("the draft written in the fork")
                 .contains("xmlns=\"" + FORK_NS + "\"").doesNotContain("event-logging:3");
+        surveyAndCatalogue(build);
         final String xsltUuid = uuidOf(map(agreed("build_translation_xslt", args("mapping", mapping(),
                 "stream_ids", List.of(raw), "build", build, "name", feed + "-Events", "feeds", List.of(feed))),
                 "saved"));
@@ -509,6 +515,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
                 "Which version of the environment's fork", option -> option.startsWith("1.0.0:"))));
         final Map<String, Object> older;
         try {
+            surveyAndCatalogue(build);
             older = agreed("build_translation_xslt", args("mapping", mapping(), "stream_ids", List.of(raw),
                     "build", build, "name", feed + "-Events", "feeds", List.of(feed)));
         } finally {
@@ -537,6 +544,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
                 "Which Events schema", option -> option.startsWith("event-logging"))));
         final Map<String, Object> standard;
         try {
+            surveyAndCatalogue(other);
             standard = agreed("build_translation_xslt", args("mapping", csvMapping(), "stream_ids",
                     List.of(otherRaw), "build", other, "name", "E2E-FORK-OR-NOT-Events", "schema_version", VERSION,
                     "feeds", List.of("E2E-FORK-OR-NOT")));
@@ -564,6 +572,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
             createFeed(build, feed);
             final long raw = upload(feed, SAMPLE);
             // The namespace given: the fork's one version.
+            surveyAndCatalogue(build);
             final String xsltUuid = uuidOf(map(agreed("build_translation_xslt", args("mapping", mapping(),
                     "stream_ids", List.of(raw), "build", build, "name", feed + "-Events", "feeds", List.of(feed),
                     "schema_version", FORK_NS)), "saved"));

@@ -33,6 +33,7 @@ import stroom.docref.DocRef;
 import stroom.mcp.impl.DraftedMappings;
 import stroom.mcp.impl.McpTestClient;
 import stroom.mcp.impl.McpTestClients;
+import stroom.mcp.impl.e2e.CatalogueSteps;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.xslt.XsltStore;
@@ -194,6 +195,11 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
                 .get("stream_id")).longValue();
         client.json("build_data_splitter", Map.of("stream_ids", List.of(streamId), "build", buildName,
                 "save_as", CONVERTER));
+        // Surveyed and catalogued first: a translation is saved only into a build whose catalogue is confirmed
+        // (decided by the user, 2026-12-01).
+        client.json("survey_feed", Map.of("feed", FEED, "build", buildName, "stream_ids", List.of(streamId)));
+        client.json(CatalogueSteps.CATALOGUE, Map.of("build", buildName, "stream_ids", List.of(streamId)));
+        CatalogueSteps.confirmedCatalogue(client, buildName);
         final Map<String, Object> draft = client.json("draft_translation_mapping",
                 Map.of("stream_ids", List.of(streamId)));
         final Map<String, Object> mapping = completed(DraftedMappings.of(client, draft));

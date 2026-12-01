@@ -591,6 +591,57 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return CatalogueSteps.cataloguedAsSeeded(client, build, streams);
     }
 
+    /// The build's survey and catalogue, where its plan has them to do, before a translation is saved into it: a
+    /// translation is saved only into a build whose catalogue is confirmed (decided by the user, 2026-12-01). The
+    /// build's own feed is surveyed over its raw sample streams, else as the plan's next call says; then the
+    /// catalogue is listed and confirmed with no event types, every record the catch-all's ([#confirmedCatalogue]), so
+    /// the test's own mapping contradicts nothing confirmed. Nothing is done where the plan has the
+    /// catalogue done, or not needed. For tests of what follows, whose translations stay as they were.
+    ///
+    /// @param build The build.
+    @SuppressWarnings("unchecked")
+    void surveyAndCatalogue(final String build) {
+        for (int round = 0; round < 3; round++) {
+            final Map<String, Object> status = json("build_status", args("build", build));
+            final Map<String, Object> steps = (Map<String, Object>) status.getOrDefault("steps", Map.of());
+            if (!"to do".equals(steps.get("catalogue"))) {
+                return;
+            }
+            final List<Object> raw = new ArrayList<>((List<Object>) ((Map<String, Object>) status.getOrDefault(
+                    "sample_streams", Map.of())).getOrDefault(StreamTypeNames.RAW_EVENTS, List.of()));
+            final Map<String, Object> next = (Map<String, Object>) status.getOrDefault("next", Map.of());
+            final Map<String, Object> call = (Map<String, Object>) next.getOrDefault("call", Map.of());
+            final Map<String, Object> nextArgs = (Map<String, Object>) call.getOrDefault("arguments", Map.of());
+            final List<Object> feeds = (List<Object>) status.getOrDefault("feeds", List.of());
+            if ("to do".equals(steps.get("surveyed"))) {
+                if (!raw.isEmpty() && !feeds.isEmpty()) {
+                    surveyed(build, String.valueOf(feeds.getFirst()), raw);
+                } else if ("surveyed".equals(next.get("step"))) {
+                    json(String.valueOf(call.get("tool")), nextArgs);
+                } else {
+                    throw new AssertionError("No survey to make for build " + build + ": " + status);
+                }
+                continue;
+            }
+            // Listed, then confirmed with no event types of its own: every record is the catch-all's, so nothing
+            // the catalogue confirms is translated otherwise by the test's own mapping.
+            // Where a pipeline translates the feed already, its first call asks how the build starts: the test's
+            // own translation is drafted anew, as it goes on to save it.
+            final Function<ElicitFormRequest, ElicitResult> answering = client.answering();
+            client.answeringWith(choosing("Draft a new translation"));
+            try {
+                json(CATALOGUE, args("build", build, "stream_ids", raw.isEmpty()
+                        ? nextArgs.get("stream_ids")
+                        : raw));
+            } finally {
+                client.answeringWith(answering);
+            }
+            confirmedCatalogue(build);
+            return;
+        }
+        throw new AssertionError("Build " + build + "'s catalogue still to do after its survey and catalogue");
+    }
+
     /// `catalogue_event_types` with proposals, as the agent sends them.
     ///
     /// @param build     The build.

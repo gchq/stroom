@@ -91,6 +91,7 @@ class TestE2eErrors extends AbstractE2eTest {
         E2eFixtures.rule(mapping, "logon").put("catch_all", true);
         // The agent's mistake: the result column as it is, not a boolean.
         success.remove("map");
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", mapping, "build", build,
                 "name", feed + "-Events", "schema_version", VERSION));
         assertThat(saved.get("ok")).as("the translation saved from its mapping: %s", saved.get("problems"))
@@ -105,6 +106,7 @@ class TestE2eErrors extends AbstractE2eTest {
                 .allSatisfy(group -> assertThat(group).containsEntry("element", "schemaFilter"));
         // The agent's fix, in its own mapping.
         success.put("map", Map.of("ok", "true", "locked", "false"));
+        surveyAndCatalogue(build);
         final Map<String, Object> resaved = agreed("build_translation_xslt", args("mapping", mapping, "build", build,
                 "uuid", map(saved, "saved").get("uuid")));
         assertThat(resaved.get("ok")).as("the fixed mapping saved over the XSLT: %s", resaved.get("problems"))
@@ -208,6 +210,7 @@ class TestE2eErrors extends AbstractE2eTest {
                                       + "<host>ws06</host><result>SUCCESS</logon></logons>");
         // Saved checked against the records as the agent reads them (well formed): the stream itself, which no
         // XML parser reads, would leave no record checked and nothing saved.
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", E2eFixtures.xmlMapping(),
                 "build", build, "name", feed + "-Events", "schema_version", VERSION, "sample",
                 "<logons><logon><when>2026-09-28 12:00:00</when><who>frank</who><host>ws06</host>"

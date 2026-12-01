@@ -65,6 +65,7 @@ class TestE2eMixedLines extends AbstractE2eTest {
                 "continuation_lines", 20));
         dump("draft_translation_mapping", draft);
         final Map<String, Object> mapping = decide(draftedMapping(draft));
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", mapping,
                 "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw), "splitter", splitter,
                 "build", build, "name", feed + "-Events"));
@@ -118,6 +119,7 @@ class TestE2eMixedLines extends AbstractE2eTest {
                 "continuation_lines", 0));
         dump("draft_translation_mapping", draft);
         assertThat(String.valueOf(draft.get("mapping"))).contains("header_date", "rollover=true");
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", decide(map(draft,
                         "mapping")), "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw),
                 "splitter", splitter, "build", build, "name", feed + "-Events"));

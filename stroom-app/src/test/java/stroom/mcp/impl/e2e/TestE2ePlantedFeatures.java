@@ -89,6 +89,7 @@ class TestE2ePlantedFeatures extends AbstractE2eTest {
                 "source_name", "Mail gateway", "system_name", "Mail Gateway", "environment", "Test",
                 "splitter", splitter));
         dump("draft_translation_mapping", draft);
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping",
                 decide(map(draft, "mapping")),
                 "schema_version", draft.get("schema_version"), "stream_ids", raw, "splitter", splitter,

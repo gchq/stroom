@@ -60,6 +60,7 @@ class TestE2eKeyedLines extends AbstractE2eTest {
                 "source_name", "Auditd", "system_name", "Auditd", "environment", "Test", "splitter", splitter));
         dump("draft_translation_mapping", draft);
         assertThat(String.valueOf(map(draft, "mapping").get("common"))).contains("time_format=epoch_s");
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", decide(map(draft,
                         "mapping")), "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw),
                 "splitter", splitter, "build", build, "name", feed + "-Events"));
@@ -123,6 +124,7 @@ class TestE2eKeyedLines extends AbstractE2eTest {
         final List<Object> common = new ArrayList<>((List<Object>) mapping.get("common"));
         common.add(Map.of("path", "EventTime/TimeCreated", "meta", "ReceivedTime"));
         mapping.put("common", common);
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", mapping,
                 "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw), "splitter", splitter,
                 "build", build, "name", feed + "-Events"));

@@ -101,6 +101,7 @@ class TestE2eHeldSourceTypes extends AbstractE2eTest {
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(chosen);
 
         // The group: its source types' records told by the reading, JSON, key=value, XML and text alike.
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", BUILD, "feeds",
                 List.of(FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping", mapping()));
         dump("build_translation_xslt " + GROUP, saved);

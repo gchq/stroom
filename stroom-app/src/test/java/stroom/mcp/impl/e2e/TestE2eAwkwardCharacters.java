@@ -318,6 +318,7 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final Map<String, Object> scoped = json("record_source_types", args("build", build, "feed", feed,
                 "patterns", "exact", "reviewed", shown.get("review_id"), "group", group));
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(chosen);
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
                 List.of(feed), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping",
                 heldMapping()));
@@ -399,6 +400,7 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
                              final Object spec,
                              final List<Value> values,
                              final Fix fix) {
+        surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping,
                 "schema_version", VERSION, "stream_ids", List.of(raw), "build", build, "name", feed + "-Events",
                 "splitter", spec));

@@ -199,6 +199,7 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
                 Map.of("path", "EventDetail/Authenticate/User/Id", "field", "user"),
                 Map.of("path", "EventDetail/Authenticate/Outcome/Success", "field", "result",
                         "map", Map.of("ok", "true", "fail", "false"))))));
+        surveyAndCatalogue(build);
         client.json("build_translation_xslt", Map.of("build", build, "name", "ACME-LOGONS-Events",
                 "mapping", mapping, "schema_version", draft.get("schema_version"), "stream_ids", List.of(raw),
                 "splitter", draft.get("splitter")));

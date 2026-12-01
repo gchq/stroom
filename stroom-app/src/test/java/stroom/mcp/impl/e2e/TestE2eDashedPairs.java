@@ -62,6 +62,7 @@ class TestE2eDashedPairs extends AbstractE2eTest {
                 "build", build, "schema_version", VERSION, "system_name", "E2E", "environment", "Test"));
         final Map<String, Object> mapping = sessions((Map<String, Object>) draft.get("mapping"));
 
+        surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping, "stream_ids",
                 List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION));
 

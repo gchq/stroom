@@ -114,11 +114,13 @@ class TestE2eEventTime extends AbstractE2eTest {
         dump("draft_translation_mapping", draft);
         if (draft.get("time_candidates") != null) {
             // Not saved until the agent chooses each time the draft put to it.
+            surveyAndCatalogue(build);
             assertThat(refusal("build_translation_xslt", args("mapping", keptUnknown(map(draft, "mapping")),
                     "schema_version", draft.get("schema_version"), "stream_ids", raw, "splitter", splitter, "build",
                     build, "name", feedName + "-Events"))).contains("still has choose_from");
         }
         final Map<String, Object> mapping = agent.apply(keptUnknown(map(draft, "mapping")));
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", mapping,
                 "schema_version", draft.get("schema_version"), "stream_ids", raw, "splitter", splitter,
                 "build", build, "name", feedName + "-Events"));

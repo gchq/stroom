@@ -150,6 +150,7 @@ class TestE2eStreamTypes extends AbstractE2eTest {
         final long raw = upload(feed, JSON_LINES);
         final Map<String, Object> draft = client.json("draft_translation_mapping", args("stream_ids", List.of(raw),
                 "source_name", "Acme", "system_name", "Acme", "environment", "Test"));
+        surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args(
                 "mapping", decide(map(draft, "mapping"), "user.name"),
                 "stream_ids", List.of(raw), "build", build, "name", feed + "-Events"));
@@ -211,6 +212,7 @@ class TestE2eStreamTypes extends AbstractE2eTest {
         final long eventsRaw = upload(eventsFeed, BADGES);
         client.json("build_data_splitter", args("stream_ids", List.of(eventsRaw), "save_as", eventsFeed,
                 "build", eventsBuild));
+        surveyAndCatalogue(eventsBuild);
         agreed("build_translation_xslt", args("mapping", badgeMapping(true), "stream_ids", List.of(eventsRaw),
                 "build", eventsBuild, "name", eventsFeed + "-Events"));
         final Map<String, Object> text = list(client.json("find_pipeline_templates", args("stage", "translation")),
@@ -278,6 +280,7 @@ class TestE2eStreamTypes extends AbstractE2eTest {
         final long eventsRaw = upload(eventsFeed, BADGES);
         client.json("build_data_splitter", args("stream_ids", List.of(eventsRaw), "save_as", eventsFeed,
                 "build", eventsBuild));
+        surveyAndCatalogue(eventsBuild);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("mapping", badgeMapping(true),
                 "stream_ids", List.of(eventsRaw), "build", eventsBuild, "name", eventsFeed + "-Events"));
         assertThat(saved).as("the events mapping with its lookup: %s", saved.get("problems"))
