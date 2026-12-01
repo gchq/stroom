@@ -390,6 +390,26 @@ class TestBuildDataSplitterTool {
 
     @Test
     @SuppressWarnings("unchecked")
+    void aLineHoldingABracketedSpacedPairMatchesNothingSoTheSpecIsNotSaved() {
+        // Lane 2b (2026-12-02) reported a key=value spec writing no record for a NetScaler line holding
+        // `[Remote ip = ...]`. The dry run counts the line as matching nothing, so the save is refused with the line
+        // shown, and Stroom's own parser agrees it loses it: the model sees it before the converter is saved.
+        final String line = "src=10.0.0.9 user=jo [Remote ip = 10.1.2.3][Username = jo] action=login";
+        for (final Map<String, Object> spec : List.<Map<String, Object>>of(Map.of("kind", "key_value", "delimiter",
+                " "), Map.of("kind", "key_value", "delimiter", " ", "spaced_values", true))) {
+            final Map<String, Object> splitter = world.call(tool, Map.of("sample", "src=1.2.3.4 user=al action=login\n"
+                                                                                   + line + "\n", "spec", spec,
+                    "save_as", "ACME-SPLITTER", "build", "acme-v1"));
+
+            assertThat(splitter).as("%s", spec).containsEntry("records", 1).containsEntry("unmatched_count", 1)
+                    .containsEntry("unmatched_lines", List.of(line)).doesNotContainKey("saved");
+            assertThat((String) splitter.get("not_saved")).startsWith("1 line(s) match nothing");
+            assertThat((Map<String, Object>) splitter.get("stroom_check")).containsEntry("loses_records", true);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void valuesHoldingSpacesAreReadFromTheEnd() {
         final Map<String, Object> splitter = world.call(tool, Map.of("sample",
                 "ipAddress=123.123.123.123 zones=Zone 1, Zone 2 location=loc1 A user=An end user\n"

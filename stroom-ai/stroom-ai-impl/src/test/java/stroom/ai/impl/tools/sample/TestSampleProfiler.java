@@ -362,6 +362,32 @@ class TestSampleProfiler {
     }
 
     @Test
+    void aKeyValueLineTheInferredSplitWouldntParseIsSaidEarly() {
+        // Lane 2b (2026-12-02): a line holding pairs and a bracketed spaced pair (`[Remote ip = 10.1.2.3]`) matches
+        // nothing in the inferred split, which build_data_splitter's dry run refuses to save; the profile's check
+        // passed it, as it holds a key=. Said with the line, before any converter is built.
+        final String kv = IntStream.range(0, 4).mapToObj(i -> "src=10.0.0." + i + " user=u" + i + " action=login\n")
+                                  .collect(Collectors.joining())
+                          + "src=10.0.0.9 user=jo [Remote ip = 10.1.2.3] action=login\n### garbage ###\n";
+
+        final Map<String, Object> info = SampleProfiler.profile(kv);
+
+        assertThat(info).containsEntry("format", "key=value");
+        final List<String> bad = new ArrayList<>();
+        ((List<?>) info.get("malformed_lines")).forEach(line -> bad.add(((Map<?, ?>) line).get("line") + " "
+                                                                       + ((Map<?, ?>) line).get("reason")));
+        // Each line said once, by what is wrong with it.
+        assertThat(bad).containsExactly("5 the inferred key=value split doesn't parse it",
+                "6 holds no key=value pairs");
+        assertThat((String) info.get("malformed_note")).startsWith("2 line(s) aren't like the rest");
+
+        // Lines the split parses whole: nothing said.
+        final Map<String, Object> clean = SampleProfiler.profile(IntStream.range(0, 4)
+                .mapToObj(i -> "src=10.0.0." + i + " user=u" + i + " action=login\n").collect(Collectors.joining()));
+        assertThat(clean).doesNotContainKey("malformed_lines");
+    }
+
+    @Test
     void theColumnsComeFromTheDirectiveInEffectAndDirectivesRideAlong() {
         final Map<String, Object> info = SampleProfiler.profile(TestSplitterDryRun.BLUECOAT);
 

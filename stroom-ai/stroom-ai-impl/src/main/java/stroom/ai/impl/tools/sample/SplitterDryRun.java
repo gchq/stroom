@@ -1023,6 +1023,39 @@ public final class SplitterDryRun {
                 .build(), info);
     }
 
+    /// The key=value spec inferred for lines a profile found to be key=value pairs: as build_data_splitter infers
+    /// it, so the profile can say which lines it wouldn't parse.
+    ///
+    /// @param lines The lines.
+    /// @param info  Their profile: its `record_key`, `key_field`, `line_name`, `lead_field` and `skip_lines` where
+    ///              the lines are tied into records by a key.
+    /// @return The spec.
+    public static SplitterSpec keyValueSpec(final List<String> lines, final Map<String, Object> info) {
+        final boolean quoted = lines.subList(0, Math.min(50, lines.size())).stream()
+                .anyMatch(line -> line.contains("=\""));
+        final List<String> head = lines.subList(0, Math.min(200, lines.size()));
+        final String separator = pairSeparator(head);
+        final String delimiter = pairDelimiter(head, separator);
+        final SplitterSpec.Builder builder = SplitterSpec.builder("key_value").delimiter(delimiter)
+                .pairSeparator(separator)
+                .quote(quoted || ":".equals(separator)
+                        ? "\""
+                        : null)
+                .spacedValues(!quoted && "=".equals(separator) && " ".equals(delimiter)
+                              && spacedValues(lines, " ", "="));
+        if (info.get("record_key") instanceof final String key) {
+            // Lines tied into records by a key (auditd): each line's fields under its name, the lines between
+            // records (ausearch's separators) passed over.
+            builder.recordKey(key).keyField((String) info.get("key_field"))
+                    .lineName((String) info.get("line_name")).leadField((String) info.get("lead_field"))
+                    .skipLines((String) info.get("skip_lines"));
+        }
+        // Values in single quotes as well (auditd's msg='op=login ... res=success'): read without them.
+        builder.singleQuotes(lines.subList(0, Math.min(50, lines.size())).stream()
+                .anyMatch(line -> line.contains("='")));
+        return withWords(builder.build(), lines);
+    }
+
     private static Inferred inferFormat(final String sample, final Map<String, Object> info) {
         final String format = (String) info.get("format");
         final List<String> all = ToolText.nonBlankLines(sample);
@@ -1073,29 +1106,7 @@ public final class SplitterDryRun {
             return new Inferred(builder.build(), info);
         }
         if (SampleProfiler.KEY_VALUE_FORMAT.equals(format)) {
-            final boolean quoted = lines.subList(0, Math.min(50, lines.size())).stream()
-                    .anyMatch(line -> line.contains("=\""));
-            final List<String> head = lines.subList(0, Math.min(200, lines.size()));
-            final String separator = pairSeparator(head);
-            final String delimiter = pairDelimiter(head, separator);
-            final SplitterSpec.Builder builder = SplitterSpec.builder("key_value").delimiter(delimiter)
-                    .pairSeparator(separator)
-                    .quote(quoted || ":".equals(separator)
-                            ? "\""
-                            : null)
-                    .spacedValues(!quoted && "=".equals(separator) && " ".equals(delimiter)
-                                  && spacedValues(lines, " ", "="));
-            if (info.get("record_key") instanceof final String key) {
-                // Lines tied into records by a key (auditd): each line's fields under its name, the lines between
-                // records (ausearch's separators) passed over.
-                builder.recordKey(key).keyField((String) info.get("key_field"))
-                        .lineName((String) info.get("line_name")).leadField((String) info.get("lead_field"))
-                        .skipLines((String) info.get("skip_lines"));
-            }
-            // Values in single quotes as well (auditd's msg='op=login ... res=success'): read without them.
-            builder.singleQuotes(lines.subList(0, Math.min(50, lines.size())).stream()
-                    .anyMatch(line -> line.contains("='")));
-            return new Inferred(withWords(builder.build(), lines), info);
+            return new Inferred(keyValueSpec(lines, info), info);
         }
         if (SampleProfiler.CEF_FORMAT.equals(format)) {
             return new Inferred(cefSpec(lines), info);

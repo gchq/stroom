@@ -25,6 +25,8 @@ import stroom.ai.impl.tools.generation.Pairs;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1286,6 +1288,32 @@ public final class SampleProfiler {
         return out;
     }
 
+    // The key=value lines the inferred split (build_data_splitter's) wouldn't parse, though they hold a pair: text
+    // around the pairs it doesn't read (seen in lane 2b, 2026-12-02: a line holding `[Remote ip = 10.1.2.3]` matched
+    // nothing, and only build_data_splitter's dry run said so). Said early, with the lines; none where the split
+    // can't be run.
+    private static List<Map<String, Object>> unparsed(final List<String> scanned,
+                                                      final List<Map<String, Object>> already) {
+        final Set<Object> flagged = new HashSet<>();
+        already.forEach(entry -> flagged.add(entry.get("line")));
+        final Set<String> unmatched;
+        try {
+            final SplitterSpec spec = SplitterDryRun.keyValueSpec(scanned, Map.of());
+            unmatched = new HashSet<>(SplitterDryRun.dryRun(spec, String.join("\n", scanned), scanned.size())
+                    .unmatchedLines());
+        } catch (final RuntimeException e) {
+            return List.of();
+        }
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (int n = 0; n < scanned.size() && !unmatched.isEmpty(); n++) {
+            if (!flagged.contains(n + 1) && unmatched.contains(ToolText.head(scanned.get(n), 200))) {
+                out.add(map("line", n + 1, "reason", "the inferred key=value split doesn't parse it", "text",
+                        ToolText.head(scanned.get(n), 160)));
+            }
+        }
+        return out;
+    }
+
     // The lines that aren't like the rest, said rather than left to be found in processing.
     private static Map<String, Object> malformed(final List<Map<String, Object>> bad, final String whatStroomDoes) {
         if (bad.isEmpty()) {
@@ -1764,6 +1792,10 @@ public final class SampleProfiler {
                     bad.add(map("line", n + 1, "reason", "holds no key=value pairs", "text",
                             ToolText.head(scanned.get(n), 160)));
                 }
+            }
+            if (grouped == null) {
+                bad.addAll(unparsed(scanned, bad));
+                bad.sort(Comparator.comparingInt(entry -> (int) entry.get("line")));
             }
             found.putAll(malformed(bad, "Stroom's Data Splitter writes no record for such a line and reports it as "
                                         + "content its expressions failed to match"));
