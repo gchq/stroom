@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -44,6 +45,8 @@ final class FakeBuildFacts implements BuildFacts {
     // Streams deleted since (an Events reprocess deletes the Events it replaces).
     Set<Long> goneStreams = Set.of();
     boolean validated;
+    // The stages the user said each build is not to do, as its record keeps them.
+    final Map<String, Set<String>> skippedStages = new LinkedHashMap<>();
     // The Events of the last check_events that failed for the current code (null: none recorded).
     List<Long> checkFailed;
     List<Long> ownRaw = List.of();
@@ -224,6 +227,16 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public boolean validated(final Map<String, Object> pipeline) {
         return validated;
+    }
+
+    @Override
+    public Set<String> skippedStages(final String build) {
+        return Set.copyOf(skippedStages.getOrDefault(build, Set.of()));
+    }
+
+    @Override
+    public void rememberSkippedStage(final String build, final String stage) {
+        skippedStages.computeIfAbsent(build, ignored -> new TreeSet<>()).add(stage);
     }
 
     @Override

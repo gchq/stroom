@@ -44,6 +44,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -81,6 +82,8 @@ class SaveXsltTool extends AbstractBuiltInTool {
     private final IndexingMemory indexingMemory;
     private final EventVersions eventVersions;
     private final WriteGuard guard;
+    // Keeps each build's latest index plan; none in tests that make the tool themselves.
+    private Provider<IndexPlans> plansProvider;
 
     @Inject
     SaveXsltTool(final TranslationDocs translationDocs,
@@ -93,6 +96,13 @@ class SaveXsltTool extends AbstractBuiltInTool {
         this.indexingMemory = indexingMemory;
         this.eventVersions = eventVersions;
         this.guard = guard;
+    }
+
+    /// @param plans Keeps each build's latest index plan (set by injection; none in tests that make the tool
+    ///              themselves).
+    @Inject
+    void setPlans(final Provider<IndexPlans> plans) {
+        this.plansProvider = plans;
     }
 
     @Override
@@ -206,6 +216,11 @@ class SaveXsltTool extends AbstractBuiltInTool {
         }
         if (result.containsKey("uuid")) {
             sharedWarnings(context, code, build, uuid, indexPlan, result);
+            if (indexPlan != null && plansProvider != null) {
+                // The plan saved with the XSLT is the build's latest for its index.
+                plansProvider.get().keepForBuild(NullSafe.nonBlankStringElse(build, guard.buildOf(new DocRef(
+                        XsltDoc.TYPE, String.valueOf(result.get("uuid")))).orElse(null)), indexPlan);
+            }
         }
         return result;
     }
@@ -262,9 +277,18 @@ class SaveXsltTool extends AbstractBuiltInTool {
         if (kept.isEmpty() || !"index".equals(kept.get().kind())) {
             return null;
         }
-        final FieldPlan named = drafted.get(NullSafe.get(kept.get().payload().get("index_name"), String::valueOf));
+        final String indexName = NullSafe.get(kept.get().payload().get("index_name"), String::valueOf);
+        final FieldPlan named = drafted.get(indexName);
         if (named != null) {
             return named;
+        }
+        // The build's latest plan for the index (an amendment made in another session, or before a restart).
+        if (plansProvider != null) {
+            final Optional<FieldPlan> latest = plansProvider.get().latest(guard.buildOf(new DocRef(XsltDoc.TYPE,
+                    uuid)).orElse(null), indexName);
+            if (latest.isPresent()) {
+                return latest.get();
+            }
         }
         try {
             return FieldPlan.fromJson(kept.get().payload());

@@ -123,8 +123,29 @@ public final class IndexingHelpers {
                                       final FieldPlan kept,
                                       final Map<String, FieldPlan> drafted,
                                       final List<String> indexNames) {
+        return planGiven(given, null, kept, drafted, indexNames);
+    }
+
+    /// As [#planGiven(FieldPlan, FieldPlan, Map, List)], with the build's latest plan for the index first after the
+    /// one given: a plan amended since the indexing XSLT was saved (draft_index_mapping changes=) is the build's
+    /// decision, never lost behind the plan kept with the XSLT (decided by the user, 2026-12-01).
+    ///
+    /// @param given      The plan given, or null.
+    /// @param latest     The build's latest plan for the index, or null.
+    /// @param kept       The plan kept with the pipeline's indexing XSLT, or null.
+    /// @param drafted    The plans drafted in this session, by index name.
+    /// @param indexNames The index names to go by (nulls ignored).
+    /// @return The plan, or null if there is none to go by.
+    public static FieldPlan planGiven(final FieldPlan given,
+                                      final FieldPlan latest,
+                                      final FieldPlan kept,
+                                      final Map<String, FieldPlan> drafted,
+                                      final List<String> indexNames) {
         if (given != null) {
             return given;
+        }
+        if (latest != null) {
+            return latest;
         }
         if (kept != null) {
             return kept;

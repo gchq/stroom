@@ -230,7 +230,8 @@ public class BuildPlan {
     private static final String DOCUMENTATION = "<the documentation, from the documentation guide>";
     // The steps whose call depends on how processing stands, as step:processing.
     private static final Set<String> CALLS = Set.of("pipeline:version", "stepped:surveyed", "stepped:copied",
-            "processed:disabled", "processed:running", "processed:stale", "validated:failed", "index_template:unstepped", "indexed:disabled",
+            "processed:disabled", "processed:running", "processed:stale", "validated:failed",
+            "index_template:unstepped", "indexed:disabled",
             "indexed:unstepped", "indexed:running", "indexed:no_index", "indexed:finished", "documented:edited",
             "feed:reference", "samples:reference", "reference_processed:disabled", "reference_processed:running",
             "stepped:no_reference", "index:discovery", "translation:redraft", CATALOGUE + ":offer",
@@ -1319,7 +1320,7 @@ public class BuildPlan {
         done.put("reference_documented", !referencePipelines.isEmpty() && allNamed(referencePipelines, documented));
         done.put("promoted", false);
 
-        final Set<String> declined = memory.skippedStages(build);
+        final Set<String> declined = facts.skippedStages(build);
         final List<Map<String, Object>> steps = assessment
                 ? steps(done, assessmentSkips())
                 : inPlace
@@ -2436,13 +2437,15 @@ public class BuildPlan {
             throw new ToolRefusal("skip_stage is one of " + ToolText.list(SKIPPABLE.keySet().stream().sorted()
                     .toList()) + ", not '" + stage + "'");
         }
-        memory.skipStage(build, planned);
+        // In the build's record, as every other decision of the user's (decided by the user, 2026-12-01): kept in
+        // one node's memory, another node, or this one restarted, went straight back to the stage.
+        facts.rememberSkippedStage(build, planned);
     }
 
     /// @param build A build.
     /// @return The stages the user said it is not to do, by the name build_status takes.
     List<String> skippedByUser(final String build) {
-        final Set<String> declined = memory.skippedStages(build);
+        final Set<String> declined = facts.skippedStages(build);
         return SKIPPABLE.entrySet().stream()
                 .filter(entry -> declined.contains(entry.getValue()))
                 .map(Map.Entry::getKey)

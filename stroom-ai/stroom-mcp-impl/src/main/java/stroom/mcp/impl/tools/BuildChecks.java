@@ -24,6 +24,7 @@ import stroom.pipeline.shared.PipelineDoc;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -56,6 +57,8 @@ class BuildChecks {
     private final KeptMappings keptMappings;
     private final DocumentAccess documentAccess;
     private final GeneratedDrift mappingDrift;
+    // Each build's latest index plan; none in tests that make the checks themselves.
+    private Provider<IndexPlans> plansProvider;
 
     @Inject
     BuildChecks(final BuildRecords buildRecords,
@@ -70,6 +73,12 @@ class BuildChecks {
         this.keptMappings = keptMappings;
         this.documentAccess = documentAccess;
         this.mappingDrift = mappingDrift;
+    }
+
+    /// @param plans Says where an indexing XSLT is behind the build's latest plan for its index (set by injection).
+    @Inject
+    void setPlans(final Provider<IndexPlans> plans) {
+        this.plansProvider = plans;
     }
 
     /// @param docs A build's documents, as the plan lists them (`type`, `uuid`, `name`, `working_copy_of`).
@@ -128,6 +137,10 @@ class BuildChecks {
                     ? mappingDrift.drift(kept.get())
                     : mappingDrift.planDrift(kept.get());
             drift.ifPresent(why -> problems.add(said + why));
+            if (plansProvider != null && "index".equals(kept.get().kept().kind())) {
+                // Saved from an earlier plan than the build's latest for its index (an amendment since).
+                plansProvider.get().behind(uuid).ifPresent(behind -> problems.add(said + behind));
+            }
             // The feed's modules its XSLT imports, edited by hand: each said once, a warning (decided by the user,
             // 2026-11-24: promotion checks include the imported modules' drift).
             mappingDrift.moduleEdits(NullSafe.string(kept.get().xslt().getData())).forEach((module, why) -> {

@@ -27,8 +27,11 @@ import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.instructions.AgentKnowledge;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.docref.DocRef;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -36,6 +39,7 @@ import stroom.util.shared.NullSafe;
 import stroom.xmlschema.shared.XmlSchemaDoc;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,9 +48,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 
-/// The index plans the indexing tools share: the plan a tool was given, else the one kept with the pipeline's indexing
-/// XSLT, else the one drafted in the session; a plan's repeatable fields marked from the event-logging schema; and what
-/// a drafted or amended plan comes back as. save_xslt takes the plans drafted in the session from here.
+/// The index plans the indexing tools share: the plan a tool was given, else the build's latest for the index (kept
+/// in its record), else the one kept with the pipeline's indexing XSLT, else the one drafted in the session; a plan's
+/// repeatable fields marked from the event-logging schema; and what a drafted or amended plan comes back as.
+/// save_xslt takes the plans drafted in the session from here.
 class IndexPlans {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexPlans.class);
@@ -58,6 +63,10 @@ class IndexPlans {
     private final KeptMappings keptMappings;
     private final HeldSchemas heldSchemas;
     private final AgentKnowledge knowledge;
+    // The builds' records, where each build's latest plan for an index is kept; none in tests that make this
+    // themselves (the session's plans only).
+    private Provider<BuildRecords> recordsProvider;
+    private Provider<WriteGuard> guardProvider;
 
     /// @param memory       Keeps the plans drafted in the session.
     /// @param keptMappings Reads the plan kept with a pipeline's indexing XSLT.
@@ -74,8 +83,91 @@ class IndexPlans {
         this.knowledge = knowledge;
     }
 
-    /// The plan a tool was given, else the one kept with the pipeline's indexing XSLT (what it writes), else the
-    /// one drafted in this session for one of the index names (or the only one drafted, with no name to go by).
+    /// Where each build's latest plan for an index is kept (set by injection).
+    ///
+    /// @param records The builds' records.
+    /// @param guard   Finds the build a pipeline is in.
+    @Inject
+    void setBuilds(final Provider<BuildRecords> records, final Provider<WriteGuard> guard) {
+        this.recordsProvider = records;
+        this.guardProvider = guard;
+    }
+
+    /// Keeps the plan as the build's latest for its index, so an amendment outlives the session and the node. A
+    /// convenience: a plan that can't be kept is still in the reply.
+    ///
+    /// @param build The build, or null (nothing kept).
+    /// @param plan  The plan, as drafted, amended or saved.
+    void keepForBuild(final String build, final FieldPlan plan) {
+        if (recordsProvider == null || NullSafe.isBlankString(build) || plan == null
+            || NullSafe.isBlankString(plan.indexName())) {
+            return;
+        }
+        try {
+            recordsProvider.get().rememberIndexPlan(build, plan.indexName(), plan.toJson());
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Plan for {} not kept in build {}: {}", plan.indexName(), build,
+                    e.getMessage()), e);
+        }
+    }
+
+    /// @param build     The build, or null.
+    /// @param indexName The index.
+    /// @return The build's latest plan for the index; empty when none is kept (or it no longer reads).
+    Optional<FieldPlan> latest(final String build, final String indexName) {
+        if (recordsProvider == null) {
+            return Optional.empty();
+        }
+        try {
+            return recordsProvider.get().indexPlan(build, indexName).map(FieldPlan::fromJson);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Build {}'s plan for {} not read: {}", build, indexName,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    /// Where the pipeline's saved indexing XSLT was made from an earlier plan than the build's latest for its index
+    /// (amended since by draft_index_mapping changes=, or drafted again).
+    ///
+    /// @param pipelineUuid An indexing pipeline.
+    /// @return What to do: save the XSLT again from the build's plan; empty when it is the build's latest (or either
+    /// is missing).
+    Optional<String> behind(final String pipelineUuid) {
+        if (NullSafe.isBlankString(pipelineUuid) || guardProvider == null) {
+            return Optional.empty();
+        }
+        try {
+            final Optional<KeptMappings.KeptXslt> kept = keptMappings.keptXslt(pipelineUuid)
+                    .filter(found -> "index".equals(found.kept().kind()));
+            if (kept.isEmpty()) {
+                return Optional.empty();
+            }
+            final FieldPlan saved = FieldPlan.fromJson(kept.get().kept().payload());
+            final String build = guardProvider.get().buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid))
+                    .orElse(null);
+            return latest(build, saved.indexName())
+                    .filter(latest -> !same(latest, saved))
+                    .map(latest -> "its indexing XSLT '" + kept.get().xslt().getName() + "' was saved from an "
+                                   + "earlier plan than the build's latest for index '" + saved.indexName()
+                                   + "' (amended or drafted again since): save_xslt uuid="
+                                   + kept.get().xslt().getUuid() + " with no code next, which saves it from the "
+                                   + "build's plan");
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Plan drift of pipeline {} not checked: {}", pipelineUuid,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    // Whether two plans are the same plan, as their JSON reads.
+    private static boolean same(final FieldPlan one, final FieldPlan other) {
+        return ToolJson.dumpsSortedKeys(one.toJson()).equals(ToolJson.dumpsSortedKeys(other.toJson()));
+    }
+
+    /// The plan a tool was given, else the build's latest for the pipeline's index ([#keepForBuild]), else the one
+    /// kept with the pipeline's indexing XSLT (what it writes), else the one drafted in this session for one of the
+    /// index names (or the only one drafted, with no name to go by).
     ///
     /// @param plan         The plan given, or null.
     /// @param indexNames   The index names to go by (nulls ignored).
@@ -85,7 +177,30 @@ class IndexPlans {
         if (plan != null) {
             return plan;
         }
-        return IndexingHelpers.planGiven(null, kept(pipelineUuid).orElse(null), drafted(), indexNames);
+        final FieldPlan kept = kept(pipelineUuid).orElse(null);
+        return IndexingHelpers.planGiven(null, latestFor(pipelineUuid, kept, indexNames), kept, drafted(),
+                indexNames);
+    }
+
+    // The build's latest plan for the pipeline's index: the one its kept plan names, else the first name given.
+    private FieldPlan latestFor(final String pipelineUuid, final FieldPlan kept, final List<String> indexNames) {
+        if (NullSafe.isBlankString(pipelineUuid) || guardProvider == null) {
+            return null;
+        }
+        final String index = kept != null
+                ? kept.indexName()
+                : indexNames.stream().filter(NullSafe::isNonBlankString).findFirst().orElse(null);
+        if (index == null) {
+            return null;
+        }
+        try {
+            final String build = guardProvider.get().buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid))
+                    .orElse(null);
+            return latest(build, index).orElse(null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Build of pipeline {} not found: {}", pipelineUuid, e.getMessage()));
+            return null;
+        }
     }
 
     /// @param pipelineUuid An indexing pipeline, or null.

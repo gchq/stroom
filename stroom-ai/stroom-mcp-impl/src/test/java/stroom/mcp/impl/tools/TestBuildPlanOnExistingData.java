@@ -189,6 +189,12 @@ class TestBuildPlanOnExistingData {
         assertThat(plan.skippedByUser("b")).containsExactly("indexing");
         assertThatThrownBy(() -> plan.skipStage("b", "events")).isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("'cef_output', 'indexing'");
+        // Kept in the build's record, not this node's memory: another node, or this one restarted, skips it too
+        // (decided by the user, 2026-12-01).
+        final BuildPlan elsewhere = new BuildPlan(facts, new BuildWorld().guard(),
+                new Consent(() -> Mockito.mock(AiAuditLog.class)), new BuildMemory());
+        assertThat(elsewhere.skippedByUser("b")).containsExactly("indexing");
+        assertThat(facts.skippedStages("b")).containsExactly(BuildPlan.STAGE_INDEXING);
     }
 
     @Test

@@ -281,6 +281,18 @@ class IndexingInputs {
         return out;
     }
 
+    /// @param pipelineUuid A pipeline.
+    /// @return The build it is in, if any.
+    Optional<String> buildOfPipeline(final String pipelineUuid) {
+        try {
+            return plan == null || NullSafe.isBlankString(pipelineUuid)
+                    ? Optional.empty()
+                    : plan.buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid));
+        } catch (final RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
     /// @param streamId An Events stream.
     /// @return The build whose pipeline wrote it, if any.
     Optional<String> buildOfStream(final long streamId) {

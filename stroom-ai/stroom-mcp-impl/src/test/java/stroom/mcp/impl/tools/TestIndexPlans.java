@@ -17,13 +17,19 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.EcsSchema;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
+import stroom.docref.DocRef;
 import stroom.mcp.impl.BundledKnowledge;
+import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
+import stroom.security.api.SecurityContext;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +44,49 @@ class TestIndexPlans {
             PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
             PlannedField.of("source.ip", "ip",
                     "EventDetail/Network/*/Source/IPAddress | EventSource/Device/IPAddress")));
+
+    @Test
+    void aPlanAmendedSinceTheIndexingXsltWasSavedIsTheOneTakenAndTheXsltIsSaidToBeBehind() {
+        // External test note 7(b) (2026-12-01): the namespace changed by draft_index_mapping changes= after the
+        // indexing XSLT was saved, and propose_index_template took the plan kept with the XSLT, the amendment lost.
+        final BuildWorld world = new BuildWorld();
+        final FieldPlan saved = plan("acme.door.id");
+        final FieldPlan amended = plan("acmedoor.door.id");
+        final DocRef xslt = new DocRef(XsltDoc.TYPE, "ixx", "ACME-Indexing");
+        PipelineLayers.given(world.pipelineService, "ix", PipelineLayers.of(PipelineLayers.layer("ix")
+                .chain("xsltFilter", "XSLTFilter", "indexingFilter", "ElasticIndexingFilter")
+                .property("xsltFilter", "xslt", xslt)));
+        world.inBuild("acme-v1", PipelineDoc.TYPE, "ACME-Indexing", "ix");
+        world.inBuild("acme-v1", XsltDoc.TYPE, xslt.getName(), xslt.getUuid());
+        world.docs.put("ixx", XsltDoc.builder().uuid("ixx").name(xslt.getName()).version("v1")
+                .description(KeptMapping.withMapping("", "index", saved.toJson())).build());
+        final IndexPlans plans = new IndexPlans(new IndexingMemory(Mockito.mock(SecurityContext.class)),
+                new KeptMappings(world.pipelineShapes, world.documentAccess), null, null);
+        // Before the build's record is read (or with nothing in it), the plan kept with the XSLT.
+        assertThat(plans.given(null, List.of(), "ix").toJson()).isEqualTo(saved.toJson());
+        plans.setBuilds(world::records, world::guard);
+        assertThat(plans.behind("ix")).isEmpty();
+
+        plans.keepForBuild("acme-v1", amended);
+
+        assertThat(plans.given(null, List.of(), "ix").toJson()).isEqualTo(amended.toJson());
+        assertThat(plans.behind("ix")).hasValueSatisfying(said -> assertThat(said)
+                .contains("'ACME-Indexing' was saved from an earlier plan than the build's latest for index "
+                          + "'ecs-acme-v1'")
+                .contains("save_xslt uuid=ixx with no code next"));
+        // A plan given is taken as it is.
+        assertThat(plans.given(saved, List.of(), "ix")).isSameAs(saved);
+        // Saved again from it: the XSLT is the build's latest.
+        world.docs.put("ixx", XsltDoc.builder().uuid("ixx").name(xslt.getName()).version("v2")
+                .description(KeptMapping.withMapping("", "index", amended.toJson())).build());
+        assertThat(plans.behind("ix")).isEmpty();
+    }
+
+    private static FieldPlan plan(final String field) {
+        return FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of(field, "keyword", "EventSource/Device/Id")));
+    }
 
     @Test
     void coreFieldsMostEventsLeaveEmptyAreNamedWithTheirPaths() {

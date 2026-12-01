@@ -67,6 +67,20 @@ interface BuildFacts {
     /// @return The mapping kept in its description, or empty (none kept, or it can't be read).
     Optional<KeptMapping.Kept> xsltMapping(String xsltUuid);
 
+    /// @param build A build.
+    /// @return The stages the user said it is not to do, as its record keeps them ([BuildRecords#SKIPPED_STAGES]).
+    default Set<String> skippedStages(final String build) {
+        return Set.of();
+    }
+
+    /// Keeps a stage the user said the build is not to do in its record, so another node, or this one restarted,
+    /// goes on past it too.
+    ///
+    /// @param build A build.
+    /// @param stage The stage, as the plan names it.
+    default void rememberSkippedStage(final String build, final String stage) {
+    }
+
     /// @param pipeline An events pipeline of the build.
     /// @return The Events streams of the last check_events that reported `ok: false` for its current code
     /// ([BuildRecords#checkFailed]); empty when none is recorded.

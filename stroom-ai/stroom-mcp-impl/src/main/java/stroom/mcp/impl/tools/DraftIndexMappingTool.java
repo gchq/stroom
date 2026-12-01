@@ -712,6 +712,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         memory.keepPlanStreams(plan.indexName(), streamIds);
         final Map<String, Object> reply = new LinkedHashMap<>(plans.reply(plan, withNames,
                 inputs.translationWrites(streamIds)));
+        plans.keepForBuild(buildOf(context, streamIds), plan);
         // No XSLT here: save_xslt index_plan= generates it, and half the reply was code the agent never reads.
         final Map<String, Object> result = new LinkedHashMap<>();
         if (replaced != null) {
@@ -1391,10 +1392,21 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("changed", applied.done());
-        result.putAll(plans.reply(plans.withCardinality(plan), populated,
+        final FieldPlan amended = plans.withCardinality(plan);
+        result.putAll(plans.reply(amended, populated,
                 inputs.translationWrites(streamIds.isEmpty()
                         ? memory.planStreams(indexName)
                         : streamIds)));
+        // The build's latest plan for the index, kept in its record: the saved indexing XSLT is behind it until
+        // saved again (decided by the user, 2026-12-01; seen in external test note 7(b): an amended namespace lost
+        // behind the plan kept with the XSLT).
+        final String build = pipelineUuid != null
+                ? inputs.buildOfPipeline(pipelineUuid).orElseGet(() -> buildOf(context, planStreams))
+                : buildOf(context, planStreams);
+        plans.keepForBuild(build, amended);
+        if (pipelineUuid != null) {
+            plans.behind(pipelineUuid).ifPresent(behind -> result.put("indexing_xslt", behind));
+        }
         if (!grouped.notes().isEmpty()) {
             result.put("draft_notes", grouped.notes());
         }

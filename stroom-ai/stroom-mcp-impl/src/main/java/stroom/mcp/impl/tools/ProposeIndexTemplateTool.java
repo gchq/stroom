@@ -256,6 +256,12 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
         final CallProgress progress = CallProgress.of(context);
 
+        // The template is built from the build's latest plan: an indexing XSLT saved from an earlier one writes
+        // other fields, so it is saved again first (decided by the user, 2026-12-01).
+        final Optional<String> behind = plans.behind(pipelineUuid);
+        if (behind.isPresent()) {
+            throw new ToolRefusal("Nothing proposed: " + behind.get() + "; then propose_index_template again.");
+        }
         FieldPlan plan = plans.given(IndexingArgs.plan(call, PLAN_ARG), List.of(), pipelineUuid);
         if (plan == null) {
             throw new ToolRefusal("Give plan= the field plan: the pipeline's indexing XSLT keeps none, and "

@@ -353,6 +353,22 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     @Override
+    public Set<String> skippedStages(final String build) {
+        try {
+            return buildRecords.skippedStages(build);
+        } catch (final RuntimeException e) {
+            // Advice: an unreadable record leaves the plan as if no stage were skipped.
+            LOGGER.debug("Unable to read the skipped stages of build {}", build, e);
+            return Set.of();
+        }
+    }
+
+    @Override
+    public void rememberSkippedStage(final String build, final String stage) {
+        buildRecords.rememberSkippedStage(build, stage);
+    }
+
+    @Override
     public Optional<List<Long>> checkFailed(final Map<String, Object> pipeline) {
         return buildRecords.checkFailed(ref(pipeline));
     }

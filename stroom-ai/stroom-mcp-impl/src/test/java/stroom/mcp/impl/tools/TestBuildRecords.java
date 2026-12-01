@@ -95,6 +95,24 @@ class TestBuildRecords {
     }
 
     @Test
+    void stagesSkippedAndIndexPlansAreKeptInTheRecordForAnyNode() {
+        // Decided by the user (2026-12-01): kept in one node's memory, skip_stage and an amended index plan were lost
+        // to another node or a restart.
+        assertThat(records.skippedStages(BUILD)).isEmpty();
+        records.rememberSkippedStage(BUILD, "2 indexing");
+        records.rememberSkippedStage(BUILD, "2 indexing");
+        assertThat(new BuildWorldReader(world).records().skippedStages(BUILD)).containsExactly("2 indexing");
+        assertThat(records.skippedStages(null)).isEmpty();
+
+        assertThat(records.indexPlan(BUILD, "acme-v1")).isEmpty();
+        records.rememberIndexPlan(BUILD, "acme-v1", Map.of("index_name", "acme-v1", "fields", List.of()));
+        records.rememberIndexPlan(BUILD, "acme-v2", Map.of("index_name", "acme-v2", "fields", List.of()));
+        assertThat(new BuildWorldReader(world).records().indexPlan(BUILD, "acme-v1"))
+                .contains(Map.of("index_name", "acme-v1", "fields", List.of()));
+        assertThat(records.indexPlan(BUILD, null)).isEmpty();
+    }
+
+    @Test
     void recordsAreKeptInTheBuildRecordNotAsTags() {
         // Asked for by the user: tags are what people filter the explorer by, and per-build and per-digest tags grew
         // the list with every build. Only mcp-managed and mcp-generated are on the build's documents.
