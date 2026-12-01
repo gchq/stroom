@@ -75,6 +75,8 @@ final class ProcessingWorld {
 
     static final String BUILD = "acme-v1";
     static final long FEED_MADE = 1791580000000L;   // 2026-10-09T21:06:40Z
+    /// The time create_processor_filter takes as now: 30 days after the feed was made.
+    static final long NOW = FEED_MADE + 30L * 24 * 60 * 60 * 1000;
     static final DocRef P1 = new DocRef(PipelineDoc.TYPE, "p1", "Acme");
     static final DocRef EV = new DocRef(PipelineDoc.TYPE, "ev", "Acme-Events");
     static final DocRef CLUSTER = new DocRef("ElasticCluster", "c", "ES_DEV");
@@ -176,6 +178,7 @@ final class ProcessingWorld {
                 indexingRuns, agreements, pipelineOutputs, world.pipelineShapes, sampleStreamTexts, world.records(),
                 feeds.consent, feeds.plan);
         tool.setClusterTemplates(() -> clusterTemplates);
+        tool.setClock(() -> NOW);
         return tool;
     }
 
@@ -419,6 +422,7 @@ final class ProcessingWorld {
                     .enabled(request.isEnabled())
                     .queryData(request.getQueryData())
                     .minMetaCreateTimeMs(request.getMinMetaCreateTimeMs())
+                    .maxMetaCreateTimeMs(request.getMaxMetaCreateTimeMs())
                     .maxProcessingTasks(request.getMaxProcessingTasks())
                     .build();
             filters.computeIfAbsent(request.getPipeline().getUuid(), uuid -> new ArrayList<>()).add(filter);

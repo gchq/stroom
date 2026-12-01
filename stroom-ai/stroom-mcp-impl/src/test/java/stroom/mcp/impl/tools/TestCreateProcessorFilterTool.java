@@ -24,7 +24,8 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.Status;
-import stroom.query.api.ExpressionItem;
+import stroom.processor.shared.ProcessorFilter;
+import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -192,9 +193,65 @@ class TestCreateProcessorFilterTool {
         assertThat(gated.statuses()).containsExactly("needs_approval");
         assertThat(String.valueOf(gated.gates().getFirst().get("summary"))).contains("process the feed");
         assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope")))
-                .startsWith("feed ACME (Raw Events) created after");
+                .isEqualTo("feed ACME (Raw Events) streams created from 2026-10-10T00:00:00.000Z to "
+                           + "2026-11-08T21:06:40.000Z");
         assertThat(w.created.getLast().isEnabled()).isTrue();
         assertThat(gated.result().get("enabled")).isEqualTo(true);
+    }
+
+    @Test
+    void aBuildsFeedFilterProcessesAWindowEndingNowAndSaysLaterStreamsWaitForPromotion() {
+        // Decided by the user (2026-12-02; L-07 in a review): a feed filter with a lower bound only took every
+        // stream arriving from then on, and nothing in the build or promotion stopped it. Its window now ends when
+        // it is made (its max create time), and the form and the reply say streams arriving later wait for
+        // promotion.
+        translationInBuild(true);
+        w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
+
+        final Gated gated = gatedThrough(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z"));
+
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs())
+                .isEqualTo(Instant.parse("2026-10-10T00:00:00Z").toEpochMilli());
+        assertThat(w.created.getLast().getMaxMetaCreateTimeMs()).isEqualTo(ProcessingWorld.NOW);
+        assertThat(String.valueOf(details(gated.gates().getFirst()).get("window")))
+                .isEqualTo(CreateProcessorFilterTool.FEED_WINDOW)
+                .contains("streams arriving later are not processed until the build is promoted");
+        assertThat(gated.result()).containsEntry("window", CreateProcessorFilterTool.FEED_WINDOW);
+        assertThat(String.valueOf(gated.result().get("hint"))).contains(CreateProcessorFilterTool.FEED_WINDOW);
+        // A stream arriving after the filter was made is not its.
+        final ProcessorFilter made = w.filters.get("p1").getLast();
+        assertThat(StreamProcessing.willProcess(made, Meta.builder().id(13).feedName("ACME").typeName("Raw Events")
+                .status(Status.UNLOCKED).createMs(ProcessingWorld.NOW + 1).build())).isFalse();
+        assertThat(StreamProcessing.willProcess(made, w.streams.get(12L))).isTrue();
+    }
+
+    @Test
+    void aFeedWindowMayEndBeforeNowButNotLater() {
+        translationInBuild(true);
+        w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
+
+        final ToolResult later = call(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z",
+                "created_before", Instant.ofEpochMilli(ProcessingWorld.NOW + 60_000).toString()));
+        final ToolResult backwards = call(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z",
+                "created_before", "2026-10-09T00:00:00Z"));
+        final ToolResult notIso = call(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z",
+                "created_before", "soon"));
+        final ToolResult withIds = call(Map.of("stream_ids", List.of(12), "created_before", "2026-10-11T00:00:00Z"));
+
+        assertThat(later.text()).contains("is later than now", "Streams arriving later are processed once the "
+                                                               + "build is promoted");
+        assertThat(backwards.text()).contains("created_before (2026-10-09T00:00:00.000Z) is before created_after");
+        assertThat(notIso.text()).contains("created_before 'soon' is not an ISO time");
+        assertThat(withIds.text()).contains("created_before bounds a feed scope's window");
+        assertThat(w.created).isEmpty();
+
+        gatedThrough(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z", "created_before",
+                "2026-10-12T00:00:00Z"));
+
+        assertThat(w.created.getLast().getMaxMetaCreateTimeMs())
+                .isEqualTo(Instant.parse("2026-10-12T00:00:00Z").toEpochMilli());
     }
 
     @Test
@@ -487,18 +544,20 @@ class TestCreateProcessorFilterTool {
     }
 
     @Test
-    void feedWideIndexingFilterCarriesThePipelineCondition() {
+    void anIndexingPipelineInABuildTakesStreamIdsOnly() {
+        // Decided by the user (2026-12-02): a feed scope for an indexing pipeline is refused, before any form: an
+        // index in a build holds the Events streams it was given; promotion makes the filter that goes on.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
-        gatedThrough(Map.of("feed", "ACME", "stream_type", "Events", "created_after", "2026-09-29T00:00:00Z",
-                "source_pipeline_uuid", "ev"));
+        final ToolResult result = call(Map.of("feed", "ACME", "stream_type", "Events", "created_after",
+                "2026-09-29T00:00:00Z", "source_pipeline_uuid", "ev"), user.context());
 
-        final List<ExpressionItem> children = w.lastExpression().getChildren();
-        // The source pipeline says which Events: no feed condition beside it (asked for by the user).
-        assertThat(children.get(1)).isEqualTo(PIPELINE_TERM);
-        assertThat(((ExpressionOperator) children.getFirst()).getChildren())
-                .extracting(item -> ((ExpressionTerm) item).getField())
-                .containsExactly("Type");
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("An indexing pipeline in a build takes stream_ids only",
+                "indexed once the build is promoted");
+        assertThat(user.forms()).isEmpty();
+        assertThat(w.created).isEmpty();
     }
 
     @ParameterizedTest
@@ -609,7 +668,7 @@ class TestCreateProcessorFilterTool {
         assertThat(w.created.getLast().getMinMetaCreateTimeMs())
                 .isEqualTo(Instant.parse("2026-10-01T00:00:00Z").toEpochMilli());
         assertThat(String.valueOf(gated.result().get("scope")))
-                .contains("created after 2026-10-01T00:00:00.000Z")
+                .contains("created from 2026-10-01T00:00:00.000Z to ")
                 .doesNotContain("when the feed was created");
     }
 
@@ -633,8 +692,10 @@ class TestCreateProcessorFilterTool {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void aFeedWideFilterForNewDataOnlyFollowsTheProcessedSample(final boolean filtered) {
-        // The discovery flow: the sample processed by stream id, then the feed's new data from now on.
+    void aFeedFilterForNewDataOnlyIsRefusedInABuild(final boolean filtered) {
+        // Was the discovery flow: the sample processed by stream id, then the feed's new data from now on. Decided
+        // by the user (2026-12-02): a build's feed filter is a window of what is there; new data waits for
+        // promotion, so a window holding no stream is refused.
         otherInBuild();
         w.buildFeed("ACME");
         w.stream(6, "ACME", "Raw Events", null, null);
@@ -644,9 +705,11 @@ class TestCreateProcessorFilterTool {
             w.output(6, 99, "Events", "p1", 3);
         }
 
-        gatedThrough(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z"));
+        final ToolResult result = call(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z"));
 
-        assertThat(w.created).hasSize(1);
+        assertThat(result.text()).contains("selects none of the feed's streams: none was created then",
+                "streams arriving later are processed once the build is promoted");
+        assertThat(w.created).isEmpty();
     }
 
     @Test
@@ -657,11 +720,42 @@ class TestCreateProcessorFilterTool {
                 .addTerm(ProcessorFilterWrites.term("Feed", "ACME"))
                 .addTerm(ProcessorFilterWrites.term("Type", "Raw Events"))
                 .build(), ProcessingWorld.FEED_MADE);
+        w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
 
         final ToolResult result = call(Map.of("feed", "ACME", "created_after", "2026-10-09T22:00:00Z"));
 
         assertThat(result.text()).contains("Processor filter 775 on this pipeline already selects these streams");
         assertThat(w.created).isEmpty();
+    }
+
+    @Test
+    void aFeedWindowOverlappingAnEarlierOnesIsRefusedAndOneAfterItIsMade() {
+        // Two filters of the same selection both process the streams created where their windows overlap.
+        otherInBuild();
+        w.buildFeed("ACME");
+        final ExpressionOperator selection = ExpressionOperator.builder()
+                .addTerm(ProcessorFilterWrites.term("Feed", "ACME"))
+                .addTerm(ProcessorFilterWrites.term("Type", "Raw Events"))
+                .build();
+        final long ended = ProcessingWorld.FEED_MADE + 50_000_000L;
+        w.filters.computeIfAbsent("p1", uuid -> new ArrayList<>()).add(ProcessorFilter.builder().id(775)
+                .pipelineUuid("p1").enabled(true).queryData(QueryData.builder().expression(selection).build())
+                .minMetaCreateTimeMs(ProcessingWorld.FEED_MADE).maxMetaCreateTimeMs(ended).build());
+        w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
+
+        final ToolResult overlapping = call(Map.of("feed", "ACME", "created_after", "2026-10-09T22:00:00Z"));
+
+        assertThat(overlapping.text()).contains("Processor filter 775 on this pipeline already selects these "
+                                                + "streams (created from 2026-10-09T21:06:40.000Z to ",
+                "in a window overlapping this one", "created_after later than ");
+        assertThat(w.created).isEmpty();
+
+        call(Map.of("feed", "ACME", "created_after", Instant.ofEpochMilli(ended + 1).toString()));
+
+        assertThat(w.created).hasSize(1);
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(ended + 1);
     }
 
     @Test

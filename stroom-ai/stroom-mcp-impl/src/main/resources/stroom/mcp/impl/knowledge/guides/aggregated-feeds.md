@@ -172,7 +172,7 @@ source type field gets none of this.
 
 **Each source type group has an index of its own**, even where its Events go into the same feed as other groups':
 its indexing pipeline's processor filter selects only the Events its group's pipeline wrote
-(`create_processor_filter source_pipeline_uuid=<the group's pipeline>`, a `Pipeline` condition beside the feed's;
+(`create_processor_filter source_pipeline_uuid=<the group's pipeline>`, a `Pipeline` condition beside its stream ids;
 promotion keeps it). Don't ask the user
 whether groups share an index. Name a group's index like the feed's others, with the group in it
 (`get_field_conventions` suggests one, `index_name`); a name another group's index has is refused. The first build's

@@ -97,7 +97,7 @@ class TestProcessorFilterWrites {
         final ProcessorFilter byName = w.filter("tp", 9, true, ExpressionOperator.builder().op(Op.AND)
                 .addTerm(ProcessorFilterWrites.term("Feed", "ACME")).build(), null);
         assertThatThrownBy(() -> ProcessorFilterWrites.refuseDuplicate(List.of(byName), expression, null,
-                ToolTimeZone.UTC))
+                null, ToolTimeZone.UTC))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("already selects these streams");
         assertThatThrownBy(() -> w.filterWrites.feedTerm("NO-SUCH-FEED"))

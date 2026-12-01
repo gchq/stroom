@@ -51,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 /// `create_processor_filter` - creates a processor filter for Stroom to process streams through a pipeline in a build:
@@ -70,6 +71,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     static final String FEED_ARG = "feed";
     static final String STREAM_TYPE_ARG = "stream_type";
     static final String CREATED_AFTER_ARG = "created_after";
+    static final String CREATED_BEFORE_ARG = "created_before";
     static final String PRIORITY_ARG = "priority";
     static final String SOURCE_PIPELINE_UUID_ARG = "source_pipeline_uuid";
     static final String INDEX_DROPPED_ARG = "index_dropped";
@@ -91,6 +93,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                                     + "user says the index has been dropped (or its shards deleted). "
                                                     + "An Elasticsearch index is checked again: one still holding "
                                                     + "documents gets index_exists.";
+
+    /// What a feed scope's form and reply say of its window (decided by the user, 2026-12-02).
+    static final String FEED_WINDOW = "Only the streams created in this window are processed; streams arriving later "
+                                      + "are not processed until the build is promoted.";
 
     private static final int MIN_PRIORITY = 1;
     private static final int MAX_PRIORITY = 100;
@@ -114,6 +120,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     private Provider<IndexingHolds> holdsProvider;
     // Dates the code processed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
+    // The time now, which a feed scope's window ends at unless the call says otherwise.
+    private LongSupplier clockMs = System::currentTimeMillis;
 
     @Inject
     CreateProcessorFilterTool(final ProcessorFilterWrites filterWrites,
@@ -170,6 +178,11 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         this.freshnessProvider = freshness;
     }
 
+    /// @param clockMs The time now, for tests: a feed scope's window ends at it unless the call says otherwise.
+    void setClock(final LongSupplier clockMs) {
+        this.clockMs = clockMs;
+    }
+
     @Override
     public ToolDefinition definition() {
         return ToolDefinition.builder()
@@ -180,8 +193,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                              + "indexing pipeline the user approves it in a form, then it is created enabled and "
                              + "processing starts. Any other pipeline (CEF output, reference data) is created "
                              + "disabled, for the user to enable in Stroom (the pipeline's Processors tab). A feed "
-                             + "scope needs a created_after bound and runs at most "
-                             + ProcessorFilterWrites.MAX_FEED_FILTER_TASKS + " tasks at a time. "
+                             + "scope is a window of its history, created_after to created_before (now): it "
+                             + "processes the streams created then and stops, at most "
+                             + ProcessorFilterWrites.MAX_FEED_FILTER_TASKS + " tasks at a time; streams arriving "
+                             + "later are processed once promoted. An indexing pipeline takes stream_ids only. "
                              + "Streams the pipeline already processed are refused: use reprocess_streams for those. "
                              + "An indexing pipeline whose earlier Events have since been superseded (the "
                              + "translation processed their raw streams again) still has their documents in its "
@@ -215,12 +230,12 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                         .addStringProperty(STREAM_TYPE_ARG, "Stream type to process with a feed scope. Left out: "
                                                             + "Events for a pipeline that indexes Events, else the "
                                                             + "feed's own (Raw Events, Raw Reference, ...).")
-                        .addStringProperty(CREATED_AFTER_ARG, "With a feed scope: only streams created after this "
-                                                              + "ISO time. Required for a feed scope. Raised to the "
-                                                              + "feed's creation time if earlier; refused if it "
-                                                              + "selects none of the feed's streams still to "
-                                                              + "process. To process the sample, give stream_ids "
-                                                              + "instead.")
+                        .addStringProperty(CREATED_AFTER_ARG, "With a feed scope: the window's start, an ISO time. "
+                                                              + "Required for a feed scope; refused if the window "
+                                                              + "holds none of the feed's streams. To process the "
+                                                              + "sample, give stream_ids instead.")
+                        .addStringProperty(CREATED_BEFORE_ARG, "With a feed scope: the window's end, an ISO time "
+                                                               + "no later than now. Left out: now.")
                         .addIntegerProperty(PRIORITY_ARG, "The filter's priority (" + MIN_PRIORITY + " to "
                                                           + MAX_PRIORITY + "; default "
                                                           + ProcessorFilterWrites.DEFAULT_PRIORITY + ").")
@@ -285,6 +300,14 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (streamIds.isEmpty() == (feed == null)) {
             throw new ToolRefusal("Give either stream_ids (the sample) or feed, not both");
         }
+        if (feed != null && indexesEvents(pipelineUuid)) {
+            // Decided by the user (2026-12-02): an index in a build holds the Events streams it was given, and only
+            // promotion makes a filter that goes on taking what arrives.
+            throw new ToolRefusal("An indexing pipeline in a build takes stream_ids only, not a feed: give the "
+                                  + "Events streams to index (wait_for_processing lists those the events pipeline "
+                                  + "wrote; stream_meta finds others), at most a page at a time. Events written "
+                                  + "later are indexed once the build is promoted.");
+        }
         final int priority = priority(call);
         final BuildRecords.Passed clean = steppedClean(buildRecords, ref);
         if (!clean.passed()) {
@@ -330,6 +353,11 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             throw new ToolRefusal("A feed-wide filter needs created_after, so it does not reprocess the feed's "
                                   + "history");
         }
+        final String createdBefore = stringArg(call, CREATED_BEFORE_ARG);
+        if (feed == null && createdBefore != null) {
+            throw new ToolRefusal("created_before bounds a feed scope's window: stream_ids select their streams "
+                                  + "already");
+        }
         String streamType = stringArg(call, STREAM_TYPE_ARG);
         if (feed != null && streamType == null) {
             streamType = indexesEvents(pipelineUuid)
@@ -339,7 +367,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final ProcessingSources.EventsSource source = sources.eventsSource(call, context, pipeline,
                 stringArg(call, SOURCE_PIPELINE_UUID_ARG), streamIds, streamType);
         final Scope scope = streamIds.isEmpty()
-                ? feedScope(ref, feed, streamType, createdAfter, source.pipeline(), UserTimeZones.preference(context))
+                ? feedScope(ref, feed, streamType, createdAfter, createdBefore, source.pipeline(),
+                        UserTimeZones.preference(context))
                 : sampleScope(pipeline, streamIds);
         ExpressionOperator expression = scope.expression();
         String said = scope.said();
@@ -349,12 +378,15 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             said += ", only Events from pipeline '" + source.pipeline().getName() + "'";
         }
         if (feed != null) {
-            ProcessorFilterWrites.refuseDuplicate(filters, expression, scope.minMs(),
+            ProcessorFilterWrites.refuseDuplicate(filters, expression, scope.minMs(), scope.maxMs(),
                     UserTimeZones.preference(context));
         }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("pipeline", pipeline.getName());
         details.put("scope", said);
+        if (scope.maxMs() != null) {
+            details.put("window", FEED_WINDOW);
+        }
         details.put("priority", priority);
         details.put("max tasks", scope.maxTasks() != 0
                 ? scope.maxTasks()
@@ -408,6 +440,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final Map<String, Object> common = new LinkedHashMap<>();
         common.put("pipeline", pipeline.getName());
         common.put("scope", said);
+        if (scope.maxMs() != null) {
+            common.put("window", FEED_WINDOW);
+        }
         if (source.pipeline() != null) {
             common.put("events_from_pipeline", source.pipeline().getName());
         }
@@ -428,7 +463,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         // A pipeline that sends elsewhere (CEF to Kafka) or loads reference data: disabled (asked for by the user),
         // so there is no approval form: enabling it in Stroom is the user's approval.
         final ProcessorFilter created = filterWrites.createFilter(ref, expression, priority, scope.maxTasks(),
-                scope.minMs(), false);
+                scope.minMs(), scope.maxMs(), false);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("filter_id", created.getId());
         result.putAll(common);
@@ -468,12 +503,15 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             indexingRuns.deleteIndexShards(run.lucene().getUuid());
         }
         final ProcessorFilter created = filterWrites.createFilter(run.ref(), run.expression(), run.priority(),
-                run.scope().maxTasks(), run.scope().minMs(), true);
+                run.scope().maxTasks(), run.scope().minMs(), run.scope().maxMs(), true);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("filter_id", created.getId());
         result.putAll(run.common());
         result.put("enabled", true);
-        result.put("hint", "Processing has started: wait_for_processing with filter_id=" + created.getId() + ".");
+        result.put("hint", "Processing has started: wait_for_processing with filter_id=" + created.getId() + "."
+                           + (run.scope().maxMs() != null
+                ? " " + FEED_WINDOW
+                : ""));
         return plan.nextFor(context, run.ref(), result);
     }
 
@@ -523,19 +561,29 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                   + ProcessorFilterWrites.MAX_REPROCESS_STREAMS + " per call)");
         }
         return new Scope(ProcessorFilterWrites.anyOf(streamIds), "streams " + ToolText.repr(streamIds),
-                filterWrites.buildMaxTasks(), null);
+                filterWrites.buildMaxTasks(), null, null);
     }
 
-    // A feed's streams of the type, created after the bound.
+    // A feed's streams of the type created in the window: from created_after to created_before, now when left out.
     private Scope feedScope(final DocRef pipeline,
                             final String feed,
                             final String streamType,
                             final String createdAfter,
+                            final String createdBefore,
                             final DocRef source,
                             final ToolTimeZone zone) {
         final long given = ProcessorFilterWrites.isoMs(createdAfter);
+        final long now = clockMs.getAsLong();
+        final long until = createdBefore == null
+                ? now
+                : ProcessorFilterWrites.isoMs(createdBefore, CREATED_BEFORE_ARG);
+        if (until > now) {
+            throw new ToolRefusal("created_before (" + zone.dateTime(until) + ") is later than now: a build's feed "
+                                  + "filter processes streams already in the feed, and stops. Streams arriving later "
+                                  + "are processed once the build is promoted. Leave created_before out for now.");
+        }
         final ProcessorFilterWrites.FeedBounds bounds = filterWrites.feedBounds(pipeline, feed, streamType, given,
-                zone);
+                until, zone);
         // With the source pipeline named (below), its Events are those meant, whatever feed they are in: no feed
         // condition (asked for by the user).
         final List<ExpressionItem> children = new ArrayList<>();
@@ -544,10 +592,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         children.add(ProcessorFilterWrites.term(MetaFields.FIELD_TYPE, streamType));
         final String said = source != null
-                ? streamType + " streams created after " + bounds.said()
-                : "feed " + feed + " (" + streamType + ") created after " + bounds.said();
+                ? streamType + " streams created " + bounds.said()
+                : "feed " + feed + " (" + streamType + ") streams created " + bounds.said();
         return new Scope(ProcessorFilterWrites.allOf(children), said, ProcessorFilterWrites.MAX_FEED_FILTER_TASKS,
-                bounds.minMs());
+                bounds.minMs(), bounds.maxMs());
     }
 
     // Whether a feed scope's default stream type is Events: the pipeline indexes them.
@@ -604,8 +652,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     // --------------------------------------------------------------------------------
 
 
-    // What a filter selects, how the approval says it, its task limit and lower bound.
-    private record Scope(ExpressionOperator expression, String said, int maxTasks, Long minMs) {
+    // What a filter selects, how the approval says it, its task limit and window (none for stream ids).
+    private record Scope(ExpressionOperator expression, String said, int maxTasks, Long minMs, Long maxMs) {
 
     }
 

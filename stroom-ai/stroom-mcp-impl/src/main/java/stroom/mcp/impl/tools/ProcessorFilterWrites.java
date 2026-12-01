@@ -195,6 +195,28 @@ class ProcessorFilterWrites {
                                  final int maxTasks,
                                  final Long minCreateMs,
                                  final boolean enabled) {
+        return createFilter(pipeline, expression, priority, maxTasks, minCreateMs, null, enabled);
+    }
+
+    /// As [#createFilter(DocRef, ExpressionOperator, int, int, Long, boolean)], with an upper bound on the streams'
+    /// create time as well: a build's feed-wide filter processes a fixed window of the feed's streams and stops.
+    ///
+    /// @param pipeline    The pipeline.
+    /// @param expression  What the filter selects.
+    /// @param priority    Its priority.
+    /// @param maxTasks    Its task limit (0 for none).
+    /// @param minCreateMs Only streams created at or after this time, or null for any.
+    /// @param maxCreateMs Only streams created at or before this time, or null for any.
+    /// @param enabled     True for a filter that runs at once, false for one the user enables.
+    /// @return The filter made.
+    /// @throws ToolRefusal if Stroom refuses to make it, saying why.
+    ProcessorFilter createFilter(final DocRef pipeline,
+                                 final ExpressionOperator expression,
+                                 final int priority,
+                                 final int maxTasks,
+                                 final Long minCreateMs,
+                                 final Long maxCreateMs,
+                                 final boolean enabled) {
         final boolean hadProcessor = !filters(pipeline).isEmpty();
         final CreateProcessFilterRequest request = CreateProcessFilterRequest.builder()
                 .processorType(ProcessorType.PIPELINE)
@@ -210,6 +232,7 @@ class ProcessorFilterWrites {
                 .export(false)
                 .maxProcessingTasks(maxTasks)
                 .minMetaCreateTimeMs(minCreateMs)
+                .maxMetaCreateTimeMs(maxCreateMs)
                 .build();
         final ProcessorFilter created;
         try {
@@ -321,89 +344,130 @@ class ProcessorFilterWrites {
         }
     }
 
-    /// A feed-wide filter's lower bound, checked against the feed's streams.
+    /// A feed-wide filter's window, checked against the feed's streams. In a build a feed scope is a bounded window
+    /// only (decided by the user, 2026-12-02): it processes the streams created in it, a fixed set, and stops;
+    /// streams arriving later are processed once promoted, by the filters promotion makes (the only open-ended ones).
     ///
     /// Seen (VS Code): Gemma guessed created_after at midnight after its sample arrived, so the filter selected
-    /// nothing and the agent waited out ten minutes. A translation pipeline's filter is refused when the feed has
-    /// streams that nothing has processed or will, and it selects none of them. A filter for new data only, once the
-    /// feed's streams are processed, is left alone. Streams from before the feed was made (one deleted and made again)
-    /// are its own: Stroom files streams by feed name and shows them in its Data tab.
+    /// nothing and the agent waited out ten minutes. A window holding none of the feed's streams is refused, naming
+    /// a translation's streams that nothing has processed or will, created before it. Streams from before the feed
+    /// was made (one deleted and made again) are its own: Stroom files streams by feed name and shows them in its
+    /// Data tab.
     ///
     /// @param pipeline   The pipeline the filter is for.
     /// @param feed       The feed.
     /// @param streamType The stream type it selects.
-    /// @param minMs      The time the call gave, in milliseconds.
+    /// @param minMs      The window's start, in milliseconds (inclusive, as Stroom applies it).
+    /// @param maxMs      The window's end, in milliseconds (inclusive, as Stroom applies it).
     /// @param zone       The zone its times are said in, with their offsets (the user's).
-    /// @return The bound, and how the scope says it.
-    /// @throws ToolRefusal if it selects none of the feed's streams still to process.
+    /// @return The window, and how the scope says it.
+    /// @throws ToolRefusal if the window ends before it starts, or holds none of the feed's streams.
     FeedBounds feedBounds(final DocRef pipeline,
                           final String feed,
                           final String streamType,
                           final long minMs,
+                          final long maxMs,
                           final ToolTimeZone zone) {
-        final long bound = minMs;
-        final String said = zone.dateTime(minMs);
-        final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
+        if (maxMs < minMs) {
+            throw new ToolRefusal("created_before (" + zone.dateTime(maxMs) + ") is before created_after ("
+                                  + zone.dateTime(minMs) + "): a feed scope is the window of streams created from "
+                                  + "created_after to created_before (now, when left out).");
+        }
+        final String said = "from " + zone.dateTime(minMs) + " to " + zone.dateTime(maxMs);
+        final ExpressionOperator inWindow = ExpressionOperator.builder().op(Op.AND)
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
+                .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
+                .addDateTerm(MetaFields.CREATE_TIME, Condition.GREATER_THAN_OR_EQUAL_TO, StreamProcessing.iso(minMs))
+                .addDateTerm(MetaFields.CREATE_TIME, Condition.LESS_THAN_OR_EQUAL_TO, StreamProcessing.iso(maxMs))
+                .build();
+        final boolean anyInWindow = live(streamReader.find(inWindow, 1, true)).stream()
+                .anyMatch(meta -> meta.getCreateMs() >= minMs && meta.getCreateMs() <= maxMs);
+        if (anyInWindow) {
+            return new FeedBounds(minMs, maxMs, said);
+        }
+        final ExpressionOperator ofFeed = ExpressionOperator.builder().op(Op.AND)
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                 .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
                 .build();
-        final List<Meta> own = NullSafe.list(NullSafe.get(streamReader.find(expression, FEED_STREAMS, true),
-                        ResultPage::getValues)).stream()
+        final List<Meta> own = live(streamReader.find(ofFeed, FEED_STREAMS, true));
+        final List<ProcessorFilter> filters = filters(pipeline);
+        final Set<Long> handled = Set.copyOf(alreadyProcessed(pipeline, own.stream().map(Meta::getId).toList()));
+        final List<Meta> waiting = own.stream()
+                .filter(meta -> meta.getCreateMs() < minMs)
+                .filter(meta -> !handled.contains(meta.getId())
+                                && filters.stream().noneMatch(filter -> StreamProcessing.willProcess(filter, meta)))
+                .sorted(Comparator.comparingLong(Meta::getCreateMs))
+                .toList();
+        final String none = "A filter on feed " + feed + " for " + streamType + " streams created " + said
+                            + " selects none of the feed's streams: none was created then. A build's feed filter "
+                            + "processes the streams created in its window and stops; streams arriving later are "
+                            + "processed once the build is promoted.";
+        if (!waiting.isEmpty()) {
+            final String listed = String.join(", ", waiting.stream()
+                    .map(meta -> meta.getId() + " (" + zone.dateTime(meta.getCreateMs()) + ")")
+                    .toList());
+            throw new ToolRefusal(none + " The feed's streams still to process were all created before it: " + listed
+                                  + ". To process the sample, give stream_ids; for the feed's history, "
+                                  + "created_after at or before the earliest of them.");
+        }
+        throw new ToolRefusal(none + " To process the sample, give stream_ids.");
+    }
+
+    // The streams of a page, but those deleted or with no create time.
+    private static List<Meta> live(final ResultPage<MetaRow> page) {
+        return NullSafe.list(NullSafe.get(page, ResultPage::getValues)).stream()
                 .map(MetaRow::getMeta)
                 .filter(Objects::nonNull)
                 .filter(meta -> meta.getStatus() != Status.DELETED)
                 .filter(meta -> meta.getCreateMs() != 0)
                 .toList();
-        final long earliest = bound;
-        if (own.isEmpty() || own.stream().anyMatch(meta -> meta.getCreateMs() >= earliest)
-            || ProcessorFilters.EVENTS.equals(streamType) || pipelineOutputs.isIndexing(pipeline.getUuid())) {
-            // A pipeline reading Events (indexing, CEF output) may well take new data only: a new index version,
-            // the older Events in the old one; ArcSight from now on.
-            return new FeedBounds(bound, said);
-        }
-        final List<ProcessorFilter> filters = filters(pipeline);
-        final Set<Long> handled = Set.copyOf(alreadyProcessed(pipeline, own.stream().map(Meta::getId).toList()));
-        final List<Meta> waiting = own.stream()
-                .filter(meta -> !handled.contains(meta.getId())
-                                && filters.stream().noneMatch(filter -> StreamProcessing.willProcess(filter, meta)))
-                .sorted(Comparator.comparingLong(Meta::getCreateMs))
-                .toList();
-        if (!waiting.isEmpty()) {
-            final String listed = String.join(", ", waiting.stream()
-                    .map(meta -> meta.getId() + " (" + zone.dateTime(meta.getCreateMs()) + ")")
-                    .toList());
-            throw new ToolRefusal("A filter on feed " + feed + " for " + streamType + " created after "
-                                  + zone.dateTime(bound) + " selects none of the feed's streams still to "
-                                  + "process, which were all created before then: " + listed + ". To process the "
-                                  + "sample, give stream_ids; for the whole feed, created_after at or before the "
-                                  + "earliest of them.");
-        }
-        return new FeedBounds(bound, said);
     }
 
     /// Seen (Gemma, VS Code): the same feed-wide filter made twice, neither selecting anything. A feed by name (filters
-    /// made before) or by reference is the same feed.
+    /// made before) or by reference is the same feed. Two filters of the same selection whose windows overlap would
+    /// both process the streams created in the overlap.
     ///
     /// @param filters    The pipeline's filters.
     /// @param expression What the new filter selects.
     /// @param minMs      Its lower bound, or null.
+    /// @param maxMs      Its upper bound, or null.
     /// @param zone       The zone its time is said in, with its offset (the user's).
-    /// @throws ToolRefusal if a filter of the pipeline already selects the same, from no later.
+    /// @throws ToolRefusal if a filter of the pipeline already selects the same, in a window overlapping this one.
     static void refuseDuplicate(final List<ProcessorFilter> filters,
                                 final ExpressionOperator expression,
                                 final Long minMs,
+                                final Long maxMs,
                                 final ToolTimeZone zone) {
         final List<String> wanted = duplicateKey(expression);
+        final long start = Objects.requireNonNullElse(minMs, 0L);
+        final long end = Objects.requireNonNullElse(maxMs, Long.MAX_VALUE);
         for (final ProcessorFilter filter : filters) {
             final Long earliest = filter.getMinMetaCreateTimeMs();
-            if (duplicateKey(expressionOf(filter)).equals(wanted)
-                && Objects.requireNonNullElse(earliest, 0L) <= Objects.requireNonNullElse(minMs, 0L)) {
+            final Long latest = filter.getMaxMetaCreateTimeMs();
+            final long otherStart = earliest == null
+                    ? 0L
+                    : earliest;
+            final long otherEnd = latest == null || latest == 0
+                    ? Long.MAX_VALUE
+                    : latest;
+            if (duplicateKey(expressionOf(filter)).equals(wanted) && otherStart <= end && start <= otherEnd) {
+                final List<String> window = new ArrayList<>();
+                if (otherStart != 0) {
+                    window.add("from " + zone.dateTime(otherStart));
+                }
+                if (otherEnd != Long.MAX_VALUE) {
+                    window.add("to " + zone.dateTime(otherEnd));
+                }
                 throw new ToolRefusal("Processor filter " + filter.getId() + " on this pipeline already selects "
-                                      + "these streams" + (earliest != null && earliest != 0
-                        ? " (created after " + zone.dateTime(earliest) + ")"
-                        : "") + ": processing_status shows what it matched. If it matched nothing, the streams are "
-                                      + "not what it selects: a new filter that selects them is needed, not the same "
-                                      + "one again.");
+                                      + "these streams" + (window.isEmpty()
+                        ? ""
+                        : " (created " + String.join(" ", window) + ")") + ", in a window overlapping this one: "
+                                      + "both would process the streams created in the overlap. processing_status "
+                                      + "shows what it matched. If it matched nothing, the streams are not what it "
+                                      + "selects: a new filter that selects them is needed, not the same one again"
+                                      + (otherEnd != Long.MAX_VALUE
+                        ? "; for streams created since, created_after later than " + zone.dateTime(otherEnd)
+                        : "") + ".");
             }
         }
     }
@@ -541,11 +605,12 @@ class ProcessorFilterWrites {
     // --------------------------------------------------------------------------------
 
 
-    /// A feed-wide filter's lower bound.
+    /// A feed-wide filter's window.
     ///
-    /// @param minMs The bound, in milliseconds.
-    /// @param said  How the scope says it, e.g. `2026-10-09T21:06:40.000Z (when the feed was created: ...)`.
-    record FeedBounds(long minMs, String said) {
+    /// @param minMs Its start, in milliseconds.
+    /// @param maxMs Its end, in milliseconds.
+    /// @param said  How the scope says it, e.g. `from 2026-10-09T21:06:40.000Z to 2026-10-10T08:00:00.000Z`.
+    record FeedBounds(long minMs, long maxMs, String said) {
 
     }
 }
