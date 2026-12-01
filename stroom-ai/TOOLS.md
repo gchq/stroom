@@ -4961,8 +4961,9 @@ feed translated whole).
 
 **A source type read inside a held value** (decided 2026-11-17, built 2026-11-18). The source type field may be a
 reading (`SourceTypeReading`): a field, then `>` into the structured data its string value holds (`HeldText`: JSON,
-encoded once or twice; XML; an RFC 5424 or RFC 3164 syslog header's `host`, `app`, `message`; two or more key=value
-pairs; else text, never read), its format told per record, then `.` into its objects or elements
+encoded once or twice; XML; an RFC 5424 or RFC 3164 syslog header's `host`, `app`, `message`; two or more pairs,
+`key=`, `key = ` or `key: `, a key's value read by the pair scanner's regexes where it is first written (2026-12-02);
+else text, never read), its format told per record, then `.` into its objects or elements
 (`event>payload.logger_name`), at most three held values deep (`event>payload>inner>@n`). A step's names read whichever
 format the record holds (a JSON key, an XML element below the root by local name, a key=value key, a syslog field);
 `xml:`, `json:`, `kv:` or `syslog:` names one format; `@name` an XML attribute, `#root` the root's name; `#format` the
@@ -9431,7 +9432,9 @@ fragment wrapper (`FragmentWrappers`).
   prefix`, the XML types with a `note` to keep the field whole and read it in the translation through xml_fields; one that reads as a document, `HeldMarkup`, told to keep it as one Data value, 2026-11-22), `suggested_parser`, and what the format
   needs (`text_converter`, `parser_properties`, `xslt_input`, `delimiter`, `has_header`, `columns`, `malformed_lines`,
   `note`). Up to 200 records a sample are profiled. Lines that are not records are named from up to 5,000 lines (a JSON
-  line cut short, a CSV row short of columns or with an unclosed quote, a key=value line with no pairs); a file mostly
+  line cut short, a CSV row short of columns or with an unclosed quote, a key=value line with no pairs); a key=value
+  line's fields are the pairs the pair scanner reads that a Data Splitter splits (`key=value`, a key's first value; a
+  single-quoted value's pairs in its place; 2026-12-02); a file mostly
   of JSON lines is still JSON lines, read through a Data Splitter with `json_fields`, as Stroom's JSONParser stops at
   the first bad line. Kubernetes CRI logs get `record_end`. Several files are profiled together with `files` and
   `differences`. Text that starts as JSON and doesn't parse is refused with where and why.
