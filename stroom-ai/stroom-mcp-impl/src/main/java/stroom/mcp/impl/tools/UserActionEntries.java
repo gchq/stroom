@@ -22,6 +22,9 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolUserAction;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -40,15 +43,18 @@ import java.util.regex.Pattern;
 /// checks ([UserActions]) before showing them.
 final class UserActionEntries {
 
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UserActionEntries.class);
     /// The key a result gives its user actions under.
     static final String USER_ACTIONS = "user_actions";
     // The only Elasticsearch requests offered: committing an index template, removing one (the old name's, after
     // rename_index), dropping one index or data stream. An index name never starts with _ - or + (so not _all),
-    // and a wildcard or comma would name several.
+    // and a wildcard or comma would name several. As the chat checks them (UserActions): lower case names.
     private static final Pattern ES_REQUEST = Pattern.compile(
-            "PUT _index_template/[A-Za-z0-9][A-Za-z0-9._-]*\\n\\{.*}"
-            + "|DELETE _index_template/[A-Za-z0-9][A-Za-z0-9._-]*"
+            "PUT _index_template/[a-z0-9][a-z0-9._-]*\\n\\{.*}"
+            + "|DELETE _index_template/[a-z0-9][a-z0-9._-]*"
             + "|DELETE (_data_stream/)?[a-z0-9][a-z0-9._-]*", Pattern.DOTALL);
+    // The most of a request left out that is logged.
+    private static final int MAX_LOGGED_CHARS = 200;
 
     private UserActionEntries() {
         // Static only.
@@ -122,7 +128,7 @@ final class UserActionEntries {
     }
 
     /// An Elasticsearch request for the cluster admin to run, shown for copying: only of the shapes offered (a
-    /// template committed or removed, one index or data stream dropped), so a malformed one is never a button.
+    /// template committed or removed, one index or data stream dropped), so a malformed one is never shown as a step.
     ///
     /// @param actionId The action's id, e.g. `drop-ecs-acme-v2`.
     /// @param request  The Dev Tools request, e.g. `DELETE ecs-acme-v2`.
@@ -131,6 +137,10 @@ final class UserActionEntries {
     static Map<String, Object> esRequest(final String actionId, final String request, final String why) {
         final String stripped = NullSafe.string(request).strip();
         if (!ES_REQUEST.matcher(stripped).matches()) {
+            // The result's text still gives the request, but the chat shows no step for it.
+            LOGGER.warn(() -> LogUtil.message("Not offering Elasticsearch request '{}' as a user action ({}), as it "
+                                              + "is not one of the shapes offered: {}", actionId, why,
+                    LogUtil.truncate(stripped.lines().findFirst().orElse(""), MAX_LOGGED_CHARS)));
             return null;
         }
         final Map<String, Object> entry = new LinkedHashMap<>();

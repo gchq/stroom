@@ -615,13 +615,10 @@ class PromotionProcessing {
             }
             result.put("pipeline_link", link);
             final List<Map<String, Object>> actions = new ArrayList<>();
-            if (before.action() != null) {
-                actions.add(before.action());
-            }
+            final List<Map<String, Object>> first = before.actions().stream().filter(Objects::nonNull).toList();
+            actions.addAll(first);
             actions.add(UserActionEntries.enableFilter(links, created.getId(), entry.pipeline(), selects,
-                    before.action() != null
-                            ? List.of(String.valueOf(before.action().get("id")))
-                            : List.of()));
+                    first.stream().map(action -> String.valueOf(action.get("id"))).toList()));
             result.put(UserActionEntries.USER_ACTIONS, actions);
             made.add(result);
         }
@@ -748,7 +745,7 @@ class PromotionProcessing {
     }
 
     // What a promoted indexing pipeline's index needs before its filter is enabled, dropped or emptied so it starts
-    // fresh, and the button for it; nothing for any other pipeline. A production index is never put up for dropping
+    // fresh, and the request for it; nothing for any other pipeline. A production index is never put up for dropping
     // (seen in a user's test: the production index of a promoted feed was dropped at the tools' prompt): a new
     // version's own index is dropped only while nothing but this promotion's documents writes to it or names it. A
     // production Lucene index (one this promotion didn't move out of the build) is never put up for emptying either.
@@ -768,28 +765,27 @@ class PromotionProcessing {
                                           + String.join("; ", others.stream().map(ProductionIndexes.Claim::said)
                         .distinct().toList()) + "), never dropped for a promotion. Enabled, this filter indexes "
                                           + "into it beside what it holds: the user decides whether that is meant",
-                        null);
+                        List.of());
             }
-            final String request = IndexingRuns.dropRequest(pipelineDocs.read(pipeline.getUuid()), index);
+            final PipelineDoc held = pipelineDocs.read(pipeline.getUuid());
             return new BeforeEnabling("the cluster admin drops '" + index + "' first, so it starts fresh with what "
                                       + "this pipeline indexes, the Events indexed in the build among them: "
-                                      + request + ". The agreed template stays on the cluster and makes the index "
-                                      + "again as documents arrive",
-                    UserActionEntries.esRequest("drop-" + index, request, "Drop '" + index + "' so it starts "
-                                                                          + "fresh"));
+                                      + IndexingRuns.dropRequest(held, index) + ". The agreed template stays on the "
+                                      + "cluster and makes the index again as documents arrive",
+                    IndexingRuns.dropActions("drop-" + index, held, index));
         }
         final Optional<DocRef> lucene = indexingRuns.luceneIndex(pipeline.getUuid());
         if (lucene.isPresent() && !promoted.contains(lucene.get().getUuid())) {
-            return new BeforeEnabling(productionLucene(lucene.get(), entry), null);
+            return new BeforeEnabling(productionLucene(lucene.get(), entry), List.of());
         }
         if (lucene.isPresent()) {
             return new BeforeEnabling("delete the shards of index '" + lucene.get().getName() + "' first (its Shards "
                                       + "tab), so it starts fresh with what this pipeline indexes, the Events "
                                       + "indexed in the build among them",
-                    UserActionEntries.openDocument(links, ProcessingApprovals.withIndexType(lucene.get()),
-                            "delete its shards on the Shards tab, so it starts fresh"));
+                    List.of(UserActionEntries.openDocument(links, ProcessingApprovals.withIndexType(lucene.get()),
+                            "delete its shards on the Shards tab, so it starts fresh")));
         }
-        return new BeforeEnabling(null, null);
+        return new BeforeEnabling(null, List.of());
     }
 
     /// What a promoted indexing pipeline's filter into a production Lucene index says before it is enabled, in place
@@ -899,7 +895,7 @@ class PromotionProcessing {
     }
 
     // What comes before enabling a promoted filter, and its button.
-    private record BeforeEnabling(String what, Map<String, Object> action) {
+    private record BeforeEnabling(String what, List<Map<String, Object>> actions) {
 
     }
 

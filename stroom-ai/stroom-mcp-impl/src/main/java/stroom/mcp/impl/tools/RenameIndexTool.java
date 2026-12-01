@@ -225,7 +225,8 @@ class RenameIndexTool extends AbstractBuiltInTool {
             final ProcessorFilterAccess.Filters filters = processorFilterAccess.filtersOf(new DocRef(PipelineDoc.TYPE,
                     pipeline.uuid(), pipeline.name()));
             if (filters != null && !NullSafe.list(filters.filters()).isEmpty()) {
-                removals.add(IndexingRuns.dropRequest(held, old));
+                // Each one request of its own, so each is shown for the cluster admin to copy.
+                IndexingRuns.dropRequests(held, old).forEach(drop -> removals.add(drop.request()));
             }
         }
         return new ArrayList<>(removals);

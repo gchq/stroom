@@ -20,6 +20,7 @@ import stroom.ai.impl.UserActionRecord.Status;
 import stroom.ai.impl.extraction.ExtractionField;
 import stroom.ai.impl.extraction.ExtractionPlan;
 import stroom.ai.impl.tools.ChatToolCallContexts;
+import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.skills.SkillDoc;
 import stroom.ai.impl.tools.time.ToolTimeZone;
@@ -66,9 +67,11 @@ import java.util.regex.Pattern;
 ///   apply_documentation_change) are only kept when one of Stroom's own tools offers them;
 /// - each button's text is written by Stroom, from its own state, never from the server's `summary`;
 /// - a filter must exist, be on the pipeline named, and be disabled (to enable it) or enabled (to disable it);
-/// - an Elasticsearch request is only shown if it is one of three simple requests naming an index of the
-///   pipelines in the result (the one it gives as its `doc`, or another action's), and Stroom never runs it. One
-///   that isn't is left out, and logged, as the model has the request in the result's text to give the user.
+/// - an Elasticsearch request is only shown if it is one of four simple requests (a template committed or removed,
+///   one index or data stream dropped), and Stroom never runs it. Another server's must also name an index of the
+///   pipelines in the result (the one it gives as its `doc`, or another action's); one of Stroom's own tools is
+///   shown with its `summary`, Stroom's text. One that isn't shown is left out, and logged, as the model has the
+///   request in the result's text to give the user.
 ///
 /// The model can neither make nor click a button: only the user's click does anything, and it is checked
 /// again then.
@@ -160,6 +163,7 @@ public class UserActions {
     // An Elasticsearch index or template name: lower case, and no wildcards, commas or leading '_', '-' or '+'.
     private static final String ES_NAME = "([a-z0-9][a-z0-9._-]{0,254})";
     private static final Pattern PUT_TEMPLATE = Pattern.compile("PUT _index_template/" + ES_NAME);
+    private static final Pattern DELETE_TEMPLATE = Pattern.compile("DELETE _index_template/" + ES_NAME);
     private static final Pattern DELETE_DATA_STREAM = Pattern.compile("DELETE _data_stream/" + ES_NAME);
     private static final Pattern DELETE_INDEX = Pattern.compile("DELETE " + ES_NAME);
     // What a variable in an index name may be filled in with: the characters of an index name, no wildcards or
@@ -267,6 +271,8 @@ public class UserActions {
 
         final Map<String, UserActionRecord> checked = new LinkedHashMap<>();
         final Map<String, List<?>> afters = new LinkedHashMap<>();
+        // What Stroom's own tools say of the actions not shown, by id, for an action that must come after one.
+        final Map<String, String> notShown = new LinkedHashMap<>();
         for (final Map<?, ?> map : maps) {
             final String id = string(map.get("id"));
             if (id == null || !ID_PATTERN.matcher(id).matches() || checked.containsKey(id)) {
@@ -279,7 +285,8 @@ public class UserActions {
                 case ENABLE_PROCESSOR_FILTER -> filterAction(id, map, true, expiresMs, zone);
                 case DISABLE_PROCESSOR_FILTER -> filterAction(id, map, false, expiresMs, zone);
                 case OPEN_DOCUMENT -> openDocument(id, map, expiresMs);
-                case ELASTICSEARCH_REQUEST -> elasticsearchRequest(id, map, pipelines, expiresMs);
+                case ELASTICSEARCH_REQUEST -> elasticsearchRequest(id, map, pipelines, builtIn.contains(map),
+                        expiresMs);
                 case CREATE_QUERY -> builtIn.contains(map)
                         ? createQuery(id, map, expiresMs)
                         : Optional.empty();
@@ -324,6 +331,11 @@ public class UserActions {
                 // Stroom's own tools check what they offer, and have told the model it is shown, so this is a fault.
                 LOGGER.warn("Dropping user action '{}' ({}) offered by one of Stroom's own tools, as it cannot be "
                             + "offered", id, action);
+                NullSafe.consume(NullSafe.get(string(map.get("summary")), String::strip), summary -> {
+                    if (!summary.isEmpty()) {
+                        notShown.put(id, truncate(summary, MAX_AFTER_CHARS));
+                    }
+                });
             } else {
                 LOGGER.debug(() -> "Dropping user action '" + id + "' (" + action + "), as it cannot be offered");
             }
@@ -341,6 +353,9 @@ public class UserActions {
                 final UserActionRecord other = checked.get(text);
                 if (other != null && other != record) {
                     after.add(other.label());
+                } else if (notShown.containsKey(text)) {
+                    // Not its bare id, which says nothing to the user.
+                    after.add(notShown.get(text));
                 } else if (other == null && !text.isBlank()) {
                     after.add(truncate(text.strip(), MAX_AFTER_CHARS));
                 }
@@ -1007,35 +1022,76 @@ public class UserActions {
     private Optional<UserActionRecord> elasticsearchRequest(final String id,
                                                             final Map<?, ?> map,
                                                             final Set<DocRef> pipelines,
+                                                            final boolean builtIn,
                                                             final long expiresMs) {
         final String request = string(map.get("request"));
-        // The pipeline the request is for, if it says, as well as any another action names.
-        final Set<DocRef> candidates = new HashSet<>(pipelines);
-        final DocRef doc = docRef(map.get("doc"));
-        if (doc != null && PipelineDoc.TYPE.equals(doc.getType())) {
-            candidates.add(doc);
+        final String problem;
+        if (builtIn) {
+            // Stroom's own tools write the request from the build's own state, naming no pipeline beside it (e.g.
+            // propose_index_template's commit), so only its shape is checked.
+            problem = elasticsearchShapeProblem(request);
+        } else {
+            // The pipeline the request is for, if it says, as well as any another action names.
+            final Set<DocRef> candidates = new HashSet<>(pipelines);
+            final DocRef doc = docRef(map.get("doc"));
+            if (doc != null && PipelineDoc.TYPE.equals(doc.getType())) {
+                candidates.add(doc);
+            }
+            problem = elasticsearchProblem(request, candidates);
         }
-        final String problem = elasticsearchProblem(request, candidates);
         if (problem != null) {
-            // Its first line, cut short: it is the server's text.
-            LOGGER.info(() -> LogUtil.message("Not showing an Elasticsearch request from an MCP tool, as {} "
-                                              + "Request: {}", problem, LogUtil.truncate(NullSafe.string(request)
-                                                      .lines().findFirst().orElse(""), MAX_LOGGED_CHARS)));
+            // Its first line, cut short: it may be the server's text.
+            LOGGER.info(() -> LogUtil.message("Not showing an Elasticsearch request from {}, as {} Request: {}",
+                    builtIn
+                            ? "one of Stroom's own tools"
+                            : "an MCP tool",
+                    problem, LogUtil.truncate(NullSafe.string(request).lines().findFirst().orElse(""),
+                            MAX_LOGGED_CHARS)));
             return Optional.empty();
         }
+        // Stroom's own tools say what the request does, in Stroom's text; another server's words are not shown.
+        final String summary = builtIn
+                ? NullSafe.get(string(map.get("summary")), String::strip)
+                : null;
         return Optional.of(UserActionRecord.builder()
                 .id(id)
                 .action(ELASTICSEARCH_REQUEST)
                 .label("Elasticsearch request, for the cluster admin to run")
+                .details(NullSafe.isBlankString(summary)
+                        ? null
+                        : truncate(summary, MAX_DETAILS_CHARS))
                 .request(request.strip())
                 .expiresMs(expiresMs)
                 .build());
     }
 
-    /// @return Why the request cannot be shown, or null if it can.
-    private String elasticsearchProblem(final String request, final Set<DocRef> pipelines) {
+    /// @return Why the request is not one of the shapes Stroom shows, or null if it is one.
+    private static String elasticsearchShapeProblem(final String request) {
         if (request == null || request.isBlank() || request.length() > MAX_REQUEST_CHARS) {
             return "it is missing or too long.";
+        }
+        final String firstLine = request.strip().lines().findFirst().orElse("").strip();
+        if (PUT_TEMPLATE.matcher(firstLine).matches()) {
+            return null;
+        }
+        if (request.strip().lines().count() > 1) {
+            return "only an index template request may have a body.";
+        }
+        if (DELETE_TEMPLATE.matcher(firstLine).matches()
+            || DELETE_DATA_STREAM.matcher(firstLine).matches()
+            || DELETE_INDEX.matcher(firstLine).matches()) {
+            return null;
+        }
+        return "it is not one of the requests Stroom allows (PUT _index_template/<name>, "
+               + "DELETE _index_template/<name>, DELETE _data_stream/<index> or DELETE <index>, with no wildcards "
+               + "or lists).";
+    }
+
+    /// @return Why another server's request cannot be shown, or null if it can.
+    private String elasticsearchProblem(final String request, final Set<DocRef> pipelines) {
+        final String shape = elasticsearchShapeProblem(request);
+        if (shape != null) {
+            return shape;
         }
         final String firstLine = request.strip().lines().findFirst().orElse("").strip();
         final Set<String> indexes = new HashSet<>();
@@ -1043,31 +1099,37 @@ public class UserActions {
             indexes.addAll(lookup.elasticIndexNames(pipeline));
         }
         Matcher matcher = PUT_TEMPLATE.matcher(firstLine);
+        if (!matcher.matches()) {
+            matcher = DELETE_TEMPLATE.matcher(firstLine);
+        }
         if (matcher.matches()) {
-            // A template is named after the index it is for: up to its first variable, if it has any, e.g.
-            // "ecs-acme-v1-{year}" names templates starting "ecs-acme-v1-".
             final String template = matcher.group(1);
-            return indexes.stream()
-                           .map(UserActions::fixedPart)
-                           .anyMatch(index -> !index.isEmpty() && template.startsWith(index))
+            return indexes.stream().anyMatch(index -> namedAfter(template, index))
                     ? null
                     : "the template is not named after an index of the pipelines here.";
-        }
-        if (request.strip().lines().count() > 1) {
-            return "only an index template request may have a body.";
         }
         matcher = DELETE_DATA_STREAM.matcher(firstLine);
         if (!matcher.matches()) {
             matcher = DELETE_INDEX.matcher(firstLine);
         }
-        if (matcher.matches()) {
-            final String name = matcher.group(1);
-            return indexes.stream().anyMatch(index -> namesIndex(index, name))
-                    ? null
-                    : "it does not name an index of the pipelines here.";
+        final String name = matcher.matches()
+                ? matcher.group(1)
+                : "";
+        return indexes.stream().anyMatch(index -> namesIndex(index, name))
+                ? null
+                : "it does not name an index of the pipelines here.";
+    }
+
+    /// @param template  A template's name, as a request gives it.
+    /// @param indexName An index name a pipeline writes to, which may hold variables.
+    /// @return True if the template is named after the index as the build tools name it
+    /// ([IndexingHelpers#templateTarget]), or with more after that name. An index name that starts with a variable
+    /// says nothing of what the template must be named.
+    static boolean namedAfter(final String template, final String indexName) {
+        if (fixedPart(indexName).isEmpty()) {
+            return false;
         }
-        return "it is not one of the requests Stroom allows (PUT _index_template/<name>, "
-               + "DELETE _data_stream/<index> or DELETE <index>, with no wildcards or lists).";
+        return template.startsWith(IndexingHelpers.templateTarget(indexName).name());
     }
 
     /// @param indexName An index name a pipeline writes to, which may hold variables the pipeline fills in from

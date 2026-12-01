@@ -926,6 +926,78 @@ class TestUserActions {
                 .containsExactly("enable-31");
     }
 
+    // Seen (2026-12-01): the agent said the agreed template's commit request was shown below, and the chat showed
+    // nothing, as Stroom's own tools name no pipeline beside it and the check meant for another server's requests
+    // dropped it.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "PUT _index_template/acme-v1\n{\"index_patterns\": [\"acme-v1*\"]}",
+            "DELETE _index_template/acme-v0",
+            "DELETE _data_stream/acme-v1",
+            "DELETE acme-v1-2026"})
+    void aBuiltInElasticsearchRequestIsCheckedForShapeAndSafetyOnly(final String request) {
+        final Map<String, Object> entry = new HashMap<>(es("commit-template", request));
+        entry.put("summary", "Commit the agreed index template 'acme-v1' to cluster ES");
+
+        assertThat(userActions.check(null, List.of(entry), NOW)).singleElement().satisfies(action -> {
+            assertThat(action.request()).isEqualTo(request);
+            assertThat(action.label()).isEqualTo("Elasticsearch request, for the cluster admin to run");
+            // Stroom's own text, so it is shown.
+            assertThat(action.details()).isEqualTo("Commit the agreed index template 'acme-v1' to cluster ES");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "DELETE ecs-*",
+            "DELETE _all",
+            "DELETE ecs-acme-v1,other",
+            "DELETE acme-{year}",
+            "POST ecs-acme-v1/_delete_by_query",
+            "DELETE ecs-acme-v1\nDELETE other",
+            "DELETE _data_stream/x (a data stream), or DELETE x (an index)",
+            "GET _cat/indices",
+            ""})
+    void aBuiltInElasticsearchRequestOfAnotherShapeIsStillLeftOut(final String request) {
+        assertThat(userActions.check(null, List.of(es("drop", request)), NOW)).isEmpty();
+    }
+
+    @Test
+    void anotherServersTemplateRemovalIsShownForAnIndexOfThePipeline() {
+        assertThat(userActions.check(withPipeline(es("t", "DELETE _index_template/ecs-acme-v1")), NOW))
+                .extracting(UserActionRecord::id)
+                .containsExactly("enable-31", "t");
+        assertThat(userActions.check(withPipeline(es("t", "DELETE _index_template/other")), NOW))
+                .extracting(UserActionRecord::id)
+                .containsExactly("enable-31");
+    }
+
+    @Test
+    void aTemplateForAnIndexEndingInAVariableIsNamedAsTheBuildToolsNameIt() {
+        // propose_index_template names the template for 'ecs-acme-v1-{year}' 'ecs-acme-v1'
+        // (IndexingHelpers.templateTarget): one rule, so the request is shown.
+        Mockito.when(lookup.elasticIndexNames(new DocRef("Pipeline", PIPELINE_UUID)))
+                .thenReturn(Set.of("ecs-acme-v1-{year}"));
+
+        assertThat(userActions.check(withPipeline(es("t", "PUT _index_template/ecs-acme-v1\n{}")), NOW))
+                .extracting(UserActionRecord::id)
+                .containsExactly("enable-31", "t");
+    }
+
+    @Test
+    void doFirstNamingABuiltInActionThatIsNotShownGivesItsSummary() {
+        final Map<String, Object> enable = new HashMap<>(enable("enable-31", 31));
+        enable.put("after", List.of("drop-index"));
+        final Map<String, Object> drop = new HashMap<>(es("drop-index", "DELETE ecs-*"));
+        drop.put("summary", "Drop 'ecs-acme-v1' so it starts fresh");
+
+        final List<UserActionRecord> actions = userActions.check(null, List.of(enable, drop), NOW);
+
+        // Not its bare id.
+        assertThat(actions).singleElement().satisfies(action -> assertThat(action.after())
+                .containsExactly("Drop 'ecs-acme-v1' so it starts fresh"));
+    }
+
     @Test
     void doFirstShowsOtherActionsByTheirLabelAndConditionsAsText() {
         final Map<String, Object> enable32 = new HashMap<>(disable("disable-32", 32));

@@ -44,6 +44,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -246,16 +247,34 @@ class IndexingRuns {
         return Optional.ofNullable(reason);
     }
 
-    /// The Dev Tools request dropping an Elasticsearch index: its data stream, as the agreed template makes it, or the
-    /// index.
+    /// The Dev Tools request dropping an Elasticsearch index, in words: its data stream, as the agreed template makes
+    /// it, or the index; both, each saying which, when no agreed template's body says.
     ///
     /// @param pipeline  The indexing pipeline, with its agreed template.
     /// @param indexName The index.
     /// @return The request.
     static String dropRequest(final PipelineDoc pipeline, final String indexName) {
+        final List<DropRequest> requests = dropRequests(pipeline, indexName);
+        return requests.size() == 1
+                ? requests.getFirst().request()
+                : String.join(", or ", requests.stream()
+                        .map(drop -> drop.request() + " (" + drop.kind() + ")")
+                        .toList());
+    }
+
+    /// The Dev Tools requests dropping an Elasticsearch index, each one request of its own (so each can be shown
+    /// for the cluster admin to copy): its data stream, as the agreed template makes it, or the index; when no
+    /// agreed template's body says which, one of each, saying which it is for.
+    ///
+    /// @param pipeline  The indexing pipeline, with its agreed template.
+    /// @param indexName The index.
+    /// @return The requests: one, or two when which the index is isn't known.
+    static List<DropRequest> dropRequests(final PipelineDoc pipeline, final String indexName) {
         final Map<String, Object> agreed = KeptMapping.readAgreedTemplate(pipeline.getDescription()).orElse(Map.of());
         final String devTools = NullSafe.string(NullSafe.get(agreed.get("dev_tools"), String::valueOf));
         final int newline = devTools.indexOf('\n');
+        final DropRequest dataStream = new DropRequest("DELETE _data_stream/" + indexName, "a data stream");
+        final DropRequest index = new DropRequest("DELETE " + indexName, "an index");
         final Object body;
         try {
             if (newline < 0) {
@@ -263,11 +282,34 @@ class IndexingRuns {
             }
             body = JsonUtil.readValue(devTools.substring(newline + 1), Object.class);
         } catch (final RuntimeException e) {
-            return "DELETE _data_stream/" + indexName + " (a data stream), or DELETE " + indexName + " (an index)";
+            return List.of(dataStream, index);
         }
-        return holdsDataStream(body)
-                ? "DELETE _data_stream/" + indexName
-                : "DELETE " + indexName;
+        return List.of(holdsDataStream(body)
+                ? dataStream
+                : index);
+    }
+
+    /// The drop requests as the user's steps, for the cluster admin to copy.
+    ///
+    /// @param actionId  The first one's id; a second has `-2` added.
+    /// @param pipeline  The indexing pipeline, with its agreed template.
+    /// @param indexName The index.
+    /// @return The steps, any of them null (a request not of a shape offered, e.g. for a name with a variable).
+    static List<Map<String, Object>> dropActions(final String actionId,
+                                                 final PipelineDoc pipeline,
+                                                 final String indexName) {
+        final List<DropRequest> requests = dropRequests(pipeline, indexName);
+        final List<Map<String, Object>> actions = new ArrayList<>();
+        for (int n = 0; n < requests.size(); n++) {
+            final DropRequest drop = requests.get(n);
+            actions.add(UserActionEntries.esRequest(n == 0
+                            ? actionId
+                            : actionId + "-" + (n + 1), drop.request(),
+                    "Drop '" + indexName + "' so it starts fresh" + (requests.size() == 1
+                            ? ""
+                            : ", if it is " + drop.kind())));
+        }
+        return actions;
     }
 
     /// What an index this pipeline already wrote to needs before it indexes again, and whether the tools empty it once
@@ -394,6 +436,14 @@ class IndexingRuns {
     ///                `earlier runs`).
     /// @param empty   True if the build's own Lucene index is emptied (its shards deleted) once approved.
     record FreshIndex(Map<String, String> details, boolean empty) {
+
+    }
+
+    /// One request that drops an index.
+    ///
+    /// @param request The Dev Tools request, e.g. `DELETE _data_stream/ecs-acme-v1`.
+    /// @param kind    What it drops, in words: `a data stream` or `an index`.
+    record DropRequest(String request, String kind) {
 
     }
 }

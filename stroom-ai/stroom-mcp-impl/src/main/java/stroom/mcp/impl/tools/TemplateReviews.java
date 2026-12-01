@@ -279,12 +279,12 @@ class TemplateReviews {
         }
     }
 
-    /// The agreed template's request, as a button for the cluster admin to copy (asked for by the user).
+    /// The agreed template's request, shown for the cluster admin to copy (asked for by the user).
     ///
     /// @param result      The tool's result, with `dev_tools`.
     /// @param name        The template's name.
     /// @param destination Where the pipeline writes.
-    /// @return The result, with the button in `user_actions`.
+    /// @return The result, with the request in `user_actions`.
     static Map<String, Object> withCommitAction(final Map<String, Object> result,
                                                 final String name,
                                                 final Map<String, Object> destination) {
