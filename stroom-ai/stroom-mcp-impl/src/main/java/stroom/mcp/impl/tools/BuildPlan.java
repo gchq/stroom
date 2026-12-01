@@ -885,7 +885,10 @@ public class BuildPlan {
             return Optional.empty();
         }
         try {
-            final Map<String, Object> status = status(build, null);
+            // As the plan will stand once it is saved: on existing data, a translation saved starts the events stage,
+            // whose catalogue it then needs (seen in an e2e run: a next version written anew was saved before its
+            // build's events stage had started, the catalogue "not needed" until then).
+            final Map<String, Object> status = status(build, null, true);
             final boolean toDo = JsonValues.listOrEmpty(status.get("steps")).stream()
                     .map(JsonValues::mapOrEmpty)
                     .anyMatch(step -> CATALOGUE.equals(step.get("step")) && "to do".equals(step.get("state")));
@@ -1022,6 +1025,12 @@ public class BuildPlan {
     /// `sample_streams`, `xslts`, `pipelines`, `events_streams`, `before_promotion`, `steps`, `works_from` (on
     /// existing data) and `next`.
     public Map<String, Object> status(final String build, final DocRef made) {
+        return status(build, made, false);
+    }
+
+    // As status(build, made), for a translation about to be saved into the build when translating: the save starts
+    // the events stage, as one saved does.
+    private Map<String, Object> status(final String build, final DocRef made, final boolean translating) {
         final List<Map<String, Object>> docs = new ArrayList<>(facts.buildDocs(build));
         if (made != null && docs.stream().noneMatch(doc -> made.getUuid().equals(doc.get("uuid")))) {
             // Just created, the explorer can leave it out for a moment (seen in the plan walk: create_feed's next
@@ -1105,7 +1114,8 @@ public class BuildPlan {
         final boolean newSource = !existing && !cefOnly;
         // A translation XSLT saved from a mapping starts it too: a next version written anew needn't survey first (seen
         // in testing: its XSLT saved, the plan still said to choose the work, and never reached its pipeline).
-        final boolean stage1 = newSource || !translation.isEmpty() || surveyed || hasMapping(xslts, "translation");
+        final boolean stage1 = newSource || !translation.isEmpty() || surveyed || hasMapping(xslts, "translation")
+                               || translating;
         // Indexing too when the build onboards an existing feed (surveyed for its events pipeline), as for a new
         // source, or holds any indexing work (an indexing XSLT saved from its plan comes before the index doc and
         // pipeline). Seen in Ask Stroom AI: the user asked for an index, and after the events pipeline's

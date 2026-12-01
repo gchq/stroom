@@ -173,6 +173,20 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void aTranslationSavedIntoAnExistingFeedsBuildBeforeItsEventsStageNeedsTheCatalogue() {
+        // Seen in an e2e run (2026-12-02): a next version written anew, saved before the build held a survey or
+        // translation, passed the catalogue gate, as the events stage (and its catalogue) starts only once it does.
+        facts.sources = List.of("ACME");
+        facts.catalogued = false;
+        assertThat(state(status(), BuildPlan.CATALOGUE)).isEqualTo("not needed");
+
+        assertThat(plan.uncatalogued("b")).hasValueSatisfying(said -> assertThat(said)
+                .startsWith("Nothing saved: build 'b' has no catalogue of event types"));
+        facts.catalogued = true;
+        assertThat(plan.uncatalogued("b")).isEmpty();
+    }
+
+    @Test
     void aStageTheUserSaidNotToDoIsSkipped() {
         // Seen in testing (chat 144): told "no indexing at this stage", the plan's next still said to go straight on
         // to indexing.
